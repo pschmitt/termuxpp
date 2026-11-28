@@ -7,6 +7,8 @@ show_usage () {
 	echo "Display a system notification. Content text is specified using -c/--content or read from stdin."
 	echo "Please read --help-actions for help with action arguments."
 	echo "  --action action          action to execute when pressing the notification"
+	echo "  --action-context context where the actions run: guest (the Nix guest, with its"
+	echo "                           paths and tools) or native; default: where tpp runs"
 	echo "  --alert-once             do not alert when the notification is edited"
 	echo "  --button1 text           text to show on the first notification button"
 	echo "  --button1-action action  action to execute on the first notification button"
@@ -69,7 +71,9 @@ show_help_actions () {
 	echo "For anything more complex, you should put your script in a file, make it executable, and use that as the action:"
 	echo "--action ~/bin/script"
 	echo
-	echo "The action is run in a different environment (not a subshell). Thus your environment is lost (most notably \$PATH), and ~/.profile is not sourced either. So if you need your \$PATH you should either:"
+	echo "Sent from the Nix guest, the actions run in the guest, in a bash login shell with the guest's paths and tools (--action-context guest, the default there); ~ and file paths are the guest's."
+	echo
+	echo "Sent natively (or with --action-context native), an action is run in a different environment (not a subshell). Thus your environment is lost (most notably \$PATH), and ~/.profile is not sourced either. So if you need your \$PATH you should either:"
 	echo " - if the action is a script, set it explicitly in the script (e.g. export PATH=\"\$HOME/bin:\$PATH\")"
 	echo " - or use something like --action \"bash -l -c 'command1; command2'\")."
 	echo
@@ -83,6 +87,7 @@ show_help_actions () {
 }
 
 OPT_ACTION=""
+OPT_ACTION_CONTEXT=""
 OPT_ALERT_ONCE=""
 OPT_BUTTON1_ACTION=""
 OPT_BUTTON1_TEXT=""
@@ -115,7 +120,7 @@ OPT_VIBRATE=""
 TEMP=`getopt \
 	-n "$SCRIPTNAME" \
 	-o hc:i:t: \
-	--long action:,alert-once,\
+	--long action:,action-context:,alert-once,\
 button1:,button1-action:,\
 button2:,button2-action:,\
 button3:,button3-action:,\
@@ -133,6 +138,11 @@ eval set -- "$TEMP"
 while true; do
 	case "$1" in
 		--action) OPT_ACTION="$2"; shift 2;;
+		--action-context)
+			if [ "$2" != guest ] && [ "$2" != native ]; then
+				echo "$SCRIPTNAME: --action-context takes guest or native" >&2; exit 1
+			fi
+			OPT_ACTION_CONTEXT="$2"; shift 2;;
 		--alert-once) OPT_ALERT_ONCE="true"; shift 1;;
 		--button1) OPT_BUTTON1_TEXT="$2"; shift 2;;
 		--button1-action) OPT_BUTTON1_ACTION="$2"; shift 2;;
@@ -176,6 +186,8 @@ fi
 
 set --
 if [ -n "$OPT_ACTION" ]; then set -- "$@" --es action "$OPT_ACTION"; fi
+if [ -z "$OPT_ACTION_CONTEXT" ] && [ -d /run/nixpp-runtime ]; then OPT_ACTION_CONTEXT=guest; fi
+if [ "$OPT_ACTION_CONTEXT" == guest ]; then set -- "$@" --es action_context guest; fi
 if [ -n "$OPT_ALERT_ONCE" ]; then set -- "$@" --ez alert-once "$OPT_ALERT_ONCE"; fi
 if [ -n "$OPT_BUTTON1_ACTION" ]; then set -- "$@" --es button_action_1 "$OPT_BUTTON1_ACTION"; fi
 if [ -n "$OPT_BUTTON1_TEXT" ]; then set -- "$@" --es button_text_1 "$OPT_BUTTON1_TEXT"; fi

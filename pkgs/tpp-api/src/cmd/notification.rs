@@ -16,6 +16,7 @@ const NAME: &str = "tpp notification send";
 const SHORT: &str = "hc:i:t:";
 const LONG: &[&str] = &[
     "action:",
+    "action-context:",
     "alert-once",
     "button1:",
     "button1-action:",
@@ -63,7 +64,9 @@ or
 For anything more complex, you should put your script in a file, make it executable, and use that as the action:
 --action ~/bin/script
 
-The action is run in a different environment (not a subshell). Thus your environment is lost (most notably $PATH), and ~/.profile is not sourced either. So if you need your $PATH you should either:
+Sent from the Nix guest, the actions run in the guest, in a bash login shell with the guest's paths and tools (--action-context guest, the default there); ~ and file paths are the guest's.
+
+Sent natively (or with --action-context native), an action is run in a different environment (not a subshell). Thus your environment is lost (most notably $PATH), and ~/.profile is not sourced either. So if you need your $PATH you should either:
  - if the action is a script, set it explicitly in the script (e.g. export PATH="$HOME/bin:$PATH")
  - or use something like --action "bash -l -c 'command1; command2'").
 
@@ -117,6 +120,7 @@ pub fn run(args: &[String], io: &mut Io) -> i32 {
     };
 
     let mut action = String::new();
+    let mut action_context = String::new();
     let mut alert_once = String::new();
     let mut button_action = [String::new(), String::new(), String::new()];
     let mut button_text = [String::new(), String::new(), String::new()];
@@ -146,6 +150,13 @@ pub fn run(args: &[String], io: &mut Io) -> i32 {
         let v = value.clone().unwrap_or_default();
         match opt.as_str() {
             "--action" => action = v,
+            "--action-context" => {
+                if v != "guest" && v != "native" {
+                    io.err(&format!("{NAME}: --action-context takes guest or native\n"));
+                    return 1;
+                }
+                action_context = v;
+            }
             "--alert-once" => alert_once = "true".to_string(),
             "--button1" => button_text[0] = v,
             "--button1-action" => button_action[0] = v,
@@ -205,6 +216,14 @@ pub fn run(args: &[String], io: &mut Io) -> i32 {
         }
     };
     call = es(call, "action", &action);
+    // Actions run where the notification is sent from: in the Nix guest (whose runtime is bind-mounted at
+    // /run/nixpp-runtime) with the guest's paths and tools, natively otherwise.
+    if action_context.is_empty() && std::path::Path::new("/run/nixpp-runtime").is_dir() {
+        action_context = "guest".to_string();
+    }
+    if action_context == "guest" {
+        call = call.es("action_context", "guest");
+    }
     if !alert_once.is_empty() {
         call = call.ez("alert-once", &alert_once);
     }

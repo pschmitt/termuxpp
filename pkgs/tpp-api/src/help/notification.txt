@@ -2,6 +2,8 @@ Usage: tpp notification send [options]
 Display a system notification. Content text is specified using -c/--content or read from stdin.
 Please read --help-actions for help with action arguments.
   --action action          action to execute when pressing the notification
+  --action-context context where the actions run: guest (the Nix guest, with its
+                           paths and tools) or native; default: where tpp runs
   --alert-once             do not alert when the notification is edited
   --button1 text           text to show on the first notification button
   --button1-action action  action to execute on the first notification button

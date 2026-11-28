@@ -308,10 +308,10 @@ public class NotificationAPI {
                     notification.setSmallIcon(android.R.drawable.ic_media_play);
                 }
 
-                PendingIntent previousIntent = createAction(context, mediaPrevious);
-                PendingIntent pauseIntent = createAction(context, mediaPause);
-                PendingIntent playIntent = createAction(context, mediaPlay);
-                PendingIntent nextIntent = createAction(context, mediaNext);
+                PendingIntent previousIntent = createAction(context, mediaPrevious, guestActions(intent));
+                PendingIntent pauseIntent = createAction(context, mediaPause, guestActions(intent));
+                PendingIntent playIntent = createAction(context, mediaPlay, guestActions(intent));
+                PendingIntent nextIntent = createAction(context, mediaNext, guestActions(intent));
 
                 notification.addAction(new NotificationCompat.Action(android.R.drawable.ic_media_previous, "previous", previousIntent));
                 notification.addAction(new NotificationCompat.Action(android.R.drawable.ic_media_pause, "pause", pauseIntent));
@@ -346,7 +346,7 @@ public class NotificationAPI {
         notification.setAutoCancel(true);
 
         if (actionExtra != null) {
-            PendingIntent pi = createAction(context, actionExtra);
+            PendingIntent pi = createAction(context, actionExtra, guestActions(intent));
             notification.setContentIntent(pi);
         }
 
@@ -361,7 +361,7 @@ public class NotificationAPI {
                             buttonText, buttonAction, notificationId);
                     notification.addAction(action);
                 } else {
-                PendingIntent pi = createAction(context, buttonAction);
+                PendingIntent pi = createAction(context, buttonAction, guestActions(intent));
                     notification.addAction(new NotificationCompat.Action(android.R.drawable.ic_input_add, buttonText, pi));
                 }
             }
@@ -369,7 +369,7 @@ public class NotificationAPI {
 
         String onDeleteActionExtra = intent.getStringExtra("on_delete_action");
         if (onDeleteActionExtra != null) {
-            PendingIntent pi = createAction(context, onDeleteActionExtra);
+            PendingIntent pi = createAction(context, onDeleteActionExtra, guestActions(intent));
             notification.setDeleteIntent(pi);
         }
 
@@ -451,7 +451,7 @@ public class NotificationAPI {
             action = action.replace("$REPLY", shellEscape(reply));
 
         try {
-            createAction(context, action).send();
+            createAction(context, action, guestActions(intent)).send();
         } catch (PendingIntent.CanceledException e) {
             Logger.logError(LOG_TAG, "CanceledException when performing action: " + action);
         }
@@ -478,10 +478,28 @@ public class NotificationAPI {
         }
     }
 
+    /** The extra that runs the actions in the Nix guest: {@code tpp notification send} sets it from the guest. */
+    static final String EXTRA_ACTION_CONTEXT = "action_context";
+
+    /** Whether the notification's actions run in the Nix guest, where it was sent from. */
+    static boolean guestActions(Intent intent) {
+        return "guest".equals(intent.getStringExtra(EXTRA_ACTION_CONTEXT));
+    }
+
     static Intent createExecuteIntent(String action){
+        return createExecuteIntent(action, false);
+    }
+
+    /**
+     * An action in the native shell ({@code sh -c}), or in the Nix guest with its login environment
+     * ({@code nixpp login -- bash -lc}): the guest's paths and tools, as where the notification was sent from.
+     */
+    static Intent createExecuteIntent(String action, boolean guest){
         ExecutionCommand executionCommand = new ExecutionCommand();
-        executionCommand.executableUri = new Uri.Builder().scheme(TERMUX_SERVICE.URI_SCHEME_SERVICE_EXECUTE).path(BIN_SH).build();
-        executionCommand.arguments = new String[]{"-c", action};
+        String executable = guest ? dev.pschmitt.termux.shared.termux.nix.TermuxNix.NIXPP_PATH : BIN_SH;
+        executionCommand.executableUri = new Uri.Builder().scheme(TERMUX_SERVICE.URI_SCHEME_SERVICE_EXECUTE).path(executable).build();
+        executionCommand.arguments = guest ? new String[]{"login", "--", "bash", "-lc", action}
+            : new String[]{"-c", action};
         executionCommand.runner = ExecutionCommand.Runner.APP_SHELL.getName();
 
         // Create execution intent with the action TERMUX_SERVICE#ACTION_SERVICE_EXECUTE to be sent to the TERMUX_SERVICE
@@ -494,7 +512,11 @@ public class NotificationAPI {
     }
 
     static PendingIntent createAction(final Context context, String action){
-        Intent executeIntent = createExecuteIntent(action);
+        return createAction(context, action, false);
+    }
+
+    static PendingIntent createAction(final Context context, String action, boolean guest){
+        Intent executeIntent = createExecuteIntent(action, guest);
         // Use unique request code for each action created so that pending intent extras are updated
         // and do not conflict when same action is recreated or between actions of different notifications.
         return PendingIntent.getService(context,

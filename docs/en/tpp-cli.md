@@ -57,6 +57,19 @@ tpp session new --name logs -- tail -f build.log
 When a command needs an Android permission, the app asks for it and the
 command fails with an `API_ERROR`. Run it again after you grant it.
 
+A notification can run commands: `--action` when it is tapped, up to three
+buttons (`--button1 LABEL --button1-action CMD`, and 2 and 3), and `--on-delete`
+when it is dismissed. Sent from the Nix guest, these run in the guest, in a bash
+login shell with its paths and tools; natively they run in the native shell.
+`--action-context guest` or `native` chooses explicitly.
+
+```sh
+tpp notification send --id build -t "Build failed" -c "See the log" \
+  --action "tpp session new --name build-log -- less +G ~/build.log" \
+  --button1 "Copy log" --button1-action "tail -n 200 ~/build.log | tpp clipboard set" \
+  --button2 "Rebuild" --button2-action "make -C ~/src/app"
+```
+
 ## Commands
 
 Run `tpp help` for the list as installed, and `tpp help COMMAND` for its
