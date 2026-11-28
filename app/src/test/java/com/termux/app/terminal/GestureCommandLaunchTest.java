@@ -89,4 +89,37 @@ public class GestureCommandLaunchTest {
         assertEquals("Arguments: [redacted]", command.getArgumentsLogString());
         assertFalse(command.getArgumentsLogString().contains("private shell text"));
     }
+
+    @Test
+    public void startupRunsInTheInteractiveShellAndAlwaysGoesOn() throws Exception {
+        File prefix = temporary.newFolder("startup-usr");
+        GestureCommandLaunch launch = GestureCommandLaunch.createStartup("ssh::tmux f",
+            GestureCommandContext.SESSION, true, true, "/prefix/bin/nixpp", prefix.getPath(), "guest");
+        assertEquals("/prefix/bin/nixpp", launch.executable);
+        String script = launch.arguments[launch.arguments.length - 1];
+        assertTrue(script, script.contains("\"$shell\" -l -i -c 'ssh::tmux f'"));
+        assertTrue(script, script.endsWith("exec \"$shell\" -l\n"));
+        assertNull("no guest, no startup launch",
+            GestureCommandLaunch.createStartup("x", GestureCommandContext.NIX, true, false, "/n", "/p", "g"));
+    }
+
+    @Test
+    public void aBrokenStartupCommandStillLeavesAShell() throws Exception {
+        String script = GestureCommandLaunch.startupScript("no-such-command-xyz 'quoted'; exit 3", "/bin/sh");
+        ProcessBuilder builder = new ProcessBuilder("/bin/sh", "-c", script).redirectErrorStream(true);
+        builder.environment().put("SHELL", "/bin/sh");
+        Process process = builder.start();
+        process.getOutputStream().write("echo survived\nexit 0\n".getBytes());
+        process.getOutputStream().close();
+        String output = new String(readAll(process.getInputStream()));
+        assertTrue(process.waitFor(20, java.util.concurrent.TimeUnit.SECONDS));
+        assertTrue(output, output.contains("survived"));
+    }
+
+    private static byte[] readAll(java.io.InputStream in) throws java.io.IOException {
+        java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+        byte[] chunk = new byte[4096];
+        for (int n; (n = in.read(chunk)) > 0; ) bytes.write(chunk, 0, n);
+        return bytes.toByteArray();
+    }
 }

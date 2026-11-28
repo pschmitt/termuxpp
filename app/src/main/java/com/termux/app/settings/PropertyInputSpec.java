@@ -289,6 +289,11 @@ public final class PropertyInputSpec {
                 return "Where commands assigned to taps, extra-key swipes, and extra-key buttons run. "
                     + "session follows sessions.nix.enabled, nix always enters the managed guest, and outer uses the native Termux prefix. "
                     + "Default: session.";
+            case TermuxPropertyConstants.KEY_STARTUP_COMMAND:
+                return "A command for the first terminal session, the one TermuxPP opens when it starts without"
+                    + " any: like ssh::tmux myhost. It runs in your interactive login shell, so shell functions and"
+                    + " aliases work, in the Nix guest when sessions start there; when it ends, the session goes on"
+                    + " with a login shell. Other new sessions are plain shells. Leave empty to unset.";
             case TermuxPropertyConstants.KEY_TERMINAL_SINGLE_TAP_COMMAND:
                 return commandHelp("a single tap");
             case TermuxPropertyConstants.KEY_TERMINAL_DOUBLE_TAP_COMMAND:
@@ -522,6 +527,7 @@ public final class PropertyInputSpec {
             case TermuxPropertyConstants.KEY_EXTRA_KEYS_SWIPE_RIGHT_COMMAND:
             case TermuxPropertyConstants.KEY_EXTRA_KEYS_LONG_SWIPE_LEFT_COMMAND:
             case TermuxPropertyConstants.KEY_EXTRA_KEYS_LONG_SWIPE_RIGHT_COMMAND:
+            case TermuxPropertyConstants.KEY_STARTUP_COMMAND:
                 return value.trim().isEmpty() ? "Command cannot be blank" : null;
 
             case TermuxPropertyConstants.KEY_WAKE_LOCK_TIMEOUT:

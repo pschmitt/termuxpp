@@ -473,6 +473,12 @@ public final class TermuxPropertyConstants {
     public static final String PICKER_POSITION_TERMINAL = "terminal";
     public static final String DEFAULT_PICKER_POSITION = PICKER_POSITION_TOP;
 
+    /**
+     * A command for the first session of an app start, the one the app opens when there is none: it runs in the
+     * user's interactive login shell (so shell functions work), which takes over when the command ends.
+     */
+    public static final String KEY_STARTUP_COMMAND = "terminal-startup-command";
+
     /** Whether the pickers fill the screen instead of opening as a dialog; each can override it below. */
     public static final String KEY_PICKER_FULLSCREEN = "terminal-picker-fullscreen";
     /** Per picker, true or false over {@link #KEY_PICKER_FULLSCREEN}; unset follows it. */
@@ -794,6 +800,7 @@ public final class TermuxPropertyConstants {
         KEY_SIDEBAR_RIGHT_NEW_SESSION,
         KEY_SIDEBAR_RIGHT_KEYBOARD,
         KEY_TERMINAL_PICKER_POSITION,
+        KEY_STARTUP_COMMAND,
         KEY_PICKER_FULLSCREEN,
         KEY_PALETTE_FULLSCREEN,
         KEY_UI_PICKER_FULLSCREEN,

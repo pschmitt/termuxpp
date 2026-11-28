@@ -394,6 +394,7 @@ public abstract class TermuxSharedProperties {
             case TermuxPropertyConstants.KEY_EXTRA_KEYS_SWIPE_RIGHT_COMMAND:
             case TermuxPropertyConstants.KEY_EXTRA_KEYS_LONG_SWIPE_LEFT_COMMAND:
             case TermuxPropertyConstants.KEY_EXTRA_KEYS_LONG_SWIPE_RIGHT_COMMAND:
+            case TermuxPropertyConstants.KEY_STARTUP_COMMAND:
                 return getGestureCommandInternalPropertyValueFromValue(value);
 
             /* Integer (may be null) */
@@ -1338,6 +1339,12 @@ public abstract class TermuxSharedProperties {
         return (boolean) getInternalPropertyValue(TermuxPropertyConstants.KEY_PICKER_FULLSCREEN, true);
     }
 
+    /** The command for the first session of an app start, or {@code null}. */
+    @Nullable
+    public String getStartupCommand() {
+        return (String) getInternalPropertyValue(TermuxPropertyConstants.KEY_STARTUP_COMMAND, true);
+    }
+
     /** How high the extra keys rows are: one of the {@code EXTRA_KEYS_COMPACT_*} values. */
     @NonNull
     public String getExtraKeysCompact() {
@@ -1502,7 +1509,8 @@ public abstract class TermuxSharedProperties {
             || key.equals(TermuxPropertyConstants.KEY_EXTRA_KEYS_SWIPE_LEFT_COMMAND)
             || key.equals(TermuxPropertyConstants.KEY_EXTRA_KEYS_SWIPE_RIGHT_COMMAND)
             || key.equals(TermuxPropertyConstants.KEY_EXTRA_KEYS_LONG_SWIPE_LEFT_COMMAND)
-            || key.equals(TermuxPropertyConstants.KEY_EXTRA_KEYS_LONG_SWIPE_RIGHT_COMMAND))
+            || key.equals(TermuxPropertyConstants.KEY_EXTRA_KEYS_LONG_SWIPE_RIGHT_COMMAND)
+            || key.equals(TermuxPropertyConstants.KEY_STARTUP_COMMAND))
             return "[redacted]";
         if (key.equals(TermuxPropertyConstants.KEY_EXTRA_KEYS) && value != null
             && value.matches("(?s).*['\\\"]?command['\\\"]?\\s*:.*"))

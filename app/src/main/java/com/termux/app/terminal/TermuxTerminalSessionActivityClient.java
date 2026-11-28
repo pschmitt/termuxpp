@@ -440,6 +440,21 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
         }
     }
 
+    /** The first session of an app start, running {@code sessions.startup-command}. */
+    public void addStartupSession(@NonNull String command) {
+        TermuxService service = mActivity.getTermuxService();
+        if (service == null) return;
+        TermuxSession session = service.createStartupSession(command,
+            mActivity.getProperties().getDefaultWorkingDirectory());
+        if (session == null) {
+            // Never leave the app without a terminal.
+            addNewSession(false, null);
+            return;
+        }
+        setCurrentSession(session.getTerminalSession());
+        mActivity.getDrawer().closeDrawers();
+    }
+
     public void setCurrentStoredSession() {
         TerminalSession currentSession = mActivity.getCurrentSession();
         if (currentSession != null)

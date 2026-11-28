@@ -143,6 +143,23 @@ like any other action), with Ctrl+Alt+F on a hardware keyboard, with a Ctrl shor
 (`sessions.picker-position`), or full screen (see above). Each entry shows an icon: the terminal
 for sessions, the program running in a tmux window, the action's or the setting's own icon.
 
+## Startup command
+
+`sessions.startup-command` runs a command in the first terminal session: the one TermuxPP opens
+when it starts without any session. It runs in your interactive login shell, so shell functions
+and aliases from your shell configuration work, in the Nix guest when new sessions start there.
+
+```yaml
+sessions:
+  startup-command: ssh::tmux myhost
+```
+
+Only that first session runs it. Sessions you open later (the sidebar, Ctrl+Shift+T, the palette,
+`tpp session new`) and the failsafe session are plain shells. However the command ends, with an
+error, an unknown command, an `exit` in it or Ctrl+C, the session goes on with a login shell, so a
+broken startup command never leaves you without a terminal; fix or remove it there. When the Nix
+guest is not ready yet, the first session is a plain one.
+
 ## Shortcuts
 
 Shortcuts are scripts that you run by name. Put them in `~/.config/termuxpp/shortcuts/`

@@ -120,6 +120,9 @@ badges, the filled current session, and tmux windows in the configured sidebar
 layout and style. They open at the top of the screen by default;
 `terminal-picker-position` also offers the middle of the screen or of the
 terminal view ([Picker position](terminal-settings.md#picker-position)).
+`sessions.startup-command` runs a command (a shell function works) in the
+first session of an app start only, falling back to a login shell however it
+ends ([Startup command](terminal-settings.md#startup-command)).
 The pickers can also open full screen, globally, per picker, or per
 `tpp ui ... --fullscreen` call. Scripts in `~/.config/termuxpp/shortcuts/` run by name from a
 shortcuts picker ([Shortcuts](terminal-settings.md#shortcuts)), in the guest or the native shell by

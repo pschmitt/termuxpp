@@ -46,6 +46,7 @@ public final class SettingTitles {
         title("terminal.default-working-directory", "Start directory");
 
         title("sessions.picker-position", "Picker position");
+        title("sessions.startup-command", "Startup command");
         title("sessions.picker-fullscreen", "Full-screen pickers");
         title("sessions.pickers.palette.fullscreen", "Command palette: full screen");
         title("sessions.pickers.picker.fullscreen", "tpp ui picker: full screen");

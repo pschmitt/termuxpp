@@ -475,7 +475,12 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
                         if (intent != null && intent.getExtras() != null) {
                             launchFailsafe = intent.getExtras().getBoolean(TERMUX_ACTIVITY.EXTRA_FAILSAFE_SESSION, false);
                         }
-                        mTermuxTerminalSessionActivityClient.addNewSession(launchFailsafe, null);
+                        // The startup command is for this first session only, and never for a failsafe one.
+                        String startup = mProperties.getStartupCommand();
+                        if (!launchFailsafe && startup != null)
+                            mTermuxTerminalSessionActivityClient.addStartupSession(startup);
+                        else
+                            mTermuxTerminalSessionActivityClient.addNewSession(launchFailsafe, null);
                     } catch (WindowManager.BadTokenException e) {
                         // Activity finished - ignore.
                     }

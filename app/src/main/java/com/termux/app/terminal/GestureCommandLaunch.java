@@ -60,6 +60,43 @@ public final class GestureCommandLaunch {
             prefixPath, nixUser);
     }
 
+    /**
+     * The launch of the startup command ({@code sessions.startup-command}): the user's interactive login shell
+     * runs it, so shell functions work, as a child of a small wrapper that then always starts a login shell.
+     * However the command ends (an error, an unknown command, an {@code exit} in it, Ctrl+C), the session goes
+     * on: a broken startup command cannot leave the app without a usable terminal.
+     */
+    @Nullable
+    public static GestureCommandLaunch createStartup(@NonNull String command,
+                                              @NonNull GestureCommandContext context,
+                                              boolean sessionStartsInNix,
+                                              boolean nixIsProvisioned,
+                                              @NonNull String nixppPath,
+                                              @NonNull String prefixPath,
+                                              @NonNull String nixUser) {
+        if (command.trim().isEmpty()) return null;
+        boolean enterNix = context.shouldEnterNix(sessionStartsInNix);
+        return launch(startupScript(command, enterNix ? "/bin/sh" : prefixPath + "/bin/sh"), enterNix,
+            nixIsProvisioned, nixppPath, prefixPath, nixUser);
+    }
+
+    /**
+     * The wrapper of {@link #createStartup}: the shell a plain session would get (the Nix profile's zsh, else
+     * {@code SHELL}, else {@code fallbackShell}).
+     */
+    @NonNull
+    static String startupScript(@NonNull String command, @NonNull String fallbackShell) {
+        // The shell of a plain session: like nixpp's login.sh, the profile's zsh when there is one.
+        return "shell=\"${SHELL:-" + fallbackShell + "}\"\n"
+            + "if [ -x \"$HOME/.nix-profile/bin/zsh\" ]; then shell=\"$HOME/.nix-profile/bin/zsh\"; fi\n"
+            + "export SHELL=\"$shell\"\n"
+            // A trap, not an ignored signal: Ctrl+C still reaches the command, and the wrapper goes on.
+            + "trap : INT\n"
+            + "\"$shell\" -l -i -c '" + command.replace("'", "'\\''") + "'\n"
+            + "trap - INT\n"
+            + "exec \"$shell\" -l\n";
+    }
+
     @Nullable
     private static GestureCommandLaunch launch(@NonNull String shellCommand, boolean enterNix,
                                                boolean nixIsProvisioned, @NonNull String nixppPath,

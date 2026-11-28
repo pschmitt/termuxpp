@@ -796,6 +796,23 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
     }
 
     /**
+     * The first session of an app start with {@code sessions.startup-command}; a plain session when the command
+     * cannot be launched (no Nix guest yet). Only this one session runs the command.
+     */
+    @Nullable
+    public TermuxSession createStartupSession(@NonNull String command, @Nullable String workingDirectory) {
+        GestureCommandLaunch launch = GestureCommandLaunch.createStartup(command, GestureCommandContext.SESSION,
+            TermuxNix.shouldEnterGuest(mProperties), TermuxNix.isProvisioned(), TermuxNix.NIXPP_PATH,
+            TermuxConstants.TERMUX_PREFIX_DIR_PATH, mProperties.getNixUser());
+        if (launch == null) return createTermuxSession(null, null, null, workingDirectory, false, null);
+        ExecutionCommand executionCommand = new ExecutionCommand(TermuxShellManager.getNextShellId(),
+            launch.executable, launch.arguments, null, workingDirectory, Runner.TERMINAL_SESSION.getName(), false);
+        executionCommand.commandLabel = "Startup command";
+        executionCommand.redactArgumentsInLogs = true;
+        return createTermuxSession(executionCommand);
+    }
+
+    /**
      * Create a {@link TermuxSession}.
      * Currently called by {@link TermuxTerminalSessionActivityClient#addNewSession(boolean, String)} to add a new {@link TermuxSession}.
      */
