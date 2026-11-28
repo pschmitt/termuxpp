@@ -77,6 +77,11 @@ public final class PropertyInputSpec {
                     + " switching sessions. Turn it off so that those keys reach the terminal programs.");
             case TermuxPropertyConstants.KEY_CREATE_SESSION_ON_SINGLE_SESSION_SWITCH:
                 return "Open a new terminal when previous or next session is invoked with only one open. Default: disabled.";
+            case TermuxPropertyConstants.KEY_TERMINAL_TITLE_CHANGE_TOAST:
+                return bool(key, "Show a short message when a session in the background changes its title, like a"
+                    + " program reporting what it does. Only a change in the title's words counts, so a spinner"
+                    + " animated in it (as Codex shows) does not, and a session shows at most one such message"
+                    + " every 10 seconds.");
             case TermuxPropertyConstants.KEY_DISABLE_TERMINAL_SESSION_CHANGE_TOAST:
                 return bool(key, "Show a short message with the session number and name when you switch to"
                     + " another terminal session.");

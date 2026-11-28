@@ -97,6 +97,7 @@ its path and by its key in the former `termux.properties` format.
 | `fullscreen-workaround` | bool | `false` | Keep the soft keyboard from covering the terminal in fullscreen mode. It only applies with `fullscreen: true`. |
 | `toast-position` | enum: [position](#positions) | `top-center` | Where short terminal messages appear, such as the session number after a switch. |
 | `session-change-toast` | bool | `true` | Show the session number and name when you switch sessions. |
+| `title-change-toast` | bool | `true` | Show a toast when a background session changes its title. Only a change in its words (letters and digits) counts, so spinners of any kind do not; at most one per session every 10 s. |
 
 ## terminal
 

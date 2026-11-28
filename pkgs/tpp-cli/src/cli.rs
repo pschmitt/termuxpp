@@ -1083,7 +1083,7 @@ fn run_entry(e: &Entry, args: Vec<OsString>, json: bool) -> i32 {
     let json = json || json_flag;
     if help {
         let text = match (e.group.as_str(), e.action.as_str()) {
-            ("toast", "-") => "Usage: tpp toast [OPTIONS] TEXT...\n       COMMAND | tpp toast [OPTIONS]\n\nShow a short popup with text from arguments or piped standard input.\nPiped input is read until EOF.\n\nOptions:\n  -b COLOR     Set the background color.\n  -c COLOR     Set the text color.\n  -g POSITION  Place the popup at top, middle, or bottom.\n  -s           Use the shorter display duration.\n\nExamples:\n  tpp toast \"Build finished\"\n  printf '%s\\n' \"Build finished\" | tpp toast\n",
+            ("toast", "-") => "Usage: tpp toast [OPTIONS] TEXT...\n       COMMAND | tpp toast [OPTIONS]\n\nShow a short popup with text from arguments or piped standard input.\nPiped input is read until EOF.\n\nOptions:\n  -a           Look like TermuxPP's own toasts, at the toast position setting.\n  -b COLOR     Set the background color.\n  -c COLOR     Set the text color.\n  -g POSITION  Place the popup at top, middle or bottom, or at one of the nine\n               positions: top-left, top-center, top-right, center-left, center,\n               center-right, bottom-left, bottom-center, bottom-right.\n  -s           Use the shorter display duration.\n\nExamples:\n  tpp toast \"Build finished\"\n  printf '%s\\n' \"Build finished\" | tpp toast\n",
             ("usb", "list") => "Usage: tpp usb list\nList USB devices.\n",
             ("usb", "permission") => "Usage: tpp usb permission DEVICE | VENDOR_ID PRODUCT_ID\nCheck USB device permission.\n",
             ("usb", "request") => "Usage: tpp usb request DEVICE | VENDOR_ID PRODUCT_ID\nRequest USB device permission.\n",

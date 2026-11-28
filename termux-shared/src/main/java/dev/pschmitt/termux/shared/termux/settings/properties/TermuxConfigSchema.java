@@ -94,6 +94,7 @@ public final class TermuxConfigSchema {
         add("appearance.fullscreen-workaround", "use-fullscreen-workaround");
         add("appearance.toast-position", "terminal-toast-position");
         add("appearance.session-change-toast", "disable-terminal-session-change-toast", true);
+        add("appearance.title-change-toast", "terminal-title-change-toast");
         DISPLAY_KEYS.add(TermuxPropertyConstants.KEY_APP_ACCENT);
         DISPLAY_KEYS.add(TermuxPropertyConstants.KEY_TERMINAL_COLOR_SCHEME);
         DISPLAY_KEYS.add(TermuxPropertyConstants.KEY_TERMINAL_FONT);

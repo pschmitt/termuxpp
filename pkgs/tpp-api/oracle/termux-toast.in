@@ -3,7 +3,7 @@ set -e -u
 
 SCRIPTNAME="tpp toast"
 show_usage () {
-	echo "Usage: tpp toast [-b bgcolor] [-c color] [-g gravity] [-s] [text]"
+	echo "Usage: tpp toast [-a] [-b bgcolor] [-c color] [-g gravity] [-s] [text]"
 	echo "Show text in a Toast (a transient popup)."
 	echo "The toast text is either supplied as arguments or read from stdin"
 	echo "if no arguments are given. Arguments will take precedence over stdin."
@@ -12,18 +12,22 @@ show_usage () {
 	echo " -h  show this help"
 	echo " -b  set background color (default: gray)"
 	echo " -c  set text color (default: white)"
-	echo " -g  set position of toast: [top, middle, or bottom] (default: middle)"
+	echo " -a  look like the app's own toasts, at its toast position (appearance.toast-position)"
+	echo " -g  set position of toast: [top, middle, or bottom, or one of top-left, top-center,"
+	echo "     top-right, center-left, center, center-right, bottom-left, bottom-center,"
+	echo "     bottom-right] (default: middle; with -a, the toast position setting)"
 	echo " -s  only show the toast for a short while"
 	echo "NOTE: color can be a standard name (i.e. red) or 6 / 8 digit hex value (i.e. \"#FF0000\" or \"#FFFF0000\") where order is (AA)RRGGBB. Invalid color will revert to default value"
 	exit 0
 }
 
 PARAMS=""
-while getopts :hsc:b:g: option
+while getopts :hsac:b:g: option
 do
 	case "$option" in
 		h) show_usage;;
 		s) PARAMS+=" --ez short true";;
+		a) PARAMS+=" --es style app";;
 		c) PARAMS+=" --es text_color $OPTARG";;
 		b) PARAMS+=" --es background $OPTARG";;
 		g) PARAMS+=" --es gravity $OPTARG";;

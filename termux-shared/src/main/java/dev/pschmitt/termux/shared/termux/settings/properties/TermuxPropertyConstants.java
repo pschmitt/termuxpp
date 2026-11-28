@@ -129,6 +129,9 @@ public final class TermuxPropertyConstants {
     public static final String KEY_CREATE_SESSION_ON_SINGLE_SESSION_SWITCH = "create-session-on-single-session-switch";
     public static final String KEY_DISABLE_TERMINAL_SESSION_CHANGE_TOAST =  "disable-terminal-session-change-toast"; // Default: "disable-terminal-session-change-toast"
 
+    /** Whether a background session's new title shows a toast (spinner frames and repeats aside). */
+    public static final String KEY_TERMINAL_TITLE_CHANGE_TOAST = "terminal-title-change-toast";
+
 
 
     /** Defines the key for whether to enforce character based input to fix the issue where for some devices like Samsung, the letters might not appear until enter is pressed */
@@ -748,6 +751,7 @@ public final class TermuxPropertyConstants {
         KEY_DISABLE_HARDWARE_KEYBOARD_SHORTCUTS,
         KEY_CREATE_SESSION_ON_SINGLE_SESSION_SWITCH,
         KEY_DISABLE_TERMINAL_SESSION_CHANGE_TOAST,
+        KEY_TERMINAL_TITLE_CHANGE_TOAST,
         KEY_ENFORCE_CHAR_BASED_INPUT,
         KEY_EXTRA_KEYS_TEXT_ALL_CAPS,
         KEY_EXTRA_KEYS_COMPACT,
@@ -909,6 +913,7 @@ public final class TermuxPropertyConstants {
         KEY_GESTURE_ANIMATIONS,
         KEY_HIDE_SOFT_KEYBOARD_ON_SIDEBAR,
         KEY_EXTRA_KEYS_TEXT_ALL_CAPS,
+        KEY_TERMINAL_TITLE_CHANGE_TOAST,
         KEY_NIX_SESSION,
         KEY_RUN_TERMUX_AM_SOCKET_SERVER
     ));

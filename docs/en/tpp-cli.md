@@ -57,6 +57,17 @@ tpp session new --name logs -- tail -f build.log
 When a command needs an Android permission, the app asks for it and the
 command fails with an `API_ERROR`. Run it again after you grant it.
 
+`tpp toast -g POSITION` places a toast at `top`, `middle` or `bottom`, or at
+one of the nine positions of the toast position setting (`top-left` …
+`bottom-right`). `tpp toast -a` gives it the look of TermuxPP's own toasts (the
+session title messages), at `appearance.toast-position` unless `-g` says
+otherwise:
+
+```sh
+tpp toast -a "Backup done"
+tpp toast -g bottom-right "Deployed"
+```
+
 A notification can run commands: `--action` when it is tapped, up to three
 buttons (`--button1 LABEL --button1-action CMD`, and 2 and 3), and `--on-dismiss`
 when it is dismissed (`--on-delete`, upstream's name, works too). Sent from the Nix guest, these run in the guest, in a bash

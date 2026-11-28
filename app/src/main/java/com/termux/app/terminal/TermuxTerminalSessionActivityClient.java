@@ -38,6 +38,9 @@ import java.util.List;
 /** The {@link TerminalSessionClient} implementation that may require an {@link Activity} for its interface methods. */
 public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionClientBase {
 
+    /** Which background title changes get a toast: not a spinner's frames, at most one per session in 10 s. */
+    private final TitleChangeToasts mTitleToasts = new TitleChangeToasts();
+
     private final TermuxActivity mActivity;
     private String appearanceColors;
     private String appearanceFont;
@@ -132,8 +135,14 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
         if (updatedSession != mActivity.getCurrentSession()) {
             // Only show toast for other sessions than the current one, since the user
             // probably consciously caused the title change to change in the current session
-            // and don't want an annoying toast for that.
-            mActivity.showToast(toToastTitle(updatedSession), true);
+            // and don't want an annoying toast for that. Spinner frames and quick repeats do not
+            // count: a title animation would make the toast flash.
+            if (mActivity.getProperties().shouldShowTitleChangeToasts()
+                && mTitleToasts.shouldToast(updatedSession.mHandle, updatedSession.getTitle(),
+                    android.os.SystemClock.elapsedRealtime()))
+                mActivity.showToast(toToastTitle(updatedSession), true);
+        } else {
+            mTitleToasts.remember(updatedSession.mHandle, updatedSession.getTitle());
         }
 
         termuxSessionListNotifyUpdated();
@@ -141,6 +150,7 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
 
     @Override
     public void onSessionFinished(@NonNull TerminalSession finishedSession) {
+        mTitleToasts.forget(finishedSession.mHandle);
         TermuxService service = mActivity.getTermuxService();
 
         if (service == null || service.wantsToStop()) {

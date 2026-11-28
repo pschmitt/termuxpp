@@ -34,6 +34,7 @@ public final class SettingTitles {
         title("appearance.fullscreen-workaround", "Keyboard fix in fullscreen");
         title("appearance.toast-position", "Message position");
         title("appearance.session-change-toast", "Show the session name when switching");
+        title("appearance.title-change-toast", "Show background title changes");
 
         title("terminal.engine", "Terminal engine");
         title("terminal.margin.horizontal", "Side margin");

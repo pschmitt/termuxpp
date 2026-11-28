@@ -153,6 +153,10 @@ fn toast() {
         ),
     );
     parity(&h, Case::new("toast", &["-sc", "red", "hi"]));
+    parity(&h, Case::new("toast", &["-a", "hi"]));
+    parity(&h, Case::new("toast", &["-a", "-g", "bottom-right", "hi"]));
+    parity(&h, Case::new("toast", &["-sag", "top-left", "hi"]));
+    parity(&h, Case::new("toast", &["-h"]));
     parity(&h, Case::new("toast", &[]).stdin(b"from stdin\n\n"));
     parity(&h, Case::new("toast", &[]).stdin(b"two\nlines"));
     parity(&h, Case::new("toast", &[]).stdin(b"before\0after"));

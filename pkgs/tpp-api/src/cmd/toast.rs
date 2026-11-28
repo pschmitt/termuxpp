@@ -1,4 +1,4 @@
-//! `toast`: `tpp toast [-b bgcolor] [-c color] [-g gravity] [-s] [text]`.
+//! `toast`: `tpp toast [-a] [-b bgcolor] [-c color] [-g gravity] [-s] [text]`.
 use crate::getopts::{Getopts, Opt};
 use crate::{Call, Io};
 use std::time::Duration;
@@ -12,12 +12,14 @@ fn is_echo_option(s: &str) -> bool {
 }
 
 pub fn run(args: &[String], io: &mut Io) -> i32 {
-    let mut g = Getopts::new(args, ":hsc:b:g:");
+    let mut g = Getopts::new(args, ":hsac:b:g:");
     let mut call = Call::new("Toast");
     while let Some(o) = g.next_opt() {
         match o {
             Opt::Flag('h') => return super::show_usage(io, USAGE),
             Opt::Flag('s') => call = call.ez("short", true),
+            // The look of the app's own toasts (session titles), at the toast position setting.
+            Opt::Flag('a') => call = call.es("style", "app"),
             Opt::Arg('c', v) => call = call.es("text_color", v),
             Opt::Arg('b', v) => call = call.es("background", v),
             Opt::Arg('g', v) => call = call.es("gravity", v),
