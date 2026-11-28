@@ -668,7 +668,9 @@ leave blank slots for unassigned keys.
 `extra-keys.height` gives, off by default; `extra-keys.compact: custom` sets an
 exact row height in dp with `extra-keys.row-height`.
 `extra-keys.auto-hide` (off by default) shows the extra keys only while the soft
-keyboard is visible, so both hide and appear together.
+keyboard is visible, so both hide and appear together. `extra-keys.hide-after`
+hides them after a configurable number of seconds without activity, until the
+next typing or keyboard opening.
 [Extra-key appearance](terminal-settings.md#extra-key-appearance).
 
 TermuxPP adds optional extra-key press and release motion. Key preview is the

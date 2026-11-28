@@ -412,6 +412,12 @@ public final class TermuxPropertyConstants {
      * {@link #IVALUE_EXTRA_KEYS_FONT_WEIGHT_MAX} (black): 400 is regular, 500 medium, 700 bold. Unset
      * ({@link #DEFAULT_IVALUE_EXTRA_KEYS_FONT_WEIGHT}) keeps the font's own weight. */
     public static final String KEY_EXTRA_KEYS_FONT_WEIGHT = "extra-keys-font-weight";
+
+    /** Seconds without activity after which the extra keys hide until the next activity; unset (0) never. */
+    public static final String KEY_EXTRA_KEYS_HIDE_AFTER = "extra-keys-hide-after";
+    public static final int IVALUE_EXTRA_KEYS_HIDE_AFTER_MIN = 1;
+    public static final int IVALUE_EXTRA_KEYS_HIDE_AFTER_MAX = 300;
+    public static final int DEFAULT_IVALUE_EXTRA_KEYS_HIDE_AFTER = 0;
     public static final int IVALUE_EXTRA_KEYS_FONT_WEIGHT_MIN = 100;
     public static final int IVALUE_EXTRA_KEYS_FONT_WEIGHT_MAX = 900;
     public static final int DEFAULT_IVALUE_EXTRA_KEYS_FONT_WEIGHT = 0;
@@ -776,6 +782,7 @@ public final class TermuxPropertyConstants {
         KEY_EXTRA_KEYS_ANIMATION,
         KEY_EXTRA_KEYS_FONT,
         KEY_EXTRA_KEYS_FONT_WEIGHT,
+        KEY_EXTRA_KEYS_HIDE_AFTER,
         KEY_EXTRA_KEYS_THEME,
 
         /* TerminalGestureAction */

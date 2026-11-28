@@ -716,6 +716,17 @@ keyboard hides (the Back key, a gesture, a hardware keyboard), the extra keys hi
 come back with the keyboard. Hiding the extra keys with the toolbar toggle still hides them until
 you show them again. It is off by default.
 
+`extra-keys.hide-after` hides the extra keys after that many seconds (1 to 300) without activity:
+no touch on them and no typing. They come back as soon as you type, the keyboard opens, the app
+returns to the screen, or the `show-extra-keys` or `toggle-extra-keys` action runs; then the timer
+starts over. This hiding is not remembered, unlike the toolbar toggle, and it works together with
+`extra-keys.auto-hide`.
+
+```yaml
+extra-keys:
+  hide-after: 10
+```
+
 ```yaml
 extra-keys:
   auto-hide: true

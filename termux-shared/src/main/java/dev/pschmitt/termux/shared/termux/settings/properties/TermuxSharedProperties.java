@@ -344,6 +344,8 @@ public abstract class TermuxSharedProperties {
                 return TermuxPropertyConstants.DEFAULT_EXTRA_KEYS_FONT;
             case TermuxPropertyConstants.KEY_EXTRA_KEYS_FONT_WEIGHT:
                 return (int) getExtraKeysFontWeightInternalPropertyValueFromValue(value);
+            case TermuxPropertyConstants.KEY_EXTRA_KEYS_HIDE_AFTER:
+                return (int) getExtraKeysHideAfterInternalPropertyValueFromValue(value);
             case TermuxPropertyConstants.KEY_EXTRA_KEYS_ANIMATION:
                 return ExtraKeyAnimation.parseOrDefault(value);
             case TermuxPropertyConstants.KEY_EXTRA_KEYS_BUTTON_CORNER_RADIUS:
@@ -972,6 +974,20 @@ public abstract class TermuxSharedProperties {
 
     public String getExtraKeysFont() {
         return (String) getInternalPropertyValue(TermuxPropertyConstants.KEY_EXTRA_KEYS_FONT, true);
+    }
+
+    /** Seconds without activity after which the extra keys hide, or 0 for never. */
+    public int getExtraKeysHideAfter() {
+        return (int) getInternalPropertyValue(TermuxPropertyConstants.KEY_EXTRA_KEYS_HIDE_AFTER, true);
+    }
+
+    /** The seconds for the value if it is a whole number in range, otherwise 0 (never hide). */
+    public static int getExtraKeysHideAfterInternalPropertyValueFromValue(String value) {
+        int seconds = DataUtils.getIntFromString(value == null ? null : value.trim(),
+            TermuxPropertyConstants.DEFAULT_IVALUE_EXTRA_KEYS_HIDE_AFTER);
+        return seconds >= TermuxPropertyConstants.IVALUE_EXTRA_KEYS_HIDE_AFTER_MIN
+            && seconds <= TermuxPropertyConstants.IVALUE_EXTRA_KEYS_HIDE_AFTER_MAX
+            ? seconds : TermuxPropertyConstants.DEFAULT_IVALUE_EXTRA_KEYS_HIDE_AFTER;
     }
 
     /** The weight of the extra keys labels, or 0 for the font's own weight. */

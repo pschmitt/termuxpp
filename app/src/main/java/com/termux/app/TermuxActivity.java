@@ -21,6 +21,7 @@ import android.view.ContextMenu;
 import android.view.ContextMenu.ContextMenuInfo;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
@@ -288,6 +289,8 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
             boolean keyboard = rootInsets.isVisible(WindowInsetsCompat.Type.ime());
             if (keyboard != mSoftKeyboardVisible) {
                 mSoftKeyboardVisible = keyboard;
+                // The keyboard opening is activity: the extra keys hidden for inactivity come back.
+                if (keyboard) onExtraKeysActivity();
                 applyTerminalToolbarVisibility();
             }
         });
@@ -338,6 +341,8 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         if (mIsInvalidState) return;
 
         mIsVisible = true;
+        // Back on screen: the extra keys show and the inactivity timer starts over.
+        onExtraKeysActivity();
 
         if (mTermuxTerminalSessionActivityClient != null)
             mTermuxTerminalSessionActivityClient.onStart();
@@ -397,6 +402,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         if (mIsInvalidState) return;
 
         mIsVisible = false;
+        getWindow().getDecorView().removeCallbacks(mHideIdleExtraKeys);
 
         if (mTermuxTerminalSessionActivityClient != null)
             mTermuxTerminalSessionActivityClient.onStop();
@@ -669,7 +675,48 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
     }
 
     public void toggleTerminalToolbar() {
+        // Hidden for inactivity only: toggling brings them back instead of switching them off.
+        if (mExtraKeysIdleHidden && isTerminalToolbarVisible()) {
+            onExtraKeysActivity();
+            return;
+        }
         setTerminalToolbarVisible(!isTerminalToolbarVisible(), true);
+    }
+
+    /** Whether the extra keys are hidden for inactivity ({@code extra-keys.hide-after}) until the next activity. */
+    private boolean mExtraKeysIdleHidden;
+    private final Runnable mHideIdleExtraKeys = () -> {
+        mExtraKeysIdleHidden = true;
+        applyTerminalToolbarVisibility();
+    };
+
+    /**
+     * A touch on the extra keys, typing or the keyboard opening: shows the extra keys again if they were hidden
+     * for inactivity and starts the {@code extra-keys.hide-after} timer over.
+     */
+    public void onExtraKeysActivity() {
+        View root = getWindow().getDecorView();
+        root.removeCallbacks(mHideIdleExtraKeys);
+        if (mExtraKeysIdleHidden) {
+            mExtraKeysIdleHidden = false;
+            applyTerminalToolbarVisibility();
+        }
+        int seconds = mProperties == null ? 0 : mProperties.getExtraKeysHideAfter();
+        if (seconds > 0 && mIsVisible) root.postDelayed(mHideIdleExtraKeys, seconds * 1000L);
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent event) {
+        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            View toolbar = getTerminalToolbarViewPager();
+            if (toolbar != null && toolbar.getVisibility() == View.VISIBLE) {
+                int[] location = new int[2];
+                toolbar.getLocationOnScreen(location);
+                if (event.getRawY() >= location[1] && event.getRawY() < location[1] + toolbar.getHeight())
+                    onExtraKeysActivity();
+            }
+        }
+        return super.dispatchTouchEvent(event);
     }
 
     /** Whether the extra keys toolbar is shown, as remembered across restarts. */
@@ -685,6 +732,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
     public void setTerminalToolbarVisible(boolean showNow, boolean toast) {
         final ViewPager terminalToolbarViewPager = getTerminalToolbarViewPager();
         if (terminalToolbarViewPager == null) return;
+        if (showNow) onExtraKeysActivity();
 
         mPreferences.setShowTerminalToolbar(showNow);
         if (toast)
@@ -705,7 +753,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
     private boolean applyTerminalToolbarVisibility() {
         final ViewPager terminalToolbarViewPager = getTerminalToolbarViewPager();
         if (terminalToolbarViewPager == null) return false;
-        boolean shown = mPreferences.shouldShowTerminalToolbar()
+        boolean shown = mPreferences.shouldShowTerminalToolbar() && !mExtraKeysIdleHidden
             && (mProperties == null || !mProperties.shouldExtraKeysAutoHide() || mSoftKeyboardVisible);
         int visibility = shown ? View.VISIBLE : View.GONE;
         if (terminalToolbarViewPager.getVisibility() != visibility) terminalToolbarViewPager.setVisibility(visibility);
@@ -2036,6 +2084,8 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         setMargins();
         setTerminalToolbarHeight();
         applyTerminalToolbarVisibility();
+        // extra-keys.hide-after may have changed: start its timer over.
+        onExtraKeysActivity();
 
         FileReceiverActivity.updateFileReceiverActivityComponentsState(this);
         termuxSessionListNotifyUpdated();

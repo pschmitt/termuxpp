@@ -124,6 +124,21 @@ public class PropertyInputSpecTest {
     }
 
     @Test
+    public void extraKeysHideAfter() {
+        String key = TermuxPropertyConstants.KEY_EXTRA_KEYS_HIDE_AFTER;
+        assertNull(PropertyInputSpec.validationError(key, "5"));
+        assertNull(PropertyInputSpec.validationError(key, "300"));
+        assertNotNull(PropertyInputSpec.validationError(key, "0"));
+        assertNotNull(PropertyInputSpec.validationError(key, "301"));
+        assertNotNull(PropertyInputSpec.validationError(key, "2.5"));
+        assertEquals(InputType.TYPE_CLASS_NUMBER, PropertyInputSpec.inputType(key));
+        assertTrue(PropertyInputSpec.help(key).contains("1 to 300"));
+        assertEquals(10, TermuxSharedProperties.getExtraKeysHideAfterInternalPropertyValueFromValue(" 10 "));
+        assertEquals(0, TermuxSharedProperties.getExtraKeysHideAfterInternalPropertyValueFromValue("0"));
+        assertEquals(0, TermuxSharedProperties.getExtraKeysHideAfterInternalPropertyValueFromValue(null));
+    }
+
+    @Test
     public void extraKeysFontWeight() {
         String weight = TermuxPropertyConstants.KEY_EXTRA_KEYS_FONT_WEIGHT;
         assertNull(PropertyInputSpec.validationError(weight, "500"));

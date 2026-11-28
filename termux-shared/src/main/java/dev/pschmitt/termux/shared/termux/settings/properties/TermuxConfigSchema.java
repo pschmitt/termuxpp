@@ -152,6 +152,7 @@ public final class TermuxConfigSchema {
         add("extra-keys.compact", "extra-keys-compact");
         add("extra-keys.row-height", "extra-keys-row-height");
         add("extra-keys.auto-hide", "extra-keys-auto-hide");
+        add("extra-keys.hide-after", "extra-keys-hide-after");
         add("extra-keys.background-color", "extra-keys-row-background-color");
         add("extra-keys.font", "extra-keys-font");
         add("extra-keys.font-weight", "extra-keys-font-weight");
