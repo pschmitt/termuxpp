@@ -21,6 +21,7 @@ import dev.pschmitt.termux.shared.file.FileUtils;
 import dev.pschmitt.termux.shared.termux.TermuxUtils;
 import dev.pschmitt.termux.shared.termux.crash.TermuxCrashUtils;
 import dev.pschmitt.termux.shared.termux.file.TermuxFileUtils;
+import dev.pschmitt.termux.tasker.utils.GuestTaskerScripts;
 import dev.pschmitt.termux.tasker.utils.PluginUtils;
 import dev.pschmitt.termux.tasker.utils.TaskerPlugin;
 
@@ -142,6 +143,26 @@ public final class FireReceiver extends BroadcastReceiver {
             errmsg  = context.getString(R.string.tasker_error_null_or_empty_executable);
             Logger.logError(LOG_TAG, errmsg);
             PluginUtils.sendImmediateResultToPluginHostApp(this, intent, TaskerPlugin.Setting.RESULT_CODE_FAILED, errmsg);
+            return;
+        }
+
+        // A relative name found in the Nix guest's ~/.config/termuxpp/tasker runs in the guest, with its login
+        // environment, through nixpp login: no native path checks apply, the working directory is a guest path.
+        GuestTaskerScripts.Script guestScript = GuestTaskerScripts.find(executionCommand.executable);
+        if (guestScript != null) {
+            // Scripts written in the guest may lack the executable bit; a Nix store link already has it.
+            //noinspection ResultOfMethodCallIgnored
+            guestScript.file.setExecutable(true);
+            List<String> guestArguments = DataUtils.isNullOrEmpty(arguments_string) ? new ArrayList<>()
+                : ArgumentTokenizer.tokenize(arguments_string);
+            executionCommand.arguments = GuestTaskerScripts.loginArguments(guestScript,
+                executionCommand.workingDirectory, guestArguments.toArray(new String[0]));
+            executionCommand.executable = dev.pschmitt.termux.shared.termux.nix.TermuxNix.NIXPP_PATH;
+            executionCommand.workingDirectory = null;
+            executionCommand.executableUri = new Uri.Builder().scheme(TERMUX_SERVICE.URI_SCHEME_SERVICE_EXECUTE)
+                .path(executionCommand.executable).build();
+            Logger.logVerbose(LOG_TAG, "Running the guest script ~/" + guestScript.homePath + " through nixpp login");
+            sendExecution(context, intent, executionCommand, waitForResult);
             return;
         }
 

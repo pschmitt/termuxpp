@@ -432,6 +432,15 @@ public final class EditConfigurationActivity extends AbstractPluginActivity {
             executableDefined = false;
         }
 
+        // A script of the guest's Tasker directory runs in the guest: the native checks do not apply.
+        dev.pschmitt.termux.tasker.utils.GuestTaskerScripts.Script guestScript = executableDefined
+            ? dev.pschmitt.termux.tasker.utils.GuestTaskerScripts.find(executable) : null;
+        if (guestScript != null) {
+            mExecutableAbsolutePathText.setText(this.getString(R.string.msg_guest_script, guestScript.homePath));
+            setExecutablePathTextDropdownList(null);
+            return;
+        }
+
         executable = TermuxConfigDirs.resolveScriptCanonicalPath(executable, TermuxConstants.TERMUX_TASKER_SCRIPTS_DIR_PATHS_LIST);
 
         // If executable text contains a variable, then no need to set absolute path or validate the path
@@ -472,6 +481,9 @@ public final class EditConfigurationActivity extends AbstractPluginActivity {
     /** List the scripts of all tasker script directories (canonical first, so it wins on duplicates). */
     private File[] listTaskerScripts() {
         java.util.Map<String, File> scripts = new java.util.LinkedHashMap<>();
+        // The guest's scripts first: they win over native ones of the same name.
+        for (File script : dev.pschmitt.termux.tasker.utils.GuestTaskerScripts.list())
+            if (!scripts.containsKey(script.getName())) scripts.put(script.getName(), script);
         for (String dirPath : TermuxConstants.TERMUX_TASKER_SCRIPTS_DIR_PATHS_LIST) {
             File[] dirFiles = new File(dirPath).listFiles();
             if (dirFiles == null) continue;

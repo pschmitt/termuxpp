@@ -61,4 +61,29 @@ public class ShortcutsTest {
         Shortcuts.Shortcut shortcut = Shortcuts.list(dirs, dirs, nativeHome.getPath()).get(0);
         assertEquals("\"$HOME\"/'.config/termuxpp/shortcuts/it'\\''s mine'", shortcut.command());
     }
+
+    @Test
+    public void backgroundFromTasksOrTheScriptItself() throws IOException {
+        File home = temporary.newFolder("bg");
+        script(home, ".config/termuxpp", "plain");
+        java.nio.file.Files.write(script(home, ".config/termuxpp", "quiet").toPath(),
+            "#!/bin/sh\n# termuxpp: background\necho hi\n".getBytes());
+        File tasks = new File(home, ".config/termuxpp/shortcuts/tasks");
+        assertTrue(tasks.mkdirs());
+        assertTrue(new File(tasks, "sync").createNewFile());
+        java.nio.file.Files.write(new File(tasks, "loud").toPath(), "#!/bin/sh\n#  TPP: Foreground \n".getBytes());
+
+        List<String> dirs = Arrays.asList(home + "/.config/termuxpp");
+        List<Shortcuts.Shortcut> shortcuts = Shortcuts.list(dirs, dirs, home.getPath());
+        assertEquals(4, shortcuts.size());
+        assertEquals("loud", shortcuts.get(0).name);
+        assertFalse("the script keeps itself in a session", shortcuts.get(0).background);
+        assertEquals(".config/termuxpp/shortcuts/tasks/loud", shortcuts.get(0).homePath);
+        assertEquals("plain", shortcuts.get(1).name);
+        assertFalse(shortcuts.get(1).background);
+        assertEquals("quiet", shortcuts.get(2).name);
+        assertTrue(shortcuts.get(2).background);
+        assertEquals("sync", shortcuts.get(3).name);
+        assertTrue(shortcuts.get(3).background);
+    }
 }

@@ -132,6 +132,51 @@ public final class TermuxNix {
         return paths;
     }
 
+    /**
+     * A path in the guest as the app can read it. Home Manager links files to absolute targets like
+     * {@code /nix/store/...}, which only exist inside the guest: such links are followed within the guest's root
+     * ({@code RUNTIME_DIR_PATH/root}). Paths outside the root come back unchanged.
+     */
+    @NonNull
+    public static File resolveGuestPath(@NonNull File path) {
+        return resolveGuestPath(path, new File(RUNTIME_DIR_PATH, "root"));
+    }
+
+    @NonNull
+    static File resolveGuestPath(@NonNull File path, @NonNull File guestRoot) {
+        String root = guestRoot.getAbsolutePath();
+        String remaining = path.getAbsolutePath();
+        if (!remaining.startsWith(root + "/")) return path;
+        java.util.ArrayDeque<String> todo = new java.util.ArrayDeque<>(
+            Arrays.asList(remaining.substring(root.length() + 1).split("/")));
+        File resolved = guestRoot;
+        for (int links = 0; !todo.isEmpty(); ) {
+            String part = todo.pollFirst();
+            if (part.isEmpty() || part.equals(".")) continue;
+            if (part.equals("..")) {
+                if (!resolved.equals(guestRoot)) resolved = resolved.getParentFile();
+                continue;
+            }
+            File next = new File(resolved, part);
+            String target = null;
+            try {
+                if (android.system.OsConstants.S_ISLNK(android.system.Os.lstat(next.getPath()).st_mode))
+                    target = android.system.Os.readlink(next.getPath());
+            } catch (android.system.ErrnoException | RuntimeException e) {
+                target = null;
+            }
+            if (target == null) {
+                resolved = next;
+                continue;
+            }
+            if (++links > 40) return path;
+            String[] targetParts = target.split("/");
+            for (int i = targetParts.length - 1; i >= 0; i--) todo.addFirst(targetParts[i]);
+            if (target.startsWith("/")) resolved = guestRoot;
+        }
+        return resolved;
+    }
+
     @Nullable
     static File guestHome(@NonNull File runtime) {
         File session = new File(runtime, "session.env");

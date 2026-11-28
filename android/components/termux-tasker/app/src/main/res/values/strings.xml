@@ -53,6 +53,7 @@
 
     <string name="tasker_msg_executable_absolute_path">Executable Absolute Path:\n\"%1$s\"</string>
     <string name="msg_absolute_path">Absolute Path:\n\"%1$s\"</string>
+    <string name="msg_guest_script">Runs in the Nix guest with its login environment:\n\"~/%1$s\"</string>
 
     <string name="error_executable_required">Executable required.</string>
     <string name="tasker_error_null_or_empty_executable">The executable is null or empty.</string>

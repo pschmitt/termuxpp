@@ -22,8 +22,12 @@
     <string name="shortcuts_empty">No shortcuts</string>
     <string name="shortcuts_setup_title">Shortcut setup</string>
     <string name="shortcut_location">~/.config/termuxpp/shortcuts/</string>
-    <string name="shortcut_setup">Put scripts in this directory to run them by name from the shortcuts picker (the open-shortcuts action, or tpp ui shortcuts) and the command palette. Each runs in a new terminal session named after it: scripts in the Nix guest\'s home run in the guest, those in the native Termux home in the native shell. ~/.config/termux/shortcuts/ and ~/.termux/shortcuts/ work too.</string>
+    <string name="shortcut_setup">Put scripts in this directory to run them by name from the shortcuts picker (the open-shortcuts action, or tpp ui shortcuts) and the command palette. Each runs in a new terminal session named after it: scripts in the Nix guest\'s home run in the guest, those in the native Termux home in the native shell. Scripts in tasks/, or with a line \"# termuxpp: background\" near the top, run in the background without a session; \"# termuxpp: foreground\" keeps one in a session. ~/.config/termux/shortcuts/ and ~/.termux/shortcuts/ work too.</string>
     <string name="shortcut_example_title">Example shortcut</string>
     <string name="shortcut_example">#!/usr/bin/env bash\ncd ~/src/blog &amp;&amp; git pull &amp;&amp; make deploy</string>
     <string name="shortcut_example_copied">Shortcut copied</string>
+    <string name="shortcut_task_started">%1$s started in the background</string>
+    <string name="shortcut_task_done">%1$s finished</string>
+    <string name="shortcut_task_failed">%1$s failed (exit status %2$s)</string>
+    <string name="shortcut_task_failed_to_start">Could not start %1$s</string>
 </resources>

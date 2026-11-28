@@ -194,7 +194,8 @@ public class ServicesPreferencesFragment extends GroupedPreferencesFragment {
         for (Shortcuts.Shortcut shortcut : shortcuts) {
             Preference row = new Preference(requireContext());
             row.setTitle(shortcut.name);
-            row.setSummary((shortcut.guest ? "Nix guest · ~/" : "Native · ~/") + shortcut.homePath);
+            row.setSummary((shortcut.guest ? "Nix guest" : "Native") + (shortcut.background ? " · background" : "")
+                + " · ~/" + shortcut.homePath);
             row.setIconSpaceReserved(false);
             row.setSelectable(false);
             category.addPreference(row);

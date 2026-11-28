@@ -1,9 +1,17 @@
 package com.termux.app;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.annotation.VisibleForTesting;
 
+import java.io.BufferedReader;
 import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -18,32 +26,51 @@ import dev.pschmitt.termux.shared.termux.settings.properties.GestureCommandConte
  * Shortcuts: scripts in a {@code shortcuts} directory of the config directories, run by name in a new terminal
  * session from the shortcuts picker, the command palette or {@code tpp ui shortcuts}. The Nix guest's
  * {@code ~/.config/termuxpp/shortcuts} comes first and its scripts run in the guest; the native ones run in the
- * native shell. A name found in more than one directory is the first one's.
+ * native shell. A name found in more than one directory is the first one's. Scripts in {@code shortcuts/tasks/},
+ * or with a {@code # termuxpp: background} comment near the top, run in the background without a session;
+ * {@code # termuxpp: foreground} keeps one of {@code tasks/} in a session.
  */
 public final class Shortcuts {
 
     /** The directory of the shortcuts in each config directory. */
     public static final String DIRECTORY = "shortcuts";
+    /** The subdirectory of the shortcuts that run in the background, without a session, like Termux:Widget's. */
+    public static final String TASKS = "tasks";
 
     public static final class Shortcut {
         @NonNull public final String name;
         @NonNull public final File file;
         /** Whether the script lives in the Nix guest's home and so runs there. */
         public final boolean guest;
+        /** Whether it runs in the background without a session ({@code shortcuts/tasks/}). */
+        public final boolean background;
         /** The script's path relative to its home, like {@code .config/termuxpp/shortcuts/deploy}. */
         @NonNull public final String homePath;
 
-        Shortcut(@NonNull String name, @NonNull File file, boolean guest, @NonNull String homePath) {
+        Shortcut(@NonNull String name, @NonNull File file, boolean guest, boolean background, @NonNull String homePath) {
             this.name = name;
             this.file = file;
             this.guest = guest;
+            this.background = background;
             this.homePath = homePath;
         }
 
         /** The shell command that runs the script, from its home: names may hold spaces or quotes. */
         @NonNull
         public String command() {
-            return "\"$HOME\"/'" + homePath.replace("'", "'\\''") + "'";
+            return quote("\"$HOME\"/", homePath);
+        }
+
+        /** The command with {@code arguments} for the script, each quoted. */
+        @NonNull
+        public String command(@NonNull List<String> arguments) {
+            StringBuilder command = new StringBuilder(command());
+            for (String argument : arguments) command.append(' ').append(quote("", argument));
+            return command.toString();
+        }
+
+        private static String quote(String prefix, String value) {
+            return prefix + "'" + value.replace("'", "'\\''") + "'";
         }
 
         @NonNull
@@ -53,6 +80,13 @@ public final class Shortcuts {
     }
 
     private Shortcuts() {}
+
+    /** The shortcut named {@code name} (the first one when a session and a background one share it). */
+    @Nullable
+    public static Shortcut find(@NonNull String name) {
+        for (Shortcut shortcut : list()) if (shortcut.name.equals(name)) return shortcut;
+        return null;
+    }
 
     /** The shortcuts of this moment, sorted by name. */
     @NonNull
@@ -70,24 +104,55 @@ public final class Shortcuts {
     static List<Shortcut> list(@NonNull List<String> configDirs, @NonNull List<String> nativeDirs,
                                @NonNull String nativeHome) {
         int guestDirs = configDirs.size() - nativeDirs.size();
-        Map<String, Shortcut> byName = new LinkedHashMap<>();
+        Map<String, Shortcut> byPath = new LinkedHashMap<>();
         for (int index = 0; index < configDirs.size(); index++) {
-            File directory = new File(configDirs.get(index), DIRECTORY);
-            File[] files = directory.listFiles();
-            if (files == null) continue;
             String nativeDir = nativeDirs.get(index < guestDirs ? index : index - guestDirs);
             String relativeDir = nativeDir.startsWith(nativeHome + "/")
                 ? nativeDir.substring(nativeHome.length() + 1) : nativeDir;
-            for (File file : files) {
-                String name = file.getName();
-                if (!file.isFile() || name.startsWith(".") || byName.containsKey(name)) continue;
-                byName.put(name, new Shortcut(name, file, index < guestDirs,
-                    relativeDir + "/" + DIRECTORY + "/" + name));
+            for (boolean background : new boolean[] {false, true}) {
+                String subdirectory = DIRECTORY + (background ? "/" + TASKS : "");
+                // Home Manager links the directory or its scripts into /nix/store, inside the guest.
+                File directory = TermuxNix.resolveGuestPath(new File(configDirs.get(index), subdirectory));
+                String[] names = directory.list();
+                if (names == null) continue;
+                for (String name : names) {
+                    File file = TermuxNix.resolveGuestPath(new File(directory, name));
+                    String key = subdirectory + "/" + name;
+                    if (!file.isFile() || name.startsWith(".") || byPath.containsKey(key)) continue;
+                    Boolean declared = declaredBackground(file);
+                    byPath.put(key, new Shortcut(name, file, index < guestDirs,
+                        declared != null ? declared : background, relativeDir + "/" + key));
+                }
             }
         }
-        List<Shortcut> shortcuts = new ArrayList<>(byName.values());
+        List<Shortcut> shortcuts = new ArrayList<>(byPath.values());
         Collections.sort(shortcuts, (first, second) -> first.name.compareToIgnoreCase(second.name));
         return shortcuts;
+    }
+
+    /** How far into a script {@link #declaredBackground} looks: the header comments. */
+    private static final int HEADER_LINES = 10;
+    private static final Pattern DIRECTIVE = Pattern.compile(
+        "^\\s*(?:#|//|--)\\s*(?:termuxpp|tpp)\\s*:\\s*(background|foreground)\\s*$", Pattern.CASE_INSENSITIVE);
+
+    /**
+     * Where a script asks to run, from a comment in its first lines: {@code # termuxpp: background} or
+     * {@code # termuxpp: foreground}; {@code null} when it does not say, and its directory decides.
+     */
+    @Nullable
+    static Boolean declaredBackground(@NonNull File script) {
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(new FileInputStream(script),
+                StandardCharsets.UTF_8), 4096)) {
+            for (int line = 0; line < HEADER_LINES; line++) {
+                String text = reader.readLine();
+                if (text == null) break;
+                Matcher matcher = DIRECTIVE.matcher(text);
+                if (matcher.matches()) return "background".equalsIgnoreCase(matcher.group(1));
+            }
+        } catch (IOException | RuntimeException ignored) {
+            // An unreadable script runs as its directory says.
+        }
+        return null;
     }
 
     /** Make the script runnable, as boot scripts are, in case it was created without the executable bit. */

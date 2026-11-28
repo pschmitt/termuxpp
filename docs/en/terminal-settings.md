@@ -153,10 +153,32 @@ guest's home run in the guest; scripts in the native Termux home run in the nati
 in the guest wins over the same name in the native home. Hidden files and directories are skipped,
 and a script without the executable bit gets it when it runs.
 
+A shortcut can also run in the background, without a session, like a Tasker task: put it in
+`shortcuts/tasks/` (as with Termux:Widget), or say so in the script itself with a comment in its
+first ten lines. The comment wins over the directory, so `# termuxpp: foreground` keeps a script of
+`tasks/` in a session. A toast tells when a background shortcut starts and how it ended.
+
+```sh
+#!/usr/bin/env bash
+# termuxpp: background
+rsync -a ~/notes/ backup:notes/
+```
+
 ```sh
 mkdir -p ~/.config/termuxpp/shortcuts
 printf '#!/usr/bin/env bash\ncd ~/src/blog && git pull && make deploy\n' > ~/.config/termuxpp/shortcuts/deploy-blog
 tpp ui shortcuts --search blog
+```
+
+From a shell, `tpp shortcuts` lists them and runs one by name; `--foreground` runs it right in the
+current terminal, so its output shows there and its exit status is the command's:
+
+```text
+tpp shortcuts                       # list: name, session or background, guest or native, path
+tpp shortcuts run deploy-blog       # as the shortcut asks: a new session or the background
+tpp short deploy-blog --foreground  # here, in this terminal
+tpp shortcuts run sync --background -- --dry-run   # arguments after --
+tpp shortcuts cat deploy-blog       # print the script
 ```
 
 **Settings → Services → Shortcuts** lists them, with where each one runs, and explains the setup.

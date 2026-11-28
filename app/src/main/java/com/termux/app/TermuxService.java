@@ -145,6 +145,8 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
     private final Runnable retrySessionCommandServer = this::startSessionCommandServer;
     private boolean legacySessionCliRemoved;
     private final Set<String> closingSessions = new HashSet<>();
+    /** The background shortcuts that run, by task: their end is reported with a toast. */
+    private final java.util.Map<AppShell, String> backgroundShortcuts = new java.util.HashMap<>();
 
     private static final String LOG_TAG = "TermuxService";
     private static final int SESSION_COMMAND_SERVER_MAX_ATTEMPTS = 10;
@@ -662,6 +664,16 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
                 if (executionCommand != null && executionCommand.isPluginExecutionCommand)
                     TermuxPluginUtils.processPluginExecutionCommandResult(this, LOG_TAG, executionCommand);
 
+                String shortcut = backgroundShortcuts.remove(termuxTask);
+                if (shortcut != null && executionCommand != null) {
+                    Integer exitCode = executionCommand.resultData.exitCode;
+                    if (exitCode != null && exitCode == 0)
+                        Logger.showToast(this, getString(R.string.shortcut_task_done, shortcut), false);
+                    else
+                        Logger.showToast(this, getString(R.string.shortcut_task_failed, shortcut,
+                            exitCode == null ? "?" : String.valueOf(exitCode)), true);
+                }
+
                 mShellManager.mTermuxTasks.remove(termuxTask);
             }
 
@@ -708,10 +720,45 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
         executeCommandInNewSession(command, context, "Gesture command");
     }
 
-    /** Run a shortcut ({@code ~/.config/termuxpp/shortcuts/NAME}) in a new session named after it. */
+    /**
+     * Run a shortcut ({@code ~/.config/termuxpp/shortcuts/NAME}): in a new session named after it, or, for a
+     * background one, as a task without a session that reports its end with a toast.
+     */
     public void executeShortcut(@NonNull Shortcuts.Shortcut shortcut) {
+        executeShortcut(shortcut, shortcut.background, java.util.Collections.emptyList());
+    }
+
+    /** Run a shortcut in the background or in a session, whatever it asks for, with {@code arguments}. */
+    public void executeShortcut(@NonNull Shortcuts.Shortcut shortcut, boolean background,
+                                @NonNull List<String> arguments) {
         Shortcuts.makeExecutable(shortcut);
-        executeCommandInNewSession(shortcut.command(), shortcut.context(), shortcut.name);
+        String shellCommand = shortcut.command(arguments);
+        if (!background) {
+            executeCommandInNewSession(shellCommand, shortcut.context(), shortcut.name);
+            return;
+        }
+        mHandler.post(() -> {
+            if (mWantsToStop) return;
+            GestureCommandLaunch launch = GestureCommandLaunch.createBackground(shellCommand, shortcut.context(),
+                TermuxNix.shouldEnterGuest(mProperties), TermuxNix.isProvisioned(), TermuxNix.NIXPP_PATH,
+                TermuxConstants.TERMUX_PREFIX_DIR_PATH, mProperties.getNixUser());
+            if (launch == null) {
+                Logger.showToast(this, "The Nix environment is not provisioned", true);
+                return;
+            }
+            ExecutionCommand command = new ExecutionCommand(TermuxShellManager.getNextShellId(), launch.executable,
+                launch.arguments, null, null, Runner.APP_SHELL.getName(), false);
+            command.shellName = shortcut.name;
+            command.commandLabel = shortcut.name;
+            command.redactArgumentsInLogs = true;
+            AppShell task = createTermuxTask(command);
+            if (task == null) {
+                Logger.showToast(this, getString(R.string.shortcut_task_failed_to_start, shortcut.name), true);
+                return;
+            }
+            backgroundShortcuts.put(task, shortcut.name);
+            Logger.showToast(this, getString(R.string.shortcut_task_started, shortcut.name), false);
+        });
     }
 
     /** Start {@code command} in a new visible session, in the shell of {@code context}, and switch to it. */
@@ -1040,6 +1087,55 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
     }
 
     /** Called on the main thread by the app-UID session socket. */
+    /**
+     * {@code tpp shortcuts}: {@code ["shortcuts", "list"]} or
+     * {@code ["shortcuts", "run", {"name": ..., "background": true|false (optional), "args": [...]}]} or
+     * {@code ["shortcuts", "cat", NAME]} (the script's text).
+     */
+    private Object shortcutsCommand(JSONArray args) throws JSONException {
+        String operation = args.length() > 1 ? args.getString(1) : "";
+        if ("list".equals(operation) && args.length() == 2) {
+            JSONArray result = new JSONArray();
+            for (Shortcuts.Shortcut shortcut : Shortcuts.list()) {
+                result.put(new JSONObject()
+                    .put("name", shortcut.name)
+                    .put("background", shortcut.background)
+                    .put("guest", shortcut.guest)
+                    .put("home_path", shortcut.homePath)
+                    .put("path", shortcut.file.getAbsolutePath()));
+            }
+            return result;
+        }
+        if ("run".equals(operation) && args.length() == 3) {
+            JSONObject options = args.getJSONObject(2);
+            String name = options.getString("name");
+            Shortcuts.Shortcut shortcut = Shortcuts.find(name);
+            if (shortcut == null) throw new IllegalArgumentException("No shortcut named " + name);
+            boolean background = options.has("background") ? options.getBoolean("background") : shortcut.background;
+            List<String> arguments = new ArrayList<>();
+            JSONArray given = options.optJSONArray("args");
+            if (given != null) for (int i = 0; i < given.length(); i++) arguments.add(given.getString(i));
+            executeShortcut(shortcut, background, arguments);
+            return new JSONObject().put("name", shortcut.name).put("background", background);
+        }
+        if ("cat".equals(operation) && args.length() == 3) {
+            String name = args.getString(2);
+            Shortcuts.Shortcut shortcut = Shortcuts.find(name);
+            if (shortcut == null) throw new IllegalArgumentException("No shortcut named " + name);
+            // The reply is a line of at most 1 MiB; a script that big is not a shortcut.
+            if (shortcut.file.length() > 512 * 1024) throw new IllegalArgumentException(name + " is too large to show");
+            try (java.io.InputStream in = new java.io.FileInputStream(shortcut.file)) {
+                java.io.ByteArrayOutputStream text = new java.io.ByteArrayOutputStream();
+                byte[] chunk = new byte[8192];
+                for (int n; (n = in.read(chunk)) > 0; ) text.write(chunk, 0, n);
+                return new String(text.toByteArray(), java.nio.charset.StandardCharsets.UTF_8);
+            } catch (java.io.IOException e) {
+                throw new IllegalArgumentException("Cannot read " + name + ": " + e.getMessage());
+            }
+        }
+        throw new IllegalArgumentException("Invalid shortcuts command arguments");
+    }
+
     Object runSessionCommand(JSONArray args) throws JSONException, ErrnoException {
         String command = args.getString(0);
         if ("tmux-windows".equals(command) && (args.length() == 3 || args.length() == 4)) {
@@ -1063,6 +1159,7 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
             controlTerminalUi(TerminalUiRequest.parse(args));
             return JSONObject.NULL;
         }
+        if ("shortcuts".equals(command)) return shortcutsCommand(args);
         List<TermuxSession> sessions = getTermuxSessions();
         TermuxAppSharedPreferences preferences = TermuxAppSharedPreferences.build(this);
         String current = preferences == null ? null : preferences.getCurrentSession();

@@ -14,6 +14,7 @@ use tpp_session::client::SocketExchange;
 pub const GROUPS: &[(&str, &str)] = &[
     ("session", tpp_session::SUMMARY),
     ("settings", "Reload app properties and styling"),
+    ("shortcuts", "List and run the scripts of ~/.config/termuxpp/shortcuts"),
     ("tmux", "Attach to remote tmux from the shell"),
     ("ui", "Show, hide or toggle the TermuxPP interface"),
 ];
@@ -60,6 +61,9 @@ pub fn run(name: &str, args: &[OsString], lead_json: bool) -> i32 {
     }
     if name == "ui" {
         return crate::ui::run(&strings(args), lead_json);
+    }
+    if name == "shortcuts" {
+        return crate::shortcuts::run(&strings(args), lead_json);
     }
     if name == "settings" {
         let mut words = strings(args);
@@ -132,6 +136,9 @@ pub fn complete(name: &str, words: &[String]) -> Vec<String> {
     }
     if name == "ui" {
         return crate::ui::complete(words);
+    }
+    if name == "shortcuts" {
+        return crate::shortcuts::complete(words);
     }
     if name == "settings" {
         return match words {

@@ -123,7 +123,12 @@ terminal view ([Picker position](terminal-settings.md#picker-position)).
 The pickers can also open full screen, globally, per picker, or per
 `tpp ui ... --fullscreen` call. Scripts in `~/.config/termuxpp/shortcuts/` run by name from a
 shortcuts picker ([Shortcuts](terminal-settings.md#shortcuts)), in the guest or the native shell by
-where they live; upstream Termux needs the separate Termux:Widget app for `~/.shortcuts`.
+where they live, in a session or in the background (`shortcuts/tasks/` or a
+`# termuxpp: background` line in the script); upstream Termux needs the separate
+Termux:Widget app for `~/.shortcuts`. Tasker scripts in the guest's
+`~/.config/termuxpp/tasker/` run in the guest with its login environment
+([Tasker and Locale](integrations.md#tasker-and-locale)); upstream Termux:Tasker
+only knows the native prefix.
 [Upstream drawer](https://github.com/termux/termux-app/blob/master/app/src/main/res/layout/activity_termux.xml) ·
 [TermuxPP shelf](../../app/src/main/res/layout/activity_termux.xml)
 

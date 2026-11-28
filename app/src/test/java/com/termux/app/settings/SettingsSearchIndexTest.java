@@ -47,6 +47,17 @@ public class SettingsSearchIndexTest {
         assertNotNull(keyboard);
         assertTrue(keyboard.breadcrumb.endsWith(activity.getString(R.string.properties_keyboard)));
 
+        // The boot scripts and the shortcuts are filled at runtime; their sections are found by name.
+        SettingsSearchIndex.Result shortcuts = resultFor(results, "shortcut_scripts");
+        assertNotNull(shortcuts);
+        assertTrue(shortcuts.matches("shortcuts"));
+        assertEquals("com.termux.app.fragments.settings.termux.ServicesPreferencesFragment",
+            shortcuts.fragmentPath.get(0));
+        SettingsSearchIndex.Result boot = resultFor(results, "boot_scripts");
+        assertNotNull(boot);
+        assertTrue(boot.matches("run at boot"));
+        assertTrue(boot.matches("boot"));
+
         SettingsSearchIndex.Result logLevel = resultFor(results, "api_log_level");
         assertNotNull(logLevel);
         assertTrue(logLevel.title + " :: " + logLevel.breadcrumb, logLevel.matches("api log level"));

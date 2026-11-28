@@ -29,6 +29,7 @@ mod complete;
 mod ctx;
 mod native;
 mod render;
+mod shortcuts;
 mod storage;
 mod table;
 mod tmux;

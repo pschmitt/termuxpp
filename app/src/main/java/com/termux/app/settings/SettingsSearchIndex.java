@@ -120,6 +120,10 @@ public final class SettingsSearchIndex {
                         join(currentBreadcrumb, node.title), nestedSeen);
                 }
             } else if (node.group) {
+                // A category with a key is a place to go to: its rows may be filled at runtime (boot scripts,
+                // shortcuts), so only the category itself is known here.
+                if (node.key != null && node.title != null)
+                    results.add(new Result(node.title, currentBreadcrumb, path, node.key, node.summary));
                 indexChildren(context, results, screens, node, path, currentBreadcrumb, seen);
             } else if (node.key != null && node.title != null) {
                 results.add(new Result(node.title, join(currentBreadcrumb, node.title), path, node.key, node.summary));

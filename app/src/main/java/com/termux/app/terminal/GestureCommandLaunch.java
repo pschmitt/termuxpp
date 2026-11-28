@@ -34,14 +34,37 @@ public final class GestureCommandLaunch {
                                        @NonNull String nixUser) {
         if (command.trim().isEmpty()) return null;
         boolean enterNix = context.shouldEnterNix(sessionStartsInNix);
-        if (enterNix && !nixIsProvisioned) return null;
-
         // Outside the guest there is no /bin/sh; the slim prefix's bin/sh is Android's shell.
         String fallbackShell = enterNix ? "/bin/sh" : prefixPath + "/bin/sh";
         String shellCommand = command + (command.endsWith("\n") ? "" : "\n")
             + "__termuxpp_command_status=$?\n"
             + "printf '\\n[gesture command exited with status %s]\\n' \"$__termuxpp_command_status\"\n"
             + "exec \"${SHELL:-" + fallbackShell + "}\" -l\n";
+        return launch(shellCommand, enterNix, nixIsProvisioned, nixppPath, prefixPath, nixUser);
+    }
+
+    /**
+     * The same launch for a command without a terminal (a background shortcut): the command alone, in a login
+     * shell of the guest or in the native shell, with its exit status as the task's.
+     */
+    @Nullable
+    public static GestureCommandLaunch createBackground(@NonNull String command,
+                                                 @NonNull GestureCommandContext context,
+                                                 boolean sessionStartsInNix,
+                                                 boolean nixIsProvisioned,
+                                                 @NonNull String nixppPath,
+                                                 @NonNull String prefixPath,
+                                                 @NonNull String nixUser) {
+        if (command.trim().isEmpty()) return null;
+        return launch(command, context.shouldEnterNix(sessionStartsInNix), nixIsProvisioned, nixppPath,
+            prefixPath, nixUser);
+    }
+
+    @Nullable
+    private static GestureCommandLaunch launch(@NonNull String shellCommand, boolean enterNix,
+                                               boolean nixIsProvisioned, @NonNull String nixppPath,
+                                               @NonNull String prefixPath, @NonNull String nixUser) {
+        if (enterNix && !nixIsProvisioned) return null;
 
         List<String> arguments = new ArrayList<>();
         String executable;

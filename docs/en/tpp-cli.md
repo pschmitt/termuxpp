@@ -67,6 +67,7 @@ actions and options.
 | Command | Actions | Details |
 | --- | --- | --- |
 | `session` | `new`, `list`, `focus`, `rename`, `move`, `close`, `kill`, `switcher`, ... | [Session commands](terminal-settings.md#session-commands) |
+| `shortcuts` | `list`, `run` (`--foreground`, `--background`, `--session`), `cat` | [Shortcuts](terminal-settings.md#shortcuts) |
 | `ui` | `clear`, `more`, `palette`, `picker`, `session-switcher`, `settings`, `shortcuts`, `sidebar`, `tmux-switcher` (pickers take `--fullscreen`) | [Opening the app interface](terminal-settings.md#opening-the-app-interface) |
 | `settings` | `reload` | Reload `config.yaml`, fonts, and colors. |
 | `tmux` | `attach`, `switcher` | [Remote tmux integration](termuxpp-differences.md#remote-tmux-integration) |

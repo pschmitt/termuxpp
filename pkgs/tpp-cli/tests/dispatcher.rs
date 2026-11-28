@@ -1263,3 +1263,77 @@ fn toast_waits_for_eof_on_a_slow_pipe() {
     assert_eq!(code(&output), 0);
     assert_eq!(call.stdin, b"first second\n");
 }
+
+#[test]
+fn shortcuts_list_and_run_ask_the_app() {
+    let fx = Fixture::new("shortcuts");
+    let name = format!("tpp-shortcuts-test-{}", std::process::id());
+    let listener =
+        UnixListener::bind_addr(&SocketAddr::from_abstract_name(&name).unwrap()).unwrap();
+    listener.set_nonblocking(true).unwrap();
+
+    let list_reply = r#"{"result":[{"name":"deploy","background":false,"guest":true,"home_path":".config/termuxpp/shortcuts/deploy","path":"/x"},{"name":"sync","background":true,"guest":false,"home_path":".config/termuxpp/shortcuts/tasks/sync","path":"/y"}]}"#;
+    for (args, expected, reply, output) in [
+        (
+            &["shortcuts"][..],
+            r#"["shortcuts", "list"]"#,
+            list_reply,
+            "deploy  session     guest   ~/.config/termuxpp/shortcuts/deploy",
+        ),
+        (
+            &["short", "deploy", "--background", "--", "a b"][..],
+            r#"["shortcuts", "run", {"name": "deploy", "background": true, "args": ["a b"]}]"#,
+            r#"{"result":{"name":"deploy","background":true}}"#,
+            "",
+        ),
+        (
+            &["shortcuts", "cat", "deploy"][..],
+            r#"["shortcuts", "cat", "deploy"]"#,
+            r##"{"result":"#!/bin/sh\necho hi\n"}"##,
+            "#!/bin/sh\necho hi\n",
+        ),
+        (
+            &["shortcuts", "run", "sync"][..],
+            r#"["shortcuts", "run", {"name": "sync", "args": []}]"#,
+            r#"{"result":{"name":"sync","background":true}}"#,
+            "",
+        ),
+    ] {
+        let child = fx
+            .command(args)
+            .env("TPP_SESSION_SOCKET", &name)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let stream = loop {
+            match listener.accept() {
+                Ok((stream, _)) => break stream,
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                    assert!(Instant::now() < deadline, "no request for {args:?}");
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Err(error) => panic!("could not accept request: {error}"),
+            }
+        };
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut stream = BufReader::new(stream);
+        let mut request = String::new();
+        stream.read_line(&mut request).unwrap();
+        assert_eq!(request.trim_end(), expected);
+        stream.get_mut().write_all(format!("{reply}\n").as_bytes()).unwrap();
+        let output_result = child.wait_with_output().unwrap();
+        assert_eq!(code(&output_result), 0, "{}", err(&output_result));
+        assert!(out(&output_result).contains(output), "{}", out(&output_result));
+    }
+
+    assert_eq!(code(&fx.run(&["shortcuts", "run"])), 2);
+    assert_eq!(
+        code(&fx.run(&["shortcuts", "x", "--background", "--session"])),
+        2
+    );
+    assert!(out(&fx.run(&["shortcuts", "--help"])).contains("--foreground"));
+}

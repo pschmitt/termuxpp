@@ -179,7 +179,8 @@ public final class CommandPalette {
     private void addShortcuts() {
         for (Shortcuts.Shortcut shortcut : Shortcuts.list()) {
             String detail = activity.getString(shortcut.guest ? R.string.ui_palette_kind_shortcut
-                : R.string.ui_palette_kind_shortcut_native);
+                : R.string.ui_palette_kind_shortcut_native)
+                + (shortcut.background ? " · " + activity.getString(R.string.ui_palette_background) : "");
             entries.add(new Entry(Kind.SHORTCUT, shortcut.name, detail, shortcut.homePath, () -> {
                 TermuxService service = activity.getTermuxService();
                 if (service != null) service.executeShortcut(shortcut);

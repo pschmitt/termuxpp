@@ -31,6 +31,25 @@ disabled unless an automation needs it. The plug-in can return command output
 and exit status. Its **Kill TermuxPP** action stops shells and the app, with an
 optional relaunch.
 
+With the Nix guest, a relative name is looked up in the guest's
+`~/.config/termuxpp/tasker/` (and its legacy directories) first. A script found
+there runs inside the guest through `nixpp login`, with the guest's login
+environment: its `PATH`, `HOME` and Nix profile, so `git`, `tpp`, `svc` and the
+rest of your tools work without wrappers or exported variables. Arguments, stdin
+and the returned output work as for native scripts; a working directory is a
+guest path. The plug-in's edit screen shows "Runs in the Nix guest" for such a
+script and suggests the guest's script names. Scripts that Home Manager links
+into `/nix/store` are found too. Native scripts keep running in the native app
+shell, which sets `PREFIX`, `HOME`, `PATH` and `TMPDIR` for the native prefix.
+
+```sh
+mkdir -p ~/.config/termuxpp/tasker
+printf '#!/usr/bin/env bash\ngit -C ~/notes pull --quiet && echo "notes updated"\n' \
+  > ~/.config/termuxpp/tasker/pull-notes
+```
+
+In Tasker, set the executable to `pull-notes`.
+
 ## Boot, Styling, and Widget
 
 | Integration | Where to use it |
@@ -38,6 +57,7 @@ optional relaunch.
 | **Boot** | Open **Settings → Services → Run at boot** to see the scripts Android will schedule. Tap the info icon for setup and an example. Put scripts in the native TermuxPP home's `~/.config/termuxpp/boot/`. TermuxPP schedules them in filename order. For duplicate names, that directory takes precedence over `~/.config/termux/boot/` and `~/.termux/boot/`. |
 | **Styling** | Open **Settings → Display** to choose a font and color scheme. See [Terminal settings](terminal-settings.md#configuration-files) for custom files. |
 | **Widget** | Add the TermuxPP widget from your launcher. Put terminal shortcuts in the native home's `~/.shortcuts/` and background tasks in `~/.shortcuts/tasks/`. |
+| **Shortcuts** | Scripts in `~/.config/termuxpp/shortcuts/` (guest or native) run by name from the shortcuts picker, the command palette or `tpp ui shortcuts`, in a session or in the background. See [Shortcuts](terminal-settings.md#shortcuts). |
 
 API, Tasker, and widget log levels are in **Settings → Debugging → Integration logging**.
 

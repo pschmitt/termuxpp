@@ -41,6 +41,7 @@
     <string name="ui_palette_kind_setting">Setting</string>
     <string name="ui_palette_kind_shortcut">Shortcut</string>
     <string name="ui_palette_kind_shortcut_native">Shortcut · native</string>
+    <string name="ui_palette_background">background</string>
     <string name="ui_shortcuts_title">Shortcuts</string>
     <string name="ui_shortcuts_hint">Search shortcuts</string>
     <string name="ui_shortcuts_empty">No shortcuts yet. Put scripts in ~/.config/termuxpp/shortcuts/ to run them from here.</string>
