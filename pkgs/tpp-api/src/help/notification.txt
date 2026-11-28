@@ -34,7 +34,8 @@ Please read --help-actions for help with action arguments.
                            it's flashing (default: 800)
   --led-on milliseconds    number of milliseconds for the LED to be on while
                            it's flashing (default: 800)
-  --on-delete action       action to execute when the the notification is cleared
+  --on-dismiss action      action to execute when the notification is dismissed
+                           (--on-delete is the same)
   --ongoing                pin the notification
   --priority prio          notification priority (high/low/max/min/default)
   --sound                  play a sound with the notification

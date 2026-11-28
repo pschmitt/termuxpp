@@ -58,8 +58,8 @@ When a command needs an Android permission, the app asks for it and the
 command fails with an `API_ERROR`. Run it again after you grant it.
 
 A notification can run commands: `--action` when it is tapped, up to three
-buttons (`--button1 LABEL --button1-action CMD`, and 2 and 3), and `--on-delete`
-when it is dismissed. Sent from the Nix guest, these run in the guest, in a bash
+buttons (`--button1 LABEL --button1-action CMD`, and 2 and 3), and `--on-dismiss`
+when it is dismissed (`--on-delete`, upstream's name, works too). Sent from the Nix guest, these run in the guest, in a bash
 login shell with its paths and tools; natively they run in the native shell.
 `--action-context guest` or `native` chooses explicitly.
 

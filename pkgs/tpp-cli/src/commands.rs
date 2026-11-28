@@ -144,7 +144,7 @@ pub const OPTIONS: &[Options] = &[
     Options { group: "media", action: "scan", words: "-r -v" },
     Options { group: "nfc", action: "read", words: "short full" },
     Options { group: "nfc", action: "write", words: "-t:" },
-    Options { group: "notification", action: "send", words: "-c: --content: -t: --title: -i: --id: --action: --alert-once --button1: --button1-action: --button2: --button2-action: --button3: --button3-action: --channel: --group: --help-actions --icon: --image-path: --led-color: --led-off: --led-on: --on-delete: --ongoing --priority:high,low,max,min,default --sound --type:default,media --vibrate: --media-next: --media-pause: --media-play: --media-previous:" },
+    Options { group: "notification", action: "send", words: "-c: --content: -t: --title: -i: --id: --action: --alert-once --button1: --button1-action: --button2: --button2-action: --button3: --button3-action: --channel: --group: --help-actions --icon: --image-path: --led-color: --led-off: --led-on: --on-delete: --on-dismiss: --ongoing --priority:high,low,max,min,default --sound --type:default,media --vibrate: --media-next: --media-pause: --media-play: --media-previous:" },
     Options { group: "saf", action: "create", words: "-t:" },
     Options { group: "sensor", action: "read", words: "-a -s: -d: -n:" },
     Options { group: "share", action: "-", words: "-a:edit,send,view -c: -d -t:" },

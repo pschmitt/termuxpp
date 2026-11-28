@@ -40,6 +40,7 @@ const LONG: &[&str] = &[
     "media-play:",
     "media-pause:",
     "on-delete:",
+    "on-dismiss:",
     "ongoing",
     "priority:",
     "sound",
@@ -48,7 +49,7 @@ const LONG: &[&str] = &[
     "vibrate:",
 ];
 
-const HELP_ACTIONS: &str = r##"This help refers to the arguments to options like --action, --on-delete, --button-1-action and --media-next.
+const HELP_ACTIONS: &str = r##"This help refers to the arguments to options like --action, --on-dismiss, --button-1-action and --media-next.
 
 All these commands take an action string as their argument, which is fed to `dash -c`.
 A few important things must be kept in mind when using actions:
@@ -185,7 +186,8 @@ pub fn run(args: &[String], io: &mut Io) -> i32 {
             "--media-pause" => media_pause = v,
             "--media-play" => media_play = v,
             "--media-previous" => media_previous = v,
-            "--on-delete" => on_delete = v,
+            // --on-delete is upstream's name for the same thing.
+            "--on-delete" | "--on-dismiss" => on_delete = v,
             "--ongoing" => ongoing = "true".to_string(),
             "--priority" => priority = v,
             "--sound" => sound = "true".to_string(),

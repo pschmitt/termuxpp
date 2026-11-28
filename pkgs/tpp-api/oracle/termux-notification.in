@@ -39,7 +39,8 @@ show_usage () {
 	echo "                           it's flashing (default: 800)"
 	echo "  --led-on milliseconds    number of milliseconds for the LED to be on while"
 	echo "                           it's flashing (default: 800)"
-	echo "  --on-delete action       action to execute when the the notification is cleared"
+	echo "  --on-dismiss action      action to execute when the notification is dismissed"
+	echo "                           (--on-delete is the same)"
 	echo "  --ongoing                pin the notification"
 	echo "  --priority prio          notification priority (high/low/max/min/default)"
 	echo "  --sound                  play a sound with the notification"
@@ -55,7 +56,7 @@ show_usage () {
 }
 
 show_help_actions () {
-	echo "This help refers to the arguments to options like --action, --on-delete, --button-1-action and --media-next."
+	echo "This help refers to the arguments to options like --action, --on-dismiss, --button-1-action and --media-next."
 	echo
 	echo "All these commands take an action string as their argument, which is fed to \`dash -c\`."
 	echo "A few important things must be kept in mind when using actions:"
@@ -128,7 +129,7 @@ content:,channel:,group:,help,help-actions,\
 id:,icon:,image-path:,\
 led-color:,led-on:,led-off:,\
 media-previous:,media-next:,media-play:,media-pause:,\
-on-delete:,ongoing,\
+on-delete:,on-dismiss:,ongoing,\
 priority:,\
 sound,title:,type:,vibrate: \
 	-s bash \
@@ -165,7 +166,7 @@ while true; do
 		--media-pause) OPT_MEDIA_PAUSE="$2"; shift 2;;
 		--media-play) OPT_MEDIA_PLAY="$2"; shift 2;;
 		--media-previous) OPT_MEDIA_PREVIOUS="$2"; shift 2;;
-		--on-delete) OPT_ON_DELETE_ACTION="$2"; shift 2;;
+		--on-delete | --on-dismiss) OPT_ON_DELETE_ACTION="$2"; shift 2;;
 		--ongoing) OPT_ONGOING="true"; shift 1;;
 		--priority) OPT_PRIORITY="$2"; shift 2;;
 		--sound) OPT_SOUND="true"; shift 1;;

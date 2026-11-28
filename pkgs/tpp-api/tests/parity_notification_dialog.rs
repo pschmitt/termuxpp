@@ -582,3 +582,15 @@ fn notification_action_context() {
     n(&h, &["--action-context", "bogus", "-t", "T", "-c", "x"]);
     n(&h, &["--action-c", "guest", "-c", "x"]);
 }
+
+#[test]
+fn notification_on_dismiss() {
+    let Some(h) = harness("notifdismiss", true) else {
+        return;
+    };
+    n(&h, &["--on-dismiss", "tpp toast gone", "-c", "x"]);
+    n(&h, &["--on-delete", "tpp toast gone", "-c", "x"]);
+    n(&h, &["--on-dis", "y", "-c", "x"]);
+    // Ambiguous now: --on-delete or --on-dismiss.
+    n(&h, &["--on-d", "y", "-c", "x"]);
+}
