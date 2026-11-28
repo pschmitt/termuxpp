@@ -121,6 +121,7 @@ its path and by its key in the former `termux.properties` format.
 | `pickers.picker.fullscreen` | bool | follows `picker-fullscreen` | `tpp ui picker` full screen, or not. |
 | `pickers.session-switcher.fullscreen` | bool | follows `picker-fullscreen` | The session picker full screen, or not. |
 | `pickers.tmux-switcher.fullscreen` | bool | follows `picker-fullscreen` | The tmux window picker full screen, or not. |
+| `pickers.shortcuts.fullscreen` | bool | follows `picker-fullscreen` | The shortcuts picker full screen, or not. |
 | `picker-position` | enum: `top`, `center`, `terminal` | `top` | Where the session picker, the tmux window picker and the command palette open. `terminal` centers them on the terminal, above the keyboard. |
 | `create-on-single-session-switch` | bool | `false` | With only one session open, next/previous session creates a new one. |
 | `command-context` | enum: `session`, `nix`, `outer` | `session` | Where commands run: every `run-command` gesture and every extra key with a `command`. `session` follows `nix.enabled`, `nix` always uses the guest, and `outer` uses the native prefix. |
@@ -266,7 +267,7 @@ These values work for every `action` key. Volume buttons also accept
 `show-extra-keys`, `hide-extra-keys`, `toggle-extra-keys`, `toggle-text-input`,
 `next-session`, `previous-session`, `new-session`, `open-left-sidebar`
 (alias `open-sidebar`), `open-right-sidebar`, `open-session-switcher`,
-`open-tmux-switcher`, `open-menu`, `open-palette`, `font-size-up`, `font-size-down`,
+`open-tmux-switcher`, `open-menu`, `open-palette`, `open-shortcuts`, `font-size-up`, `font-size-down`,
 `send-keys`, `run-command`.
 
 [Tap and swipe actions](terminal-settings.md#tap-and-swipe-actions) describes

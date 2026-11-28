@@ -480,9 +480,11 @@ public final class TermuxPropertyConstants {
     public static final String KEY_UI_PICKER_FULLSCREEN = "terminal-ui-picker-fullscreen";
     public static final String KEY_SESSION_SWITCHER_FULLSCREEN = "terminal-session-switcher-fullscreen";
     public static final String KEY_TMUX_SWITCHER_FULLSCREEN = "terminal-tmux-switcher-fullscreen";
+    public static final String KEY_SHORTCUTS_FULLSCREEN = "terminal-shortcuts-fullscreen";
     /** The per-picker keys, which take true, false or nothing (follow {@link #KEY_PICKER_FULLSCREEN}). */
     public static final List<String> PICKER_FULLSCREEN_OVERRIDES = Arrays.asList(KEY_PALETTE_FULLSCREEN,
-        KEY_UI_PICKER_FULLSCREEN, KEY_SESSION_SWITCHER_FULLSCREEN, KEY_TMUX_SWITCHER_FULLSCREEN);
+        KEY_UI_PICKER_FULLSCREEN, KEY_SESSION_SWITCHER_FULLSCREEN, KEY_TMUX_SWITCHER_FULLSCREEN,
+        KEY_SHORTCUTS_FULLSCREEN);
 
     public static final String KEY_TERMINAL_TOAST_POSITION = "terminal-toast-position";
     public static final int DEFAULT_TERMINAL_TOAST_GRAVITY = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
@@ -797,6 +799,7 @@ public final class TermuxPropertyConstants {
         KEY_UI_PICKER_FULLSCREEN,
         KEY_SESSION_SWITCHER_FULLSCREEN,
         KEY_TMUX_SWITCHER_FULLSCREEN,
+        KEY_SHORTCUTS_FULLSCREEN,
 
         /* gesture command configuration */
         KEY_GESTURE_COMMAND_CONTEXT,

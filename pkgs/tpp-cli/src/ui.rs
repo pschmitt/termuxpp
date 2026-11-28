@@ -13,6 +13,7 @@ pub const ACTIONS: &[&str] = &[
     "picker",
     "session-switcher",
     "settings",
+    "shortcuts",
     "sidebar",
     "tmux-switcher",
 ];
@@ -20,7 +21,7 @@ pub const ACTIONS: &[&str] = &[
 /// What to do with a surface; `show` is the default.
 const OPERATIONS: &[&str] = &["show", "hide", "toggle"];
 
-const HELP: &str = "Usage: tpp ui COMMAND [show|hide|toggle] [--json]\nShow, hide or toggle part of the TermuxPP interface in the visible terminal.\n\nCommands:\n  clear                Close everything: sidebars, palette, pickers, menu, Settings\n  more                 The terminal More menu\n  palette              The command palette [--search QUERY]\n  picker               Pick a line from stdin, like fzf: ls | tpp ui picker\n  session-switcher     The session picker\n  settings             Settings [--search QUERY]\n  sidebar              The session sidebar [--right]\n  tmux-switcher        The tmux window picker\n\nWithout show, hide or toggle, the command shows the surface.\nThe pickers (palette, picker, session-switcher, tmux-switcher) take --fullscreen (--fs) or\n--no-fullscreen to override their configured size.\n";
+const HELP: &str = "Usage: tpp ui COMMAND [show|hide|toggle] [--json]\nShow, hide or toggle part of the TermuxPP interface in the visible terminal.\n\nCommands:\n  clear                Close everything: sidebars, palette, pickers, menu, Settings\n  more                 The terminal More menu\n  palette              The command palette [--search QUERY]\n  picker               Pick a line from stdin, like fzf: ls | tpp ui picker\n  session-switcher     The session picker\n  settings             Settings [--search QUERY]\n  shortcuts            Run a script of ~/.config/termuxpp/shortcuts [--search QUERY]\n  sidebar              The session sidebar [--right]\n  tmux-switcher        The tmux window picker\n\nWithout show, hide or toggle, the command shows the surface.\nThe pickers (palette, picker, session-switcher, shortcuts, tmux-switcher) take --fullscreen (--fs) or\n--no-fullscreen to override their configured size.\n";
 
 /// The options that ACTION takes besides show, hide and toggle.
 fn usage(action: &str) -> String {
@@ -28,8 +29,9 @@ fn usage(action: &str) -> String {
         "clear" => "Usage: tpp ui clear [--json]\n".to_owned(),
         "picker" => "Usage: COMMAND | tpp ui picker [--title TEXT] [--query QUERY] [--fullscreen|--fs|--no-fullscreen]\nShow the lines of stdin in the visible terminal and print the one you pick.\nExit status 130 when the picker is closed without a choice.\n".to_owned(),
         "settings" => "Usage: tpp ui settings [show|hide|toggle] [--search QUERY] [--json]\n".to_owned(),
-        "palette" => "Usage: tpp ui palette [show|hide|toggle] [--search QUERY] [--fullscreen|--fs|--no-fullscreen] [--json]\n"
-            .to_owned(),
+        "palette" | "shortcuts" => format!(
+            "Usage: tpp ui {action} [show|hide|toggle] [--search QUERY] [--fullscreen|--fs|--no-fullscreen] [--json]\n"
+        ),
         "session-switcher" | "tmux-switcher" => format!(
             "Usage: tpp ui {action} [show|hide|toggle] [--fullscreen|--fs|--no-fullscreen] [--json]\n"
         ),
@@ -39,7 +41,7 @@ fn usage(action: &str) -> String {
 }
 
 /// The surfaces that open as pickers and so take `--fullscreen`.
-const FULLSCREEN_ACTIONS: &[&str] = &["palette", "session-switcher", "tmux-switcher"];
+const FULLSCREEN_ACTIONS: &[&str] = &["palette", "session-switcher", "shortcuts", "tmux-switcher"];
 
 /// `--fullscreen`/`--fs` (true) or `--no-fullscreen` (false); anything else is not one.
 fn fullscreen_flag(arg: &str) -> Option<bool> {
@@ -132,7 +134,7 @@ pub fn run(words: &[String], mut json_output: bool) -> i32 {
                 print!("{}", crate::ctx::color_help(&usage(action)));
                 return 0;
             }
-            "--search" if matches!(action, "settings" | "palette") && query.is_none() => {
+            "--search" if matches!(action, "settings" | "palette" | "shortcuts") && query.is_none() => {
                 let Some(value) = args.next_if(|value| !value.starts_with("--")) else {
                     err!("ui {action}: --search requires a query");
                     return 2;
@@ -336,7 +338,7 @@ pub fn complete(words: &[String]) -> Vec<String> {
         candidates.extend(OPERATIONS);
     }
     match action {
-        "settings" | "palette" => candidates.push("--search"),
+        "settings" | "palette" | "shortcuts" => candidates.push("--search"),
         "sidebar" => candidates.push("--right"),
         _ => {}
     }

@@ -76,6 +76,9 @@ public enum TerminalGestureAction {
     /** Open the command palette: search actions, sessions, tmux windows and settings. */
     OPEN_PALETTE("open-palette"),
 
+    /** Open the shortcuts picker: the scripts in {@code ~/.config/termuxpp/shortcuts}. */
+    OPEN_SHORTCUTS("open-shortcuts"),
+
     /** Increase the font size of the terminal by one step, like pinching out does. */
     FONT_SIZE_UP("font-size-up"),
 
@@ -156,6 +159,7 @@ public enum TerminalGestureAction {
             case OPEN_TMUX_SWITCHER: return "Open tmux window picker";
             case OPEN_MENU: return "Menu";
             case OPEN_PALETTE: return "Command palette";
+            case OPEN_SHORTCUTS: return "Shortcuts";
             case FONT_SIZE_UP: return "Larger text";
             case FONT_SIZE_DOWN: return "Smaller text";
             case RUN_COMMAND: return "Run command";

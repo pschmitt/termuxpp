@@ -114,6 +114,7 @@ public final class TermuxConfigSchema {
         add("sessions.pickers.picker.fullscreen", "terminal-ui-picker-fullscreen");
         add("sessions.pickers.session-switcher.fullscreen", "terminal-session-switcher-fullscreen");
         add("sessions.pickers.tmux-switcher.fullscreen", "terminal-tmux-switcher-fullscreen");
+        add("sessions.pickers.shortcuts.fullscreen", "terminal-shortcuts-fullscreen");
         add("sessions.create-on-single-session-switch", "create-session-on-single-session-switch");
         add("sessions.command-context", "gesture-command-context");
         add("sessions.tmpdir-cleanup-days", "delete-tmpdir-files-older-than-x-days-on-exit");

@@ -367,6 +367,8 @@ public final class ExtraKeysView extends GridLayout {
     /** A single tap waiting to see whether a second tap makes it a double tap. */
     @Nullable private Runnable mPendingTap;
     @Nullable private MaterialButton mPendingTapButton;
+    /** How many taps the waiting tap stands for: a third one may still come for a triple tap. */
+    private int mPendingTapCount;
     @Nullable private Typeface mKeyTypeface;
     private ExtraKeyAnimation mKeyAnimation = ExtraKeyAnimation.DEFAULT;
     private final DecelerateInterpolator mKeyReleaseInterpolator = new DecelerateInterpolator();
@@ -755,28 +757,33 @@ public final class ExtraKeysView extends GridLayout {
                 }
 
                 ExtraKeyButton doubleTap = buttonInfo.getDoubleTap();
+                ExtraKeyButton tripleTap = buttonInfo.getTripleTap();
                 registerAlternateModifier(doubleTap);
+                registerAlternateModifier(tripleTap);
                 if (buttonInfo.getMenu() != null) {
                     for (ExtraKeyButton item : buttonInfo.getMenu()) registerAlternateModifier(item);
                 }
                 button.setOnClickListener(view -> {
                     performExtraKeyButtonHapticFeedback(view, buttonInfo, button);
-                    if (doubleTap != null) {
-                        // Only keys with a double tap wait for a second tap; others stay instant.
-                        if (mPendingTap != null && mPendingTapButton == button) {
-                            cancelPendingTap();
-                            onAnyExtraKeyButtonClick(view, doubleTap, button);
-                        } else {
-                            flushPendingTap();
-                            mPendingTapButton = button;
-                            mPendingTap = () -> {
-                                mPendingTap = null;
-                                mPendingTapButton = null;
-                                onAnyExtraKeyButtonClick(view, buttonInfo, button);
-                            };
-                            if (mHandler == null) mHandler = new Handler(Looper.getMainLooper());
-                            mHandler.postDelayed(mPendingTap, ViewConfiguration.getDoubleTapTimeout());
+                    if (doubleTap != null || tripleTap != null) {
+                        // Only keys with a double or triple tap wait for more taps; others stay instant.
+                        int taps = mPendingTap != null && mPendingTapButton == button ? mPendingTapCount + 1 : 1;
+                        if (taps == 1) flushPendingTap();
+                        else cancelPendingTap();
+                        if (taps >= (tripleTap != null ? 3 : 2)) {
+                            performTaps(view, buttonInfo, button, taps);
+                            return;
                         }
+                        mPendingTapButton = button;
+                        mPendingTapCount = taps;
+                        mPendingTap = () -> {
+                            mPendingTap = null;
+                            mPendingTapButton = null;
+                            mPendingTapCount = 0;
+                            performTaps(view, buttonInfo, button, taps);
+                        };
+                        if (mHandler == null) mHandler = new Handler(Looper.getMainLooper());
+                        mHandler.postDelayed(mPendingTap, ViewConfiguration.getDoubleTapTimeout());
                         return;
                     }
                     flushPendingTap();
@@ -913,7 +920,8 @@ public final class ExtraKeysView extends GridLayout {
 
                 if (buttonInfo.getKey().isEmpty() && buttonInfo.getDisplay().isEmpty()
                     && buttonInfo.getCommand() == null && buttonInfo.getAction() == null && hold == null
-                    && buttonInfo.getPopup() == null && buttonInfo.getMenu() == null && doubleTap == null) {
+                    && buttonInfo.getPopup() == null && buttonInfo.getMenu() == null && doubleTap == null
+                    && buttonInfo.getTripleTap() == null) {
                     button.setVisibility(INVISIBLE);
                 }
                 addView(button);
@@ -1220,6 +1228,20 @@ public final class ExtraKeysView extends GridLayout {
         if (mPendingTap != null && mHandler != null) mHandler.removeCallbacks(mPendingTap);
         mPendingTap = null;
         mPendingTapButton = null;
+        mPendingTapCount = 0;
+    }
+
+    /**
+     * {@code taps} quick taps on a key with a double or triple tap: three send the triple-tap alternate, two the
+     * double-tap one; without the alternate for that count, each tap sends the key itself.
+     */
+    private void performTaps(View view, ExtraKeyButton key, MaterialButton button, int taps) {
+        ExtraKeyButton alternate = taps >= 3 ? key.getTripleTap() : taps == 2 ? key.getDoubleTap() : null;
+        if (alternate != null) {
+            onAnyExtraKeyButtonClick(view, alternate, button);
+            return;
+        }
+        for (int tap = 0; tap < taps; tap++) onAnyExtraKeyButtonClick(view, key, button);
     }
 
     @Override

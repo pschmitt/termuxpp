@@ -705,6 +705,18 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
 
     /** Start user-configured gesture shell text in a new visible session without logging it. */
     public void executeGestureCommand(@Nullable String command, @NonNull GestureCommandContext context) {
+        executeCommandInNewSession(command, context, "Gesture command");
+    }
+
+    /** Run a shortcut ({@code ~/.config/termuxpp/shortcuts/NAME}) in a new session named after it. */
+    public void executeShortcut(@NonNull Shortcuts.Shortcut shortcut) {
+        Shortcuts.makeExecutable(shortcut);
+        executeCommandInNewSession(shortcut.command(), shortcut.context(), shortcut.name);
+    }
+
+    /** Start {@code command} in a new visible session, in the shell of {@code context}, and switch to it. */
+    private void executeCommandInNewSession(@Nullable String command, @NonNull GestureCommandContext context,
+                                            @NonNull String name) {
         if (command == null || command.trim().isEmpty() || mWantsToStop) return;
         mHandler.post(() -> {
             if (mWantsToStop) return;
@@ -722,8 +734,8 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
 
             ExecutionCommand executionCommand = new ExecutionCommand(TermuxShellManager.getNextShellId(),
                 launch.executable, launch.arguments, null, null, Runner.TERMINAL_SESSION.getName(), false);
-            executionCommand.shellName = "Gesture command";
-            executionCommand.commandLabel = "Gesture command";
+            executionCommand.shellName = name;
+            executionCommand.commandLabel = name;
             executionCommand.redactArgumentsInLogs = true;
             executionCommand.shellCreateMode = ShellCreateMode.ALWAYS.getMode();
             executionCommand.sessionAction = String.valueOf(

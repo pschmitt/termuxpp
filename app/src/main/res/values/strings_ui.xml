@@ -39,6 +39,11 @@
     <string name="ui_palette_kind_current_session">Session · current</string>
     <string name="ui_palette_kind_window">tmux window · %1$s</string>
     <string name="ui_palette_kind_setting">Setting</string>
+    <string name="ui_palette_kind_shortcut">Shortcut</string>
+    <string name="ui_palette_kind_shortcut_native">Shortcut · native</string>
+    <string name="ui_shortcuts_title">Shortcuts</string>
+    <string name="ui_shortcuts_hint">Search shortcuts</string>
+    <string name="ui_shortcuts_empty">No shortcuts yet. Put scripts in ~/.config/termuxpp/shortcuts/ to run them from here.</string>
     <string name="ui_palette_active">active</string>
     <string name="ui_palette_unnamed_session">Terminal</string>
     <string name="ui_tmux_sidebar_empty">No tmux windows in this terminal session.</string>

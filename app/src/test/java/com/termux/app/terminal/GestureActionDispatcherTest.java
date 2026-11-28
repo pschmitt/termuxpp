@@ -41,6 +41,7 @@ public class GestureActionDispatcherTest {
         @Override public void openSessionSwitcher() { calls.add("switcher"); }
         @Override public void openTmuxSwitcher() { calls.add("tmuxSwitcher"); }
         @Override public void openPalette() { calls.add("palette"); }
+        @Override public void openShortcuts() { calls.add("shortcuts"); }
         @Override public void openMenu() { calls.add("menu"); }
         @Override public void changeFontSize(boolean increase) { calls.add(increase ? "fontUp" : "fontDown"); }
         @Override public boolean isSoftKeyboardDisabled() { return keyboardDisabled; }
@@ -93,6 +94,12 @@ public class GestureActionDispatcherTest {
         GestureActionDispatcher.perform(TerminalGestureAction.OPEN_SESSION_SWITCHER, mTarget);
         assertEquals(java.util.Collections.singletonList("switcher"), mTarget.calls);
         assertEquals(0, mTarget.visibilityQueries);
+    }
+
+    @Test
+    public void shortcutsActionOpensTheShortcuts() {
+        GestureActionDispatcher.perform(TerminalGestureAction.OPEN_SHORTCUTS, mTarget);
+        assertEquals(java.util.Collections.singletonList("shortcuts"), mTarget.calls);
     }
 
     @Test

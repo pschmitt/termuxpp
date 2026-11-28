@@ -165,4 +165,27 @@ public class ExtraKeyMenuAndActionsTest {
         assertEquals(List.of("a", "action:open-right-sidebar", "a", "b", "action:font-size-up"), pressed);
         assertEquals(View.VISIBLE, keys.getChildAt(2).getVisibility());
     }
+
+    @Test public void tripleTapRunsItsBindingAndFewerTapsFallBack() throws Exception {
+        ExtraKeysView keys = keys("[[{key:'a','double-tap':{key:'b'},'triple-tap':{action:'open-palette'}},"
+            + "{key:'c','triple-tap':{key:'d'}}]]");
+        View a = keys.getChildAt(0);
+        a.performClick();
+        a.performClick();
+        a.performClick();
+        assertEquals("the third tap runs at once", List.of("action:open-palette"), pressed);
+
+        a.performClick();
+        a.performClick();
+        assertTrue("two taps wait for a possible third", pressed.size() == 1);
+        ShadowLooper.idleMainLooper(ViewConfiguration.getDoubleTapTimeout() + 10, TimeUnit.MILLISECONDS);
+        assertEquals(List.of("action:open-palette", "b"), pressed);
+
+        // Without a double tap, two taps are the key twice.
+        View c = keys.getChildAt(1);
+        c.performClick();
+        c.performClick();
+        ShadowLooper.idleMainLooper(ViewConfiguration.getDoubleTapTimeout() + 10, TimeUnit.MILLISECONDS);
+        assertEquals(List.of("action:open-palette", "b", "c", "c"), pressed);
+    }
 }

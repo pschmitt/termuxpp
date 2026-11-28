@@ -1060,7 +1060,8 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         switch (action) {
             case "settings": return SettingsActivity.isOpen();
             case "more": return mContextSheetDialog != null && mContextSheetDialog.isShowing();
-            case "palette": return palette != null && palette.isShowing();
+            case "palette": return palette != null && palette.isShowingPalette();
+            case "shortcuts": return palette != null && palette.isShowingShortcuts();
             case "session-switcher": return sessionSwitcher != null && sessionSwitcher.isShowing();
             case "tmux-switcher": return tmuxSwitcher != null && tmuxSwitcher.isShowing();
             case "sidebar": return getDrawer().isDrawerOpen(right ? Gravity.END : Gravity.START);
@@ -1072,7 +1073,8 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         switch (action) {
             case "settings": SettingsActivity.finishOpen(); break;
             case "more": if (mContextSheetDialog != null) mContextSheetDialog.dismiss(); break;
-            case "palette": if (palette != null) palette.dismiss(); break;
+            case "palette": if (palette != null && palette.isShowingPalette()) palette.dismiss(); break;
+            case "shortcuts": if (palette != null && palette.isShowingShortcuts()) palette.dismiss(); break;
             case "session-switcher": dismissSessionSwitcher(); break;
             case "tmux-switcher": if (tmuxSwitcher != null) tmuxSwitcher.dismiss(); break;
             case "sidebar": getDrawer().closeDrawer(right ? Gravity.END : Gravity.START); break;
@@ -1100,6 +1102,14 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         if (!mIsVisible || isFinishing() || isDestroyed() || mTermuxService == null) return false;
         if (palette == null) palette = new CommandPalette(this);
         return palette.show(query, mProperties.isPickerFullscreen(TermuxPropertyConstants.KEY_PALETTE_FULLSCREEN, fullscreen));
+    }
+
+    /** The shortcuts picker; {@code fullscreen} overrides its setting, {@code null} keeps it. */
+    public boolean showShortcuts(@Nullable String query, @Nullable Boolean fullscreen) {
+        if (!mIsVisible || isFinishing() || isDestroyed() || mTermuxService == null) return false;
+        if (palette == null) palette = new CommandPalette(this);
+        return palette.showShortcuts(query,
+            mProperties.isPickerFullscreen(TermuxPropertyConstants.KEY_SHORTCUTS_FULLSCREEN, fullscreen));
     }
 
     /** {@code tpp ui picker}: show {@code lines} to pick one; {@code result} gets it or {@code null}. */
@@ -1143,6 +1153,8 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
                 return openSidebar(right);
             case "palette":
                 return showPalette(query, fullscreen);
+            case "shortcuts":
+                return showShortcuts(query, fullscreen);
             default:
                 throw new IllegalArgumentException("Unknown terminal UI action: " + action);
         }

@@ -15,4 +15,8 @@
     <PreferenceCategory
         app:key="boot_scripts"
         app:title="@string/boot_scripts_title" />
+
+    <PreferenceCategory
+        app:key="shortcut_scripts"
+        app:title="@string/shortcuts_title" />
 </PreferenceScreen>

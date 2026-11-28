@@ -17,10 +17,10 @@ import java.util.List;
 final class TerminalUiRequest {
 
     static final List<String> ACTIONS = Arrays.asList(
-        "clear", "more", "palette", "session-switcher", "settings", "sidebar", "tmux-switcher");
+        "clear", "more", "palette", "session-switcher", "settings", "shortcuts", "sidebar", "tmux-switcher");
     private static final List<String> OPERATIONS = Arrays.asList("show", "hide", "toggle");
     /** The surfaces that open as pickers, and so take {@code fullscreen}. */
-    static final List<String> PICKERS = Arrays.asList("palette", "session-switcher", "tmux-switcher");
+    static final List<String> PICKERS = Arrays.asList("palette", "session-switcher", "shortcuts", "tmux-switcher");
 
     @NonNull final String action;
     @NonNull final String operation;
@@ -65,7 +65,8 @@ final class TerminalUiRequest {
         String operation = options.optString("op", "show");
         if (!OPERATIONS.contains(operation)) throw invalid();
         String query = options.has("query") ? options.getString("query") : null;
-        if (query != null && (!("settings".equals(action) || "palette".equals(action)) || "hide".equals(operation)))
+        if (query != null && (!("settings".equals(action) || "palette".equals(action) || "shortcuts".equals(action))
+            || "hide".equals(operation)))
             throw invalid();
         String side = options.optString("side", "left");
         if (!side.equals("left") && !side.equals("right")) throw invalid();

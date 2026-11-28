@@ -47,6 +47,9 @@ public class ExtraKeyButton {
     /** The alternate sent by a double tap. */
     public static final String KEY_DOUBLE_TAP = "double-tap";
 
+    /** The alternate sent by a triple tap. */
+    public static final String KEY_TRIPLE_TAP = "triple-tap";
+
     /** The most items a long-press menu can have. */
     public static final int MAX_MENU_ITEMS = 12;
 
@@ -89,6 +92,7 @@ public class ExtraKeyButton {
     /** Set by {@link ExtraKeysInfo} after construction. */
     @Nullable private List<ExtraKeyButton> menu;
     @Nullable private ExtraKeyButton doubleTap;
+    @Nullable private ExtraKeyButton tripleTap;
 
 
     /**
@@ -250,6 +254,7 @@ public class ExtraKeyButton {
             case OPEN_TMUX_SWITCHER: return "▦";
             case OPEN_MENU: return "⋮";
             case OPEN_PALETTE: return "⌕";
+            case OPEN_SHORTCUTS: return "⚡";
             case FONT_SIZE_UP: return "A+";
             case FONT_SIZE_DOWN: return "A−";
             default: return action.getValue();
@@ -287,6 +292,16 @@ public class ExtraKeyButton {
     @Nullable
     public ExtraKeyButton getDoubleTap() {
         return doubleTap;
+    }
+
+    /** The alternate for a triple tap, or {@code null}. */
+    @Nullable
+    public ExtraKeyButton getTripleTap() {
+        return tripleTap;
+    }
+
+    void setTripleTap(@Nullable ExtraKeyButton tripleTap) {
+        this.tripleTap = tripleTap;
     }
 
     void setDoubleTap(@Nullable ExtraKeyButton doubleTap) {

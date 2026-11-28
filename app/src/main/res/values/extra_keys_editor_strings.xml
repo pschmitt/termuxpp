@@ -35,6 +35,7 @@
     <string name="extra_editor_fling_right">Fling right</string>
     <string name="extra_editor_fling_down">Fling down</string>
     <string name="extra_editor_double_tap">Double tap</string>
+    <string name="extra_editor_triple_tap">Triple tap</string>
     <string name="extra_editor_menu_title">Long-press menu</string>
     <string name="extra_editor_menu_help">Long-press the key, slide to an item and lift to choose it. A key can have a long-press key or a menu, not both.</string>
     <string name="extra_editor_menu_item">Menu item</string>

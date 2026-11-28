@@ -300,6 +300,7 @@ public abstract class TermuxSharedProperties {
             case TermuxPropertyConstants.KEY_UI_PICKER_FULLSCREEN:
             case TermuxPropertyConstants.KEY_SESSION_SWITCHER_FULLSCREEN:
             case TermuxPropertyConstants.KEY_TMUX_SWITCHER_FULLSCREEN:
+            case TermuxPropertyConstants.KEY_SHORTCUTS_FULLSCREEN:
                 return value == null ? null : SharedProperties.getBooleanValueForStringValue(value.trim());
             case TermuxPropertyConstants.KEY_TERMINAL_PICKER_POSITION:
                 for (String position : new String[]{TermuxPropertyConstants.PICKER_POSITION_TOP,

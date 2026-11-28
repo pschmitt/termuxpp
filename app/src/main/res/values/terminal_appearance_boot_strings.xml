@@ -18,4 +18,12 @@
     <string name="boot_setup_title">Boot script setup</string>
     <string name="boot_script_location">~/.config/termuxpp/boot/</string>
     <string name="boot_script_setup">Put scripts with a shell shebang in this directory in your native Termux home. Scripts from ~/.config/termux/boot/ and ~/.termux/boot/ also run when a higher-priority directory has no script with the same name.</string>
+    <string name="shortcuts_title">Shortcuts</string>
+    <string name="shortcuts_empty">No shortcuts</string>
+    <string name="shortcuts_setup_title">Shortcut setup</string>
+    <string name="shortcut_location">~/.config/termuxpp/shortcuts/</string>
+    <string name="shortcut_setup">Put scripts in this directory to run them by name from the shortcuts picker (the open-shortcuts action, or tpp ui shortcuts) and the command palette. Each runs in a new terminal session named after it: scripts in the Nix guest\'s home run in the guest, those in the native Termux home in the native shell. ~/.config/termux/shortcuts/ and ~/.termux/shortcuts/ work too.</string>
+    <string name="shortcut_example_title">Example shortcut</string>
+    <string name="shortcut_example">#!/usr/bin/env bash\ncd ~/src/blog &amp;&amp; git pull &amp;&amp; make deploy</string>
+    <string name="shortcut_example_copied">Shortcut copied</string>
 </resources>

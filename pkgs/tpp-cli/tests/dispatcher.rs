@@ -848,6 +848,10 @@ fn ui_commands_send_actions_and_search_to_the_app() {
             r#"["ui", "settings", {"op": "toggle", "query": "font"}]"#,
         ),
         (
+            &["ui", "shortcuts", "--search", "dep"][..],
+            r#"["ui", "shortcuts", {"op": "show", "query": "dep"}]"#,
+        ),
+        (
             &["ui", "palette", "--fs"][..],
             r#"["ui", "palette", {"op": "show", "fullscreen": true}]"#,
         ),

@@ -121,7 +121,9 @@ layout and style. They open at the top of the screen by default;
 `terminal-picker-position` also offers the middle of the screen or of the
 terminal view ([Picker position](terminal-settings.md#picker-position)).
 The pickers can also open full screen, globally, per picker, or per
-`tpp ui ... --fullscreen` call.
+`tpp ui ... --fullscreen` call. Scripts in `~/.config/termuxpp/shortcuts/` run by name from a
+shortcuts picker ([Shortcuts](terminal-settings.md#shortcuts)), in the guest or the native shell by
+where they live; upstream Termux needs the separate Termux:Widget app for `~/.shortcuts`.
 [Upstream drawer](https://github.com/termux/termux-app/blob/master/app/src/main/res/layout/activity_termux.xml) ·
 [TermuxPP shelf](../../app/src/main/res/layout/activity_termux.xml)
 
@@ -347,7 +349,7 @@ Empty rows and spacers stay visible so they can be selected. An inline inspector
 edits every key attribute and updates the preview while you type: the tap action
 (key, macro, shell command or spacer, with a palette of special keys), label, text
 and background colors (swatches or hex), corner label (automatic, custom text or off) and spacing, and the swipe-up,
-long-press, double-tap and left, right and down fling gestures, a long-press menu, and app
+long-press, double-tap, triple-tap and left, right and down fling gestures, a long-press menu, and app
 actions such as opening the sidebar for the tap or any gesture. Undo and redo cover every
 change. An optional **Advanced JSON** editor preserves support for complex layouts,
 and key attributes the editor does not know are retained. Layout changes remain a

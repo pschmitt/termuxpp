@@ -29,6 +29,7 @@ import com.termux.R;
 import com.termux.app.AdbShellRecovery;
 import com.termux.app.AdbShellService;
 import com.termux.app.ServiceNotificationPolicy;
+import com.termux.app.Shortcuts;
 import com.termux.app.settings.GroupedPreferencesFragment;
 import com.google.android.material.color.MaterialColors;
 import com.termux.boot.BootReceiver;
@@ -132,6 +133,7 @@ public class ServicesPreferencesFragment extends GroupedPreferencesFragment {
                 : R.string.nix_services_notification_default_off);
         }
         refreshBootScripts();
+        refreshShortcuts();
         refreshServices();
     }
 
@@ -181,6 +183,47 @@ public class ServicesPreferencesFragment extends GroupedPreferencesFragment {
         help.setIconSpaceReserved(false);
         help.setWidgetLayoutResource(R.layout.ui_boot_script_help_icon);
         scripts.addPreference(help);
+    }
+
+    /** The shortcuts, like the boot scripts: the names, where they run, and the setup help. */
+    private void refreshShortcuts() {
+        PreferenceCategory category = findPreference("shortcut_scripts");
+        if (category == null) return;
+        category.removeAll();
+        List<Shortcuts.Shortcut> shortcuts = Shortcuts.list();
+        for (Shortcuts.Shortcut shortcut : shortcuts) {
+            Preference row = new Preference(requireContext());
+            row.setTitle(shortcut.name);
+            row.setSummary((shortcut.guest ? "Nix guest · ~/" : "Native · ~/") + shortcut.homePath);
+            row.setIconSpaceReserved(false);
+            row.setSelectable(false);
+            category.addPreference(row);
+        }
+        Preference help = new Preference(requireContext()) {
+            @Override
+            protected void onClick() {
+                showShortcutSetup();
+            }
+        };
+        help.setKey("shortcut_setup");
+        help.setTitle(shortcuts.isEmpty() ? R.string.shortcuts_empty : R.string.shortcuts_setup_title);
+        help.setIconSpaceReserved(false);
+        help.setWidgetLayoutResource(R.layout.ui_boot_script_help_icon);
+        category.addPreference(help);
+    }
+
+    private void showShortcutSetup() {
+        Context context = requireContext();
+        View setup = LayoutInflater.from(context).inflate(R.layout.ui_shortcut_setup, null);
+        setup.findViewById(R.id.shortcut_copy).setOnClickListener(button ->
+            ShareUtils.copyTextToClipboard(context, getString(R.string.shortcut_example_title),
+                getString(R.string.shortcut_example), Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
+                    ? getString(R.string.shortcut_example_copied) : null));
+        DialogUtils.builder(context)
+            .setTitle(R.string.shortcuts_setup_title)
+            .setView(setup)
+            .setPositiveButton(android.R.string.ok, null)
+            .show();
     }
 
     private void refreshServices() {

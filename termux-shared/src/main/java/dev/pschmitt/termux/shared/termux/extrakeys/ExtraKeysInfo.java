@@ -168,6 +168,7 @@ public class ExtraKeysInfo {
                     readAlternate(jobject, "fling-down", extraKeyDisplayMap, extraKeyAliasMap),
                     extraKeyDisplayMap, extraKeyAliasMap);
                 buttons[i][j].setDoubleTap(readAlternate(jobject, ExtraKeyButton.KEY_DOUBLE_TAP, extraKeyDisplayMap, extraKeyAliasMap));
+                buttons[i][j].setTripleTap(readAlternate(jobject, ExtraKeyButton.KEY_TRIPLE_TAP, extraKeyDisplayMap, extraKeyAliasMap));
                 buttons[i][j].setMenu(readMenu(jobject, extraKeyDisplayMap, extraKeyAliasMap));
             }
         }

@@ -56,7 +56,7 @@ import java.util.Locale;
 public final class CommandPalette {
 
     /** The kinds of entries, in the order they rank on equal matches. */
-    enum Kind { SESSION, WINDOW, ACTION, SETTING, LINE }
+    enum Kind { SESSION, WINDOW, SHORTCUT, ACTION, SETTING, LINE }
 
     /** The outcome of {@code tpp ui picker}: the chosen line, or {@code null} when the picker was closed. */
     public interface Picked {
@@ -117,6 +117,8 @@ public final class CommandPalette {
     private ScrollView scroll;
     /** Set while the dialog is a {@code tpp ui picker} instead of the palette. */
     @Nullable private Picked picked;
+    /** Set while the dialog shows only the shortcuts ({@code tpp ui shortcuts}). */
+    private boolean shortcutsOnly;
     /** Whether the open dialog's choice was made; one flag per dialog, see {@link #open}. */
     private boolean[] answered = {false};
 
@@ -128,13 +130,22 @@ public final class CommandPalette {
         return dialog != null && dialog.isShowing();
     }
 
+    /** Whether the palette itself is showing, not the shortcuts or a {@code tpp ui picker}. */
+    boolean isShowingPalette() {
+        return isShowing() && picked == null && !shortcutsOnly;
+    }
+
+    boolean isShowingShortcuts() {
+        return isShowing() && shortcutsOnly;
+    }
+
     void dismiss() {
         if (dialog != null) dialog.dismiss();
     }
 
     /** Show the palette (full screen or as a dialog), or type {@code query} into the open one. */
     boolean show(@Nullable String query, boolean fullscreen) {
-        if (isShowing() && picked == null) {
+        if (isShowingPalette()) {
             if (query != null) {
                 search.setText(query);
                 search.setSelection(query.length());
@@ -143,8 +154,37 @@ public final class CommandPalette {
         }
         dismiss();
         picked = null;
+        shortcutsOnly = false;
         collectEntries();
         return open(activity.getString(R.string.ui_palette_title), query, fullscreen);
+    }
+
+    /** Show the shortcuts to run one, or type {@code query} into the open shortcuts picker. */
+    boolean showShortcuts(@Nullable String query, boolean fullscreen) {
+        if (isShowingShortcuts()) {
+            if (query != null) {
+                search.setText(query);
+                search.setSelection(query.length());
+            }
+            return true;
+        }
+        dismiss();
+        picked = null;
+        shortcutsOnly = true;
+        entries.clear();
+        addShortcuts();
+        return open(activity.getString(R.string.ui_shortcuts_title), query, fullscreen);
+    }
+
+    private void addShortcuts() {
+        for (Shortcuts.Shortcut shortcut : Shortcuts.list()) {
+            String detail = activity.getString(shortcut.guest ? R.string.ui_palette_kind_shortcut
+                : R.string.ui_palette_kind_shortcut_native);
+            entries.add(new Entry(Kind.SHORTCUT, shortcut.name, detail, shortcut.homePath, () -> {
+                TermuxService service = activity.getTermuxService();
+                if (service != null) service.executeShortcut(shortcut);
+            }).icon(R.drawable.ui_ic_bolt));
+        }
     }
 
     /**
@@ -157,6 +197,7 @@ public final class CommandPalette {
         entries.clear();
         for (String line : lines) entries.add(new Entry(Kind.LINE, line, "", () -> result.done(line)));
         picked = result;
+        shortcutsOnly = false;
         return open(title == null ? activity.getString(R.string.ui_picker_title) : title, query, fullscreen);
     }
 
@@ -168,7 +209,8 @@ public final class CommandPalette {
         search = bar.findViewById(R.id.palette_search_query);
         View clear = bar.findViewById(R.id.palette_search_clear);
         clear.setOnClickListener(view -> search.setText(""));
-        search.setHint(picked == null ? R.string.ui_palette_hint : R.string.ui_picker_hint);
+        search.setHint(picked != null ? R.string.ui_picker_hint
+            : shortcutsOnly ? R.string.ui_shortcuts_hint : R.string.ui_palette_hint);
         // No autocorrect: keyboards like Gboard replace a query ("font") on Enter despite
         // NO_SUGGESTIONS; a visible password field is never corrected and stays readable.
         search.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
@@ -238,6 +280,7 @@ public final class CommandPalette {
             if (dialog == created) {
                 dialog = null;
                 picked = null;
+                shortcutsOnly = false;
             }
             if (owner != null && !choice[0]) owner.done(null);
         });
@@ -288,6 +331,7 @@ public final class CommandPalette {
                 }
             }
         }
+        addShortcuts();
         String action = activity.getString(R.string.ui_palette_kind_action);
         entries.add(new Entry(Kind.ACTION, activity.getString(R.string.action_open_settings), action,
             () -> activity.openTerminalUi("settings", null)).icon(R.drawable.ui_ic_settings));
@@ -316,6 +360,7 @@ public final class CommandPalette {
             case OPEN_SESSION_SWITCHER: return R.drawable.ui_ic_action_switch;
             case OPEN_TMUX_SWITCHER: return R.drawable.ui_ic_program_tmux;
             case OPEN_MENU: return R.drawable.ui_ic_menu_more;
+            case OPEN_SHORTCUTS: return R.drawable.ui_ic_bolt;
             case FONT_SIZE_UP: return R.drawable.ui_ic_action_zoom_in;
             case FONT_SIZE_DOWN: return R.drawable.ui_ic_action_zoom_out;
             default: return R.drawable.ui_ic_bolt;
@@ -343,7 +388,9 @@ public final class CommandPalette {
         shown = filter(candidates, query, picked == null ? LIMIT : PICKER_LIMIT);
         list.removeAllViews();
         if (shown.isEmpty()) {
-            TextView empty = text(activity.getString(R.string.ui_palette_empty), 14, false);
+            TextView empty = text(activity.getString(shortcutsOnly && entries.isEmpty()
+                ? R.string.ui_shortcuts_empty : R.string.ui_palette_empty), 14, false);
+            empty.setSingleLine(false);
             empty.setPaddingRelative(dp(24), dp(16), dp(24), dp(16));
             list.addView(empty);
         }

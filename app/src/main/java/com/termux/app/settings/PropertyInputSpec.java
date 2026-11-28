@@ -225,13 +225,14 @@ public final class PropertyInputSpec {
                     + " Subtle uses an outlined row with an accent dot. "
                     + "Rounded uses a filled accent pill. Default: rounded.";
             case TermuxPropertyConstants.KEY_PICKER_FULLSCREEN:
-                return bool(key, "Open the pickers (command palette, tpp ui picker, session and tmux window"
-                    + " pickers) full screen instead of as a dialog. Each picker can override it, and"
+                return bool(key, "Open the pickers (command palette, shortcuts, tpp ui picker, session and tmux"
+                    + " window pickers) full screen instead of as a dialog. Each picker can override it, and"
                     + " tpp ui ... --fullscreen or --no-fullscreen overrides both.");
             case TermuxPropertyConstants.KEY_PALETTE_FULLSCREEN:
             case TermuxPropertyConstants.KEY_UI_PICKER_FULLSCREEN:
             case TermuxPropertyConstants.KEY_SESSION_SWITCHER_FULLSCREEN:
             case TermuxPropertyConstants.KEY_TMUX_SWITCHER_FULLSCREEN:
+            case TermuxPropertyConstants.KEY_SHORTCUTS_FULLSCREEN:
                 return "Whether this picker opens full screen (true) or as a dialog (false). Default: not set,"
                     + " it follows Full-screen pickers. tpp ui ... --fullscreen or --no-fullscreen overrides it.";
             case TermuxPropertyConstants.KEY_TERMINAL_PICKER_POSITION:
@@ -459,6 +460,7 @@ public final class PropertyInputSpec {
             case TermuxPropertyConstants.KEY_UI_PICKER_FULLSCREEN:
             case TermuxPropertyConstants.KEY_SESSION_SWITCHER_FULLSCREEN:
             case TermuxPropertyConstants.KEY_TMUX_SWITCHER_FULLSCREEN:
+            case TermuxPropertyConstants.KEY_SHORTCUTS_FULLSCREEN:
                 return SharedProperties.getBooleanValueForStringValue(value) != null ? null : "Expected true or false";
             case TermuxPropertyConstants.KEY_EXTRA_KEYS_COMPACT:
                 if (TermuxPropertyConstants.EXTRA_KEYS_COMPACT_CUSTOM.equalsIgnoreCase(value)

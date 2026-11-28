@@ -43,6 +43,8 @@ public final class GestureActionDispatcher {
         /** Open the command palette. */
         void openPalette();
 
+        void openShortcuts();
+
         /** Open the terminal menu (the bottom sheet), the same one that the long press opens. */
         void openMenu();
 
@@ -153,6 +155,10 @@ public final class GestureActionDispatcher {
 
             case OPEN_PALETTE:
                 target.openPalette();
+                break;
+
+            case OPEN_SHORTCUTS:
+                target.openShortcuts();
                 break;
 
             case FONT_SIZE_UP:

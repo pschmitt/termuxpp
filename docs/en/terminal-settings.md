@@ -88,6 +88,7 @@ Run these commands from the visible TermuxPP terminal. Each surface takes `show`
 tpp ui palette
 tpp ui palette --search "font"
 tpp ui palette --fullscreen
+tpp ui shortcuts
 tpp ui more toggle
 tpp ui settings --search "font size"
 tpp ui session-switcher hide
@@ -109,7 +110,8 @@ git switch "$(git branch --format='%(refname:short)' | tpp ui picker)"
 
 The pickers (the palette, `tpp ui picker`, the session picker and the tmux window picker) open as a
 dialog or full screen. `sessions.picker-fullscreen: true` makes all of them full screen;
-`sessions.pickers.NAME.fullscreen` (`palette`, `picker`, `session-switcher`, `tmux-switcher`) sets
+`sessions.pickers.NAME.fullscreen` (`palette`, `picker`, `session-switcher`, `shortcuts`,
+`tmux-switcher`) sets
 one picker either way, and `--fullscreen` (`--fs`) or `--no-fullscreen` on the command overrides
 both for that one opening.
 
@@ -140,6 +142,25 @@ like any other action), with Ctrl+Alt+F on a hardware keyboard, with a Ctrl shor
 `tpp ui palette`. It opens where the other pickers do
 (`sessions.picker-position`), or full screen (see above). Each entry shows an icon: the terminal
 for sessions, the program running in a tmux window, the action's or the setting's own icon.
+
+## Shortcuts
+
+Shortcuts are scripts that you run by name. Put them in `~/.config/termuxpp/shortcuts/`
+(`~/.config/termux/shortcuts/` and `~/.termux/shortcuts/` work too) and open the shortcuts picker
+with the `open-shortcuts` action, with `tpp ui shortcuts` or from the command palette, which lists
+them as well. Picking one runs it in a new terminal session named after it. Scripts in the Nix
+guest's home run in the guest; scripts in the native Termux home run in the native shell. A name
+in the guest wins over the same name in the native home. Hidden files and directories are skipped,
+and a script without the executable bit gets it when it runs.
+
+```sh
+mkdir -p ~/.config/termuxpp/shortcuts
+printf '#!/usr/bin/env bash\ncd ~/src/blog && git pull && make deploy\n' > ~/.config/termuxpp/shortcuts/deploy-blog
+tpp ui shortcuts --search blog
+```
+
+**Settings → Services → Shortcuts** lists them, with where each one runs, and explains the setup.
+`sessions.pickers.shortcuts.fullscreen` opens the picker full screen.
 
 ## Terminal appearance
 
@@ -342,6 +363,7 @@ The gesture keys are independent and active at the same time. Valid values, case
 | `open-session-switcher` | Open a compact picker with the current session selected, plus New session, Keyboard and Settings actions. |
 | `open-tmux-switcher` | Open the TermuxPP window picker for the current terminal’s local or remote tmux attachment. |
 | `open-palette` | Open the command palette: search actions, sessions, tmux windows and settings. |
+| `open-shortcuts` | Open the shortcuts picker: run a script of `~/.config/termuxpp/shortcuts/`. |
 | `open-menu` | Open the terminal menu, the bottom sheet that a long press on the terminal and then "More..." opens (Extract URL, Share transcript, Autofill, Reset, Kill process, Style, Settings and so on). It never touches the soft keyboard. |
 | `font-size-up` | Increase the terminal font size by one step, like pinching out. It never touches the soft keyboard. |
 | `font-size-down` | Decrease the terminal font size by one step, like pinching in. It never touches the soft keyboard. |
@@ -505,7 +527,7 @@ the same file:
 The two buttons are independent. Valid values of the action keys, case-insensitive, are `modifier`
 and every action of the table above except `run-command` (`none`, `show-keyboard`, `toggle-keyboard`,
 `hide-keyboard`, `show-extra-keys`, `hide-extra-keys`, `toggle-extra-keys`,
-`next-session`, `previous-session`, `open-left-sidebar`, `open-right-sidebar`, `open-session-switcher`, `open-tmux-switcher`, `open-menu`, `open-palette`, `font-size-up`, `font-size-down`,
+`next-session`, `previous-session`, `open-left-sidebar`, `open-right-sidebar`, `open-session-switcher`, `open-tmux-switcher`, `open-menu`, `open-palette`, `open-shortcuts`, `font-size-up`, `font-size-down`,
 `send-keys`).
 The `*-keys` keys are written as described in "Sending keys".
 
@@ -731,7 +753,8 @@ the same names as the gesture settings (`open-left-sidebar`, `open-right-sidebar
 `hide-extra-keys`, `toggle-extra-keys`, `font-size-up`, `font-size-down`).
 Use `macro` to send keys and `command` to run a command. An action key shows a symbol unless
 `display` sets a label. **Double tap** (`double-tap`) binds a second tap within the double-tap
-timeout; only keys that have one wait for it, so other keys stay instant.
+timeout, and **Triple tap** (`triple-tap`) a third; only keys that have one wait for more taps, so
+other keys stay instant. On a key with only a triple tap, two taps send the key twice.
 
 A **long-press menu** (`menu`) lists up to 12 alternates, each a key name or a key object with
 `key`, `macro`, `command` or `action`. Long-press the key, slide to an item and lift the finger to
@@ -745,7 +768,7 @@ A key has either a long-press menu or a `hold` key, not both. In the layout edit
 extra-keys:
   keys:
     - - {key: "|", popup: "-", menu: ["~", "/", "\\", {key: "-", default: true}]}
-      - {action: open-left-sidebar, double-tap: {action: open-right-sidebar}}
+      - {action: open-left-sidebar, double-tap: {action: open-right-sidebar}, triple-tap: {action: open-palette}}
       - {key: ESC, fling-left: {action: previous-session}, fling-right: {action: next-session}}
 ```
 

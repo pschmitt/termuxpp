@@ -503,6 +503,11 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
             }
 
             @Override
+            public void openShortcuts() {
+                mActivity.showShortcuts(null, null);
+            }
+
+            @Override
             public void openMenu() {
                 // The one funnel that the long press uses too, so that the same sheet (or the system
                 // menu as its fallback) is shown and a selection is never duplicated.

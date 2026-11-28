@@ -34,7 +34,7 @@ final class ExtraKeyInspector extends LinearLayout {
     interface Listener { void onKeyEdited(@NonNull JSONObject key); }
 
     static final String[] HINT_MODES = {"auto", "custom", "off"};
-    static final String[] ALTERNATES = {"popup", "double-tap", "fling-left", "fling-right", "fling-down"};
+    static final String[] ALTERNATES = {"popup", "double-tap", "fling-left", "fling-right", "fling-down", "triple-tap"};
 
     private final ExtraKeyActionEditor tap;
     private final ExtraKeyColorField textColor;
@@ -118,9 +118,11 @@ final class ExtraKeyInspector extends LinearLayout {
             new ExtraKeyActionEditor(context, R.string.extra_editor_fling_left, R.string.extra_editor_value_key, none, key, macro, command, action),
             new ExtraKeyActionEditor(context, R.string.extra_editor_fling_right, R.string.extra_editor_value_key, none, key, macro, command, action),
             new ExtraKeyActionEditor(context, R.string.extra_editor_fling_down, R.string.extra_editor_value_key, none, key, macro, command, action),
+            new ExtraKeyActionEditor(context, R.string.extra_editor_triple_tap, R.string.extra_editor_value_key, none, key, macro, command, action),
         };
         addView(alternates[0]);
         addView(alternates[1]);
+        addView(alternates[5]);
         hold = new ExtraKeyActionEditor(context, R.string.extra_editor_long_press, R.string.extra_editor_value_hold, none, key);
         addView(hold);
         addView(alternates[2]);
