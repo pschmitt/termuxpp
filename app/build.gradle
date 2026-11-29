@@ -160,6 +160,7 @@ android {
 }
 
 dependencies {
+    implementation "org.snakeyaml:snakeyaml-engine:2.10"
     testImplementation "junit:junit:4.13.2"
     testImplementation "org.robolectric:robolectric:4.10"
     testImplementation "org.json:json:20231013" // Android's org.json is a stub in plain JVM unit tests

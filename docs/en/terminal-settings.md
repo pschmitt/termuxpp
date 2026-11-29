@@ -175,6 +175,27 @@ A shortcut can also run in the background, without a session, like a Tasker task
 first ten lines. The comment wins over the directory, so `# termuxpp: foreground` keeps a script of
 `tasks/` in a session. A toast tells when a background shortcut starts and how it ended.
 
+Add `metadata.yaml` in a shortcuts directory to give its scripts display names, descriptions and icons:
+
+```yaml
+deploy-blog:
+  name: Deploy blog
+  description: Build and publish the blog
+  icon: rocket
+tasks/sync:
+  name: Sync notes
+  icon: icons/sync.png
+```
+
+Keys are paths relative to that shortcuts directory. Built-in icons are `rocket`, `sync`, `refresh`,
+`terminal`, `folder`, `download`, `web`, `git` and `settings`; alternatively use a relative PNG or
+WebP path. Invalid icons use the default icon. The filename remains the identifier for `tpp shortcuts
+run` and `cat`; search matches both. Each directory supplies metadata for its own scripts, so a guest
+shortcut that takes precedence uses the guest's metadata. Changes appear when reopening the picker.
+Invalid YAML is logged and scripts remain usable with their filenames.
+The `tpp --json shortcuts list` response keeps `name` as the filename and adds `display_name`,
+`description` and `icon` (the latter two are null when unset).
+
 ```sh
 #!/usr/bin/env bash
 # termuxpp: background

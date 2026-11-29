@@ -17,6 +17,9 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.snakeyaml.engine.v2.api.Load;
+import org.snakeyaml.engine.v2.api.LoadSettings;
+import dev.pschmitt.termux.shared.logger.Logger;
 
 import dev.pschmitt.termux.shared.termux.TermuxConstants;
 import dev.pschmitt.termux.shared.termux.nix.TermuxNix;
@@ -36,9 +39,14 @@ public final class Shortcuts {
     public static final String DIRECTORY = "shortcuts";
     /** The subdirectory of the shortcuts that run in the background, without a session, like Termux:Widget's. */
     public static final String TASKS = "tasks";
+    public static final String METADATA = "metadata.yaml";
 
     public static final class Shortcut {
         @NonNull public final String name;
+        @NonNull public final String displayName;
+        @Nullable public final String description;
+        @Nullable public final String icon;
+        @NonNull public final File directory;
         @NonNull public final File file;
         /** Whether the script lives in the Nix guest's home and so runs there. */
         public final boolean guest;
@@ -47,8 +55,14 @@ public final class Shortcuts {
         /** The script's path relative to its home, like {@code .config/termuxpp/shortcuts/deploy}. */
         @NonNull public final String homePath;
 
-        Shortcut(@NonNull String name, @NonNull File file, boolean guest, boolean background, @NonNull String homePath) {
+        Shortcut(@NonNull String name, @NonNull File file, boolean guest, boolean background, @NonNull String homePath,
+                 @NonNull File directory, @Nullable Map<?, ?> metadata) {
             this.name = name;
+            String label = field(metadata, "name");
+            this.displayName = label == null ? name : label;
+            this.description = field(metadata, "description");
+            this.icon = field(metadata, "icon");
+            this.directory = directory;
             this.file = file;
             this.guest = guest;
             this.background = background;
@@ -109,6 +123,8 @@ public final class Shortcuts {
             String nativeDir = nativeDirs.get(index < guestDirs ? index : index - guestDirs);
             String relativeDir = nativeDir.startsWith(nativeHome + "/")
                 ? nativeDir.substring(nativeHome.length() + 1) : nativeDir;
+            File root = TermuxNix.resolveGuestPath(new File(configDirs.get(index), DIRECTORY));
+            Map<?, ?> metadata = readMetadata(root);
             for (boolean background : new boolean[] {false, true}) {
                 String subdirectory = DIRECTORY + (background ? "/" + TASKS : "");
                 // Home Manager links the directory or its scripts into /nix/store, inside the guest.
@@ -118,16 +134,40 @@ public final class Shortcuts {
                 for (String name : names) {
                     File file = TermuxNix.resolveGuestPath(new File(directory, name));
                     String key = subdirectory + "/" + name;
-                    if (!file.isFile() || name.startsWith(".") || byPath.containsKey(key)) continue;
+                    if (!file.isFile() || name.startsWith(".") || (!background && name.equals(METADATA))
+                        || byPath.containsKey(key)) continue;
                     Boolean declared = declaredBackground(file);
+                    Object entry = metadata.get((background ? TASKS + "/" : "") + name);
                     byPath.put(key, new Shortcut(name, file, index < guestDirs,
-                        declared != null ? declared : background, relativeDir + "/" + key));
+                        declared != null ? declared : background, relativeDir + "/" + key, root,
+                        entry instanceof Map ? (Map<?, ?>) entry : null));
                 }
             }
         }
         List<Shortcut> shortcuts = new ArrayList<>(byPath.values());
         Collections.sort(shortcuts, (first, second) -> first.name.compareToIgnoreCase(second.name));
         return shortcuts;
+    }
+
+    @Nullable
+    private static String field(@Nullable Map<?, ?> entry, String key) {
+        Object value = entry == null ? null : entry.get(key);
+        return value instanceof String && !((String) value).trim().isEmpty() ? (String) value : null;
+    }
+
+    private static Map<?, ?> readMetadata(File directory) {
+        File file = TermuxNix.resolveGuestPath(new File(directory, METADATA));
+        if (!file.isFile()) return Collections.emptyMap();
+        try (InputStreamReader reader = new InputStreamReader(new FileInputStream(file), StandardCharsets.UTF_8)) {
+            if (file.length() > 256 * 1024) throw new IOException("file exceeds 256 KiB");
+            Object data = new Load(LoadSettings.builder().setAllowDuplicateKeys(false).build()).loadFromReader(reader);
+            if (data == null) return Collections.emptyMap();
+            if (!(data instanceof Map)) throw new IllegalArgumentException("expected a mapping");
+            return (Map<?, ?>) data;
+        } catch (IOException | RuntimeException e) {
+            Logger.logWarn("Shortcuts", "Cannot read " + file + ": " + e.getMessage());
+            return Collections.emptyMap();
+        }
     }
 
     /** How far into a script {@link #declaredBackground} looks: the header comments. */

@@ -734,7 +734,7 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
         Shortcuts.makeExecutable(shortcut);
         String shellCommand = shortcut.command(arguments);
         if (!background) {
-            executeCommandInNewSession(shellCommand, shortcut.context(), shortcut.name);
+            executeCommandInNewSession(shellCommand, shortcut.context(), shortcut.displayName);
             return;
         }
         mHandler.post(() -> {
@@ -749,15 +749,15 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
             ExecutionCommand command = new ExecutionCommand(TermuxShellManager.getNextShellId(), launch.executable,
                 launch.arguments, null, null, Runner.APP_SHELL.getName(), false);
             command.shellName = shortcut.name;
-            command.commandLabel = shortcut.name;
+            command.commandLabel = shortcut.displayName;
             command.redactArgumentsInLogs = true;
             AppShell task = createTermuxTask(command);
             if (task == null) {
-                Logger.showToast(this, getString(R.string.shortcut_task_failed_to_start, shortcut.name), true);
+                Logger.showToast(this, getString(R.string.shortcut_task_failed_to_start, shortcut.displayName), true);
                 return;
             }
-            backgroundShortcuts.put(task, shortcut.name);
-            Logger.showToast(this, getString(R.string.shortcut_task_started, shortcut.name), false);
+            backgroundShortcuts.put(task, shortcut.displayName);
+            Logger.showToast(this, getString(R.string.shortcut_task_started, shortcut.displayName), false);
         });
     }
 
@@ -1116,6 +1116,9 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
             for (Shortcuts.Shortcut shortcut : Shortcuts.list()) {
                 result.put(new JSONObject()
                     .put("name", shortcut.name)
+                    .put("display_name", shortcut.displayName)
+                    .put("description", shortcut.description == null ? JSONObject.NULL : shortcut.description)
+                    .put("icon", shortcut.icon == null ? JSONObject.NULL : shortcut.icon)
                     .put("background", shortcut.background)
                     .put("guest", shortcut.guest)
                     .put("home_path", shortcut.homePath)

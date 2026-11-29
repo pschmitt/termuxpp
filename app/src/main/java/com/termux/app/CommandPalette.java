@@ -3,6 +3,7 @@ package com.termux.app;
 import android.content.Intent;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.Drawable;
 import android.os.Build;
 import android.text.Editable;
 import android.text.InputType;
@@ -72,6 +73,7 @@ public final class CommandPalette {
         private final String searchable;
         /** A drawable, or 0 for none (picker lines). */
         @DrawableRes int icon;
+        @Nullable Drawable shortcutIcon;
         /** A tmux window's program, whose brand colour tints the icon; {@code null} for the palette's colour. */
         @Nullable TmuxProgramIcon program;
 
@@ -181,10 +183,14 @@ public final class CommandPalette {
             String detail = activity.getString(shortcut.guest ? R.string.ui_palette_kind_shortcut
                 : R.string.ui_palette_kind_shortcut_native)
                 + (shortcut.background ? " · " + activity.getString(R.string.ui_palette_background) : "");
-            entries.add(new Entry(Kind.SHORTCUT, shortcut.name, detail, shortcut.homePath, () -> {
+            if (!shortcut.name.equals(shortcut.displayName)) detail += " · " + shortcut.name;
+            if (shortcut.description != null) detail += " · " + shortcut.description;
+            Entry entry = new Entry(Kind.SHORTCUT, shortcut.displayName, detail, shortcut.homePath, () -> {
                 TermuxService service = activity.getTermuxService();
                 if (service != null) service.executeShortcut(shortcut);
-            }).icon(R.drawable.ui_ic_bolt));
+            }).icon(R.drawable.ui_ic_bolt);
+            entry.shortcutIcon = ShortcutIcon.load(activity, shortcut);
+            entries.add(entry);
         }
     }
 
@@ -436,11 +442,13 @@ public final class CommandPalette {
         FrameLayout container = new FrameLayout(activity);
         container.setBackgroundResource(R.drawable.ui_icon_container);
         ImageView image = new ImageView(activity);
-        image.setImageResource(entry.icon);
+        if (entry.shortcutIcon != null) image.setImageDrawable(entry.shortcutIcon);
+        else image.setImageResource(entry.icon);
         int onContainer = MaterialColors.getColor(list, dev.pschmitt.termux.shared.R.attr.termuxUiOnContainer);
         int background = MaterialColors.getColor(list, dev.pschmitt.termux.shared.R.attr.termuxUiContainer);
-        image.setImageTintList(ColorStateList.valueOf(entry.program == null ? onContainer
-            : TmuxProgramIcon.tint(entry.program, onContainer, background)));
+        if (!(entry.shortcutIcon instanceof android.graphics.drawable.BitmapDrawable))
+            image.setImageTintList(ColorStateList.valueOf(entry.program == null ? onContainer
+                : TmuxProgramIcon.tint(entry.program, onContainer, background)));
         image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         container.addView(image, new FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER));
         return container;

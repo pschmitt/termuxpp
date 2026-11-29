@@ -193,10 +193,13 @@ public class ServicesPreferencesFragment extends GroupedPreferencesFragment {
         List<Shortcuts.Shortcut> shortcuts = Shortcuts.list();
         for (Shortcuts.Shortcut shortcut : shortcuts) {
             Preference row = new Preference(requireContext());
-            row.setTitle(shortcut.name);
+            row.setTitle(shortcut.displayName);
             row.setSummary((shortcut.guest ? "Nix guest" : "Native") + (shortcut.background ? " · background" : "")
-                + " · ~/" + shortcut.homePath);
-            row.setIconSpaceReserved(false);
+                + " · ~/" + shortcut.homePath + (shortcut.description == null ? "" : " · " + shortcut.description));
+            android.graphics.drawable.Drawable icon = com.termux.app.ShortcutIcon.load(requireContext(), shortcut);
+            if (icon != null) row.setIcon(icon);
+            else row.setIcon(R.drawable.ui_ic_bolt);
+            row.setIconSpaceReserved(true);
             row.setSelectable(false);
             category.addPreference(row);
         }

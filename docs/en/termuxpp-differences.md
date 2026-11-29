@@ -135,7 +135,8 @@ The pickers can also open full screen, globally, per picker, or per
 shortcuts picker ([Shortcuts](terminal-settings.md#shortcuts)), in the guest or the native shell by
 where they live, in a session or in the background (`shortcuts/tasks/` or a
 `# termuxpp: background` line in the script); upstream Termux needs the separate
-Termux:Widget app for `~/.shortcuts`. Tasker scripts in the guest's
+Termux:Widget app for `~/.shortcuts`. Optional `shortcuts/metadata.yaml` supplies display names,
+descriptions and icons. Tasker scripts in the guest's
 `~/.config/termuxpp/tasker/` run in the guest with its login environment
 ([Tasker and Locale](integrations.md#tasker-and-locale)); upstream Termux:Tasker
 only knows the native prefix.

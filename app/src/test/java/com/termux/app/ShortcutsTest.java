@@ -86,4 +86,45 @@ public class ShortcutsTest {
         assertEquals("sync", shortcuts.get(3).name);
         assertTrue(shortcuts.get(3).background);
     }
+
+    @Test
+    public void metadataFollowsWinningScriptAndDistinguishesTasks() throws IOException {
+        File guest = temporary.newFolder("metadata-guest");
+        File nativeHome = temporary.newFolder("metadata-native");
+        script(guest, ".config/termuxpp", "sync");
+        script(nativeHome, ".config/termuxpp", "sync");
+        File tasks = new File(guest, ".config/termuxpp/shortcuts/tasks");
+        assertTrue(tasks.mkdirs());
+        assertTrue(new File(tasks, "sync").createNewFile());
+        java.nio.file.Files.write(script(guest, ".config/termuxpp", "metadata.yaml").toPath(),
+            ("sync:\n  name: Sync things\n  icon: sync\n"
+                + "tasks/sync:\n  name: Background sync\n  description: Back up\n").getBytes());
+        java.nio.file.Files.write(script(nativeHome, ".config/termuxpp", "metadata.yaml").toPath(),
+            "sync:\n  name: Wrong source\n".getBytes());
+        List<String> nativeDirs = Arrays.asList(nativeHome + "/.config/termuxpp");
+        List<String> dirs = Arrays.asList(guest + "/.config/termuxpp", nativeDirs.get(0));
+        List<Shortcuts.Shortcut> found = Shortcuts.list(dirs, nativeDirs, nativeHome.getPath());
+        assertEquals(2, found.size());
+        assertEquals("Sync things", found.get(0).displayName);
+        assertEquals("sync", found.get(0).icon);
+        assertEquals("Background sync", found.get(1).displayName);
+        assertEquals("Back up", found.get(1).description);
+    }
+
+    @Test
+    public void malformedMetadataLeavesScriptsUsable() throws IOException {
+        File home = temporary.newFolder("invalid-metadata");
+        script(home, ".config/termuxpp", "hello");
+        java.nio.file.Files.write(script(home, ".config/termuxpp", "metadata.yaml").toPath(), "[invalid".getBytes());
+        List<String> dirs = Arrays.asList(home + "/.config/termuxpp");
+        int logLevel = dev.pschmitt.termux.shared.logger.Logger.getLogLevel();
+        dev.pschmitt.termux.shared.logger.Logger.setLogLevel(null, 0);
+        try {
+            List<Shortcuts.Shortcut> found = Shortcuts.list(dirs, dirs, home.getPath());
+            assertEquals(1, found.size());
+            assertEquals("hello", found.get(0).displayName);
+        } finally {
+            dev.pschmitt.termux.shared.logger.Logger.setLogLevel(null, logLevel);
+        }
+    }
 }
