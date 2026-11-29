@@ -99,6 +99,7 @@ public final class CrashReporting {
         event.setMessage(null);
         event.setUser(null);
         event.setRequest(null);
+        event.setServerName(null);
         event.getContexts().clear();
         if (event.getTags() != null) event.getTags().clear();
         if (event.getExtras() != null) event.getExtras().clear();
@@ -107,9 +108,20 @@ public final class CrashReporting {
         if (event.getExceptions() != null) {
             for (SentryException exception : event.getExceptions()) {
                 exception.setValue(null);
+                exception.setUnknown(null);
                 SentryStackTrace stackTrace = exception.getStacktrace();
-                if (stackTrace != null && stackTrace.getFrames() != null) {
-                    stackTrace.getFrames().forEach(frame -> frame.setVars(null));
+                if (stackTrace != null) {
+                    stackTrace.setRegisters(null);
+                    stackTrace.setUnknown(null);
+                    if (stackTrace.getFrames() != null) {
+                        stackTrace.getFrames().forEach(frame -> {
+                            frame.setVars(null);
+                            frame.setContextLine(null);
+                            frame.setPreContext(null);
+                            frame.setPostContext(null);
+                            frame.setUnknown(null);
+                        });
+                    }
                 }
             }
         }

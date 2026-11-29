@@ -32,8 +32,13 @@ public class CrashReportingTest {
     public void eventScrubbingRemovesExtrasAndExceptionFrameVariables() {
         SentryEvent event = new SentryEvent();
         event.setExtras(new HashMap<>(Collections.singletonMap("terminal", "private output")));
+        event.setServerName("private host");
         SentryStackFrame frame = new SentryStackFrame();
         frame.setVars(new HashMap<>(Collections.singletonMap("command", "private command")));
+        frame.setContextLine("private source context");
+        frame.setPreContext(Collections.singletonList("private preceding source"));
+        frame.setPostContext(Collections.singletonList("private following source"));
+        frame.setUnknown(new HashMap<>(Collections.singletonMap("custom", "private frame metadata")));
         SentryException exception = new SentryException();
         exception.setValue("private exception text");
         exception.setStacktrace(new SentryStackTrace(new ArrayList<>(Collections.singletonList(frame))));
@@ -43,7 +48,12 @@ public class CrashReportingTest {
 
         assertSame(event, CrashReporting.sanitizeFields(event));
         assertTrue(event.getExtras().isEmpty());
+        assertNull(event.getServerName());
         assertNull(exception.getValue());
         assertNull(frame.getVars());
+        assertNull(frame.getContextLine());
+        assertNull(frame.getPreContext());
+        assertNull(frame.getPostContext());
+        assertNull(frame.getUnknown());
     }
 }
