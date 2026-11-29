@@ -732,7 +732,7 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
     public void executeShortcut(@NonNull Shortcuts.Shortcut shortcut, boolean background,
                                 @NonNull List<String> arguments) {
         Shortcuts.makeExecutable(shortcut);
-        String shellCommand = shortcut.command(arguments);
+        String shellCommand = shortcut.launchCommand(arguments);
         if (!background) {
             executeCommandInNewSession(shellCommand, shortcut.context(), shortcut.displayName);
             return;

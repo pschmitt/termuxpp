@@ -83,6 +83,13 @@ public final class Shortcuts {
             return command.toString();
         }
 
+        /** Native shortcuts can use Android's standard tools after the Termux prefix. */
+        @NonNull
+        public String launchCommand(@NonNull List<String> arguments) {
+            String command = command(arguments);
+            return guest ? command : "PATH=\"${PATH:+$PATH:}/system/bin\"; export PATH\n" + command;
+        }
+
         private static String quote(String prefix, String value) {
             return prefix + "'" + value.replace("'", "'\\''") + "'";
         }

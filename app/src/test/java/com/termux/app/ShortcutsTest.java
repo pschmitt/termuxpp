@@ -48,9 +48,13 @@ public class ShortcutsTest {
         assertFalse(shortcuts.get(0).guest);
         assertEquals(".termux/shortcuts/Backup", shortcuts.get(0).homePath);
         assertEquals(GestureCommandContext.OUTER, shortcuts.get(0).context());
+        assertTrue(shortcuts.get(0).launchCommand(java.util.Collections.emptyList())
+            .startsWith("PATH=\"${PATH:+$PATH:}/system/bin\"; export PATH\n"));
         assertEquals("deploy", shortcuts.get(1).name);
         assertTrue(shortcuts.get(1).guest);
         assertEquals(GestureCommandContext.NIX, shortcuts.get(1).context());
+        assertEquals(shortcuts.get(1).command(),
+            shortcuts.get(1).launchCommand(java.util.Collections.emptyList()));
     }
 
     @Test

@@ -169,6 +169,10 @@ them as well. Picking one runs it in a new terminal session named after it. Scri
 guest's home run in the guest; scripts in the native Termux home run in the native shell. A name
 in the guest wins over the same name in the native home. Hidden files and directories are skipped,
 and a script without the executable bit gets it when it runs.
+Native shortcuts can use Android commands in `/system/bin` as well as commands in the Termux prefix;
+guest shortcuts use the Nix guest's normal environment. For native scripts, `#!/system/bin/sh` works
+with the slim native prefix; Bash and other tools require their own installation. `--foreground` uses
+the calling shell's environment instead.
 
 A shortcut can also run in the background, without a session, like a Tasker task: put it in
 `shortcuts/tasks/` (as with Termux:Widget), or say so in the script itself with a comment in its
