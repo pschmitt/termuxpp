@@ -717,7 +717,7 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
 
     /** Start user-configured gesture shell text in a new visible session without logging it. */
     public void executeGestureCommand(@Nullable String command, @NonNull GestureCommandContext context) {
-        executeCommandInNewSession(command, context, "Gesture command");
+        executeCommandInNewSession(command, context, "Gesture command", false, true);
     }
 
     /**
@@ -734,7 +734,7 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
         Shortcuts.makeExecutable(shortcut);
         String shellCommand = shortcut.launchCommand(arguments);
         if (!background) {
-            executeCommandInNewSession(shellCommand, shortcut.context(), shortcut.displayName);
+            executeCommandInNewSession(shellCommand, shortcut.context(), shortcut.displayName, true, shortcut.shellAfter);
             return;
         }
         mHandler.post(() -> {
@@ -763,16 +763,18 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
 
     /** Start {@code command} in a new visible session, in the shell of {@code context}, and switch to it. */
     private void executeCommandInNewSession(@Nullable String command, @NonNull GestureCommandContext context,
-                                            @NonNull String name) {
+                                            @NonNull String name, boolean shortcut, boolean shellAfter) {
         if (command == null || command.trim().isEmpty() || mWantsToStop) return;
         mHandler.post(() -> {
             if (mWantsToStop) return;
 
             boolean nixIsProvisioned = TermuxNix.isProvisioned();
             boolean sessionStartsInNix = TermuxNix.shouldEnterGuest(mProperties);
-            GestureCommandLaunch launch = GestureCommandLaunch.create(command, context,
-                sessionStartsInNix, nixIsProvisioned, TermuxNix.NIXPP_PATH,
-                TermuxConstants.TERMUX_PREFIX_DIR_PATH, mProperties.getNixUser());
+            GestureCommandLaunch launch = shortcut
+                ? GestureCommandLaunch.createShortcut(command, context, sessionStartsInNix, nixIsProvisioned,
+                    TermuxNix.NIXPP_PATH, TermuxConstants.TERMUX_PREFIX_DIR_PATH, mProperties.getNixUser(), shellAfter)
+                : GestureCommandLaunch.create(command, context, sessionStartsInNix, nixIsProvisioned,
+                    TermuxNix.NIXPP_PATH, TermuxConstants.TERMUX_PREFIX_DIR_PATH, mProperties.getNixUser());
             if (launch == null) {
                 if (context == GestureCommandContext.NIX && !nixIsProvisioned)
                     Logger.showToast(this, "The Nix environment is not provisioned", true);
@@ -1120,6 +1122,7 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
                     .put("description", shortcut.description == null ? JSONObject.NULL : shortcut.description)
                     .put("icon", shortcut.icon == null ? JSONObject.NULL : shortcut.icon)
                     .put("background", shortcut.background)
+                    .put("shell_after", shortcut.shellAfter)
                     .put("guest", shortcut.guest)
                     .put("home_path", shortcut.homePath)
                     .put("path", shortcut.file.getAbsolutePath()));

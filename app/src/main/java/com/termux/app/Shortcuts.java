@@ -52,6 +52,8 @@ public final class Shortcuts {
         public final boolean guest;
         /** Whether it runs in the background without a session ({@code shortcuts/tasks/}). */
         public final boolean background;
+        /** Whether to open an interactive shell after a session shortcut finishes. */
+        public final boolean shellAfter;
         /** The script's path relative to its home, like {@code .config/termuxpp/shortcuts/deploy}. */
         @NonNull public final String homePath;
 
@@ -66,6 +68,7 @@ public final class Shortcuts {
             this.file = file;
             this.guest = guest;
             this.background = background;
+            this.shellAfter = metadata != null && Boolean.TRUE.equals(metadata.get("shell-after"));
             this.homePath = homePath;
         }
 

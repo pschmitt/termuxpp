@@ -116,6 +116,35 @@ public class GestureCommandLaunchTest {
         assertTrue(output, output.contains("survived"));
     }
 
+    @Test
+    public void shortcutCanFinishOrOpenAShell() throws Exception {
+        GestureCommandLaunch finished = GestureCommandLaunch.createShortcut("printf done; exit 7",
+            GestureCommandContext.OUTER, false, true, "/n", "/p", "g", false);
+        Process process = new ProcessBuilder("/bin/sh", finished.arguments[0], finished.arguments[1])
+            .redirectErrorStream(true).start();
+        assertTrue(process.waitFor(20, java.util.concurrent.TimeUnit.SECONDS));
+        assertEquals("done", new String(readAll(process.getInputStream())));
+        assertEquals(7, process.exitValue());
+
+        GestureCommandLaunch shell = GestureCommandLaunch.createShortcut("printf done",
+            GestureCommandContext.OUTER, false, true, "/n", "/p", "g", true);
+        ProcessBuilder builder = new ProcessBuilder("/bin/sh", shell.arguments[0], shell.arguments[1])
+            .redirectErrorStream(true);
+        builder.environment().put("SHELL", "/bin/sh");
+        Process interactive = builder.start();
+        interactive.getOutputStream().write("echo shell-opened\nexit\n".getBytes());
+        interactive.getOutputStream().close();
+        String output = new String(readAll(interactive.getInputStream()));
+        assertTrue(interactive.waitFor(20, java.util.concurrent.TimeUnit.SECONDS));
+        assertTrue(output, output.contains("shell-opened"));
+        assertTrue(output, output.contains("[shortcut exited with status 0]"));
+
+        GestureCommandLaunch guest = GestureCommandLaunch.createShortcut("echo guest",
+            GestureCommandContext.NIX, false, true, "/n", "/p", "g", false);
+        assertEquals("/n", guest.executable);
+        assertEquals("echo guest", guest.arguments[guest.arguments.length - 1]);
+    }
+
     private static byte[] readAll(java.io.InputStream in) throws java.io.IOException {
         java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
         byte[] chunk = new byte[4096];

@@ -32,13 +32,23 @@ public final class GestureCommandLaunch {
                                        @NonNull String nixppPath,
                                        @NonNull String prefixPath,
                                        @NonNull String nixUser) {
+        return createWithShell(command, context, sessionStartsInNix, nixIsProvisioned, nixppPath,
+            prefixPath, nixUser, "gesture command");
+    }
+
+    @Nullable
+    private static GestureCommandLaunch createWithShell(@NonNull String command,
+                                       @NonNull GestureCommandContext context,
+                                       boolean sessionStartsInNix, boolean nixIsProvisioned,
+                                       @NonNull String nixppPath, @NonNull String prefixPath,
+                                       @NonNull String nixUser, @NonNull String label) {
         if (command.trim().isEmpty()) return null;
         boolean enterNix = context.shouldEnterNix(sessionStartsInNix);
         // Outside the guest there is no /bin/sh; the slim prefix's bin/sh is Android's shell.
         String fallbackShell = enterNix ? "/bin/sh" : prefixPath + "/bin/sh";
         String shellCommand = command + (command.endsWith("\n") ? "" : "\n")
             + "__termuxpp_command_status=$?\n"
-            + "printf '\\n[gesture command exited with status %s]\\n' \"$__termuxpp_command_status\"\n"
+            + "printf '\\n[" + label + " exited with status %s]\\n' \"$__termuxpp_command_status\"\n"
             + "exec \"${SHELL:-" + fallbackShell + "}\" -l\n";
         return launch(shellCommand, enterNix, nixIsProvisioned, nixppPath, prefixPath, nixUser);
     }
@@ -58,6 +68,18 @@ public final class GestureCommandLaunch {
         if (command.trim().isEmpty()) return null;
         return launch(command, context.shouldEnterNix(sessionStartsInNix), nixIsProvisioned, nixppPath,
             prefixPath, nixUser);
+    }
+
+    /** A shortcut session normally ends with the command; optionally start a shell afterward. */
+    @Nullable
+    public static GestureCommandLaunch createShortcut(@NonNull String command, @NonNull GestureCommandContext context,
+                                                       boolean sessionStartsInNix, boolean nixIsProvisioned,
+                                                       @NonNull String nixppPath, @NonNull String prefixPath,
+                                                       @NonNull String nixUser, boolean shellAfter) {
+        return shellAfter
+            ? createWithShell(command, context, sessionStartsInNix, nixIsProvisioned, nixppPath,
+                prefixPath, nixUser, "shortcut")
+            : createBackground(command, context, sessionStartsInNix, nixIsProvisioned, nixppPath, prefixPath, nixUser);
     }
 
     /**

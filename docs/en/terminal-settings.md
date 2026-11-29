@@ -186,6 +186,7 @@ deploy-blog:
   name: Deploy blog
   description: Build and publish the blog
   icon: rocket
+  shell-after: true
 tasks/sync:
   name: Sync notes
   icon: icons/sync.png
@@ -197,8 +198,11 @@ WebP path. Invalid icons use the default icon. The filename remains the identifi
 run` and `cat`; search matches both. Each directory supplies metadata for its own scripts, so a guest
 shortcut that takes precedence uses the guest's metadata. Changes appear when reopening the picker.
 Invalid YAML is logged and scripts remain usable with their filenames.
+Session shortcuts finish when the script exits. Set `shell-after: true` to open a shell after it
+finishes; this setting has no effect on background tasks. Successful finished sessions close normally,
+while failed sessions on phones retain their output.
 The `tpp --json shortcuts list` response keeps `name` as the filename and adds `display_name`,
-`description` and `icon` (the latter two are null when unset).
+`description`, `icon` (the latter two are null when unset) and `shell_after`.
 
 ```sh
 #!/usr/bin/env bash

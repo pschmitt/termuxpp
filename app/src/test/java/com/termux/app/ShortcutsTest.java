@@ -101,7 +101,7 @@ public class ShortcutsTest {
         assertTrue(tasks.mkdirs());
         assertTrue(new File(tasks, "sync").createNewFile());
         java.nio.file.Files.write(script(guest, ".config/termuxpp", "metadata.yaml").toPath(),
-            ("sync:\n  name: Sync things\n  icon: sync\n"
+            ("sync:\n  name: Sync things\n  icon: sync\n  shell-after: true\n"
                 + "tasks/sync:\n  name: Background sync\n  description: Back up\n").getBytes());
         java.nio.file.Files.write(script(nativeHome, ".config/termuxpp", "metadata.yaml").toPath(),
             "sync:\n  name: Wrong source\n".getBytes());
@@ -111,7 +111,9 @@ public class ShortcutsTest {
         assertEquals(2, found.size());
         assertEquals("Sync things", found.get(0).displayName);
         assertEquals("sync", found.get(0).icon);
+        assertTrue(found.get(0).shellAfter);
         assertEquals("Background sync", found.get(1).displayName);
+        assertFalse(found.get(1).shellAfter);
         assertEquals("Back up", found.get(1).description);
     }
 

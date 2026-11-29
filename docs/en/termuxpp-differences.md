@@ -137,7 +137,7 @@ where they live, in a session or in the background (`shortcuts/tasks/` or a
 `# termuxpp: background` line in the script); upstream Termux needs the separate
 Termux:Widget app for `~/.shortcuts`. Native shortcuts can find Android commands in `/system/bin`;
 guest shortcuts use the guest environment. Optional `shortcuts/metadata.yaml` supplies display names,
-descriptions and icons. Tasker scripts in the guest's
+descriptions, icons and an optional shell after a session shortcut; shortcuts finish by default. Tasker scripts in the guest's
 `~/.config/termuxpp/tasker/` run in the guest with its login environment
 ([Tasker and Locale](integrations.md#tasker-and-locale)); upstream Termux:Tasker
 only knows the native prefix.
