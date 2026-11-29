@@ -535,9 +535,9 @@ for hosts without it. When both report windows for the same terminal, the plugin
 the terminal clears its plugin attachment. Upstream Termux has no tmux integration.
 
 A shell-launched SSH attachment can publish its remote tmux windows under its
-TermuxPP sidebar entry. Tap a window to select it. The row shows that the switch
-is pending until tmux confirms the new active window. If confirmation is missing
-after three seconds, tap again to retry. Hold the terminal's sidebar entry
+TermuxPP sidebar entry. Tapping a window closes the sidebar or picker and queues
+the switch. Window labels stay in place, and the active highlight follows tmux
+reports. Hold the terminal's sidebar entry
 and choose **Open window picker**. The sidebar refreshes as the
 active window, names, and window list change. A terminal title update keeps the
 rows in a tmux-only sidebar in place. Choosing the active window closes the sidebar without sending

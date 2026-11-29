@@ -47,17 +47,14 @@ public class TmuxWindowsTest {
 
     @Test
     public void choosingAWindowWaitsForTmuxToConfirm() throws Exception {
-        AtomicReference<Boolean> confirmed = new AtomicReference<>();
-        assertEquals(TmuxWindows.Selection.SWITCH_REQUESTED, windows.select(TERMINAL, "@2", confirmed::set));
+        assertEquals(TmuxWindows.Selection.SWITCH_REQUESTED, windows.select(TERMINAL, "@2"));
         assertTrue(windows.isSwitchPending(TERMINAL, "@2"));
         assertTrue(windows.get(TERMINAL).getJSONObject(0).getBoolean("active"));
 
         assertEquals("@2", windows.update(TERMINAL, snapshot("@1")));
-        assertNull(confirmed.get());
         assertTrue(windows.isSwitchPending(TERMINAL, "@2"));
 
         windows.update(TERMINAL, snapshot("@2"));
-        assertEquals(Boolean.TRUE, confirmed.get());
         assertFalse(windows.isSwitchPending(TERMINAL, "@2"));
         assertTrue(windows.get(TERMINAL).getJSONObject(1).getBoolean("active"));
         assertEquals(1, changes);
@@ -65,15 +62,28 @@ public class TmuxWindowsTest {
 
     @Test
     public void aTimedOutChoiceCanBeRetried() throws Exception {
-        AtomicReference<Boolean> confirmed = new AtomicReference<>();
-        windows.select(TERMINAL, "@2", confirmed::set);
-        assertEquals(TmuxWindows.Selection.SWITCH_PENDING, windows.select(TERMINAL, "@2", ignored -> {}));
+        windows.select(TERMINAL, "@2");
+        assertEquals(TmuxWindows.Selection.SWITCH_PENDING, windows.select(TERMINAL, "@2"));
 
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(TmuxWindows.SWITCH_TIMEOUT_MS));
-        assertEquals(Boolean.FALSE, confirmed.get());
         assertFalse(windows.isSwitchPending(TERMINAL, "@2"));
         assertEquals(JSONObject.NULL, windows.update(TERMINAL, snapshot("@1")));
-        assertEquals(TmuxWindows.Selection.SWITCH_REQUESTED, windows.select(TERMINAL, "@2", ignored -> {}));
+        assertEquals(0, changes);
+        assertEquals(TmuxWindows.Selection.SWITCH_REQUESTED, windows.select(TERMINAL, "@2"));
+    }
+
+    @Test
+    public void aNewChoiceDoesNotWaitForThePreviousReport() throws Exception {
+        assertEquals(TmuxWindows.Selection.SWITCH_REQUESTED, windows.select(TERMINAL, "@2"));
+        assertEquals("@2", windows.awaitSelection(TOKEN, 20));
+
+        assertEquals(TmuxWindows.Selection.SWITCH_REQUESTED, windows.select(TERMINAL, "@1"));
+        assertEquals("@1", windows.awaitSelection(TOKEN, 20));
+
+        windows.update(TERMINAL, snapshot("@2"));
+        assertTrue(windows.isSwitchPending(TERMINAL, "@1"));
+        windows.update(TERMINAL, snapshot("@1"));
+        assertFalse(windows.isSwitchPending(TERMINAL, "@1"));
     }
 
     @Test
@@ -91,7 +101,7 @@ public class TmuxWindowsTest {
         helper.start();
         Thread.sleep(50);
         long start = System.nanoTime();
-        windows.select(TERMINAL, "@2", ignored -> {});
+        windows.select(TERMINAL, "@2");
         assertTrue(done.await(2, TimeUnit.SECONDS));
         assertTrue(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start) < 1000);
         assertEquals("@2", chosen.get());
@@ -108,7 +118,7 @@ public class TmuxWindowsTest {
 
     @Test
     public void helpersWithoutTheWaitStillGetTheChoiceWithTheirSnapshot() throws Exception {
-        windows.select(TERMINAL, "@2", ignored -> {});
+        windows.select(TERMINAL, "@2");
         assertEquals("@2", windows.update(TERMINAL, snapshot("@1")));
         assertEquals(JSONObject.NULL, windows.update(TERMINAL, snapshot("@1")));
     }
@@ -133,38 +143,35 @@ public class TmuxWindowsTest {
     @Test
     public void choosingAReportedWindowDoesNotWaitForAHelper() throws Exception {
         windows.report("plugin", report("@4\t1\t1\tzsh\ta\n@5\t2\t0\tzsh\tb\n"));
-        AtomicReference<Boolean> confirmed = new AtomicReference<>();
-        assertEquals(TmuxWindows.Selection.SWITCH_REQUESTED, windows.select("plugin", "@5", confirmed::set));
+        assertEquals(TmuxWindows.Selection.SWITCH_REQUESTED, windows.select("plugin", "@5"));
         assertFalse(windows.get("plugin").getJSONObject(1).getBoolean("active"));
         // Nothing is queued for a helper: the service types the choice into the terminal instead.
         assertNull(windows.awaitSelection(TOKEN, 20));
         windows.report("plugin", report("@4\t1\t0\tzsh\ta\n@5\t2\t1\tzsh\tb\n"));
-        assertEquals(Boolean.TRUE, confirmed.get());
+        assertFalse(windows.isSwitchPending("plugin", "@5"));
         assertTrue(windows.get("plugin").getJSONObject(1).getBoolean("active"));
     }
 
     @Test
     public void helperSnapshotsDoNotInterruptAPluginSwitch() throws Exception {
         windows.report(TERMINAL, report("@1\t1\t1\tzsh\tshell\n@2\t2\t0\tzsh\tshell\n"));
-        AtomicReference<Boolean> confirmed = new AtomicReference<>();
-        assertEquals(TmuxWindows.Selection.SWITCH_REQUESTED, windows.select(TERMINAL, "@2", confirmed::set));
+        assertEquals(TmuxWindows.Selection.SWITCH_REQUESTED, windows.select(TERMINAL, "@2"));
         changes = 0;
 
         assertEquals(JSONObject.NULL, windows.update(TERMINAL, snapshot("@1")));
         assertEquals(JSONObject.NULL, windows.update(TERMINAL, snapshot("@2")));
         assertTrue(windows.isReported(TERMINAL));
         assertTrue(windows.isSwitchPending(TERMINAL, "@2"));
-        assertNull(confirmed.get());
         assertEquals(0, changes);
 
         windows.report(TERMINAL, report("@1\t1\t0\tzsh\tshell\n@2\t2\t1\tzsh\tshell\n"));
-        assertEquals(Boolean.TRUE, confirmed.get());
+        assertFalse(windows.isSwitchPending(TERMINAL, "@2"));
         assertEquals(1, changes);
 
         windows.report(TERMINAL, null);
         windows.update(TERMINAL, snapshot("@1"));
         assertFalse(windows.isReported(TERMINAL));
-        assertEquals(TmuxWindows.Selection.SWITCH_REQUESTED, windows.select(TERMINAL, "@2", ignored -> {}));
+        assertEquals(TmuxWindows.Selection.SWITCH_REQUESTED, windows.select(TERMINAL, "@2"));
         assertEquals("@2", windows.update(TERMINAL, snapshot("@1")));
     }
 
@@ -190,15 +197,15 @@ public class TmuxWindowsTest {
 
     @Test
     public void choosingAnAlreadyActiveWindowDoesNotRedrawOrQueueACommand() throws Exception {
-        assertEquals(TmuxWindows.Selection.ALREADY_ACTIVE, windows.select(TERMINAL, "@1", ignored -> {}));
+        assertEquals(TmuxWindows.Selection.ALREADY_ACTIVE, windows.select(TERMINAL, "@1"));
         assertNull(windows.awaitSelection(TOKEN, 20));
         assertEquals(0, changes);
     }
 
     @Test
     public void unknownWindowsAreNotChosen() {
-        assertEquals(TmuxWindows.Selection.UNAVAILABLE, windows.select(TERMINAL, "@9", ignored -> {}));
-        assertEquals(TmuxWindows.Selection.UNAVAILABLE, windows.select("other", "@1", ignored -> {}));
+        assertEquals(TmuxWindows.Selection.UNAVAILABLE, windows.select(TERMINAL, "@9"));
+        assertEquals(TmuxWindows.Selection.UNAVAILABLE, windows.select("other", "@1"));
         assertEquals(0, changes);
     }
 }

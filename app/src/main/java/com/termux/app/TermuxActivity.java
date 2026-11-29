@@ -1183,7 +1183,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
 
     /** Switch to tmux window {@code id} of {@code session}, as a picker row does. */
     void selectTmuxWindow(TerminalSession session, String id) {
-        selectTmuxWindow(session, id, null, pending -> {});
+        selectTmuxWindow(session, id, null);
     }
 
     public boolean openTerminalUi(String action, @Nullable String query, boolean right) {
@@ -1475,10 +1475,6 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         AlertDialog get();
     }
 
-    private interface TmuxRowStatus {
-        void setPending(boolean pending);
-    }
-
     /**
      * Add the window rows of a tmux attachment in the configured sidebar style.
      *
@@ -1562,12 +1558,8 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
             rowLayout.bottomMargin = sidebarDp(2);
             rows.addView(row, rowLayout);
             String description = active ? getString(R.string.ui_tmux_active_window, label) : label;
-            TmuxRowStatus status = pending -> {
-                title.setText(pending ? getString(R.string.ui_tmux_window_switching, name) : name);
-                row.setContentDescription(pending ? getString(R.string.ui_tmux_window_switching, label) : description);
-            };
-            status.setPending(picker == null && mTermuxService != null && mTermuxService.isTmuxSwitchPending(session, id));
-            row.setOnClickListener(view -> selectTmuxWindow(session, id, picker == null ? null : picker.get(), status));
+            row.setContentDescription(description);
+            row.setOnClickListener(view -> selectTmuxWindow(session, id, picker == null ? null : picker.get()));
             if (active) activeRow = row;
         }
         return activeRow;
@@ -1637,37 +1629,24 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         return true;
     }
 
-    private void selectTmuxWindow(TerminalSession session, String id, @Nullable AlertDialog picker,
-                                  TmuxRowStatus status) {
+    private void selectTmuxWindow(TerminalSession session, String id, @Nullable AlertDialog picker) {
+        if (picker != null) picker.dismiss();
+        DrawerLayout drawer = getDrawer();
+        drawer.closeDrawers();
+        drawer.post(() -> requestTmuxWindowSwitch(session, id));
+    }
+
+    private void requestTmuxWindowSwitch(TerminalSession session, String id) {
+        if (!mIsVisible || isFinishing() || isDestroyed() || mTermuxService == null) return;
         long started = SystemClock.elapsedRealtime();
-        TmuxWindows.SwitchResult result = confirmed -> {
-            status.setPending(false);
-            if (!mIsVisible || isFinishing() || isDestroyed() || mTermuxService == null
-                || (picker != null && !picker.isShowing())) return;
-            if (!confirmed) {
-                Toast.makeText(this, R.string.ui_tmux_switch_unconfirmed, Toast.LENGTH_SHORT).show();
-                return;
-            }
-            if (picker != null) picker.dismiss();
-            getDrawer().closeDrawers();
-            if (session != getCurrentSession()) mTermuxTerminalSessionActivityClient.setCurrentSession(session);
-        };
-        TmuxWindows.Selection selection = mTermuxService == null ? TmuxWindows.Selection.UNAVAILABLE
-            : mTermuxService.selectTmuxWindow(session, id, result);
-        switch (selection) {
-            case UNAVAILABLE:
-                Toast.makeText(this, R.string.ui_tmux_attachment_unavailable, Toast.LENGTH_SHORT).show();
-                break;
-            case ALREADY_ACTIVE:
-                result.complete(true);
-                break;
-            case SWITCH_REQUESTED:
-                Logger.logDebug(LOG_TAG, "tmux switch dispatched in " + (SystemClock.elapsedRealtime() - started) + " ms");
-                status.setPending(true);
-                break;
-            case SWITCH_PENDING:
-                break;
+        TmuxWindows.Selection selection = mTermuxService.selectTmuxWindow(session, id);
+        if (selection == TmuxWindows.Selection.UNAVAILABLE) {
+            Toast.makeText(this, R.string.ui_tmux_attachment_unavailable, Toast.LENGTH_SHORT).show();
+            return;
         }
+        if (selection == TmuxWindows.Selection.SWITCH_REQUESTED)
+            Logger.logDebug(LOG_TAG, "tmux switch dispatched in " + (SystemClock.elapsedRealtime() - started) + " ms");
+        if (session != getCurrentSession()) mTermuxTerminalSessionActivityClient.setCurrentSession(session);
     }
 
     private final class Sidebar {

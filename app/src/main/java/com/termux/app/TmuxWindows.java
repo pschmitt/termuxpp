@@ -89,7 +89,8 @@ final class TmuxWindows {
         if (!signature.equals(entry.signature)) {
             entry.signature = signature;
             entry.windows = snapshot;
-            if (!resolveSwitch(entry)) onChange.run();
+            resolveSwitch(entry);
+            onChange.run();
         }
         // Helpers without the wait request still pick the choice up here, with their next snapshot.
         String selected = selections.remove(token);
@@ -121,7 +122,8 @@ final class TmuxWindows {
         if (!signature.equals(entry.signature)) {
             entry.signature = signature;
             entry.windows = rows;
-            if (!resolveSwitch(entry)) onChange.run();
+            resolveSwitch(entry);
+            onChange.run();
         }
         return true;
     }
@@ -177,20 +179,14 @@ final class TmuxWindows {
 
     enum Selection { UNAVAILABLE, ALREADY_ACTIVE, SWITCH_REQUESTED, SWITCH_PENDING }
 
-    interface SwitchResult {
-        void complete(boolean confirmed);
-    }
-
     private final class PendingSwitch implements Runnable {
         final Attachment entry;
         final String id;
-        final SwitchResult result;
         final long requestedAt = SystemClock.elapsedRealtime();
 
-        PendingSwitch(Attachment entry, String id, SwitchResult result) {
+        PendingSwitch(Attachment entry, String id) {
             this.entry = entry;
             this.id = id;
-            this.result = result;
         }
 
         @Override
@@ -204,8 +200,6 @@ final class TmuxWindows {
             if (entry.token != null) selections.remove(entry.token, id);
             Logger.logDebug(LOG_TAG, "Switch " + (confirmed ? "confirmed" : "unconfirmed")
                 + " after " + (SystemClock.elapsedRealtime() - requestedAt) + " ms");
-            result.complete(confirmed);
-            onChange.run();
         }
     }
 
@@ -222,23 +216,27 @@ final class TmuxWindows {
         return null;
     }
 
-    private boolean resolveSwitch(Attachment entry) {
-        if (entry.pending == null) return false;
+    private void resolveSwitch(Attachment entry) {
+        if (entry.pending == null) return;
         JSONObject window = findWindow(entry.windows, entry.pending.id);
-        if (window != null && !window.optBoolean("active")) return false;
+        if (window != null && !window.optBoolean("active")) return;
         entry.pending.finish(window != null);
-        return true;
     }
 
-    Selection select(String terminal, String id, SwitchResult result) {
+    Selection select(String terminal, String id) {
         Attachment entry = attachments.get(terminal);
         if (entry == null) return Selection.UNAVAILABLE;
-        if (entry.pending != null) return Selection.SWITCH_PENDING;
         JSONObject window = findWindow(entry.windows, id);
         if (window == null) return Selection.UNAVAILABLE;
-        if (window.optBoolean("active")) return Selection.ALREADY_ACTIVE;
+        if (entry.pending != null) {
+            if (id.equals(entry.pending.id)) return Selection.SWITCH_PENDING;
+            // The last report can still show the old window while the previous choice is in flight.
+            entry.pending.finish(false);
+        } else if (window.optBoolean("active")) {
+            return Selection.ALREADY_ACTIVE;
+        }
 
-        entry.pending = new PendingSwitch(entry, id, result);
+        entry.pending = new PendingSwitch(entry, id);
         handler.postDelayed(entry.pending, SWITCH_TIMEOUT_MS);
         if (entry.token != null) {
             synchronized (signal) {

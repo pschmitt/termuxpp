@@ -33,8 +33,8 @@ configuration is reloaded, replaces its hooks and keys instead of adding them tw
 - **Selection.** The plugin defines `user-keys[77]` as `ESC [ 5 ; 3 0 0 7 7 ~` and binds the key
   `User77` to the key table `termuxpp`, which collects digits and selects window `@DIGITS` on Return.
   Its hooks and keys use index 77. Each client collects digits in its own temporary user option.
-  The app marks the window as switching until a report confirms it is active. If confirmation is
-  missing after three seconds, the row becomes available to retry.
+  Selecting a window closes the sidebar or picker immediately and queues the switch. The active
+  window highlight follows tmux reports. A request expires after three seconds without confirmation.
 - **Clearing.** The app forgets the windows when the tmux client leaves the terminal's alternate
   screen: on detach, on exit, and when a connection drops and the shell takes over the terminal again.
 

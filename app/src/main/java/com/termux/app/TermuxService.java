@@ -22,6 +22,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import com.termux.R;
+import com.termux.app.crash.CrashReporting;
 import com.termux.app.event.SystemEventReceiver;
 import com.termux.app.nativecli.NativeCliInstaller;
 import com.termux.app.nativecli.NativeCliUpdater;
@@ -1027,14 +1028,9 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
         return session.isRunning() ? tmuxWindows.get(session.mHandle) : new JSONArray();
     }
 
-    boolean isTmuxSwitchPending(TerminalSession session, String id) {
-        return tmuxWindows.isSwitchPending(session.mHandle, id);
-    }
-
-    TmuxWindows.Selection selectTmuxWindow(TerminalSession session, String windowId,
-                                           TmuxWindows.SwitchResult result) {
+    TmuxWindows.Selection selectTmuxWindow(TerminalSession session, String windowId) {
         if (!session.isRunning()) return TmuxWindows.Selection.UNAVAILABLE;
-        TmuxWindows.Selection selection = tmuxWindows.select(session.mHandle, windowId, result);
+        TmuxWindows.Selection selection = tmuxWindows.select(session.mHandle, windowId);
         // The plugin's tmux takes the choice as keys typed into the terminal, wherever tmux runs.
         if (selection == TmuxWindows.Selection.SWITCH_REQUESTED && tmuxWindows.isReported(session.mHandle))
             session.write(TmuxWindows.SELECT_KEYS + windowId.substring(1) + "\r");
@@ -1170,6 +1166,7 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
             return createSessionFromCommand(args.isNull(1) ? null : args.getString(1), args.getJSONArray(2));
         if ("reload-settings".equals(command) && args.length() == 1) {
             mProperties.loadTermuxPropertiesFromDisk();
+            CrashReporting.refresh(this);
             // Also marks the reload as pending: a stopped activity has no receiver and would miss it.
             TermuxActivity.onPropertiesEditedFromSettings(this);
             return JSONObject.NULL;
