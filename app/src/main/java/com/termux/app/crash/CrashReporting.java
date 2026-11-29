@@ -46,7 +46,7 @@ public final class CrashReporting {
         if (!initialized) {
             SentryAndroid.init(context.getApplicationContext(), options -> {
                 options.setDsn(BuildConfig.SENTRY_DSN);
-                String release = "termuxpp-android@" + BuildConfig.VERSION_NAME;
+                String release = "termuxpp@" + BuildConfig.VERSION_NAME;
                 String revision = BuildConfig.GIT_REVISION;
                 if (!revision.isEmpty() && !"unknown".equals(revision)
                     && !BuildConfig.VERSION_NAME.endsWith("+" + revision)) {
