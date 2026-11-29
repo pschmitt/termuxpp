@@ -23,6 +23,7 @@ import androidx.annotation.Nullable;
 
 import com.termux.R;
 import com.termux.app.crash.CrashReporting;
+import com.termux.app.crash.CrashReporting;
 import com.termux.app.event.SystemEventReceiver;
 import com.termux.app.nativecli.NativeCliInstaller;
 import com.termux.app.nativecli.NativeCliUpdater;
