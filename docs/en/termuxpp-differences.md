@@ -679,6 +679,8 @@ exact row height in dp with `extra-keys.row-height`.
 keyboard is visible, so both hide and appear together. `extra-keys.hide-after`
 hides them after a configurable number of seconds without activity, until the
 next typing or keyboard opening.
+`extra-keys.restore-on-tap` optionally restores a hidden row on a single terminal
+tap while retaining the configured tap action; it is off by default.
 [Extra-key appearance](terminal-settings.md#extra-key-appearance).
 
 TermuxPP adds optional extra-key press and release motion. Key preview is the

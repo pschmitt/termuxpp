@@ -188,6 +188,7 @@ modifier details.
 | `background-color` | color | theme | Color behind the row. |
 | `font` | enum: `system`, `google-sans`, `terminal`, `monospace`, `serif` | `system` | Font of the labels. `terminal` uses the terminal font; `google-sans` is Gboard's font: Google Sans on a Pixel, the bundled Google Sans Flex (OFL) elsewhere. |
 | `hide-after` | int 1–300 (s) | unset | Hide the extra keys after that many seconds without a touch on them or typing; typing or the keyboard opening brings them back. |
+| `restore-on-tap` | bool | `false` | Restore hidden extra keys on a single terminal tap, along with the configured tap action. |
 | `font-weight` | int 100–900 | font's own | Weight of the labels: 400 regular, 500 medium (like Gboard), 700 bold. |
 | `animation` | enum: `key-preview`, `key-bubble`, `press-in`, `pop`, `lift`, `off` | `key-preview` | Effect of a pressed key. |
 | `all-caps` | bool | `true` | Show labels in capital letters. |

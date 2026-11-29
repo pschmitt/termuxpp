@@ -751,6 +751,11 @@ returns to the screen, or the `show-extra-keys` or `toggle-extra-keys` action ru
 starts over. This hiding is not remembered, unlike the toolbar toggle, and it works together with
 `extra-keys.auto-hide`.
 
+`extra-keys.restore-on-tap: true` restores hidden extra keys on a single terminal tap,
+in addition to the configured tap action. It is off by default. With `auto-hide`,
+the row still appears only while the soft keyboard is visible. Taps on links and
+mouse clicks keep their usual behavior; double and triple taps keep their actions.
+
 ```yaml
 extra-keys:
   hide-after: 10

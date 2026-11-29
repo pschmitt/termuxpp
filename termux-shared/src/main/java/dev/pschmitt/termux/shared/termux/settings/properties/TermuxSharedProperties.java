@@ -1349,6 +1349,10 @@ public abstract class TermuxSharedProperties {
         return (boolean) getInternalPropertyValue(TermuxPropertyConstants.KEY_EXTRA_KEYS_AUTO_HIDE, true);
     }
 
+    public boolean shouldRestoreExtraKeysOnTap() {
+        return (boolean) getInternalPropertyValue(TermuxPropertyConstants.KEY_EXTRA_KEYS_RESTORE_ON_TAP, true);
+    }
+
     /**
      * Whether a picker fills the screen: {@code override} ({@code tpp ui ... --fullscreen}) if given, else
      * the picker's own setting ({@code key}, one of the per-picker keys), else the global one.

@@ -96,6 +96,7 @@ public final class SettingTitles {
         title("extra-keys.compact", "Compact rows");
         title("extra-keys.row-height", "Custom row height");
         title("extra-keys.auto-hide", "Hide with the keyboard");
+        title("extra-keys.restore-on-tap", "Restore on terminal tap");
         title("extra-keys.hide-after", "Hide after inactivity");
         title("extra-keys.background-color", "Background color");
         title("extra-keys.font", "Font");

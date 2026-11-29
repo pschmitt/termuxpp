@@ -115,6 +115,8 @@ public final class PropertyInputSpec {
             case TermuxPropertyConstants.KEY_EXTRA_KEYS_AUTO_HIDE:
                 return bool(key, "Show the extra keys only while the soft keyboard is visible: they hide and"
                     + " appear together with it. Hiding the extra keys still hides them for good.");
+            case TermuxPropertyConstants.KEY_EXTRA_KEYS_RESTORE_ON_TAP:
+                return bool(key, "Restore hidden extra keys on a single terminal tap, in addition to its action.");
             case TermuxPropertyConstants.KEY_SIDEBAR_LEFT_SESSIONS:
                 return bool(key, "Show terminal sessions in the left sidebar.");
             case TermuxPropertyConstants.KEY_SIDEBAR_LEFT_TMUX_WINDOWS:

@@ -221,7 +221,8 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
         // forwarded the tap to the application as a mouse click in onUp(), and this callback does
         // not report anything.
         TerminalGestureAction singleTapAction = mActivity.getProperties().getTerminalSingleTapAction();
-        if (shouldActOnSingleTapUp(e, getMaxTapActionCount(), singleTapAction))
+        if (shouldActOnSingleTapUp(e, getMaxTapActionCount(), singleTapAction,
+            mActivity.getProperties().shouldRestoreExtraKeysOnTap()))
             performTerminalTapAction(1, singleTapAction, e.getX(), e.getY());
     }
 
@@ -325,10 +326,11 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
      * Whether the terminal application has enabled mouse tracking is intentionally not considered,
      * since the click is forwarded independently.
      */
-    static boolean shouldActOnSingleTapUp(MotionEvent e, int maxTapActionCount, TerminalGestureAction singleTapAction) {
+    static boolean shouldActOnSingleTapUp(MotionEvent e, int maxTapActionCount, TerminalGestureAction singleTapAction,
+                                          boolean restoreExtraKeys) {
         return !e.isFromSource(InputDevice.SOURCE_MOUSE)
             && maxTapActionCount <= 1
-            && singleTapAction != TerminalGestureAction.NONE;
+            && (singleTapAction != TerminalGestureAction.NONE || restoreExtraKeys);
     }
 
     @Override
@@ -391,6 +393,10 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
     }
 
     private void performTerminalTapAction(int tapCount, TerminalGestureAction action, float x, float y) {
+        if (tapCount == 1 && mActivity.getProperties().shouldRestoreExtraKeysOnTap()) {
+            if (!mActivity.isTerminalToolbarVisible()) mActivity.setTerminalToolbarVisible(true, false);
+            else mActivity.onExtraKeysActivity();
+        }
         if (action != TerminalGestureAction.NONE
             && (tapCount != 1 || action != TermuxPropertyConstants.DEFAULT_TERMINAL_SINGLE_TAP_ACTION))
             showGestureFeedback(action.getLabel(), x, y);

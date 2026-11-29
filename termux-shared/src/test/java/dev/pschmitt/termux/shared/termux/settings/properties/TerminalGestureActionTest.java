@@ -15,6 +15,14 @@ import dev.pschmitt.termux.shared.termux.settings.properties.GestureCommandConte
 public class TerminalGestureActionTest {
 
     @Test
+    public void restoreExtraKeysOnTapDefaultsOffAndAcceptsTrue() {
+        String key = TermuxPropertyConstants.KEY_EXTRA_KEYS_RESTORE_ON_TAP;
+        assertEquals(false, TermuxSharedProperties.getInternalTermuxPropertyValueFromValue(null, key, null));
+        assertEquals(true, TermuxSharedProperties.getInternalTermuxPropertyValueFromValue(null, key, "true"));
+        assertEquals(false, TermuxSharedProperties.getInternalTermuxPropertyValueFromValue(null, key, "false"));
+    }
+
+    @Test
     public void gestureFeedbackPositionHasIndependentBottomCenterDefault() {
         assertEquals(TermuxPropertyConstants.DEFAULT_GESTURE_FEEDBACK_GRAVITY,
             TermuxSharedProperties.getGestureFeedbackGravityFromValue(null));

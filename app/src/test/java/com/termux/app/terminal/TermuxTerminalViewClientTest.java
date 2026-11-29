@@ -24,36 +24,46 @@ public class TermuxTerminalViewClientTest {
         // The decision must not depend on terminal mouse tracking (tmux `mouse on`): there is no
         // such input, so a touch tap always acts, tracked or not.
         Assert.assertTrue(TermuxTerminalViewClient.shouldActOnSingleTapUp(
-            tap(InputDevice.SOURCE_TOUCHSCREEN), 1, TerminalGestureAction.SHOW_KEYBOARD));
+            tap(InputDevice.SOURCE_TOUCHSCREEN), 1, TerminalGestureAction.SHOW_KEYBOARD, false));
         Assert.assertTrue(TermuxTerminalViewClient.shouldActOnSingleTapUp(
-            tap(InputDevice.SOURCE_TOUCHSCREEN), 0, TerminalGestureAction.TOGGLE_KEYBOARD));
+            tap(InputDevice.SOURCE_TOUCHSCREEN), 0, TerminalGestureAction.TOGGLE_KEYBOARD, false));
     }
 
     @Test
     public void stylusTapActs() {
         Assert.assertTrue(TermuxTerminalViewClient.shouldActOnSingleTapUp(
-            tap(InputDevice.SOURCE_STYLUS | InputDevice.SOURCE_TOUCHSCREEN), 1, TerminalGestureAction.OPEN_SIDEBAR));
+            tap(InputDevice.SOURCE_STYLUS | InputDevice.SOURCE_TOUCHSCREEN), 1, TerminalGestureAction.OPEN_SIDEBAR, false));
     }
 
     @Test
     public void externalMouseClickNeverActs() {
         Assert.assertFalse(TermuxTerminalViewClient.shouldActOnSingleTapUp(
-            tap(InputDevice.SOURCE_MOUSE), 1, TerminalGestureAction.SHOW_KEYBOARD));
+            tap(InputDevice.SOURCE_MOUSE), 1, TerminalGestureAction.SHOW_KEYBOARD, false));
     }
 
     @Test
     public void singleTapActionNoneDoesNotAct() {
         Assert.assertFalse(TermuxTerminalViewClient.shouldActOnSingleTapUp(
-            tap(InputDevice.SOURCE_TOUCHSCREEN), 1, TerminalGestureAction.NONE));
+            tap(InputDevice.SOURCE_TOUCHSCREEN), 1, TerminalGestureAction.NONE, false));
     }
 
     @Test
     public void singleTapIsLeftToTheTapCountsWhileAHigherTapActionIsConfigured() {
         // Otherwise a double tap would also run the single tap action.
         Assert.assertFalse(TermuxTerminalViewClient.shouldActOnSingleTapUp(
-            tap(InputDevice.SOURCE_TOUCHSCREEN), 2, TerminalGestureAction.SHOW_KEYBOARD));
+            tap(InputDevice.SOURCE_TOUCHSCREEN), 2, TerminalGestureAction.SHOW_KEYBOARD, false));
         Assert.assertFalse(TermuxTerminalViewClient.shouldActOnSingleTapUp(
-            tap(InputDevice.SOURCE_TOUCHSCREEN), 3, TerminalGestureAction.SHOW_KEYBOARD));
+            tap(InputDevice.SOURCE_TOUCHSCREEN), 3, TerminalGestureAction.SHOW_KEYBOARD, false));
+    }
+
+    @Test
+    public void restoreOnTapWorksWithoutASingleTapActionButDoesNotOverrideOtherGestures() {
+        Assert.assertTrue(TermuxTerminalViewClient.shouldActOnSingleTapUp(
+            tap(InputDevice.SOURCE_TOUCHSCREEN), 0, TerminalGestureAction.NONE, true));
+        Assert.assertFalse(TermuxTerminalViewClient.shouldActOnSingleTapUp(
+            tap(InputDevice.SOURCE_TOUCHSCREEN), 2, TerminalGestureAction.NONE, true));
+        Assert.assertFalse(TermuxTerminalViewClient.shouldActOnSingleTapUp(
+            tap(InputDevice.SOURCE_MOUSE), 0, TerminalGestureAction.NONE, true));
     }
 
     // Volume keys: null is the unconfigured default (the virtual Ctrl/Fn modifiers).
