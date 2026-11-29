@@ -254,7 +254,7 @@ gestures:
 | `share-target` | bool | `true` | Offer TermuxPP in the Android Share menu. |
 | `open-with-target` | bool | `true` | Offer TermuxPP in **Open with**. |
 | `adb-shell.allowed-ssids` | string | unset (any network) | Comma-separated exact Wi-Fi SSIDs on which the ADB shell service may run. Android must allow the app to read the SSID. |
-| `sentry.enabled` | bool | `false` | Send sanitized Java crash stack traces to Sentry. Does not send terminal text, breadcrumbs, screenshots, or native crash dumps. Set in **Settings → Debugging** or here. |
+| `sentry.enabled` | bool | `false` | Send sanitized Java crash stack traces to Sentry. Does not send terminal text, breadcrumbs, screenshots, or native crash dumps. Sentry may infer coarse location from the source IP even when IP address storage is disabled. Set in **Settings → Debugging** or here. |
 
 ## power
 
