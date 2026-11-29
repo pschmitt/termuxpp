@@ -11,6 +11,8 @@ import dev.pschmitt.termux.shared.termux.settings.properties.TermuxPropertyConst
 import io.sentry.Sentry;
 import io.sentry.SentryEvent;
 import io.sentry.android.core.SentryAndroid;
+import io.sentry.protocol.SentryException;
+import io.sentry.protocol.SentryStackTrace;
 import java.util.Collections;
 
 /**
@@ -24,6 +26,7 @@ public final class CrashReporting {
     private static Thread.UncaughtExceptionHandler reportingHandler;
     private static Context applicationContext;
     private static boolean initialized;
+    private static final ReportingTransportGate transportGate = new ReportingTransportGate();
 
     private CrashReporting() {}
 
@@ -31,6 +34,7 @@ public final class CrashReporting {
     public static synchronized void refresh(@NonNull Context context) {
         applicationContext = context.getApplicationContext();
         boolean enabled = Boolean.parseBoolean(ConfigSettings.get(context, ENABLED_KEY, "false"));
+        transportGate.setEnabled(enabled);
         if (!enabled) {
             if (initialized) {
                 Sentry.close();
@@ -53,6 +57,7 @@ public final class CrashReporting {
                 options.setEnableNdk(false);
                 options.setEnableUncaughtExceptionHandler(false);
                 options.setEnableAutoSessionTracking(false);
+                options.setTransportGate(transportGate);
                 options.setTracesSampleRate(0.0);
                 options.setAttachScreenshot(false);
                 options.setAttachViewHierarchy(false);
@@ -81,20 +86,43 @@ public final class CrashReporting {
         Thread.setDefaultUncaughtExceptionHandler(reportingHandler);
     }
 
-    private static SentryEvent sanitize(SentryEvent event) {
+    static SentryEvent sanitize(SentryEvent event) {
         if (event == null) return null;
         Context context = applicationContext;
         if (context == null || !Boolean.parseBoolean(
             ConfigSettings.get(context, ENABLED_KEY, "false"))) return null;
+        return sanitizeFields(event);
+    }
+
+    static SentryEvent sanitizeFields(SentryEvent event) {
+        if (event == null) return null;
         event.setMessage(null);
         event.setUser(null);
         event.setRequest(null);
         event.getContexts().clear();
-        event.getTags().clear();
+        if (event.getTags() != null) event.getTags().clear();
+        if (event.getExtras() != null) event.getExtras().clear();
         event.setBreadcrumbs(Collections.emptyList());
         event.setThreads(null);
-        if (event.getExceptions() != null)
-            event.getExceptions().forEach(exception -> exception.setValue(null));
+        if (event.getExceptions() != null) {
+            for (SentryException exception : event.getExceptions()) {
+                exception.setValue(null);
+                SentryStackTrace stackTrace = exception.getStacktrace();
+                if (stackTrace != null && stackTrace.getFrames() != null) {
+                    stackTrace.getFrames().forEach(frame -> frame.setVars(null));
+                }
+            }
+        }
         return event;
+    }
+
+    /** The SDK consults this at send time, including for envelopes already queued. */
+    static final class ReportingTransportGate implements io.sentry.transport.ITransportGate {
+        private volatile boolean enabled;
+
+        void setEnabled(boolean enabled) { this.enabled = enabled; }
+
+        @Override
+        public boolean isConnected() { return enabled; }
     }
 }

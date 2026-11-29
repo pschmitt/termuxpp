@@ -40,6 +40,7 @@ import com.google.android.material.color.MaterialColors;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.termux.R;
 import com.termux.app.api.file.FileReceiverActivity;
+import com.termux.app.crash.CrashReporting;
 import com.termux.app.settings.AppAccent;
 import com.termux.app.terminal.ProcessInfo;
 import com.termux.app.terminal.TerminalAppearance;
@@ -527,6 +528,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
 
     private void reloadProperties() {
         mProperties.loadTermuxPropertiesFromDisk();
+        CrashReporting.refresh(this);
         pendingPropertiesReload = false;
 
         if (mTermuxTerminalViewClient != null)
