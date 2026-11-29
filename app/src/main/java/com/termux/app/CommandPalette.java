@@ -184,7 +184,7 @@ public final class CommandPalette {
                 : R.string.ui_palette_kind_shortcut_native)
                 + (shortcut.background ? " · " + activity.getString(R.string.ui_palette_background) : "");
             if (!shortcut.name.equals(shortcut.displayName)) detail += " · " + shortcut.name;
-            if (shortcut.description != null) detail += " · " + shortcut.description;
+            if (shortcut.description != null) detail = shortcut.description + " · " + detail;
             Entry entry = new Entry(Kind.SHORTCUT, shortcut.displayName, detail, shortcut.homePath, () -> {
                 TermuxService service = activity.getTermuxService();
                 if (service != null) service.executeShortcut(shortcut);
@@ -428,7 +428,14 @@ public final class CommandPalette {
             title.setMaxLines(3);
         }
         texts.addView(title);
-        if (!entry.detail.isEmpty()) texts.addView(text(entry.detail, 12, false));
+        if (!entry.detail.isEmpty()) {
+            TextView detail = text(entry.detail, 12, false);
+            if (entry.kind == Kind.SHORTCUT) {
+                detail.setSingleLine(false);
+                detail.setMaxLines(2);
+            }
+            texts.addView(detail);
+        }
         row.setOnClickListener(view -> run(entry));
         row.setOnHoverListener((view, event) -> {
             select(index);
