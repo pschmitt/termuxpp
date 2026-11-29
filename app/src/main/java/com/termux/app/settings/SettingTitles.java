@@ -129,6 +129,7 @@ public final class SettingTitles {
         title("integrations.share-target", "Show in the Share menu");
         title("integrations.open-with-target", "Show in Open with");
         title("integrations.adb-shell.allowed-ssids", "ADB shell Wi-Fi networks");
+        title("integrations.sentry.enabled", "Send crash reports to Sentry");
 
         title("power.wake-lock.timeout", "Wake lock timeout (minutes)");
         title("power.wake-lock.wifi", "Keep Wi-Fi awake with the wake lock");

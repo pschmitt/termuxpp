@@ -32,6 +32,7 @@ jobs:
         env:
           PACKAGE_VARIANT: ${{ matrix.package_variant }}
           BUILD_TYPE: ${{ matrix.build_type }}
+          SENTRY_AUTH_TOKEN: ${{ matrix.build_type == 'release' && secrets.SENTRY_AUTH_TOKEN || '' }}
         run: |
           exit_on_error() {
               echo "$1"
@@ -52,6 +53,8 @@ jobs:
           export TERMUX_SPLIT_APKS_FOR_RELEASE_BUILDS=1
           export TERMUX_APK_VERSION_TAG="$APK_VERSION_TAG" # Used by app/build.gradle
           export TERMUX_PACKAGE_VARIANT="${{ env.PACKAGE_VARIANT }}" # Used by app/build.gradle
+          export TERMUX_APP_VERSION_NAME="${RELEASE_VERSION_NAME/v/}" # Used by app/build.gradle
+          export TERMUX_GIT_REVISION="$GITHUB_SHA" # Used by Sentry and the self updater
           cat > "$RUNNER_TEMP/development-signing.gradle" <<'GRADLE'
           allprojects {
               plugins.withId('com.android.application') {

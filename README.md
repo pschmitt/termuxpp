@@ -19,6 +19,8 @@
   keeping their APT package names.
 - **On-device updates.** Check and install the TermuxPP APK through Shizuku.
   See [Self-update over Shizuku](docs/en/self-update.md).
+- **Optional crash reports.** Enable sanitized Java crash reports in Settings;
+  the default is off.
 
 ## Install
 

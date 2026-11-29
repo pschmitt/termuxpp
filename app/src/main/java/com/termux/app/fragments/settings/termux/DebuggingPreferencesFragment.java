@@ -59,6 +59,7 @@ public class DebuggingPreferencesFragment extends GroupedPreferencesFragment {
 
         for (String key : new String[] {"log_level", "terminal_view_key_logging_enabled",
             "plugin_error_notifications_enabled", "crash_report_notifications_enabled",
+            "sentry_enabled",
             "adb_shell_current_network", "adb_shell_allowed_ssids", "adb_shell_authorizations"}) {
             Preference row = findPreference(key);
             if (row != null) row.setIcon(null);
@@ -432,6 +433,17 @@ class DebuggingPreferencesDataStore extends PreferenceDataStore {
             return;
         }
 
+        if ("sentry_enabled".equals(key)) {
+            try {
+                com.termux.app.settings.ConfigSettings.set(mContext,
+                    TermuxPropertyConstants.KEY_SENTRY_ENABLED, Boolean.toString(value));
+                com.termux.app.crash.CrashReporting.refresh(mContext);
+            } catch (RuntimeException ignored) {
+                // ConfigSettings reports save errors to the user.
+            }
+            return;
+        }
+
         if (mPreferences == null) return;
         switch (key) {
             case "terminal_view_key_logging_enabled":
@@ -451,6 +463,9 @@ class DebuggingPreferencesDataStore extends PreferenceDataStore {
     @Override
     public boolean getBoolean(String key, boolean defValue) {
         if (key == null) return defValue;
+        if ("sentry_enabled".equals(key))
+            return Boolean.parseBoolean(com.termux.app.settings.ConfigSettings.get(mContext,
+                TermuxPropertyConstants.KEY_SENTRY_ENABLED, "false"));
         if ("adb_shell_enabled".equals(key)) {
             return mContext.getSharedPreferences(AdbShellService.PREFS_NAME, Context.MODE_PRIVATE)
                 .getBoolean(AdbShellService.PREF_ENABLED, defValue);

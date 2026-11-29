@@ -35,6 +35,7 @@ jobs:
       TERMUX_PACKAGE_VARIANT: apt-android-7
       TERMUX_SPLIT_APKS_FOR_RELEASE_BUILDS: "1"
       BUILD_TYPE: ${{ matrix.build_type }}
+      SENTRY_AUTH_TOKEN: ${{ matrix.build_type == 'release' && secrets.SENTRY_AUTH_TOKEN || '' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v6

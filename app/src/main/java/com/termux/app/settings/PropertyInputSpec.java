@@ -148,6 +148,10 @@ public final class PropertyInputSpec {
             case TermuxPropertyConstants.KEY_RUN_TERMUX_AM_SOCKET_SERVER:
                 return bool(key, "Run the socket server of the faster \"am\" command at app start. Turn it off"
                     + " only if you do not use that command.");
+            case TermuxPropertyConstants.KEY_SENTRY_ENABLED:
+                return bool(key, "Send a sanitized Java crash stack trace to Sentry when TermuxPP crashes."
+                    + " Disabled by default; terminal text, breadcrumbs, screenshots and native crash dumps"
+                    + " are not sent.");
             case TermuxPropertyConstants.KEY_TERMINAL_ONCLICK_URL_OPEN:
                 return bool(key, "Open a link in the terminal output right when you tap it, instead of asking"
                     + " first through the long press menu.");

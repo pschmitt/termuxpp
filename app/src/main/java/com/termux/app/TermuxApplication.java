@@ -87,6 +87,7 @@ public class TermuxApplication extends Application {
         TermuxAppSharedProperties properties = TermuxAppSharedProperties.init(context);
         // The accent, color scheme and font moved from the Android preferences to config.yaml.
         com.termux.app.settings.ConfigSettings.migrateFromPreferences(context);
+        com.termux.app.crash.CrashReporting.refresh(context);
 
         // Init app wide shell manager
         TermuxShellManager shellManager = TermuxShellManager.init(context);

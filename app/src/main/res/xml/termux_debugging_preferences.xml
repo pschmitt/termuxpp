@@ -42,6 +42,13 @@
         app:key="logging"
         app:title="@string/termux_logging_header">
 
+        <SwitchPreferenceCompat
+            app:defaultValue="false"
+            app:icon="@drawable/ui_ic_bug"
+            app:key="sentry_enabled"
+            app:title="@string/sentry_enabled_title"
+            app:summary="@string/sentry_enabled_summary" />
+
         <ListPreference
             app:icon="@drawable/ui_ic_transcript"
             app:defaultValue="1"

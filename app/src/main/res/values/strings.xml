@@ -168,6 +168,8 @@
 
                 <!-- Crash Report Notifications -->
                 <string name="termux_crash_report_notifications_enabled_title">Crash report notifications</string>
+                <string name="sentry_enabled_title">Send crash reports to Sentry</string>
+                <string name="sentry_enabled_summary">Send a sanitized stack trace when the app crashes. No terminal text, breadcrumbs, or native crash dumps are sent.</string>
                 <string name="termux_crash_report_notifications_enabled_off">Disable notifications for crash reports.</string>
                 <string name="termux_crash_report_notifications_enabled_on">Show notifications for crash reports. (Default)</string>
 

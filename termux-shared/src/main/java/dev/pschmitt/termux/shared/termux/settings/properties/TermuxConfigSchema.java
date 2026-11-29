@@ -191,6 +191,7 @@ public final class TermuxConfigSchema {
         add("integrations.share-target", "disable-file-share-receiver", true);
         add("integrations.open-with-target", "disable-file-view-receiver", true);
         add("integrations.adb-shell.allowed-ssids", "adb-shell-allowed-ssids");
+        add("integrations.sentry.enabled", TermuxPropertyConstants.KEY_SENTRY_ENABLED);
 
         add("power.wake-lock.timeout", "wake-lock-timeout");
         add("power.wake-lock.wifi", "wake-lock-wifi");

@@ -1,8 +1,11 @@
 plugins {
     id "com.android.application"
+    id "io.sentry.android.gradle" version "6.27.0"
 }
 
 ext {
+    // Keep Sentry's upload task optional for local builds and CI without the secret.
+    sentryAuthToken = (System.getenv("SENTRY_AUTH_TOKEN") ?: "").trim()
     // The packageVariant defines the bootstrap variant that will be included in the app APK.
     // This must be supported by dev.pschmitt.termux.shared.termux.TermuxBootstrap.PackageVariant or app will
     // crash at startup.
@@ -10,6 +13,23 @@ ext {
     // by replacing $PREFIX since app code is dependant on the variant used to build the APK.
     // Currently supported values are: [ "apt-android-7" "apt-android-5" ]
     packageVariant = System.getenv("TERMUX_PACKAGE_VARIANT") ?: "apt-android-7" // Default: "apt-android-7"
+}
+
+sentry {
+    org = "brknlol"
+    projectName = "termuxpp"
+    authToken = sentryAuthToken
+    includeProguardMapping = true
+    autoUploadProguardMapping = !sentryAuthToken.isEmpty()
+    uploadNativeSymbols = false
+    autoInstallation {
+        enabled = false
+    }
+    tracingInstrumentation {
+        enabled = false
+    }
+    includeDependenciesReport = false
+    telemetry = false
 }
 
 android {
@@ -42,6 +62,7 @@ android {
         implementation "dev.rikka.shizuku:api:13.1.5"
         implementation "dev.rikka.shizuku:provider:13.1.5"
         implementation "org.lsposed.hiddenapibypass:hiddenapibypass:6.1"
+        implementation "io.sentry:sentry-android-core:8.66.0"
 
         implementation project(":terminal-view")
         implementation project(":termux-shared")
@@ -56,8 +77,8 @@ android {
         applicationId "dev.pschmitt.termux"
         minSdkVersion project.properties.minSdkVersion.toInteger()
         targetSdkVersion project.properties.targetSdkVersion.toInteger()
-        versionCode 1000
-        versionName "1.0.0"
+        versionCode 1001
+        versionName "1.0.1"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
 
         if (appVersionName) versionName = appVersionName
@@ -65,6 +86,7 @@ android {
 
         buildConfigField "String", "TERMUX_PACKAGE_VARIANT", "\"" + project.ext.packageVariant + "\"" // Used by TermuxApplication class
         buildConfigField "String", "GIT_REVISION", "\"" + gitRevision() + "\"" // Used by the self updater
+        buildConfigField "String", "SENTRY_DSN", "\"https://a0ac3a903b56ea063edf03ff4eca2d1a@o4510765664501760.ingest.de.sentry.io/4512515432120400\""
 
         manifestPlaceholders.TERMUX_PACKAGE_NAME = "dev.pschmitt.termux"
         manifestPlaceholders.TERMUX_APP_NAME = "TermuxPP"

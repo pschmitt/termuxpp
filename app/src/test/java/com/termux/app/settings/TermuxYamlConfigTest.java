@@ -49,6 +49,7 @@ public class TermuxYamlConfigTest {
             + "keyboard:\n  shortcuts:\n    next-session: ctrl + 2\n"
             + "gestures:\n  tap:\n    triple:\n      keys: CTRL SHIFT F12\n"
             + "  swipe:\n    two-finger:\n      right:\n        action: open-sidebar\n"
+            + "integrations:\n  sentry:\n    enabled: false\n"
             + "extra-keys:\n  corner-radius: 6.5\n  active:\n    text-color: '#D8B4FE'\n"
             + "  keys:\n    - [ESC, {key: /, popup: BACKSLASH}]\n"
             + "typo:\n  here: 1\n", unknown);
@@ -58,6 +59,7 @@ public class TermuxYamlConfigTest {
         assertEquals("ctrl + 2", properties.getProperty("shortcut.next-session"));
         assertEquals("CTRL SHIFT F12", properties.getProperty("terminal-triple-tap-keys"));
         assertEquals("open-sidebar", properties.getProperty("terminal-2-finger-swipe-right-action"));
+        assertEquals("false", properties.getProperty(TermuxPropertyConstants.KEY_SENTRY_ENABLED));
         assertEquals("6.5", properties.getProperty("extra-keys-button-corner-radius"));
         assertEquals("#D8B4FE", properties.getProperty("extra-keys-button-active-text-color"));
         assertTrue(properties.getProperty("extra-keys").startsWith("[[\"ESC\",{"));
