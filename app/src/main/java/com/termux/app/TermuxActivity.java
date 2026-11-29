@@ -1743,9 +1743,19 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
                 : TermuxPropertyConstants.KEY_SIDEBAR_LEFT_TMUX_WINDOWS);
         }
 
-        void update() {
-            boolean showSessions = sidebarSetting(right ? TermuxPropertyConstants.KEY_SIDEBAR_RIGHT_SESSIONS
+        boolean showSessions() {
+            return sidebarSetting(right ? TermuxPropertyConstants.KEY_SIDEBAR_RIGHT_SESSIONS
                 : TermuxPropertyConstants.KEY_SIDEBAR_LEFT_SESSIONS);
+        }
+
+        void updateSessionTitle() {
+            // A tmux-only drawer displays window labels from tmux. Rebuilding its rows for an
+            // unrelated terminal title can detach the row that Android is dispatching a tap to.
+            if (!showTmuxWindows() || showSessions()) update();
+        }
+
+        void update() {
+            boolean showSessions = showSessions();
             boolean showTmux = showTmuxWindows();
             boolean showCreate = sidebarSetting(right ? TermuxPropertyConstants.KEY_SIDEBAR_RIGHT_NEW_SESSION
                 : TermuxPropertyConstants.KEY_SIDEBAR_LEFT_NEW_SESSION);
@@ -1934,6 +1944,16 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
     public void termuxSessionListNotifyUpdated() {
         updateRightSidebarLock();
         updateSidebars();
+        notifySessionAdapters();
+    }
+
+    public void onTerminalSessionTitleChanged() {
+        leftSidebar.updateSessionTitle();
+        rightSidebar.updateSessionTitle();
+        notifySessionAdapters();
+    }
+
+    private void notifySessionAdapters() {
         if (leftSidebar.adapter != null) leftSidebar.adapter.notifyDataSetChanged();
         if (rightSidebar.adapter != null) rightSidebar.adapter.notifyDataSetChanged();
     }

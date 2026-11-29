@@ -531,16 +531,18 @@ The [TermuxPP tmux plugin](tmux-plugin.md) shows the windows of any attached tmu
 SSH or mosh, in the sidebar and window picker, and switches windows from there. tmux reports the windows
 to the terminal in a private OSC sequence that the app never draws, and the app selects a window by
 typing a key the plugin binds. Hosts need only the plugin; the `tpp tmux attach` helper below remains
-for hosts without it. Upstream Termux has no tmux integration.
+for hosts without it. When both report windows for the same terminal, the plugin handles switches until
+the terminal clears its plugin attachment. Upstream Termux has no tmux integration.
 
 A shell-launched SSH attachment can publish its remote tmux windows under its
 TermuxPP sidebar entry. Tap a window to select it. The row shows that the switch
 is pending until tmux confirms the new active window. If confirmation is missing
 after three seconds, tap again to retry. Hold the terminal's sidebar entry
 and choose **Open window picker**. The sidebar refreshes as the
-active window, names, and window list change. Choosing the active window closes
-the sidebar without sending another tmux switch. Upstream Termux's sidebar lists Android terminal
-sessions. [Upstream sidebar source](https://github.com/termux/termux-app/blob/master/app/src/main/java/com/termux/app/TermuxSessionsListViewController.java).
+active window, names, and window list change. A terminal title update keeps the
+rows in a tmux-only sidebar in place. Choosing the active window closes the sidebar without sending
+another tmux switch. Upstream Termux's sidebar lists Android terminal sessions.
+[Upstream sidebar source](https://github.com/termux/termux-app/blob/master/app/src/main/java/com/termux/app/terminal/TermuxSessionsListViewController.java).
 
 TermuxPP hides the soft keyboard when the session sidebar opens and tries to
 restore it on close if it was visible before. Set `keyboard.hide-on-sidebar`

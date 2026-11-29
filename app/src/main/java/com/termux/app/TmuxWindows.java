@@ -74,6 +74,9 @@ final class TmuxWindows {
             row.getString("label");
             row.getBoolean("active");
         }
+        // An SSH helper can be active on a host that also has the plugin. Keep the plugin's
+        // attachment until the terminal clears it, including any switch awaiting a plugin report.
+        if (entry != null && entry.token == null) return JSONObject.NULL;
         if (entry == null || !token.equals(entry.token)) {
             if (entry != null) forget(entry);
             entry = new Attachment(token);

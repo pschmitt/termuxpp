@@ -144,6 +144,31 @@ public class TmuxWindowsTest {
     }
 
     @Test
+    public void helperSnapshotsDoNotInterruptAPluginSwitch() throws Exception {
+        windows.report(TERMINAL, report("@1\t1\t1\tzsh\tshell\n@2\t2\t0\tzsh\tshell\n"));
+        AtomicReference<Boolean> confirmed = new AtomicReference<>();
+        assertEquals(TmuxWindows.Selection.SWITCH_REQUESTED, windows.select(TERMINAL, "@2", confirmed::set));
+        changes = 0;
+
+        assertEquals(JSONObject.NULL, windows.update(TERMINAL, snapshot("@1")));
+        assertEquals(JSONObject.NULL, windows.update(TERMINAL, snapshot("@2")));
+        assertTrue(windows.isReported(TERMINAL));
+        assertTrue(windows.isSwitchPending(TERMINAL, "@2"));
+        assertNull(confirmed.get());
+        assertEquals(0, changes);
+
+        windows.report(TERMINAL, report("@1\t1\t0\tzsh\tshell\n@2\t2\t1\tzsh\tshell\n"));
+        assertEquals(Boolean.TRUE, confirmed.get());
+        assertEquals(1, changes);
+
+        windows.report(TERMINAL, null);
+        windows.update(TERMINAL, snapshot("@1"));
+        assertFalse(windows.isReported(TERMINAL));
+        assertEquals(TmuxWindows.Selection.SWITCH_REQUESTED, windows.select(TERMINAL, "@2", ignored -> {}));
+        assertEquals("@2", windows.update(TERMINAL, snapshot("@1")));
+    }
+
+    @Test
     public void anEmptyOrNullReportClearsTheWindows() throws Exception {
         windows.report("plugin", report("@4\t1\t1\tzsh\ta\n"));
         changes = 0;

@@ -145,7 +145,7 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
             mTitleToasts.remember(updatedSession.mHandle, updatedSession.getTitle());
         }
 
-        termuxSessionListNotifyUpdated();
+        mActivity.onTerminalSessionTitleChanged();
     }
 
     @Override
