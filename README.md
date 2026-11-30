@@ -1,6 +1,10 @@
 <p align="center">
   <img src="art/termuxpp-logo.svg" width="128" alt="TermuxPP app launcher icon" />
 </p>
+<p align="center">
+  <a href="https://build.brkn.lol/badge/termuxpp"><img src="https://build.brkn.lol/badge/termuxpp.svg" alt="circus"></a>
+</p>
+
 <h1 align="center">TermuxPP</h1>
 <p align="center">
   An Android terminal and Linux environment forked from Termux, with built-in
