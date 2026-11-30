@@ -159,6 +159,8 @@ session.
 | `hide-on-sidebar` | bool | `true` | Hide the soft keyboard while a sidebar is open and show it again when the sidebar closes. |
 | `toggle-behaviour` | enum: `show/hide`, `enable/disable` | `show/hide` | What the keyboard toggle does. `enable/disable` keeps the keyboard from popping up until you toggle it again. |
 | `char-based-input` | bool | `false` | Send each character as you type. Use it when typed text only appears after Enter, which happens with some keyboards (for example on Samsung devices). |
+| `voice-input` | bool | `true` | Let keyboards offer voice input, like Gboard's microphone. The terminal presents itself as a text field without suggestions instead of upstream's `TYPE_NULL`; `false` restores upstream's input type. `char-based-input: true` takes precedence and keeps voice input off. |
+| `image-input` | bool | `true` | Let keyboards paste images (a copied screenshot, a GIF, a sticker) into the terminal. **Paste** in the terminal menu is not affected. |
 | `ctrl-space-workaround` | bool | `false` | Fix Ctrl+Space not sending NUL on some devices. |
 | `hardware-shortcuts` | bool | `true` | Handle the built-in Ctrl+Alt shortcuts of a hardware keyboard (for example Ctrl+Alt+N for the next session, Ctrl+Alt+F for the command palette). Turn it off so that the keys reach the terminal. |
 | `shortcuts.create-session` | `ctrl+X`, `ctrl+shift+L` or `disabled` | `ctrl+shift+t` | Shortcut for a new session. `disabled` removes it. |

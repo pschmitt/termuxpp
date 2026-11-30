@@ -76,6 +76,8 @@ public final class SettingTitles {
         title("keyboard.hide-on-sidebar", "Hide the keyboard while a sidebar is open");
         title("keyboard.toggle-behaviour", "Keyboard toggle");
         title("keyboard.char-based-input", "Send each character as typed");
+        title("keyboard.voice-input", "Keyboard voice input");
+        title("keyboard.image-input", "Keyboard image input");
         title("keyboard.ctrl-space-workaround", "Ctrl+Space fix");
         title("keyboard.hardware-shortcuts", "Hardware keyboard shortcuts");
         title("keyboard.shortcuts.create-session", "Shortcut: new session");

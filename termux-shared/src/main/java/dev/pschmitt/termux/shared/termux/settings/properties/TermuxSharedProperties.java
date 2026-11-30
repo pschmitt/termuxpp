@@ -956,6 +956,16 @@ public abstract class TermuxSharedProperties {
         return (boolean) getInternalPropertyValue(TermuxPropertyConstants.KEY_ENFORCE_CHAR_BASED_INPUT, true);
     }
 
+    /** Whether keyboards may offer voice input in the terminal. */
+    public boolean isKeyboardVoiceInputEnabled() {
+        return (boolean) getInternalPropertyValue(TermuxPropertyConstants.KEY_KEYBOARD_VOICE_INPUT, true);
+    }
+
+    /** Whether keyboards may commit images into the terminal. */
+    public boolean isKeyboardImageInputEnabled() {
+        return (boolean) getInternalPropertyValue(TermuxPropertyConstants.KEY_KEYBOARD_IMAGE_INPUT, true);
+    }
+
     /** The text color of an active extra keys special button, or {@code null} to use the theme color. */
     @Nullable
     public Integer getExtraKeysButtonActiveTextColor() {

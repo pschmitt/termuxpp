@@ -137,6 +137,12 @@ public final class TermuxPropertyConstants {
     /** Defines the key for whether to enforce character based input to fix the issue where for some devices like Samsung, the letters might not appear until enter is pressed */
     public static final String KEY_ENFORCE_CHAR_BASED_INPUT =  "enforce-char-based-input"; // Default: "enforce-char-based-input"
 
+    /** Whether the terminal presents itself to keyboards as a text field, so they offer voice input. */
+    public static final String KEY_KEYBOARD_VOICE_INPUT = "keyboard-voice-input";
+
+    /** Whether keyboards may commit images (screenshots, GIFs, stickers) into the terminal. */
+    public static final String KEY_KEYBOARD_IMAGE_INPUT = "keyboard-image-input";
+
 
 
     /** Defines the key for whether text for the extra keys buttons should be all capitalized automatically */
@@ -756,6 +762,8 @@ public final class TermuxPropertyConstants {
         KEY_DISABLE_TERMINAL_SESSION_CHANGE_TOAST,
         KEY_TERMINAL_TITLE_CHANGE_TOAST,
         KEY_ENFORCE_CHAR_BASED_INPUT,
+        KEY_KEYBOARD_VOICE_INPUT,
+        KEY_KEYBOARD_IMAGE_INPUT,
         KEY_EXTRA_KEYS_TEXT_ALL_CAPS,
         KEY_EXTRA_KEYS_COMPACT,
         KEY_EXTRA_KEYS_ROW_HEIGHT,
@@ -921,6 +929,8 @@ public final class TermuxPropertyConstants {
         KEY_HIDE_SOFT_KEYBOARD_ON_SIDEBAR,
         KEY_EXTRA_KEYS_TEXT_ALL_CAPS,
         KEY_TERMINAL_TITLE_CHANGE_TOAST,
+        KEY_KEYBOARD_VOICE_INPUT,
+        KEY_KEYBOARD_IMAGE_INPUT,
         KEY_NIX_SESSION,
         KEY_RUN_TERMUX_AM_SOCKET_SERVER
     ));

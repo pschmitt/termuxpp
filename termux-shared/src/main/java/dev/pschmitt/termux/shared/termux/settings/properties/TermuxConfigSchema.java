@@ -136,6 +136,8 @@ public final class TermuxConfigSchema {
         add("keyboard.hide-on-sidebar", "hide-soft-keyboard-on-sidebar");
         add("keyboard.toggle-behaviour", "soft-keyboard-toggle-behaviour");
         add("keyboard.char-based-input", "enforce-char-based-input");
+        add("keyboard.voice-input", "keyboard-voice-input");
+        add("keyboard.image-input", "keyboard-image-input");
         add("keyboard.ctrl-space-workaround", "ctrl-space-workaround");
         add("keyboard.hardware-shortcuts", "disable-hardware-keyboard-shortcuts", true);
         for (String shortcut : new String[] {"create-session", "next-session", "previous-session", "rename-session", "palette"})

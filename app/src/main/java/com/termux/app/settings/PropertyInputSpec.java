@@ -88,6 +88,13 @@ public final class PropertyInputSpec {
             case TermuxPropertyConstants.KEY_ENFORCE_CHAR_BASED_INPUT:
                 return bool(key, "Force character based input. Enable it if the letters you type do not appear until"
                     + " you press Enter, which happens with some keyboards, for example on Samsung devices.");
+            case TermuxPropertyConstants.KEY_KEYBOARD_VOICE_INPUT:
+                return bool(key, "Let keyboards offer voice input, like the microphone of Gboard. The terminal then"
+                    + " presents itself as a text field without suggestions. Turn it off if your keyboard"
+                    + " behaves worse with that, and it gets the plain terminal input of upstream Termux again.");
+            case TermuxPropertyConstants.KEY_KEYBOARD_IMAGE_INPUT:
+                return bool(key, "Let keyboards paste images into the terminal, like a copied screenshot, a GIF or"
+                    + " a sticker. Paste in the terminal menu is not affected.");
             case TermuxPropertyConstants.KEY_EXTRA_KEYS_TEXT_ALL_CAPS:
                 return bool(key, "Show the text of the extra keys buttons in capital letters.");
             case TermuxPropertyConstants.KEY_EXTRA_KEYS_COMPACT:

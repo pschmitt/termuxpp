@@ -399,6 +399,13 @@ public final class TerminalView extends View {
                 // W/InputAttributes: Unexpected input class: inputType=0x00080090 imeOptions=0x02000000
                 // https://cs.android.com/android/platform/superproject/+/android-11.0.0_r40:packages/inputmethods/LatinIME/java/src/com/android/inputmethod/latin/InputAttributes.java;l=79
                 outAttrs.inputType = InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;
+            } else if (mClient.acceptsVoiceInput()) {
+                // Keyboards like Gboard refuse voice input for TYPE_NULL and password fields ("Voice
+                // input is not supported here"). A text field without suggestions lets them dictate;
+                // the keyboard commits text (or composes and then finishes it), both of which the
+                // input connection below forwards to the terminal and then clears.
+                outAttrs.inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_NORMAL
+                    | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;
             } else {
                 // Using InputType.NULL is the most correct input type and avoids issues with other hacks.
                 //

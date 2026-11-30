@@ -46,6 +46,15 @@ public interface TerminalViewClient {
     }
 
     /**
+     * Whether the terminal presents itself to keyboards as a plain text field without suggestions
+     * instead of {@link android.text.InputType#TYPE_NULL}, so that keyboards like Gboard offer
+     * voice input. {@link #shouldEnforceCharBasedInput()} takes precedence.
+     */
+    default boolean acceptsVoiceInput() {
+        return false;
+    }
+
+    /**
      * An image a keyboard committed into the terminal.
      *
      * @param release Releases the temporary read permission of the image; run it once the image
