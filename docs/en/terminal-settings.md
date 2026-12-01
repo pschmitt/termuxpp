@@ -565,10 +565,14 @@ of the row's width, at least 64 dp). Release to run the highlighted action, or m
 the threshold to cancel. The keys under the finger are released without being pressed. Tapping, holding
 and repeating keys, the swipe-up popup and vertical scrolling of the row keep working.
 
+A key does not show its press effect at once while the row has a swipe bound: it waits for the tap
+timeout, so that a swipe does not look like a key press. A shorter tap shows the effect on release.
+
 ### Long swipes
 
 `gestures.extra-keys.long-swipe.right.action` and `gestures.extra-keys.long-swipe.left.action` add a second action to
-a direction, run by a swipe further than the long swipe distance: half of the row's width, and at
+a direction, run by a swipe further than the long swipe distance:
+`gestures.extra-keys.long-swipe.distance` percent of the row's width (30 to 95, default 70), and at
 least twice the swipe distance. Both are unset by default. The pill changes to the long-swipe
 action and gives a tick when it reaches that threshold.
 

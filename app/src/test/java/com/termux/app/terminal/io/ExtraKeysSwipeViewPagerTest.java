@@ -261,10 +261,51 @@ public class ExtraKeysSwipeViewPagerTest {
     }
 
     @Test
+    public void aSwipeNeverShowsAKeyPressAndATapStillDoes() throws Exception {
+        Context context = new ContextThemeWrapper(mPager.getContext(), R.style.Theme_TermuxApp_DayNight_NoActionBar);
+        ExtraKeysView keys = new ExtraKeysView(context, null);
+        keys.setId(R.id.terminal_toolbar_extra_keys);
+        keys.setKeyAnimation(dev.pschmitt.termux.shared.termux.extrakeys.ExtraKeyAnimation.PRESS_IN);
+        keys.reload(new ExtraKeysInfo("[['a']]", "default", ExtraKeysConstants.CONTROL_CHARS_ALIASES), 150);
+        mPager.setAdapter(new PagerAdapter() {
+            @Override public int getCount() { return 1; }
+
+            @Override public boolean isViewFromObject(@NonNull View view, @NonNull Object item) {
+                return view == item;
+            }
+
+            @NonNull @Override public Object instantiateItem(@NonNull ViewGroup parent, int position) {
+                parent.addView(keys);
+                return keys;
+            }
+
+            @Override public void destroyItem(@NonNull ViewGroup parent, int position, @NonNull Object item) {
+                parent.removeView((View) item);
+            }
+        });
+        layout();
+        View key = keys.getChildAt(0);
+
+        send(MotionEvent.ACTION_DOWN, 100, 75);
+        assertEquals(1f, key.getScaleX(), 0f);
+        send(MotionEvent.ACTION_MOVE, 130, 75);
+        send(MotionEvent.ACTION_MOVE, 100 + swipe() + 10, 75);
+        ShadowLooper.idleMainLooper(500, TimeUnit.MILLISECONDS);
+        assertEquals(1f, key.getScaleX(), 0f);
+        send(MotionEvent.ACTION_UP, 100 + swipe() + 10, 75);
+
+        send(MotionEvent.ACTION_DOWN, 100, 75);
+        send(MotionEvent.ACTION_UP, 100, 75);
+        assertTrue("a quick tap still shows its press", key.getScaleX() < 1f);
+        ShadowLooper.idleMainLooper(500, TimeUnit.MILLISECONDS);
+        assertEquals(1f, key.getScaleX(), 0f);
+    }
+
+    @Test
     public void distancesScaleWithTheRow() {
-        // 1000 px wide at density 1: a fifth of the row, and half of it.
+        // 1000 px wide at density 1: a fifth of the row, and by default 70 percent of it.
         assertEquals(200f, swipe(), 0.5f);
-        assertEquals(500f, longSwipe(), 0.5f);
+        assertEquals(700f, longSwipe(), 0.5f);
     }
 
     @Test

@@ -213,6 +213,11 @@ public final class PropertyInputSpec {
             case TermuxPropertyConstants.KEY_TERMINAL_CURSOR_STYLE:
                 return "The shape of the terminal cursor. Values: " + keys(TermuxPropertyConstants.MAP_TERMINAL_CURSOR_STYLE) + "."
                     + " Default: " + inverse(TermuxPropertyConstants.MAP_TERMINAL_CURSOR_STYLE, TermuxPropertyConstants.DEFAULT_IVALUE_TERMINAL_CURSOR_STYLE) + ".";
+            case TermuxPropertyConstants.KEY_EXTRA_KEYS_LONG_SWIPE_DISTANCE:
+                return "How far the finger travels for a long swipe on the extra keys, in percent of the row's"
+                    + " width, from " + TermuxPropertyConstants.IVALUE_EXTRA_KEYS_LONG_SWIPE_DISTANCE_MIN + " to "
+                    + TermuxPropertyConstants.IVALUE_EXTRA_KEYS_LONG_SWIPE_DISTANCE_MAX + ". Default: "
+                    + TermuxPropertyConstants.DEFAULT_IVALUE_EXTRA_KEYS_LONG_SWIPE_DISTANCE + ".";
             case TermuxPropertyConstants.KEY_TERMINAL_MARGIN_HORIZONTAL:
                 return "The empty space at the left and right of the terminal text, in dp. Format: a whole number from "
                     + TermuxPropertyConstants.IVALUE_TERMINAL_MARGIN_HORIZONTAL_MIN + " to "
@@ -580,6 +585,10 @@ public final class PropertyInputSpec {
                 return intInRange(value,
                     TermuxPropertyConstants.IVALUE_TERMINAL_CURSOR_BLINK_RATE_MIN,
                     TermuxPropertyConstants.IVALUE_TERMINAL_CURSOR_BLINK_RATE_MAX, true);
+            case TermuxPropertyConstants.KEY_EXTRA_KEYS_LONG_SWIPE_DISTANCE:
+                return intInRange(value,
+                    TermuxPropertyConstants.IVALUE_EXTRA_KEYS_LONG_SWIPE_DISTANCE_MIN,
+                    TermuxPropertyConstants.IVALUE_EXTRA_KEYS_LONG_SWIPE_DISTANCE_MAX, false);
             case TermuxPropertyConstants.KEY_TERMINAL_MARGIN_HORIZONTAL:
                 return intInRange(value,
                     TermuxPropertyConstants.IVALUE_TERMINAL_MARGIN_HORIZONTAL_MIN,
@@ -692,6 +701,7 @@ public final class PropertyInputSpec {
                 return InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_SIGNED;
             case TermuxPropertyConstants.KEY_TERMINAL_CURSOR_BLINK_RATE:
             case TermuxPropertyConstants.KEY_WAKE_LOCK_TIMEOUT:
+            case TermuxPropertyConstants.KEY_EXTRA_KEYS_LONG_SWIPE_DISTANCE:
             case TermuxPropertyConstants.KEY_TERMINAL_MARGIN_HORIZONTAL:
             case TermuxPropertyConstants.KEY_TERMINAL_MARGIN_VERTICAL:
             case TermuxPropertyConstants.KEY_TERMINAL_TRANSCRIPT_ROWS:

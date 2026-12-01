@@ -287,6 +287,8 @@ public abstract class TermuxSharedProperties {
                 return (int) getTerminalCursorBlinkRateInternalPropertyValueFromValue(value);
             case TermuxPropertyConstants.KEY_TERMINAL_CURSOR_STYLE:
                 return (int) getTerminalCursorStyleInternalPropertyValueFromValue(value);
+            case TermuxPropertyConstants.KEY_EXTRA_KEYS_LONG_SWIPE_DISTANCE:
+                return (int) getExtraKeysLongSwipeDistanceInternalPropertyValueFromValue(value);
             case TermuxPropertyConstants.KEY_TERMINAL_MARGIN_HORIZONTAL:
                 return (int) getTerminalMarginHorizontalInternalPropertyValueFromValue(value);
             case TermuxPropertyConstants.KEY_TERMINAL_MARGIN_VERTICAL:
@@ -525,6 +527,15 @@ public abstract class TermuxSharedProperties {
      */
     public static int getTerminalCursorStyleInternalPropertyValueFromValue(String value) {
         return (int) SharedProperties.getDefaultIfNotInMap(TermuxPropertyConstants.KEY_TERMINAL_CURSOR_STYLE, TermuxPropertyConstants.MAP_TERMINAL_CURSOR_STYLE, SharedProperties.toLowerCase(value), TermuxPropertyConstants.DEFAULT_IVALUE_TERMINAL_CURSOR_STYLE, true, LOG_TAG);
+    }
+
+    public static int getExtraKeysLongSwipeDistanceInternalPropertyValueFromValue(String value) {
+        return SharedProperties.getDefaultIfNotInRange(TermuxPropertyConstants.KEY_EXTRA_KEYS_LONG_SWIPE_DISTANCE,
+            DataUtils.getIntFromString(value, TermuxPropertyConstants.DEFAULT_IVALUE_EXTRA_KEYS_LONG_SWIPE_DISTANCE),
+            TermuxPropertyConstants.DEFAULT_IVALUE_EXTRA_KEYS_LONG_SWIPE_DISTANCE,
+            TermuxPropertyConstants.IVALUE_EXTRA_KEYS_LONG_SWIPE_DISTANCE_MIN,
+            TermuxPropertyConstants.IVALUE_EXTRA_KEYS_LONG_SWIPE_DISTANCE_MAX,
+            true, true, LOG_TAG);
     }
 
     /**
@@ -1457,6 +1468,11 @@ public abstract class TermuxSharedProperties {
 
     public int getTerminalCursorStyle() {
         return (int) getInternalPropertyValue(TermuxPropertyConstants.KEY_TERMINAL_CURSOR_STYLE, true);
+    }
+
+    /** How far a long swipe on the extra keys travels, in percent of the row's width. */
+    public int getExtraKeysLongSwipeDistance() {
+        return (int) getInternalPropertyValue(TermuxPropertyConstants.KEY_EXTRA_KEYS_LONG_SWIPE_DISTANCE, true);
     }
 
     public int getTerminalMarginHorizontal() {

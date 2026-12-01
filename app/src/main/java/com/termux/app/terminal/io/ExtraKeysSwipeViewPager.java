@@ -18,6 +18,7 @@ import androidx.viewpager.widget.ViewPager;
 
 import com.termux.R;
 import com.termux.app.terminal.io.ExtraKeysSwipeDetector.Direction;
+import dev.pschmitt.termux.shared.termux.settings.properties.TermuxPropertyConstants;
 import dev.pschmitt.termux.shared.termux.extrakeys.ExtraKeysView;
 import com.termux.app.terminal.io.ExtraKeysSwipeDetector.Result;
 
@@ -43,8 +44,9 @@ public class ExtraKeysSwipeViewPager extends ViewPager {
     static final float SWIPE_FRACTION = 0.2f;
     static final float MIN_SWIPE_DP = 64;
 
-    /** The long swipe distance: this fraction of the row's width, but at least twice the swipe distance. */
-    static final float LONG_SWIPE_FRACTION = 0.5f;
+    /** The long swipe distance without a listener's own, in percent of the row's width. */
+    static final int DEFAULT_LONG_SWIPE_PERCENT =
+        TermuxPropertyConstants.DEFAULT_IVALUE_EXTRA_KEYS_LONG_SWIPE_DISTANCE;
 
     /** The duration of the snap back at the end of a swipe. */
     static final long RELEASE_DURATION_MS = 200;
@@ -79,6 +81,11 @@ public class ExtraKeysSwipeViewPager extends ViewPager {
 
         /** Show or clear the action preview above the keys. */
         default void onSwipePreview(@Nullable String label, boolean armed) {}
+
+        /** The long swipe distance, in percent of the row's width. */
+        default int getLongSwipePercent() {
+            return DEFAULT_LONG_SWIPE_PERCENT;
+        }
 
         /** Whether the row may follow the finger. The preview is shown even without motion. */
         default boolean isFeedbackEnabled() {
@@ -139,8 +146,14 @@ public class ExtraKeysSwipeViewPager extends ViewPager {
     @Override
     protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {
         super.onSizeChanged(width, height, oldWidth, oldHeight);
+        updateDistances(width);
+    }
+
+    private void updateDistances(int width) {
+        if (width <= 0) return;
         float minDistance = Math.max(MIN_SWIPE_DP * mDensity, SWIPE_FRACTION * width);
-        mSwipeDetector.setDistances(minDistance, Math.max(2 * minDistance, LONG_SWIPE_FRACTION * width));
+        int percent = mListener == null ? DEFAULT_LONG_SWIPE_PERCENT : mListener.getLongSwipePercent();
+        mSwipeDetector.setDistances(minDistance, Math.max(2 * minDistance, percent / 100f * width));
     }
 
     /** The swipe distance in px, for tests. */
@@ -171,10 +184,14 @@ public class ExtraKeysSwipeViewPager extends ViewPager {
                 // pager is still scrolling or settling on its way there or back.
                 boolean eligible = mListener != null && isOnSettledNormalRow();
                 ExtraKeysView keys = eligible ? findViewById(R.id.terminal_toolbar_extra_keys) : null;
+                if (!eligible) setPressFeedbackDelayed(false);
                 mKeyFlingLeft = keys != null && keys.hasFlingAt(event.getRawX(), event.getRawY(), false);
                 mKeyFlingRight = keys != null && keys.hasFlingAt(event.getRawX(), event.getRawY(), true);
                 mPagingBlocked = eligible;
+                // Read per touch, so that a changed setting applies at once.
+                updateDistances(getWidth());
                 mSwipeDetector.onDown(event.getX(), event.getY(), eligible ? mRowSwipes : null);
+                if (keys != null) keys.setPressFeedbackDelayed(hasRowSwipe());
                 break;
 
             case MotionEvent.ACTION_MOVE:
@@ -218,6 +235,18 @@ public class ExtraKeysSwipeViewPager extends ViewPager {
                 break;
         }
         return super.dispatchTouchEvent(event);
+    }
+
+    /** Whether the touch that just started can become a swipe of the row. */
+    private boolean hasRowSwipe() {
+        for (Direction direction : Direction.values())
+            if (mRowSwipes.hasSwipe(direction) || mRowSwipes.hasLongSwipe(direction)) return true;
+        return false;
+    }
+
+    private void setPressFeedbackDelayed(boolean delayed) {
+        ExtraKeysView keys = findViewById(R.id.terminal_toolbar_extra_keys);
+        if (keys != null) keys.setPressFeedbackDelayed(delayed);
     }
 
     private boolean isKeyMenuOpen() {

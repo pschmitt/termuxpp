@@ -301,6 +301,12 @@ public final class TermuxPropertyConstants {
 
 
     /** Defines the key for the terminal margin on left and right in dp units */
+    /** Defines the key for how far a long swipe on the extra keys travels, in percent of the row's width */
+    public static final String KEY_EXTRA_KEYS_LONG_SWIPE_DISTANCE = "extra-keys-long-swipe-distance";
+    public static final int IVALUE_EXTRA_KEYS_LONG_SWIPE_DISTANCE_MIN = 30;
+    public static final int IVALUE_EXTRA_KEYS_LONG_SWIPE_DISTANCE_MAX = 95;
+    public static final int DEFAULT_IVALUE_EXTRA_KEYS_LONG_SWIPE_DISTANCE = 70;
+
     public static final String KEY_TERMINAL_MARGIN_HORIZONTAL =  "terminal-margin-horizontal"; // Default: "terminal-margin-horizontal"
     public static final int IVALUE_TERMINAL_MARGIN_HORIZONTAL_MIN = 0;
     public static final int IVALUE_TERMINAL_MARGIN_HORIZONTAL_MAX = 100;
@@ -794,6 +800,7 @@ public final class TermuxPropertyConstants {
         KEY_WAKE_LOCK_TIMEOUT,
         KEY_TERMINAL_CURSOR_BLINK_RATE,
         KEY_TERMINAL_CURSOR_STYLE,
+        KEY_EXTRA_KEYS_LONG_SWIPE_DISTANCE,
         KEY_TERMINAL_MARGIN_HORIZONTAL,
         KEY_TERMINAL_MARGIN_VERTICAL,
         KEY_TERMINAL_ENGINE,

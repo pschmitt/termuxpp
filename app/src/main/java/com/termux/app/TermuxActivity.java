@@ -623,6 +623,12 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
                 }
 
                 @Override
+                public int getLongSwipePercent() {
+                    return mProperties == null ? TermuxPropertyConstants.DEFAULT_IVALUE_EXTRA_KEYS_LONG_SWIPE_DISTANCE
+                        : mProperties.getExtraKeysLongSwipeDistance();
+                }
+
+                @Override
                 public boolean hasSwipe(@NonNull ExtraKeysSwipeDetector.Direction direction) {
                     // With no action configured the swipe is left alone: no animation, nothing consumed.
                     return action(direction, false) != TerminalGestureAction.NONE;

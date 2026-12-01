@@ -363,6 +363,13 @@ public final class ExtraKeysView extends GridLayout {
     @Nullable private ExtraKeyMenu mKeyMenu;
     /** The finger position of the current press, so a long-press menu opens under it. */
     private float mPressRawX;
+    /** How long a tap shows its press effect when the finger lifts before the delayed effect started. */
+    private static final long LATE_PRESS_MS = 60;
+    /** Whether a touch can still turn into a swipe of the row, so a press does not show at once. */
+    private boolean mPressFeedbackDelayed;
+    /** Press effects waiting to start, and releases of late ones waiting to run, per key. */
+    private final Map<MaterialButton, Runnable> mPendingPresses = new HashMap<>();
+    private final Map<MaterialButton, Runnable> mPendingReleases = new HashMap<>();
     private float mPressRawY;
     /** A single tap waiting to see whether a second tap makes it a double tap. */
     @Nullable private Runnable mPendingTap;
@@ -806,8 +813,7 @@ public final class ExtraKeysView extends GridLayout {
                             mPressRawX = event.getRawX();
                             mPressRawY = event.getRawY();
                             if (fling != null) fling.start(event);
-                            animateKeyPress(button, true);
-                            view.setBackgroundColor(mButtonActiveBackgroundColor);
+                            startPressFeedback(button);
                             // Start long press scheduled executors which will be stopped in next MotionEvent
                             startScheduledExecutors(view, buttonInfo, button);
                             return true;
@@ -822,6 +828,7 @@ public final class ExtraKeysView extends GridLayout {
                             mPressRawY = event.getRawY();
                             if (fling != null && mPopupWindow == null && mLongPressCount == 0 && fling.move(event)) {
                                 stopScheduledExecutors();
+                                cancelPendingPress(button);
                                 dismissKeyPreview();
                                 return true;
                             }
@@ -832,6 +839,7 @@ public final class ExtraKeysView extends GridLayout {
                                     + button.getTranslationY();
                                 if (mPopupWindow == null && y < 0) {
                                     stopScheduledExecutors();
+                                    cancelPendingPress(button);
                                     view.setBackgroundColor(getRestingBackgroundColor(buttonInfo));
                                     dismissKeyPreview();
                                     showPopup(view, buttonInfo.getPopup());
@@ -853,16 +861,14 @@ public final class ExtraKeysView extends GridLayout {
 
                         case MotionEvent.ACTION_CANCEL:
                             if (fling != null) fling.cancel();
-                            animateKeyPress(button, false);
-                            view.setBackgroundColor(getRestingBackgroundColor(buttonInfo));
+                            takeBackPressFeedback(button, buttonInfo);
                             stopScheduledExecutors();
                             if (mPopupWindow != null) dismissPopup();
                             dismissKeyMenu();
                             return true;
 
                         case MotionEvent.ACTION_UP:
-                            animateKeyPress(button, false);
-                            view.setBackgroundColor(getRestingBackgroundColor(buttonInfo));
+                            endPressFeedback(button, buttonInfo);
                             stopScheduledExecutors();
                             if (mKeyMenu != null) {
                                 mKeyMenu.track(event.getRawX(), event.getRawY());
@@ -986,6 +992,81 @@ public final class ExtraKeysView extends GridLayout {
     public void setKeyAnimation(@NonNull ExtraKeyAnimation animation) {
         if (mKeyAnimation != animation) dismissKeyPreview();
         mKeyAnimation = animation;
+    }
+
+    /**
+     * Delay the press effect of the next touches by the tap timeout, like a key in a scrolling
+     * list, so that a swipe starting on a key does not look like a press of it.
+     */
+    public void setPressFeedbackDelayed(boolean delayed) {
+        mPressFeedbackDelayed = delayed;
+    }
+
+    private void startPressFeedback(MaterialButton button) {
+        // Finish earlier taps first: their release must not undo this press or its preview.
+        for (Runnable release : new ArrayList<>(mPendingReleases.values())) {
+            removeCallbacks(release);
+            release.run();
+        }
+        cancelPendingPress(button);
+        if (!mPressFeedbackDelayed) {
+            showPress(button);
+            return;
+        }
+        Runnable press = () -> {
+            mPendingPresses.remove(button);
+            showPress(button);
+        };
+        mPendingPresses.put(button, press);
+        postDelayed(press, ViewConfiguration.getTapTimeout());
+    }
+
+    private void showPress(MaterialButton button) {
+        animateKeyPress(button, true);
+        button.setBackgroundColor(mButtonActiveBackgroundColor);
+    }
+
+    /** @return Whether a press effect was still waiting to start. */
+    private boolean cancelPendingPress(MaterialButton button) {
+        Runnable press = mPendingPresses.remove(button);
+        if (press == null) return false;
+        removeCallbacks(press);
+        return true;
+    }
+
+    private void releasePress(MaterialButton button, ExtraKeyButton info) {
+        animateKeyPress(button, false);
+        button.setBackgroundColor(getRestingBackgroundColor(info));
+    }
+
+    /** The finger lifted: a tap shorter than the delay still shows its effect, briefly. */
+    private void endPressFeedback(MaterialButton button, ExtraKeyButton info) {
+        if (!cancelPendingPress(button)) {
+            releasePress(button, info);
+            return;
+        }
+        showPress(button);
+        Runnable release = () -> {
+            mPendingReleases.remove(button);
+            releasePress(button, info);
+        };
+        mPendingReleases.put(button, release);
+        postDelayed(release, LATE_PRESS_MS);
+    }
+
+    /** The touch was taken away: a delayed press disappears without playing its release. */
+    private void takeBackPressFeedback(MaterialButton button, ExtraKeyButton info) {
+        cancelPendingPress(button);
+        if (!mPressFeedbackDelayed) {
+            releasePress(button, info);
+            return;
+        }
+        dismissKeyPreview();
+        button.animate().cancel();
+        button.setScaleX(1);
+        button.setScaleY(1);
+        button.setTranslationY(0);
+        button.setBackgroundColor(getRestingBackgroundColor(info));
     }
 
     private void animateKeyPress(MaterialButton button, boolean pressed) {

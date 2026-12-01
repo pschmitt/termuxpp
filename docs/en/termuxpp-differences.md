@@ -781,6 +781,11 @@ long-swipe threshold. Sources: [swipe pager](../../app/src/main/java/com/termux/
 [swipe detector](../../app/src/main/java/com/termux/app/terminal/io/ExtraKeysSwipeDetector.java)
 and [extra keys swipe documentation](terminal-settings.md#extra-keys-swipe).
 
+While a row swipe is bound, a key waits for the tap timeout before it shows its press effect, so a swipe
+does not look like a key press. Upstream Termux shows it as soon as the finger touches the key.
+`gestures.extra-keys.long-swipe.distance` sets how far a long swipe travels, by default 70 percent of the
+row's width.
+
 ## Wake lock
 
 Upstream Termux's wake lock also holds a high-performance Wi-Fi lock and is kept until it is
