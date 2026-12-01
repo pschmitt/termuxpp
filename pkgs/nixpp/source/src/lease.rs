@@ -1028,6 +1028,8 @@ pub fn build_script(
         "--print-out-paths".to_owned(),
         // Build logs, for the job log on the worker and the phone's output.
         "-L".to_owned(),
+        // The flake's own nixConfig (its extra substituters and keys).
+        "--accept-flake-config".to_owned(),
     ];
     if refresh {
         command.push("--refresh".to_owned());
@@ -1828,6 +1830,10 @@ mod tests {
         assert!(
             script.contains(" -L ") || script.contains(" '-L' "),
             "{script}"
+        );
+        assert!(
+            script.contains(" '--accept-flake-config' ")
+                || script.contains(" --accept-flake-config ")
         );
         assert!(!script.contains("IdentitiesOnly"));
         assert!(!script.contains(" -i "), "the agent supplies the key");

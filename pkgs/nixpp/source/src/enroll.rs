@@ -451,7 +451,8 @@ fn from_build_host(runtime: &Path, activation: &Activation<'_>) -> Result<String
     // Keep private flake access on the initial worker. OpenSSH passes a
     // command string to the remote shell, so quote the validated target.
     let target = target.replace('\'', "'\"'\"'");
-    let command = format!("nix build --no-link --print-out-paths -- '{target}'");
+    let command =
+        format!("nix build --accept-flake-config --no-link --print-out-paths -- '{target}'");
     let ssh_config = format!("/home/{user}/.config/nixpp-enrollment/ssh_config");
     let output = session(
         runtime,

@@ -958,9 +958,16 @@ fn build_on_builder(
     }
 
     let target = format!("{locked}#termuxppConfigurations.{host}.system");
-    let remote = ["nix", "build", "--no-link", "--print-out-paths", &target]
-        .map(shell_quote)
-        .join(" ");
+    let remote = [
+        "nix",
+        "build",
+        "--accept-flake-config",
+        "--no-link",
+        "--print-out-paths",
+        &target,
+    ]
+    .map(shell_quote)
+    .join(" ");
     let output = builder
         .output(&["ssh", "-o", "BatchMode=yes", "--", &destination, &remote].map(str::to_owned))?;
     let generation = single_system(&output)?;
@@ -1981,7 +1988,7 @@ mod tests {
         assert_eq!(ssh[4], "b2");
         assert_eq!(
             ssh[5],
-            "'nix' 'build' '--no-link' '--print-out-paths' \
+            "'nix' 'build' '--accept-flake-config' '--no-link' '--print-out-paths' \
              'github:o/cfg/rev?narHash=sha256-x&dir=y#termuxppConfigurations.test.system'"
         );
         assert_eq!(
