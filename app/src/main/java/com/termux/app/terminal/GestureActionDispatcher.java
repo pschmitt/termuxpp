@@ -33,6 +33,9 @@ public final class GestureActionDispatcher {
         /** Show or hide the extra keys toolbar. */
         void setExtraKeysVisible(boolean visible);
 
+        /** Minimize the extra keys into the floating bubble. */
+        void minimizeExtraKeys();
+
         /** Open the sidebar, if it may be opened now. */
         void openSidebar(boolean right);
 
@@ -138,6 +141,10 @@ public final class GestureActionDispatcher {
 
             case TOGGLE_EXTRA_KEYS:
                 target.setExtraKeysVisible(!target.isExtraKeysVisible());
+                break;
+
+            case MINIMIZE_EXTRA_KEYS:
+                target.minimizeExtraKeys();
                 break;
 
             case OPEN_SIDEBAR:

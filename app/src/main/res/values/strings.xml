@@ -311,4 +311,5 @@
     <string name="gesture_pills_icon">Icons or glyph</string>
     <string name="gesture_pills_reset">Default</string>
     <string name="gesture_pills_help">Icons: names like tmux, terminal, next, previous or add, any other text as a glyph, or none. Leave a field empty for its default.</string>
+    <string name="ui_extra_keys_bubble">Show the extra keys</string>
 </resources>

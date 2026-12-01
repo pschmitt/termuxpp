@@ -275,7 +275,7 @@ These values work for every `action` key. Volume buttons also accept
 `modifier` but not `run-command`.
 
 `none`, `show-keyboard`, `toggle-keyboard`, `hide-keyboard`,
-`show-extra-keys`, `hide-extra-keys`, `toggle-extra-keys`, `toggle-text-input`,
+`show-extra-keys`, `hide-extra-keys`, `toggle-extra-keys`, `minimize-extra-keys`, `toggle-text-input`,
 `next-session`, `previous-session`, `new-session`, `open-left-sidebar`
 (alias `open-sidebar`), `open-right-sidebar`, `open-session-switcher`,
 `open-tmux-switcher`, `next-tmux-window`, `previous-tmux-window`, `open-menu`, `open-palette`, `open-shortcuts`, `font-size-up`, `font-size-down`,

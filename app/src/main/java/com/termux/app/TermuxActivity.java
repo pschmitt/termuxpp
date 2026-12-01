@@ -42,6 +42,7 @@ import com.termux.R;
 import com.termux.app.api.file.FileReceiverActivity;
 import com.termux.app.crash.CrashReporting;
 import com.termux.app.settings.AppAccent;
+import com.termux.app.terminal.ExtraKeysBubble;
 import com.termux.app.terminal.GesturePill;
 import com.termux.app.terminal.ProcessInfo;
 import com.termux.app.terminal.TerminalAppearance;
@@ -684,6 +685,41 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         terminalToolbarViewPager.setLayoutParams(layoutParams);
     }
 
+    private ExtraKeysBubble mExtraKeysBubble;
+
+    /** Minimize the extra keys into the floating bubble, which brings them back when tapped. */
+    public void minimizeTerminalToolbar() {
+        mPreferences.setExtraKeysMinimized(true);
+        setTerminalToolbarVisible(false, false);
+    }
+
+    /** A tap on the bubble: the extra keys come back, with the keyboard when they only show along with it. */
+    private void restoreFromBubble() {
+        mPreferences.setExtraKeysMinimized(false);
+        setTerminalToolbarVisible(true, false);
+        if (mProperties != null && mProperties.shouldExtraKeysAutoHide() && !mSoftKeyboardVisible
+            && !KeyboardUtils.areDisableSoftKeyboardFlagsSet(this))
+            KeyboardUtils.showSoftKeyboard(this, mTerminalView);
+        updateExtraKeysBubble();
+    }
+
+    private void updateExtraKeysBubble() {
+        if (mExtraKeysBubble == null) {
+            View bubble = findViewById(R.id.extra_keys_bubble);
+            if (bubble == null || mPreferences == null) return;
+            mExtraKeysBubble = new ExtraKeysBubble(bubble, new ExtraKeysBubble.Place() {
+                @Override public float getX() { return mPreferences.getExtraKeysBubbleX(); }
+                @Override public float getY() { return mPreferences.getExtraKeysBubbleY(); }
+                @Override public void set(float x, float y) { mPreferences.setExtraKeysBubblePosition(x, y); }
+            }, this::restoreFromBubble);
+        }
+        DrawerLayout drawer = getDrawer();
+        boolean sidebar = drawer != null && (drawer.isDrawerVisible(Gravity.START) || drawer.isDrawerVisible(Gravity.END));
+        View toolbar = getTerminalToolbarViewPager();
+        boolean toolbarShown = toolbar != null && toolbar.getVisibility() == View.VISIBLE;
+        mExtraKeysBubble.setVisible(mPreferences.isExtraKeysMinimized() && !toolbarShown && !sidebar);
+    }
+
     public void toggleTerminalToolbar() {
         // Hidden for inactivity only: toggling brings them back instead of switching them off.
         if (mExtraKeysIdleHidden && isTerminalToolbarVisible()) {
@@ -767,6 +803,9 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
             && (mProperties == null || !mProperties.shouldExtraKeysAutoHide() || mSoftKeyboardVisible);
         int visibility = shown ? View.VISIBLE : View.GONE;
         if (terminalToolbarViewPager.getVisibility() != visibility) terminalToolbarViewPager.setVisibility(visibility);
+        // The extra keys back on screen end the minimized state; a hidden toolbar leaves it as it is.
+        if (shown && mPreferences.isExtraKeysMinimized()) mPreferences.setExtraKeysMinimized(false);
+        updateExtraKeysBubble();
         return shown;
     }
 
@@ -1884,6 +1923,11 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
                 if (sidebar.right) direction = -direction;
                 float remaining = 1f - offset;
                 sidebar.sessions.setTranslationX(animated ? direction * revealOffset * remaining * remaining : 0f);
+            }
+
+            @Override
+            public void onDrawerStateChanged(int newState) {
+                updateExtraKeysBubble();
             }
 
             @Override

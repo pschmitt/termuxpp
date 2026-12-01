@@ -76,6 +76,30 @@ public class TermuxAppSharedPreferences extends AppSharedPreferences {
         SharedPreferenceUtils.setBoolean(mSharedPreferences, TERMUX_APP.KEY_SHOW_TERMINAL_TOOLBAR, value, false);
     }
 
+    /** Whether the extra keys are minimized into the floating bubble. */
+    public boolean isExtraKeysMinimized() {
+        return SharedPreferenceUtils.getBoolean(mSharedPreferences, TERMUX_APP.KEY_EXTRA_KEYS_MINIMIZED, false);
+    }
+
+    public void setExtraKeysMinimized(boolean value) {
+        SharedPreferenceUtils.setBoolean(mSharedPreferences, TERMUX_APP.KEY_EXTRA_KEYS_MINIMIZED, value, false);
+    }
+
+    /** The bubble's place as a fraction (0 to 1) of the free width; the right edge by default. */
+    public float getExtraKeysBubbleX() {
+        return SharedPreferenceUtils.getFloat(mSharedPreferences, TERMUX_APP.KEY_EXTRA_KEYS_BUBBLE_X, 1f);
+    }
+
+    /** The bubble's place as a fraction (0 to 1) of the free height; the bottom by default. */
+    public float getExtraKeysBubbleY() {
+        return SharedPreferenceUtils.getFloat(mSharedPreferences, TERMUX_APP.KEY_EXTRA_KEYS_BUBBLE_Y, 1f);
+    }
+
+    public void setExtraKeysBubblePosition(float x, float y) {
+        SharedPreferenceUtils.setFloat(mSharedPreferences, TERMUX_APP.KEY_EXTRA_KEYS_BUBBLE_X, x, false);
+        SharedPreferenceUtils.setFloat(mSharedPreferences, TERMUX_APP.KEY_EXTRA_KEYS_BUBBLE_Y, y, false);
+    }
+
     public boolean toogleShowTerminalToolbar() {
         boolean currentValue = shouldShowTerminalToolbar();
         setShowTerminalToolbar(!currentValue);

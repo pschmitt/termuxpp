@@ -49,6 +49,19 @@
 
         </androidx.drawerlayout.widget.DrawerLayout>
 
+        <!-- The minimized extra keys; ExtraKeysBubble places it. -->
+        <ImageView
+            android:id="@+id/extra_keys_bubble"
+            android:layout_width="@dimen/ui_bubble_size"
+            android:layout_height="@dimen/ui_bubble_size"
+            android:background="@drawable/ui_bubble_bg"
+            android:contentDescription="@string/ui_extra_keys_bubble"
+            android:elevation="6dp"
+            android:padding="12dp"
+            android:src="@drawable/ui_ic_keyboard"
+            android:tint="?attr/termuxUiOnPrimary"
+            android:visibility="gone" />
+
         <com.termux.app.terminal.io.ExtraKeysSwipeViewPager
             android:id="@+id/terminal_toolbar_view_pager"
             android:visibility="gone"

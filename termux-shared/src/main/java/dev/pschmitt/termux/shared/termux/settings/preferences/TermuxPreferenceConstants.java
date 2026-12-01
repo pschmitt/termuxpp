@@ -102,6 +102,11 @@ public final class TermuxPreferenceConstants {
         public static final String KEY_SHOW_TERMINAL_TOOLBAR = "show_extra_keys";
         public static final boolean DEFAULT_VALUE_SHOW_TERMINAL_TOOLBAR = true;
 
+        /** Defines the keys for the extra keys minimized into the floating bubble, and the bubble's place. */
+        public static final String KEY_EXTRA_KEYS_MINIMIZED = "extra_keys_minimized";
+        public static final String KEY_EXTRA_KEYS_BUBBLE_X = "extra_keys_bubble_x";
+        public static final String KEY_EXTRA_KEYS_BUBBLE_Y = "extra_keys_bubble_y";
+
 
         /**
          * Defines the key for whether the soft keyboard will be enabled, for cases where users want

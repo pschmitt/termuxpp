@@ -50,6 +50,12 @@ public enum TerminalGestureAction {
     /** Hide the extra keys toolbar if it is visible, otherwise show it. */
     TOGGLE_EXTRA_KEYS("toggle-extra-keys"),
 
+    /**
+     * Minimize the extra keys toolbar into a floating, movable bubble. A tap on the bubble brings the
+     * extra keys back.
+     */
+    MINIMIZE_EXTRA_KEYS("minimize-extra-keys"),
+
     /** Switch to the next terminal session, wrapping around after the last one. */
     NEXT_SESSION("next-session"),
 
@@ -162,6 +168,7 @@ public enum TerminalGestureAction {
             case SHOW_EXTRA_KEYS: return "Show extra keys";
             case HIDE_EXTRA_KEYS: return "Hide extra keys";
             case TOGGLE_EXTRA_KEYS: return "Toggle extra keys";
+            case MINIMIZE_EXTRA_KEYS: return "Minimize extra keys";
             case NEXT_SESSION: return "Next session";
             case PREVIOUS_SESSION: return "Previous session";
             case NEW_SESSION: return "New session";

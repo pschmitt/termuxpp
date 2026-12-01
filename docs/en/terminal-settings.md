@@ -439,6 +439,7 @@ The gesture keys are independent and active at the same time. Valid values, case
 | `open-palette` | Open the command palette: search actions, sessions, tmux windows and settings. |
 | `open-shortcuts` | Open the shortcuts picker: run a script of `~/.config/termuxpp/shortcuts/`. |
 | `open-menu` | Open the terminal menu, the bottom sheet that a long press on the terminal and then "More..." opens (Extract URL, Share transcript, Autofill, Reset, Kill process, Style, Settings and so on). It never touches the soft keyboard. |
+| `minimize-extra-keys` | Minimize the extra keys into a floating bubble at the bottom right of the terminal. Drag the bubble to move it; it settles on the nearer side edge and keeps its place. A tap brings the extra keys back, together with the soft keyboard when `extra-keys.auto-hide` shows them only with it. |
 | `font-size-up` | Increase the terminal font size by one step, like pinching out. It never touches the soft keyboard. |
 | `font-size-down` | Decrease the terminal font size by one step, like pinching in. It never touches the soft keyboard. |
 | `voice-input` | Dictate with Android's speech recognizer and paste the transcript into the current session, without submitting it. Running it again while it listens stops listening. See [Voice input without the keyboard](termuxpp-differences.md#voice-input-without-the-keyboard). |
@@ -633,7 +634,7 @@ the same file:
 
 The two buttons are independent. Valid values of the action keys, case-insensitive, are `modifier`
 and every action of the table above except `run-command` (`none`, `show-keyboard`, `toggle-keyboard`,
-`hide-keyboard`, `show-extra-keys`, `hide-extra-keys`, `toggle-extra-keys`,
+`hide-keyboard`, `show-extra-keys`, `hide-extra-keys`, `toggle-extra-keys`, `minimize-extra-keys`,
 `next-session`, `previous-session`, `open-left-sidebar`, `open-right-sidebar`, `open-session-switcher`, `open-tmux-switcher`, `next-tmux-window`, `previous-tmux-window`, `open-menu`, `open-palette`, `open-shortcuts`, `font-size-up`, `font-size-down`,
 `voice-input`, `send-keys`).
 The `*-keys` keys are written as described in "Sending keys".
@@ -873,7 +874,7 @@ A key, or any of its gestures, can run an app **action** instead of sending inpu
 the same names as the gesture settings (`open-left-sidebar`, `open-right-sidebar`, `new-session`,
 `next-session`, `previous-session`, `open-session-switcher`, `open-tmux-switcher`, `next-tmux-window`, `previous-tmux-window`, `open-menu`, `open-palette`,
 `show-keyboard`, `toggle-keyboard`, `hide-keyboard`, `toggle-text-input`, `show-extra-keys`,
-`hide-extra-keys`, `toggle-extra-keys`, `font-size-up`, `font-size-down`).
+`hide-extra-keys`, `toggle-extra-keys`, `minimize-extra-keys`, `font-size-up`, `font-size-down`).
 Use `macro` to send keys and `command` to run a command. An action key shows a symbol unless
 `display` sets a label. **Double tap** (`double-tap`) binds a second tap within the double-tap
 timeout, and **Triple tap** (`triple-tap`) a third; only keys that have one wait for more taps, so

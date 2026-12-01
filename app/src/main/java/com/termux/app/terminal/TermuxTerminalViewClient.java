@@ -547,6 +547,11 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
             }
 
             @Override
+            public void minimizeExtraKeys() {
+                mActivity.minimizeTerminalToolbar();
+            }
+
+            @Override
             public void openSidebar(boolean right) {
                 mActivity.openSidebar(right);
             }

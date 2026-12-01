@@ -358,7 +358,7 @@ public final class CommandPalette {
         switch (action) {
             case SHOW_KEYBOARD: case TOGGLE_KEYBOARD: case HIDE_KEYBOARD: return R.drawable.ui_ic_keyboard;
             case TOGGLE_TEXT_INPUT: return R.drawable.ui_ic_select_text;
-            case SHOW_EXTRA_KEYS: case HIDE_EXTRA_KEYS: case TOGGLE_EXTRA_KEYS: return R.drawable.ui_ic_menu_key;
+            case SHOW_EXTRA_KEYS: case HIDE_EXTRA_KEYS: case TOGGLE_EXTRA_KEYS: case MINIMIZE_EXTRA_KEYS: return R.drawable.ui_ic_menu_key;
             case NEXT_SESSION: return R.drawable.ui_ic_action_next;
             case NEXT_TMUX_WINDOW: return R.drawable.ui_ic_tmux_window_next;
             case PREVIOUS_SESSION: return R.drawable.ui_ic_action_previous;

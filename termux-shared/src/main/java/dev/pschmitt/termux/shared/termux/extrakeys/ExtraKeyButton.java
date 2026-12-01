@@ -245,6 +245,7 @@ public class ExtraKeyButton {
             case SHOW_EXTRA_KEYS:
             case HIDE_EXTRA_KEYS:
             case TOGGLE_EXTRA_KEYS: return "⌸";
+            case MINIMIZE_EXTRA_KEYS: return "◔";
             case NEXT_SESSION: return "»";
             case PREVIOUS_SESSION: return "«";
             case NEW_SESSION: return "+";
