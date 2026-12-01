@@ -903,7 +903,9 @@ A **long-press menu** (`menu`) lists up to 12 alternates, each a key name or a k
 choose it; the item nearest to the finger is highlighted, starting with the one above the key.
 Mark one item `default: true` to make it the one above the key: the menu opens with it
 highlighted, and lifting the finger without sliding picks it.
-A key has either a long-press menu or a `hold` key, not both. In the layout editor, use
+A key has either a long-press menu or a `hold`, not both. `hold` is a key name like `SHIFT`, or an object with a
+`key`, `macro`, `command` or `action` that runs when the long press takes effect, without a menu:
+`{key: HOME, hold: {action: open-palette}}`. In the layout editor, use
 **Long-press menu → Add menu item**.
 
 ```yaml

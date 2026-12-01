@@ -104,6 +104,28 @@ public class ExtraKeyMenuAndActionsTest {
         }
     }
 
+    @Test public void aHoldCanBeAnActionAndRunsOnceOnALongPress() throws Exception {
+        assertEquals(TerminalGestureAction.OPEN_PALETTE,
+            parse("[[{key:'a',hold:{action:'open-palette'}}]]").getHold().getAction());
+        assertEquals("b", parse("[[{key:'a',hold:{key:'b'}}]]").getHold().getKey());
+        assertThrows(JSONException.class, () -> parse("[[{key:'a',hold:{}}]]"));
+        assertThrows(JSONException.class, () -> parse("[[{key:'a',hold:{action:'open-palette'},menu:['~']}]]"));
+
+        ExtraKeysView keys = keys("[[{key:'HOME',hold:{action:'open-palette'}},'a','b','c','d','e']]");
+        View home = keys.getChildAt(0);
+        touch(home, MotionEvent.ACTION_DOWN, 50, 50);
+        ShadowLooper.idleMainLooper(ViewConfiguration.getLongPressTimeout() + 50, TimeUnit.MILLISECONDS);
+        touch(home, MotionEvent.ACTION_UP, 50, 50);
+        ShadowLooper.idleMainLooper();
+        assertEquals(List.of("action:open-palette"), pressed);
+
+        // A short tap still types the key.
+        touch(home, MotionEvent.ACTION_DOWN, 50, 50);
+        touch(home, MotionEvent.ACTION_UP, 50, 50);
+        ShadowLooper.idleMainLooper();
+        assertEquals(List.of("action:open-palette", "HOME"), pressed);
+    }
+
     @Test public void longPressOpensTheMenuAndSlidingPicksAnItem() throws Exception {
         ExtraKeysView keys = keys("[[{key:'|',menu:['~','/','\\\\']},'a','b','c','d','e']]");
         View pipe = keys.getChildAt(0);

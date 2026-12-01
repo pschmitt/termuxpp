@@ -123,7 +123,7 @@ final class ExtraKeyInspector extends LinearLayout {
         addView(alternates[0]);
         addView(alternates[1]);
         addView(alternates[5]);
-        hold = new ExtraKeyActionEditor(context, R.string.extra_editor_long_press, R.string.extra_editor_value_hold, none, key);
+        hold = new ExtraKeyActionEditor(context, R.string.extra_editor_long_press, R.string.extra_editor_value_hold, none, key, macro, command, action);
         addView(hold);
         addView(alternates[2]);
         addView(alternates[3]);
@@ -182,7 +182,8 @@ final class ExtraKeyInspector extends LinearLayout {
         float dp = (float) key.optDouble("inset", 2);
         inset.setValue(Math.max(0, Math.min(8, Math.round(dp * 2) / 2f)));
         for (int i = 0; i < ALTERNATES.length; i++) alternates[i].bind(key.opt(ALTERNATES[i]));
-        hold.bindHold(key.optString("hold", null), key.optString("hold-display", null));
+        if (key.opt("hold") instanceof JSONObject) hold.bind(key.opt("hold"));
+        else hold.bindHold(key.optString("hold", null), key.optString("hold-display", null));
         menuItems.removeAllViews();
         menuEditors.clear();
         org.json.JSONArray menu = key.optJSONArray("menu");
@@ -239,6 +240,10 @@ final class ExtraKeyInspector extends LinearLayout {
             if (hold.mode() == ExtraKeyActionEditor.Mode.KEY) {
                 edited.put("hold", hold.value().trim());
                 if (!hold.label().isEmpty()) edited.put("hold-display", hold.label());
+            } else {
+                // A macro, command or action is written as an object, like an alternate.
+                Object nested = hold.nested(original.opt("hold") instanceof JSONObject ? original.opt("hold") : null);
+                if (nested != null) edited.put("hold", nested);
             }
             edited.remove("menu");
             if (!menuEditors.isEmpty()) {

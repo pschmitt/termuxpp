@@ -200,11 +200,16 @@ public class ExtraKeyButton {
             throw new JSONException("A key can have a long-press key or a long-press menu, not both");
         if (config.has(KEY_HOLD)) {
             Object value = config.get(KEY_HOLD);
-            if (!(value instanceof String) || ((String) value).trim().isEmpty())
-                throw new JSONException("Hold must be a key name");
-            JSONObject heldKey = new JSONObject().put(KEY_KEY_NAME, value);
-            if (config.has(KEY_HOLD_DISPLAY)) heldKey.put(KEY_DISPLAY_NAME, config.get(KEY_HOLD_DISPLAY));
-            hold = new ExtraKeyButton(heldKey, extraKeyDisplayMap, extraKeyAliasMap);
+            if (value instanceof JSONObject) {
+                // A key, macro, command or action, like the alternate of a double tap.
+                hold = new ExtraKeyButton((JSONObject) value, extraKeyDisplayMap, extraKeyAliasMap);
+            } else {
+                if (!(value instanceof String) || ((String) value).trim().isEmpty())
+                    throw new JSONException("Hold must be a key name, or a key, macro, command or action");
+                JSONObject heldKey = new JSONObject().put(KEY_KEY_NAME, value);
+                if (config.has(KEY_HOLD_DISPLAY)) heldKey.put(KEY_DISPLAY_NAME, config.get(KEY_HOLD_DISPLAY));
+                hold = new ExtraKeyButton(heldKey, extraKeyDisplayMap, extraKeyAliasMap);
+            }
         } else {
             hold = null;
         }
