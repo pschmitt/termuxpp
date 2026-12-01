@@ -28,7 +28,12 @@ case ${1:-} in
     window=$(tmux show-options -gqv "$option")
     tmux set-option -guq "$option"
     case $window in
-      ''|*[!0-9]*) exit 0 ;;
+      '')
+        # The select key without digits asks for a new window.
+        tmux new-window -t "${3:?missing tmux session ID}:"
+        exit
+        ;;
+      *[!0-9]*) exit 0 ;;
     esac
     # The after-select-window hook reports the resulting state.
     tmux select-window -t "${3:?missing tmux session ID}:@$window"

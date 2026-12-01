@@ -118,7 +118,9 @@ public final class TermuxConfigSchema {
         add("sessions.pickers.tmux-switcher.fullscreen", "terminal-tmux-switcher-fullscreen");
         add("sessions.pickers.shortcuts.fullscreen", "terminal-shortcuts-fullscreen");
         add("sessions.create-on-single-session-switch", "create-session-on-single-session-switch");
-        add("sessions.tmux-window-fallback.action", "tmux-window-fallback-action");
+        for (String direction : new String[] {"next", "previous"})
+            add("sessions.tmux-window-fallback." + direction + ".action", "tmux-" + direction + "-window-fallback-action");
+        add("sessions.create-tmux-window-on-single-window-switch", "create-tmux-window-on-single-window-switch");
         add("sessions.command-context", "gesture-command-context");
         add("sessions.tmpdir-cleanup-days", "delete-tmpdir-files-older-than-x-days-on-exit");
         add("sessions.nix.enabled", "nix-session");

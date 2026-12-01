@@ -77,9 +77,14 @@ public final class PropertyInputSpec {
                     + " switching sessions. Turn it off so that those keys reach the terminal programs.");
             case TermuxPropertyConstants.KEY_CREATE_SESSION_ON_SINGLE_SESSION_SWITCH:
                 return "Open a new terminal when previous or next session is invoked with only one open. Default: disabled.";
-            case TermuxPropertyConstants.KEY_TMUX_WINDOW_FALLBACK_ACTION:
-                return "What next-tmux-window and previous-tmux-window do in a terminal without tmux windows."
+            case TermuxPropertyConstants.KEY_TMUX_NEXT_WINDOW_FALLBACK_ACTION:
+            case TermuxPropertyConstants.KEY_TMUX_PREVIOUS_WINDOW_FALLBACK_ACTION:
+                return "What " + (TermuxPropertyConstants.KEY_TMUX_NEXT_WINDOW_FALLBACK_ACTION.equals(key) ? "next" : "previous")
+                    + "-tmux-window does in a terminal without tmux windows."
                     + " Values: " + TerminalGestureAction.getTmuxWindowFallbackValues() + ". Default: none.";
+            case TermuxPropertyConstants.KEY_CREATE_TMUX_WINDOW_ON_SINGLE_WINDOW_SWITCH:
+                return bool(key, "Create a tmux window when next or previous tmux window is invoked with only one."
+                    + " Needs the current tmux plugin or tpp tmux attach on the host.");
             case TermuxPropertyConstants.KEY_TERMINAL_TITLE_CHANGE_TOAST:
                 return bool(key, "Show a short message when a session in the background changes its title, like a"
                     + " program reporting what it does. Only a change in the title's words counts, so a spinner"
@@ -616,7 +621,8 @@ public final class PropertyInputSpec {
             case TermuxPropertyConstants.KEY_EXTRA_KEYS_LONG_SWIPE_RIGHT_ACTION:
                 return TerminalGestureAction.parse(value) != null ? null
                     : "Expected one of: " + TerminalGestureAction.getValidValues();
-            case TermuxPropertyConstants.KEY_TMUX_WINDOW_FALLBACK_ACTION:
+            case TermuxPropertyConstants.KEY_TMUX_NEXT_WINDOW_FALLBACK_ACTION:
+            case TermuxPropertyConstants.KEY_TMUX_PREVIOUS_WINDOW_FALLBACK_ACTION:
                 TerminalGestureAction fallback = TerminalGestureAction.parse(value);
                 return fallback != null && fallback.isTmuxWindowFallback() ? null
                     : "Expected one of: " + TerminalGestureAction.getTmuxWindowFallbackValues();

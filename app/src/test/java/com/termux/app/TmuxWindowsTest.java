@@ -60,6 +60,18 @@ public class TmuxWindowsTest {
     }
 
     @Test
+    public void asksForOneNewWindowAtATime() throws Exception {
+        windows.report("single", report("@1\t0\t1\tzsh\ta\n"));
+        assertTrue(windows.create("single"));
+        assertFalse(windows.create("single"));
+        windows.report("single", report("@1\t0\t0\tzsh\ta\n@2\t1\t1\tzsh\tb\n"));
+        assertTrue(windows.create("single"));
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(TmuxWindows.SWITCH_TIMEOUT_MS));
+        assertTrue(windows.create("single"));
+        assertFalse(windows.create("other"));
+    }
+
+    @Test
     public void choosingAWindowWaitsForTmuxToConfirm() throws Exception {
         assertEquals(TmuxWindows.Selection.SWITCH_REQUESTED, windows.select(TERMINAL, "@2"));
         assertTrue(windows.isSwitchPending(TERMINAL, "@2"));

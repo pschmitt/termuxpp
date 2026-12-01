@@ -1193,9 +1193,15 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         TerminalSession session = getCurrentSession();
         if (session == null || mTermuxService == null) return;
         String id = mTermuxService.getAdjacentTmuxWindow(session, forward);
-        if (id != null) requestTmuxWindowSwitch(session, id);
-        else if (mTermuxService.getTmuxWindows(session).length() == 0)
-            mTermuxTerminalViewClient.performGestureAction(mProperties.getTmuxWindowFallbackAction());
+        if (id != null) {
+            requestTmuxWindowSwitch(session, id);
+            return;
+        }
+        int windows = mTermuxService.getTmuxWindows(session).length();
+        if (windows == 0)
+            mTermuxTerminalViewClient.performGestureAction(mProperties.getTmuxWindowFallbackAction(forward));
+        else if (windows == 1 && mProperties.shouldCreateTmuxWindowOnSingleWindowSwitch())
+            mTermuxService.createTmuxWindow(session);
     }
 
     public boolean openTerminalUi(String action, @Nullable String query, boolean right) {

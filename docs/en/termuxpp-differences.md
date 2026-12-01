@@ -596,7 +596,9 @@ The other seven bindings are unbound.
 
 The `next-tmux-window` and `previous-tmux-window` actions step through the attached session's windows,
 wrapping around, from any [action binding](terminal-settings.md#tap-and-swipe-actions).
-In a terminal without tmux windows they run `sessions.tmux-window-fallback.action`, by default nothing.
+In a terminal without tmux windows they run `sessions.tmux-window-fallback.next.action` and
+`sessions.tmux-window-fallback.previous.action`, by default nothing. With a single window they create one
+if `sessions.create-tmux-window-on-single-window-switch: true`.
 
 The [TermuxPP tmux plugin](tmux-plugin.md) shows the windows of any attached tmux session, local or over
 SSH or mosh, in the sidebar and window picker, and switches windows from there. tmux reports the windows

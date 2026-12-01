@@ -1104,6 +1104,13 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
         return selection;
     }
 
+    /** Create a window in a session's tmux, unless one is already on its way. */
+    void createTmuxWindow(TerminalSession session) {
+        if (!session.isRunning() || !tmuxWindows.create(session.mHandle)) return;
+        // The plugin's select key without digits asks for a new window; older plugins ignore it.
+        if (tmuxWindows.isReported(session.mHandle)) session.write(TmuxWindows.SELECT_KEYS + "\r");
+    }
+
     /** A window report of the TermuxPP tmux plugin in a session's output, or null when its client has gone. */
     public void onTmuxWindowsReport(TerminalSession session, @Nullable String report) {
         tmuxWindows.report(session.mHandle, report);

@@ -64,7 +64,7 @@ The app to tmux, typed into the terminal:
 ESC [ 5 ; 3 0 0 7 7 ~   DIGITS   CR
 ```
 
-where `DIGITS` is the window ID without its `@`. The keys may arrive in one write; tmux reads them in
+where `DIGITS` is the window ID without its `@`; without digits the plugin creates a new window. The keys may arrive in one write; tmux reads them in
 order. App side: [`TmuxWindows`](../../app/src/main/java/com/termux/app/TmuxWindows.java) and
 [`TerminalEmulator`](../../terminal-emulator/src/main/java/com/termux/terminal/TerminalEmulator.java)
 (`OSC_TMUX_WINDOWS`).

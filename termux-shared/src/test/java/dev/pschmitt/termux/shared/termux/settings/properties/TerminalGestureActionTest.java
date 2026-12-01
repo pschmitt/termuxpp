@@ -171,12 +171,14 @@ public class TerminalGestureActionTest {
 
     @Test
     public void tmuxWindowFallbackDefaultsToNothingAndRefusesWhatCannotStandIn() {
-        String key = TermuxPropertyConstants.KEY_TMUX_WINDOW_FALLBACK_ACTION;
-        assertEquals("none", TermuxSharedProperties.getInternalTermuxPropertyValueFromValue(null, key, null));
-        assertEquals("new-session",
-            TermuxSharedProperties.getInternalTermuxPropertyValueFromValue(null, key, "new-session"));
-        for (String refused : new String[] {"next-tmux-window", "previous-tmux-window", "send-keys", "run-command"})
-            assertEquals("none", TermuxSharedProperties.getInternalTermuxPropertyValueFromValue(null, key, refused));
+        for (String key : new String[] {TermuxPropertyConstants.KEY_TMUX_NEXT_WINDOW_FALLBACK_ACTION,
+            TermuxPropertyConstants.KEY_TMUX_PREVIOUS_WINDOW_FALLBACK_ACTION}) {
+            assertEquals("none", TermuxSharedProperties.getInternalTermuxPropertyValueFromValue(null, key, null));
+            assertEquals("next-session",
+                TermuxSharedProperties.getInternalTermuxPropertyValueFromValue(null, key, "next-session"));
+            for (String refused : new String[] {"next-tmux-window", "previous-tmux-window", "send-keys", "run-command"})
+                assertEquals("none", TermuxSharedProperties.getInternalTermuxPropertyValueFromValue(null, key, refused));
+        }
     }
 
     @Test

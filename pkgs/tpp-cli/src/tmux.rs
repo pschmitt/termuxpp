@@ -22,6 +22,8 @@ const WAIT_TIMEOUT: Duration = Duration::from_secs(3);
 /// After this many broken shells in a row, run each command over its own SSH channel instead.
 const SHELL_ATTEMPTS: u32 = 3;
 const MAX_OUTPUT: usize = 256 * 1024;
+/// The app's choice that asks for a new window instead of naming one.
+const NEW_WINDOW: &str = "new";
 const HELP: &str = "Usage: tpp tmux attach SCRIPT -- SSH_ARGS...
        tpp tmux switcher [--json]
 
@@ -249,6 +251,9 @@ session=$(tmux list-clients -F '#{{client_tty}} #{{session_id}}' |
         while stopped.try_recv() == Err(mpsc::TryRecvError::Empty) {
             // A choice is switched to and listed again in one request, so the app sees the result at once.
             let script = match (chosen.take(), &last) {
+                (Some(id), Some((session, _))) if id == NEW_WINDOW => format!(
+                    "{client}[ \"$session\" = '{session}' ] || exit 1\ntmux new-window -t \"$session:\"\n{list}"
+                ),
                 (Some(id), Some((session, ids))) if ids.contains(&id) => format!(
                     "{client}[ \"$session\" = '{session}' ] || exit 1\ntmux select-window -t \"$session:{id}\"\n{list}"
                 ),

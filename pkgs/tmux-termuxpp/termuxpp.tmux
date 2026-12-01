@@ -7,6 +7,7 @@ dir=$(cd "$(dirname "$0")" && pwd)
 notify="$dir/scripts/notify.sh"
 
 # The app selects a window by typing this key, the digits of the window ID (without its @) and Return.
+# Without digits it asks for a new window.
 # A key table collects the digits, so there is no prompt to draw and nothing depends on timing: tmux
 # reads the keys in order even when they arrive in one write. A fixed array index keeps reloading the
 # configuration from adding the key or the hooks again. tmux does not expand escapes in command

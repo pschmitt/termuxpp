@@ -54,7 +54,9 @@ public final class SettingTitles {
         title("sessions.pickers.session-switcher.fullscreen", "Session picker: full screen");
         title("sessions.pickers.tmux-switcher.fullscreen", "tmux window picker: full screen");
         title("sessions.pickers.shortcuts.fullscreen", "Shortcuts: full screen");
-        title("sessions.tmux-window-fallback.action", "Next/previous tmux window without tmux");
+        title("sessions.tmux-window-fallback.next.action", "Next tmux window without tmux");
+        title("sessions.tmux-window-fallback.previous.action", "Previous tmux window without tmux");
+        title("sessions.create-tmux-window-on-single-window-switch", "Switching from the only tmux window creates a new one");
         title("sessions.create-on-single-session-switch", "Switching from the only session creates a new one");
         title("sessions.command-context", "Where commands run");
         title("sessions.tmpdir-cleanup-days", "Delete unused temporary files after (days)");

@@ -367,7 +367,8 @@ public abstract class TermuxSharedProperties {
             case TermuxPropertyConstants.KEY_EXTRA_KEYS_LONG_SWIPE_RIGHT_ACTION:
                 return getGestureActionInternalPropertyValueFromValue(key, value, TermuxPropertyConstants.DEFAULT_EXTRA_KEYS_LONG_SWIPE_RIGHT_ACTION).getValue();
 
-            case TermuxPropertyConstants.KEY_TMUX_WINDOW_FALLBACK_ACTION:
+            case TermuxPropertyConstants.KEY_TMUX_NEXT_WINDOW_FALLBACK_ACTION:
+            case TermuxPropertyConstants.KEY_TMUX_PREVIOUS_WINDOW_FALLBACK_ACTION:
                 TerminalGestureAction fallback = getGestureActionInternalPropertyValueFromValue(key, value, TerminalGestureAction.NONE);
                 return (fallback.isTmuxWindowFallback() ? fallback : TerminalGestureAction.NONE).getValue();
 
@@ -947,11 +948,16 @@ public abstract class TermuxSharedProperties {
         return (boolean) getInternalPropertyValue(TermuxPropertyConstants.KEY_CREATE_SESSION_ON_SINGLE_SESSION_SWITCH, true);
     }
 
-    /** What next/previous-tmux-window do in a terminal without tmux windows. */
+    /** What next or previous-tmux-window does in a terminal without tmux windows. */
     @NonNull
-    public TerminalGestureAction getTmuxWindowFallbackAction() {
-        return TerminalGestureAction.parseOrDefault((String) getInternalPropertyValue(
-            TermuxPropertyConstants.KEY_TMUX_WINDOW_FALLBACK_ACTION, true), TerminalGestureAction.NONE);
+    public TerminalGestureAction getTmuxWindowFallbackAction(boolean forward) {
+        return TerminalGestureAction.parseOrDefault((String) getInternalPropertyValue(forward
+            ? TermuxPropertyConstants.KEY_TMUX_NEXT_WINDOW_FALLBACK_ACTION
+            : TermuxPropertyConstants.KEY_TMUX_PREVIOUS_WINDOW_FALLBACK_ACTION, true), TerminalGestureAction.NONE);
+    }
+
+    public boolean shouldCreateTmuxWindowOnSingleWindowSwitch() {
+        return (boolean) getInternalPropertyValue(TermuxPropertyConstants.KEY_CREATE_TMUX_WINDOW_ON_SINGLE_WINDOW_SWITCH, true);
     }
 
     /** Whether a background session's new title shows a toast. */

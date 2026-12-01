@@ -34,6 +34,8 @@ final class TmuxWindows {
      * by the digits of a window ID and Return, it selects that window.
      */
     static final String SELECT_KEYS = "\033[5;30077~";
+    /** The choice that asks the SSH helper for a new window. Older helpers ignore it. */
+    static final String NEW_WINDOW = "new";
     private final Handler handler;
     private final Runnable onChange;
     private final Map<String, Attachment> attachments = new HashMap<>();
@@ -48,6 +50,8 @@ final class TmuxWindows {
         String signature;
         Runnable expire;
         PendingSwitch pending;
+        /** When a new window was asked for and has not shown up yet, or 0. */
+        long creatingSince;
 
         Attachment(@Nullable String token) {
             this.token = token;
@@ -89,11 +93,13 @@ final class TmuxWindows {
         if (!signature.equals(entry.signature)) {
             entry.signature = signature;
             entry.windows = snapshot;
+            if (entry.windows.length() > 1) entry.creatingSince = 0;
             resolveSwitch(entry);
             onChange.run();
         }
         // Helpers without the wait request still pick the choice up here, with their next snapshot.
         String selected = selections.remove(token);
+        if (NEW_WINDOW.equals(selected)) return selected;
         for (int i = 0; selected != null && i < snapshot.length(); i++) {
             if (selected.equals(snapshot.getJSONObject(i).getString("id"))) return selected;
         }
@@ -122,6 +128,7 @@ final class TmuxWindows {
         if (!signature.equals(entry.signature)) {
             entry.signature = signature;
             entry.windows = rows;
+            if (entry.windows.length() > 1) entry.creatingSince = 0;
             resolveSwitch(entry);
             onChange.run();
         }
@@ -243,6 +250,26 @@ final class TmuxWindows {
             return entry.windows.optJSONObject((i + (forward ? 1 : count - 1)) % count).optString("id");
         }
         return null;
+    }
+
+    /**
+     * Ask for a new window. A report plugin takes it as keys typed by the caller.
+     *
+     * @return False without an attachment, or while an earlier request is still unanswered.
+     */
+    boolean create(String terminal) {
+        Attachment entry = attachments.get(terminal);
+        if (entry == null) return false;
+        long now = SystemClock.elapsedRealtime();
+        if (entry.creatingSince != 0 && now - entry.creatingSince < SWITCH_TIMEOUT_MS) return false;
+        entry.creatingSince = now;
+        if (entry.token != null) {
+            synchronized (signal) {
+                selections.put(entry.token, NEW_WINDOW);
+                signal.notifyAll();
+            }
+        }
+        return true;
     }
 
     Selection select(String terminal, String id) {
