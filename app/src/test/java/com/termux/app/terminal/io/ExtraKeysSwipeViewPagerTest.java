@@ -203,10 +203,13 @@ public class ExtraKeysSwipeViewPagerTest {
         send(MotionEvent.ACTION_DOWN, 400, 75);
         ShadowLooper.idleMainLooper(20, TimeUnit.MILLISECONDS);
         send(MotionEvent.ACTION_MOVE, 403, 140);
+        assertTrue("a downward fling moves the key down", keys.getChildAt(0).getTranslationY() > 0f);
         ShadowLooper.idleMainLooper(20, TimeUnit.MILLISECONDS);
         send(MotionEvent.ACTION_UP, 406, 205);
         assertEquals(0, mSwipes);
         assertEquals(List.of("END", "PGDN"), pressed);
+        ShadowLooper.idleMainLooper(600, TimeUnit.MILLISECONDS);
+        assertEquals("and returns to its place", 0f, keys.getChildAt(0).getTranslationY(), 0.01f);
 
         drag(600, 350);
         assertEquals(List.of("right"), mEvents);

@@ -1,6 +1,9 @@
 package dev.pschmitt.termux.shared.termux.extrakeys;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
 import android.animation.ObjectAnimator;
+import android.animation.PropertyValuesHolder;
 import android.animation.ValueAnimator;
 import android.annotation.SuppressLint;
 import android.content.Context;
@@ -1115,11 +1118,23 @@ public final class ExtraKeysView extends GridLayout {
 
     /** Let go of a followed key: it springs back, past its place when the fling ran. */
     private void releaseFollow(MaterialButton button, boolean fired) {
-        float from = button.getTranslationX();
-        if (from == 0f) return;
-        ObjectAnimator release = ObjectAnimator.ofFloat(button, View.TRANSLATION_X, from, 0f);
+        float fromX = button.getTranslationX();
+        // The resting height: raised by the press effect until its own release moves it back.
+        float fromY = button.getTranslationY();
+        if (fromX == 0f && fromY == 0f) return;
+        ObjectAnimator release = ObjectAnimator.ofPropertyValuesHolder(button,
+            PropertyValuesHolder.ofFloat(View.TRANSLATION_X, fromX, 0f),
+            PropertyValuesHolder.ofFloat(View.TRANSLATION_Y, fromY, 0f));
         release.setDuration(fired ? 240 : 140);
         release.setInterpolator(fired ? new OvershootInterpolator(3f) : mKeyReleaseInterpolator);
+        release.addListener(new AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(Animator animation) {
+                if (mFollowReleases.get(button) == animation) mFollowReleases.remove(button);
+                // Whatever interrupted the animation, a resting key sits at its place.
+                button.setTranslationX(0f);
+                button.setTranslationY(0f);
+            }
+        });
         mFollowReleases.put(button, release);
         release.start();
     }
