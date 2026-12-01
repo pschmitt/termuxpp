@@ -159,7 +159,7 @@ session.
 | `hide-on-sidebar` | bool | `true` | Hide the soft keyboard while a sidebar is open and show it again when the sidebar closes. |
 | `toggle-behaviour` | enum: `show/hide`, `enable/disable` | `show/hide` | What the keyboard toggle does. `enable/disable` keeps the keyboard from popping up until you toggle it again. |
 | `char-based-input` | bool | `false` | Send each character as you type. Use it when typed text only appears after Enter, which happens with some keyboards (for example on Samsung devices). |
-| `voice-input` | bool | `false` | Let keyboards offer voice input, like Gboard's microphone. The terminal then presents itself as a text field instead of upstream's `TYPE_NULL`, and keyboards treat it as one for typing too: Gboard autocorrects, shows suggestions and may hold a word back until it is finished. See [Keyboard voice input](termuxpp-differences.md#keyboard-voice-input) for all side effects. `char-based-input: true` takes precedence and keeps voice input off. `tpp ime voice on` switches it on until the app restarts. |
+| `voice-input` | bool | `false` | Let keyboards offer voice input, like Gboard's microphone. The terminal then presents itself as a text field instead of upstream's `TYPE_NULL`, and keyboards treat it as one for typing too: Gboard autocorrects, shows suggestions and may hold a word back until it is finished. See [Keyboard voice input](termuxpp-differences.md#keyboard-voice-input) for all side effects. `char-based-input: true` takes precedence and keeps voice input off. `tpp ime voice on` switches it on until the app restarts. For dictation without these side effects, use the `voice-input` action or `tpp voice`. |
 | `image-input` | bool | `true` | Let keyboards paste images (a copied screenshot, a GIF, a sticker) into the terminal. **Paste** in the terminal menu is not affected. |
 | `ctrl-space-workaround` | bool | `false` | Fix Ctrl+Space not sending NUL on some devices. |
 | `hardware-shortcuts` | bool | `true` | Handle the built-in Ctrl+Alt shortcuts of a hardware keyboard (for example Ctrl+Alt+N for the next session, Ctrl+Alt+F for the command palette). Turn it off so that the keys reach the terminal. |
@@ -275,7 +275,7 @@ These values work for every `action` key. Volume buttons also accept
 `next-session`, `previous-session`, `new-session`, `open-left-sidebar`
 (alias `open-sidebar`), `open-right-sidebar`, `open-session-switcher`,
 `open-tmux-switcher`, `open-menu`, `open-palette`, `open-shortcuts`, `font-size-up`, `font-size-down`,
-`send-keys`, `run-command`.
+`voice-input`, `send-keys`, `run-command`.
 
 [Tap and swipe actions](terminal-settings.md#tap-and-swipe-actions) describes
 each action.

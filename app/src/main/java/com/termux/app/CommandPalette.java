@@ -370,6 +370,7 @@ public final class CommandPalette {
             case OPEN_SHORTCUTS: return R.drawable.ui_ic_bolt;
             case FONT_SIZE_UP: return R.drawable.ui_ic_action_zoom_in;
             case FONT_SIZE_DOWN: return R.drawable.ui_ic_action_zoom_out;
+            case VOICE_INPUT: return R.drawable.ui_ic_mic;
             default: return R.drawable.ui_ic_bolt;
         }
     }

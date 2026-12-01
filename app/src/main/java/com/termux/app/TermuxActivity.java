@@ -1043,6 +1043,8 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         if (requestCode == PermissionUtils.REQUEST_GRANT_STORAGE_PERMISSION) {
             requestStoragePermission(true);
         }
+        if (requestCode == com.termux.app.terminal.VoiceDictation.REQUEST_RECORD_AUDIO && mTermuxTerminalViewClient != null)
+            mTermuxTerminalViewClient.getVoiceDictation().onRequestPermissionsResult(requestCode, grantResults);
     }
 
 

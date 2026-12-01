@@ -1040,6 +1040,23 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
         return result;
     }
 
+    /**
+     * `tpp voice`: {@code ["voice", OP]} or {@code ["voice", OP, LANGUAGE]} starts, stops or toggles
+     * voice input for the current session (see {@link com.termux.app.terminal.VoiceDictation}). It
+     * returns at once; the transcript is pasted into the session when the recognizer is done.
+     */
+    private Object voiceCommand(JSONArray args) throws JSONException {
+        if (args.length() < 2 || args.length() > 3) throw new IllegalArgumentException("Invalid voice command arguments");
+        String operation = args.getString(1);
+        if (!"start".equals(operation) && !"stop".equals(operation) && !"toggle".equals(operation))
+            throw new IllegalArgumentException("Unknown voice operation: " + operation);
+        String language = args.length() == 3 && !args.isNull(2) ? args.getString(2) : null;
+        if (mTermuxTerminalSessionActivityClient == null)
+            throw new IllegalStateException("Voice input needs the TermuxPP terminal screen in the foreground");
+        boolean listening = mTermuxTerminalSessionActivityClient.controlVoiceInput(operation, language);
+        return new JSONObject().put("listening", listening);
+    }
+
     private boolean imeConfigured(String name) {
         return com.termux.app.terminal.KeyboardInputOverrides.VOICE.equals(name)
             ? mProperties.isKeyboardVoiceInputEnabled() : mProperties.isKeyboardImageInputEnabled();
@@ -1225,6 +1242,7 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
         }
         if ("shortcuts".equals(command)) return shortcutsCommand(args);
         if ("ime".equals(command)) return imeCommand(args);
+        if ("voice".equals(command)) return voiceCommand(args);
         List<TermuxSession> sessions = getTermuxSessions();
         TermuxAppSharedPreferences preferences = TermuxAppSharedPreferences.build(this);
         String current = preferences == null ? null : preferences.getCurrentSession();

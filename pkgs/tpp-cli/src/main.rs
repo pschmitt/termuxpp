@@ -35,6 +35,7 @@ mod storage;
 mod table;
 mod tmux;
 mod ui;
+mod voice;
 
 fn main() {
     let mut args = std::env::args_os();

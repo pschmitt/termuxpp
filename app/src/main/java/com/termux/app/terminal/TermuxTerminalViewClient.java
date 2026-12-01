@@ -95,6 +95,7 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
 
     private List<KeyboardShortcut> mSessionShortcuts;
     private final GestureFeedback mGestureFeedback = new GestureFeedback();
+    private VoiceDictation mVoiceDictation;
 
     private static final String LOG_TAG = "TermuxTerminalViewClient";
 
@@ -105,6 +106,13 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
 
     public TermuxActivity getActivity() {
         return mActivity;
+    }
+
+    /** Dictation with Android's speech recognizer into the current session, see {@link VoiceDictation}. */
+    @NonNull
+    public VoiceDictation getVoiceDictation() {
+        if (mVoiceDictation == null) mVoiceDictation = new VoiceDictation(mActivity);
+        return mVoiceDictation;
     }
 
     /**
@@ -156,6 +164,8 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
     public void onStop() {
         // Stop terminal cursor blinking if enabled
         setTerminalCursorBlinkerState(false);
+        // The microphone is never kept open for a screen that is not shown.
+        if (mVoiceDictation != null) mVoiceDictation.cancel();
     }
 
     /**
@@ -535,6 +545,11 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
             @Override
             public void changeFontSize(boolean increase) {
                 TermuxTerminalViewClient.this.changeFontSize(increase);
+            }
+
+            @Override
+            public void toggleVoiceInput() {
+                getVoiceDictation().toggle(null);
             }
 
             @Override

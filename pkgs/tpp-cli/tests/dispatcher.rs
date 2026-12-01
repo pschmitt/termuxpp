@@ -862,6 +862,57 @@ fn ime_commands_send_overrides_to_the_app() {
 }
 
 #[test]
+fn voice_commands_ask_the_app_to_listen() {
+    let fx = Fixture::new("voice");
+    let name = format!("tpp-voice-test-{}", std::process::id());
+    let listener =
+        UnixListener::bind_addr(&SocketAddr::from_abstract_name(&name).unwrap()).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    for (args, expected, reply, shown) in [
+        (&["voice"][..], r#"["voice", "toggle"]"#, true, "listening\n"),
+        (&["voice", "sto"][..], r#"["voice", "stop"]"#, false, "stopped\n"),
+        (&["voice", "start", "-l", "en-US"][..], r#"["voice", "start", "en-US"]"#, true, "listening\n"),
+        (&["voice", "--language=de-DE"][..], r#"["voice", "toggle", "de-DE"]"#, true, "listening\n"),
+    ] {
+        let child = fx
+            .command(args)
+            .env("TPP_SESSION_SOCKET", &name)
+            .env("NO_COLOR", "1")
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let stream = loop {
+            match listener.accept() {
+                Ok((stream, _)) => break stream,
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                    assert!(Instant::now() < deadline, "no voice request for {args:?}");
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Err(error) => panic!("could not accept voice request: {error}"),
+            }
+        };
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut stream = BufReader::new(stream);
+        let mut request = String::new();
+        stream.read_line(&mut request).unwrap();
+        assert_eq!(request.trim_end(), expected);
+        let reply = format!(r#"{{"result":{{"listening":{reply}}}}}"#);
+        stream.get_mut().write_all(format!("{reply}\n").as_bytes()).unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert_eq!(code(&output), 0, "{}", err(&output));
+        assert_eq!(out(&output), shown);
+    }
+    assert_eq!(code(&fx.run(&["voice", "loud"])), 2);
+    assert_eq!(code(&fx.run(&["voice", "--language"])), 2);
+    assert_eq!(code(&fx.run(&["voice", "start", "stop"])), 2);
+    assert_eq!(complete(&fx, &["voice", "st"]).1, ["start", "stop"]);
+}
+
+#[test]
 fn ui_commands_send_actions_and_search_to_the_app() {
     let fx = Fixture::new("ui");
     let name = format!("tpp-ui-test-{}", std::process::id());

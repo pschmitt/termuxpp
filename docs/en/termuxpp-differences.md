@@ -542,6 +542,33 @@ restarted or updated, and `reset` returns to `config.yaml`. Sources:
 [overrides](../../app/src/main/java/com/termux/app/terminal/KeyboardInputOverrides.java)
 and [CLI](../../pkgs/tpp-cli/src/ime.rs).
 
+### Voice input without the keyboard
+
+Upstream has no dictation of its own; `termux-speech-to-text` prints a
+transcript to stdout. TermuxPP adds the `voice-input` action (for taps, swipes,
+volume buttons, an extra key with `action: voice-input`, and the command
+palette) and `tpp voice`. Both use Android's `SpeechRecognizer` directly, so the
+keyboard and its text-field side effects (above) stay out of it:
+
+- It listens once, in the device language unless `tpp voice --language TAG`
+  names another, and stops after a pause. Running it again while it listens
+  stops it early; what was heard so far is still used.
+- The transcript is pasted into the session that was current when it started,
+  like a clipboard paste (bracketed paste when the program asked for it).
+  Nothing is submitted.
+- The first use asks for the microphone permission (`RECORD_AUDIO`, already
+  declared for the API's `speech-to-text`). Android 11 and later only let the app
+  see the recognizer through a `<queries>` entry for
+  `android.speech.RecognitionService` in the manifest.
+- The terminal screen must be in the foreground: leaving it cancels the
+  recognition, and `tpp voice` fails without it.
+- Which engine recognizes the speech, and whether audio leaves the device, is up
+  to the system's speech service (on most phones Google's).
+
+Sources: [dictation](../../app/src/main/java/com/termux/app/terminal/VoiceDictation.java),
+[action](../../termux-shared/src/main/java/dev/pschmitt/termux/shared/termux/settings/properties/TerminalGestureAction.java)
+and [CLI](../../pkgs/tpp-cli/src/voice.rs).
+
 ### Reading clipboard images with tpp
 
 Upstream `termux-clipboard-get` reads text. Bare `tpp clipboard get` writes

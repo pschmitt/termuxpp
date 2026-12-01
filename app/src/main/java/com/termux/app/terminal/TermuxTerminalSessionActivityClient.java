@@ -338,6 +338,24 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
             mActivity.getTermuxTerminalViewClient().restartKeyboardInput();
     }
 
+    /**
+     * `tpp voice`: starts, stops or toggles voice input for the current session.
+     *
+     * @return Whether it listens (or waits for the microphone permission) afterwards.
+     */
+    public boolean controlVoiceInput(@NonNull String operation, @Nullable String language) {
+        if (mActivity.getTermuxTerminalViewClient() == null) return false;
+        VoiceDictation dictation = mActivity.getTermuxTerminalViewClient().getVoiceDictation();
+        switch (operation) {
+            case "start": return dictation.start(language);
+            case "stop": dictation.stop(); return false;
+            default:
+                if (!dictation.isListening()) return dictation.start(language);
+                dictation.stop();
+                return false;
+        }
+    }
+
     public boolean controlTerminalUi(String action, String operation, String query, boolean right,
                                      Boolean fullscreen) {
         return mActivity.controlTerminalUi(action, operation, query, right, fullscreen);

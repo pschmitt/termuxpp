@@ -43,6 +43,7 @@ public class GestureActionDispatcherTest {
         @Override public void openPalette() { calls.add("palette"); }
         @Override public void openShortcuts() { calls.add("shortcuts"); }
         @Override public void openMenu() { calls.add("menu"); }
+        @Override public void toggleVoiceInput() { calls.add("voice"); }
         @Override public void changeFontSize(boolean increase) { calls.add(increase ? "fontUp" : "fontDown"); }
         @Override public boolean isSoftKeyboardDisabled() { return keyboardDisabled; }
         @Override public boolean isSoftKeyboardVisible() { visibilityQueries++; return keyboardVisible; }
@@ -100,6 +101,13 @@ public class GestureActionDispatcherTest {
     public void shortcutsActionOpensTheShortcuts() {
         GestureActionDispatcher.perform(TerminalGestureAction.OPEN_SHORTCUTS, mTarget);
         assertEquals(java.util.Collections.singletonList("shortcuts"), mTarget.calls);
+    }
+
+    @Test
+    public void voiceInputActionTogglesVoiceInputWithoutTouchingTheKeyboard() {
+        GestureActionDispatcher.perform(TerminalGestureAction.VOICE_INPUT, mTarget);
+        assertEquals(java.util.Collections.singletonList("voice"), mTarget.calls);
+        assertEquals(0, mTarget.visibilityQueries);
     }
 
     @Test

@@ -85,6 +85,12 @@ public enum TerminalGestureAction {
     /** Decrease the font size of the terminal by one step, like pinching in does. */
     FONT_SIZE_DOWN("font-size-down"),
 
+    /**
+     * Listen once with Android's speech recognizer and paste the transcript into the current
+     * session without submitting it. Running it while it listens stops listening.
+     */
+    VOICE_INPUT("voice-input"),
+
     /** Run the command configured for the gesture in a new terminal session. */
     RUN_COMMAND("run-command"),
 
@@ -162,6 +168,7 @@ public enum TerminalGestureAction {
             case OPEN_SHORTCUTS: return "Shortcuts";
             case FONT_SIZE_UP: return "Larger text";
             case FONT_SIZE_DOWN: return "Smaller text";
+            case VOICE_INPUT: return "Voice input";
             case RUN_COMMAND: return "Run command";
             case SEND_KEYS: return "Send keys";
             case NONE:

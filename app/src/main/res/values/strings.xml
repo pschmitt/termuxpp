@@ -53,6 +53,12 @@
 
     <string name="action_toggle_soft_keyboard">Keyboard</string>
 
+    <string name="msg_voice_input_listening">Listening…</string>
+    <string name="msg_voice_input_nothing_heard">Nothing heard</string>
+    <string name="msg_voice_input_unavailable">No speech recognition service is installed</string>
+    <string name="msg_voice_input_permission_denied">Voice input needs the microphone permission</string>
+    <string name="msg_voice_input_failed">Voice input failed (error %1$d)</string>
+
     <string name="msg_enabling_terminal_toolbar">Enabling Terminal Toolbar</string>
     <string name="msg_disabling_terminal_toolbar">Disabling Terminal Toolbar</string>
 

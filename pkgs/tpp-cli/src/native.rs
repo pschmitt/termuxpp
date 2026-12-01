@@ -18,6 +18,7 @@ pub const GROUPS: &[(&str, &str)] = &[
     ("shortcuts", "List and run the scripts of ~/.config/termuxpp/shortcuts"),
     ("tmux", "Attach to remote tmux from the shell"),
     ("ui", "Show, hide or toggle the TermuxPP interface"),
+    ("voice", "Dictate into the current session with the speech recognizer"),
 ];
 
 pub fn is_native(name: &str) -> bool {
@@ -65,6 +66,9 @@ pub fn run(name: &str, args: &[OsString], lead_json: bool) -> i32 {
     }
     if name == "ime" {
         return crate::ime::run(&strings(args), lead_json);
+    }
+    if name == "voice" {
+        return crate::voice::run(&strings(args), lead_json);
     }
     if name == "shortcuts" {
         return crate::shortcuts::run(&strings(args), lead_json);
@@ -143,6 +147,9 @@ pub fn complete(name: &str, words: &[String]) -> Vec<String> {
     }
     if name == "ime" {
         return crate::ime::complete(words);
+    }
+    if name == "voice" {
+        return crate::voice::complete(words);
     }
     if name == "shortcuts" {
         return crate::shortcuts::complete(words);

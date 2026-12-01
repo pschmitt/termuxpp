@@ -58,7 +58,7 @@
          the provider is disabled there (bool/shizuku_provider_enabled) and the updater reports Shizuku as unavailable. -->
     <uses-sdk tools:overrideLibrary="rikka.shizuku.provider,rikka.shizuku.api,rikka.shizuku.shared,rikka.shizuku.aidl" />
 
-    <!-- Lets the updater see whether the Shizuku manager is installed (Android 11+ package visibility). -->
+    <!-- Android 11+ package visibility: the Shizuku manager for the updater, the companions and the speech recognizer. -->
     <queries>
         <package android:name="moe.shizuku.privileged.api" />
         <package android:name="dev.pschmitt.termux.api" />
@@ -66,6 +66,10 @@
         <package android:name="dev.pschmitt.termux.styling" />
         <package android:name="dev.pschmitt.termux.boot" />
         <package android:name="dev.pschmitt.termux.widget" />
+        <!-- The speech recognition service of voice input (tpp voice). -->
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
     </queries>
 
     <application
