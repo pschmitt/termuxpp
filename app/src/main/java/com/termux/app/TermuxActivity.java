@@ -42,6 +42,7 @@ import com.termux.R;
 import com.termux.app.api.file.FileReceiverActivity;
 import com.termux.app.crash.CrashReporting;
 import com.termux.app.settings.AppAccent;
+import com.termux.app.terminal.GesturePill;
 import com.termux.app.terminal.ProcessInfo;
 import com.termux.app.terminal.TerminalAppearance;
 import com.termux.app.terminal.ReportIssueRequest;
@@ -641,14 +642,15 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
 
                 @Nullable
                 @Override
-                public String getSwipeLabel(@NonNull ExtraKeysSwipeDetector.Direction direction, boolean longSwipe) {
+                public GesturePill getSwipePill(@NonNull ExtraKeysSwipeDetector.Direction direction, boolean longSwipe) {
                     TerminalGestureAction action = action(direction, longSwipe);
-                    return action == TerminalGestureAction.NONE ? null : action.getLabel();
+                    return action == TerminalGestureAction.NONE || mTermuxTerminalViewClient == null
+                        ? null : mTermuxTerminalViewClient.gesturePill(action);
                 }
 
                 @Override
-                public void onSwipePreview(@Nullable String label, boolean armed) {
-                    if (mTermuxTerminalViewClient != null) mTermuxTerminalViewClient.previewGesture(label, armed);
+                public void onSwipePreview(@Nullable GesturePill pill, boolean armed) {
+                    if (mTermuxTerminalViewClient != null) mTermuxTerminalViewClient.previewGesture(pill, armed);
                 }
 
                 @Override
@@ -662,7 +664,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
                     boolean right = direction == ExtraKeysSwipeDetector.Direction.RIGHT;
                     TerminalGestureAction action = mProperties.getExtraKeysSwipeAction(right, longSwipe);
                     if (action == TerminalGestureAction.NONE) return;
-                    mTermuxTerminalViewClient.showGestureFeedback(action.getLabel());
+                    mTermuxTerminalViewClient.showGestureFeedback(action);
                     mTermuxTerminalViewClient.performGestureAction(action,
                         mProperties.getExtraKeysSwipeKeys(right, longSwipe), mProperties.getExtraKeysSwipeCommand(right, longSwipe),
                         mProperties.getGestureCommandContext());

@@ -32,4 +32,7 @@
     <color name="ui_service_failed">#AD302F</color>
     <color name="ui_service_pending">#2463A8</color>
     <color name="ui_service_inactive">#686572</color>
+    <!-- The gesture pill of an action that runs: armed, or just run. -->
+    <color name="ui_gesture_accept">#2E7D32</color>
+    <color name="ui_on_gesture_accept">#FFFFFF</color>
 </resources>

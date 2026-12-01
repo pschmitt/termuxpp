@@ -389,6 +389,9 @@ settings group to select `soft-flash` (default), `touch-ripples`, `edge-glow`,
 `light-sweep`, `touch-bloom`, or `corner-brackets`. You can also set, for
 example, `gestures.feedback.style: touch-ripples` in `config.yaml`.
 Ripples and bloom start at the tap location; other actions use the terminal center.
+The pill shows icons before the name, such as the tmux or terminal glyph with an arrow or a plus. It names
+what the gesture will do: a tmux window switch that falls back to a session switch, or creates a window,
+says so. It is green when the gesture runs, and not when there is nothing to do.
 Choose **Feedback position** to place the gesture action pill at any of
 the nine terminal positions. Its default is `bottom-center`; it is independent
 of `appearance.toast-position`. For example, set
@@ -560,7 +563,7 @@ the direction the finger moves, like the terminal swipes.
 | `gestures.extra-keys.swipe.left.action` | right to left | `next-session` |
 
 Once a horizontal swipe is detected, the row follows it slightly and a pill above the keys names
-the pending action. The pill highlights when the swipe reaches the activation distance (a fifth
+the pending action, with its icon. The pill turns green when the swipe reaches the activation distance (a fifth
 of the row's width, at least 64 dp). Release to run the highlighted action, or move back below
 the threshold to cancel. The keys under the finger are released without being pressed. Tapping, holding
 and repeating keys, the swipe-up popup and vertical scrolling of the row keep working.

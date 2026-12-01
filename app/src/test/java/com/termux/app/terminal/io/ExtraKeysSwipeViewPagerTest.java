@@ -14,6 +14,7 @@ import androidx.viewpager.widget.PagerAdapter;
 
 import com.google.android.material.button.MaterialButton;
 import com.termux.R;
+import com.termux.app.terminal.GesturePill;
 
 import dev.pschmitt.termux.shared.termux.extrakeys.ExtraKeyButton;
 import dev.pschmitt.termux.shared.termux.extrakeys.ExtraKeysConstants;
@@ -137,8 +138,8 @@ public class ExtraKeysSwipeViewPagerTest {
     private void useLongSwipes() {
         mPager.setListener(new ExtraKeysSwipeViewPager.Listener() {
             @Override public boolean hasLongSwipe(@NonNull ExtraKeysSwipeDetector.Direction direction) { return true; }
-            @Override public String getSwipeLabel(@NonNull ExtraKeysSwipeDetector.Direction direction, boolean longSwipe) {
-                return longSwipe ? "New session" : "Next session";
+            @Override public GesturePill getSwipePill(@NonNull ExtraKeysSwipeDetector.Direction direction, boolean longSwipe) {
+                return GesturePill.of(longSwipe ? "New session" : "Next session");
             }
             @Override public void onSwipe(@NonNull ExtraKeysSwipeDetector.Direction direction, boolean longSwipe) {
                 mSwipes++;

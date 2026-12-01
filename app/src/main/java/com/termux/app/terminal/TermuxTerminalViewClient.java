@@ -367,7 +367,8 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
     @Override
     public void onTapCount(int tapCount, float x, float y) {
         if (tapCount == 3 && focusTripleTapSession()) {
-            showGestureFeedback(mActivity.getString(R.string.ui_gesture_focus_session), x, y);
+            showGestureFeedback(GesturePill.of(mActivity.getString(R.string.ui_gesture_focus_session),
+                R.drawable.ui_ic_terminal, R.drawable.ui_ic_action_switch), x, y);
             return;
         }
         performTerminalTapAction(tapCount, mActivity.getProperties().getTerminalTapAction(tapCount), x, y);
@@ -391,26 +392,60 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
         TermuxAppSharedProperties properties = mActivity.getProperties();
         TerminalGestureAction action = properties.getTerminalMultiFingerSwipeAction(fingers, name);
         if (action == TerminalGestureAction.NONE) return;
-        showGestureFeedback(action.getLabel(), x, y);
+        showGestureFeedback(action, x, y);
         performGestureAction(action, properties.getTerminalMultiFingerSwipeKeys(fingers, name),
             properties.getTerminalMultiFingerSwipeCommand(fingers, name), properties.getGestureCommandContext());
     }
 
-    public void showGestureFeedback(String label) {
-        showGestureFeedback(label, Float.NaN, Float.NaN);
+    /** Confirm an action in a pill with its icons and name. */
+    public void showGestureFeedback(@NonNull TerminalGestureAction action) {
+        showGestureFeedback(action, Float.NaN, Float.NaN);
     }
 
-    private void showGestureFeedback(String label, float x, float y) {
+    private void showGestureFeedback(@NonNull TerminalGestureAction action, float x, float y) {
+        showGestureFeedback(gesturePill(action), x, y);
+    }
+
+    /** What a pill shows for an action now, before it runs. */
+    @NonNull
+    public GesturePill gesturePill(@NonNull TerminalGestureAction action) {
+        return GesturePill.of(action, new GesturePill.State() {
+            @Override public int getTmuxWindowCount() {
+                TermuxService service = mActivity.getTermuxService();
+                TerminalSession session = mActivity.getCurrentSession();
+                return service == null || session == null ? 0 : service.getTmuxWindows(session).length();
+            }
+
+            @Override public int getSessionCount() {
+                TermuxService service = mActivity.getTermuxService();
+                return service == null ? 0 : service.getTermuxSessionsSize();
+            }
+
+            @Override public boolean createsSessionOnSingleSessionSwitch() {
+                return mActivity.getProperties().shouldCreateSessionOnSingleSessionSwitch();
+            }
+
+            @Override public boolean createsTmuxWindowOnSingleWindowSwitch() {
+                return mActivity.getProperties().shouldCreateTmuxWindowOnSingleWindowSwitch();
+            }
+
+            @NonNull @Override public TerminalGestureAction getTmuxWindowFallbackAction(boolean forward) {
+                return mActivity.getProperties().getTmuxWindowFallbackAction(forward);
+            }
+        });
+    }
+
+    private void showGestureFeedback(@NonNull GesturePill pill, float x, float y) {
         if (mActivity.getProperties().areGestureAnimationsEnabled()) {
             String style = (String) mActivity.getProperties().getInternalPropertyValue(
                 TermuxPropertyConstants.KEY_GESTURE_FEEDBACK_STYLE, true);
-            mGestureFeedback.confirm(mActivity.getTerminalView(), label, style, x, y,
+            mGestureFeedback.confirm(mActivity.getTerminalView(), pill, style, x, y,
                 mActivity.getProperties().getGestureFeedbackGravity());
         }
     }
 
-    public void previewGesture(@Nullable String label, boolean armed) {
-        mGestureFeedback.preview(mActivity.getTerminalView(), label, armed,
+    public void previewGesture(@Nullable GesturePill pill, boolean armed) {
+        mGestureFeedback.preview(mActivity.getTerminalView(), pill, armed,
             mActivity.getProperties().getGestureFeedbackGravity());
     }
 
@@ -421,7 +456,7 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
         }
         if (action != TerminalGestureAction.NONE
             && (tapCount != 1 || action != TermuxPropertyConstants.DEFAULT_TERMINAL_SINGLE_TAP_ACTION))
-            showGestureFeedback(action.getLabel(), x, y);
+            showGestureFeedback(action, x, y);
         performGestureAction(action,
             mActivity.getProperties().getTerminalTapKeys(tapCount),
             mActivity.getProperties().getTerminalTapCommand(tapCount),
@@ -784,7 +819,7 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
                 if (volumeUp) mVirtualFnKeyDown = down; else mVirtualControlKeyDown = down;
                 return true;
             case PERFORM:
-                showGestureFeedback(action.getLabel());
+                showGestureFeedback(action);
                 performGestureAction(action, volumeUp ? properties.getVolumeUpKeys() : properties.getVolumeDownKeys());
                 return true;
             case CONSUME:

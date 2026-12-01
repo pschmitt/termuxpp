@@ -22,9 +22,13 @@ import android.view.Gravity;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.appcompat.content.res.AppCompatResources;
 
 import com.google.android.material.color.MaterialColors;
 import com.termux.R;
+
+import java.util.ArrayList;
+import java.util.List;
 
 /** An action label drawn above the terminal keys without intercepting touch. */
 public final class GestureFeedback {
@@ -35,13 +39,14 @@ public final class GestureFeedback {
     private boolean preview;
     private final Runnable expire = this::clear;
 
-    void preview(View terminal, @Nullable String label, boolean armed, int gravity) {
-        if (label == null) {
+    void preview(View terminal, @Nullable GesturePill content, boolean armed, int gravity) {
+        if (content == null) {
             if (preview) clear();
             return;
         }
-        if (preview && terminal == anchor && pill != null && label.equals(pill.label) && armed == pill.armed && gravity == pill.gravity) return;
-        show(terminal, label, armed, true, gravity);
+        if (preview && terminal == anchor && pill != null && content.equals(pill.content) && armed == pill.armed
+            && gravity == pill.gravity) return;
+        show(terminal, content, armed, true, gravity);
     }
 
     public void confirm(View terminal, String label, String style, float x, float y) {
@@ -49,7 +54,12 @@ public final class GestureFeedback {
     }
 
     public void confirm(View terminal, String label, String style, float x, float y, int gravity) {
-        if (!show(terminal, "✓  " + label, true, false, gravity)) return;
+        confirm(terminal, GesturePill.of(label), style, x, y, gravity);
+    }
+
+    /** Confirm a gesture; a pill without icons gets a check mark in their place. */
+    public void confirm(View terminal, GesturePill content, String style, float x, float y, int gravity) {
+        if (!show(terminal, content, true, false, gravity)) return;
         if (Settings.Global.getFloat(terminal.getContext().getContentResolver(),
             Settings.Global.ANIMATOR_DURATION_SCALE, 1f) <= 0f) {
             terminal.postDelayed(expire, 600);
@@ -79,12 +89,12 @@ public final class GestureFeedback {
         animator.start();
     }
 
-    private boolean show(View terminal, String text, boolean armed, boolean isPreview, int gravity) {
+    private boolean show(View terminal, GesturePill content, boolean armed, boolean isPreview, int gravity) {
         clear();
         if (!terminal.isAttachedToWindow() || terminal.getWidth() == 0 || terminal.getHeight() == 0) return false;
         anchor = terminal;
         preview = isPreview;
-        pill = new Pill(terminal, text, armed, gravity);
+        pill = new Pill(terminal, content, armed, gravity);
         terminal.getOverlay().add(pill);
         return true;
     }
@@ -214,30 +224,57 @@ public final class GestureFeedback {
     private static final class Pill extends Drawable {
         private final Paint surface = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final TextPaint text = new TextPaint(Paint.ANTI_ALIAS_FLAG);
-        private final String label;
+        private final GesturePill content;
         private final String visibleLabel;
         private final boolean armed;
         private final int gravity;
         private final float radius;
+        private final List<Drawable> icons = new ArrayList<>();
+        /** Where the text starts, from the pill's left edge. */
+        private final float textStart;
 
-        Pill(View view, String label, boolean armed, int gravity) {
-            this.label = label;
+        Pill(View view, GesturePill content, boolean armed, int gravity) {
+            this.content = content;
             this.armed = armed;
             this.gravity = gravity;
             float density = view.getResources().getDisplayMetrics().density;
-            surface.setColor(MaterialColors.getColor(view, armed ? dev.pschmitt.termux.shared.R.attr.termuxUiPrimary : dev.pschmitt.termux.shared.R.attr.termuxUiContainer));
-            text.setColor(MaterialColors.getColor(view, armed ? dev.pschmitt.termux.shared.R.attr.termuxUiOnPrimary : dev.pschmitt.termux.shared.R.attr.termuxUiOnContainer));
+            // Green once releasing runs the action, and while confirming that it ran.
+            boolean accepted = armed && content.runs;
+            surface.setColor(accepted ? view.getContext().getColor(R.color.ui_gesture_accept)
+                : MaterialColors.getColor(view, dev.pschmitt.termux.shared.R.attr.termuxUiContainer));
+            text.setColor(accepted ? view.getContext().getColor(R.color.ui_on_gesture_accept)
+                : MaterialColors.getColor(view, dev.pschmitt.termux.shared.R.attr.termuxUiOnContainer));
             text.setTextSize(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 14,
                 view.getResources().getDisplayMetrics()));
             text.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
             float padding = 12 * density;
-            visibleLabel = TextUtils.ellipsize(label, text, Math.max(0, view.getWidth() - 4 * padding),
-                TextUtils.TruncateAt.END).toString();
-            int width = Math.round(text.measureText(visibleLabel) + 2 * padding);
+            for (int res : content.icons) {
+                Drawable drawable = AppCompatResources.getDrawable(view.getContext(), res);
+                if (drawable != null) icons.add(drawable.mutate());
+            }
+            int iconSize = Math.round(18 * density);
+            int iconGap = Math.round(4 * density);
+            // The icons and the space that separates them from the text.
+            float iconsWidth = icons.isEmpty() ? 0 : icons.size() * (iconSize + iconGap) + iconGap;
+            String label = icons.isEmpty() && armed ? "✓  " + content.label : content.label;
+            visibleLabel = TextUtils.ellipsize(label, text,
+                Math.max(0, view.getWidth() - 4 * padding - iconsWidth), TextUtils.TruncateAt.END).toString();
+            int width = Math.round(text.measureText(visibleLabel) + iconsWidth + 2 * padding);
             int height = Math.round(Math.max(32 * density, text.getFontSpacing() + 12 * density));
             int inset = Math.round(10 * density);
             Rect bounds = positionBounds(view.getWidth(), view.getHeight(), width, height, inset, gravity);
             radius = height / 2f;
+            // The icons lead the text, from the right in a right-to-left layout.
+            boolean rtl = view.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+            textStart = padding + (rtl ? 0 : iconsWidth);
+            int offset = Math.round(padding);
+            for (Drawable icon : icons) {
+                int left = rtl ? bounds.right - offset - iconSize : bounds.left + offset;
+                int top = bounds.centerY() - iconSize / 2;
+                icon.setBounds(left, top, left + iconSize, top + iconSize);
+                icon.setTint(text.getColor());
+                offset += iconSize + iconGap;
+            }
             setBounds(bounds);
         }
 
@@ -245,12 +282,14 @@ public final class GestureFeedback {
             Rect bounds = getBounds();
             canvas.drawRoundRect(bounds.left, bounds.top, bounds.right, bounds.bottom, radius, radius, surface);
             float baseline = bounds.exactCenterY() - (text.ascent() + text.descent()) / 2f;
-            canvas.drawText(visibleLabel, bounds.exactCenterX() - text.measureText(visibleLabel) / 2f, baseline, text);
+            canvas.drawText(visibleLabel, bounds.left + textStart, baseline, text);
+            for (Drawable icon : icons) icon.draw(canvas);
         }
 
         @Override public void setAlpha(int alpha) {
             surface.setAlpha(alpha);
             text.setAlpha(alpha);
+            for (Drawable icon : icons) icon.setAlpha(alpha);
             invalidateSelf();
         }
 

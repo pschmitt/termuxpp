@@ -17,6 +17,7 @@ import androidx.annotation.Nullable;
 import androidx.viewpager.widget.ViewPager;
 
 import com.termux.R;
+import com.termux.app.terminal.GesturePill;
 import com.termux.app.terminal.io.ExtraKeysSwipeDetector.Direction;
 import dev.pschmitt.termux.shared.termux.settings.properties.TermuxPropertyConstants;
 import dev.pschmitt.termux.shared.termux.extrakeys.ExtraKeysView;
@@ -73,14 +74,14 @@ public class ExtraKeysSwipeViewPager extends ViewPager {
             return false;
         }
 
-        /** The name of the action of a swipe for its preview, or {@code null} if it has none. */
+        /** What the pill shows for a swipe, or null for none. */
         @Nullable
-        default String getSwipeLabel(@NonNull Direction direction, boolean longSwipe) {
+        default GesturePill getSwipePill(@NonNull Direction direction, boolean longSwipe) {
             return null;
         }
 
         /** Show or clear the action preview above the keys. */
-        default void onSwipePreview(@Nullable String label, boolean armed) {}
+        default void onSwipePreview(@Nullable GesturePill pill, boolean armed) {}
 
         /** The long swipe distance, in percent of the row's width. */
         default int getLongSwipePercent() {
@@ -122,8 +123,8 @@ public class ExtraKeysSwipeViewPager extends ViewPager {
 
     private final float mDensity;
     @Nullable private Direction mFollowDirection;
-    @Nullable private String mSwipeLabel;
-    @Nullable private String mLongLabel;
+    @Nullable private GesturePill mSwipePill;
+    @Nullable private GesturePill mLongPill;
     @NonNull private Result mPending = Result.NONE;
     private boolean mAnimateFollow;
 
@@ -286,10 +287,10 @@ public class ExtraKeysSwipeViewPager extends ViewPager {
         stopRelease();
         Direction direction = mSwipeDetector.getDirection();
         mFollowDirection = direction;
-        mSwipeLabel = mListener == null || direction == null || !mSwipeDetector.hasSwipe()
-            ? null : mListener.getSwipeLabel(direction, false);
-        mLongLabel = mListener == null || direction == null || !mSwipeDetector.hasLongSwipe()
-            ? null : mListener.getSwipeLabel(direction, true);
+        mSwipePill = mListener == null || direction == null || !mSwipeDetector.hasSwipe()
+            ? null : mListener.getSwipePill(direction, false);
+        mLongPill = mListener == null || direction == null || !mSwipeDetector.hasLongSwipe()
+            ? null : mListener.getSwipePill(direction, true);
         mPending = Result.NONE;
         mAnimateFollow = mListener != null && mListener.isFeedbackEnabled() && areSystemAnimationsEnabled();
         updateFollow();
@@ -305,8 +306,8 @@ public class ExtraKeysSwipeViewPager extends ViewPager {
         float translation = mAnimateFollow ? MAX_FOLLOW_DP * mDensity * progress : 0f;
         setPagesTranslationX(mFollowDirection.sign() * translation);
         if (mListener != null) {
-            String label = pending == Result.LONG_SWIPE || mSwipeLabel == null ? mLongLabel : mSwipeLabel;
-            mListener.onSwipePreview(label, pending != Result.NONE);
+            GesturePill pill = pending == Result.LONG_SWIPE || mSwipePill == null ? mLongPill : mSwipePill;
+            mListener.onSwipePreview(pill, pending != Result.NONE);
         }
     }
 
@@ -362,8 +363,8 @@ public class ExtraKeysSwipeViewPager extends ViewPager {
     private void clearFollow() {
         if (mFollowDirection != null && mListener != null) mListener.onSwipePreview(null, false);
         mFollowDirection = null;
-        mSwipeLabel = null;
-        mLongLabel = null;
+        mSwipePill = null;
+        mLongPill = null;
         mPending = Result.NONE;
     }
 
