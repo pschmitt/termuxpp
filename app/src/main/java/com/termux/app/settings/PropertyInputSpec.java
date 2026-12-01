@@ -218,18 +218,18 @@ public final class PropertyInputSpec {
             case TermuxPropertyConstants.KEY_TERMINAL_CURSOR_STYLE:
                 return "The shape of the terminal cursor. Values: " + keys(TermuxPropertyConstants.MAP_TERMINAL_CURSOR_STYLE) + "."
                     + " Default: " + inverse(TermuxPropertyConstants.MAP_TERMINAL_CURSOR_STYLE, TermuxPropertyConstants.DEFAULT_IVALUE_TERMINAL_CURSOR_STYLE) + ".";
-            case TermuxPropertyConstants.KEY_EXTRA_KEYS_KEY_MOTION:
-                return "How far an extra key follows the finger toward a fling (left, right or down), in percent"
-                    + " of the finger's movement, up to 10 dp. 0 keeps keys still. Values: "
-                    + TermuxPropertyConstants.IVALUE_EXTRA_KEYS_KEY_MOTION_MIN + " to "
-                    + TermuxPropertyConstants.IVALUE_EXTRA_KEYS_KEY_MOTION_MAX + ". Default: "
-                    + TermuxPropertyConstants.DEFAULT_IVALUE_EXTRA_KEYS_KEY_MOTION + ".";
-            case TermuxPropertyConstants.KEY_EXTRA_KEYS_ROW_MOTION:
-                return "How far the extra keys row follows a swipe, in percent of its full movement of 24 dp."
-                    + " 0 keeps the row still. Values: "
-                    + TermuxPropertyConstants.IVALUE_EXTRA_KEYS_ROW_MOTION_MIN + " to "
-                    + TermuxPropertyConstants.IVALUE_EXTRA_KEYS_ROW_MOTION_MAX + ". Default: "
-                    + TermuxPropertyConstants.DEFAULT_IVALUE_EXTRA_KEYS_ROW_MOTION + ".";
+            case TermuxPropertyConstants.KEY_EXTRA_KEYS_KEY_WEIGHT:
+                return "How heavy an extra key feels when you fling it left, right or down: the higher, the less it"
+                    + " follows the finger, up to 10 dp. 100 keeps keys still. Values: "
+                    + TermuxPropertyConstants.IVALUE_EXTRA_KEYS_KEY_WEIGHT_MIN + " to "
+                    + TermuxPropertyConstants.IVALUE_EXTRA_KEYS_KEY_WEIGHT_MAX + ". Default: "
+                    + TermuxPropertyConstants.DEFAULT_IVALUE_EXTRA_KEYS_KEY_WEIGHT + ".";
+            case TermuxPropertyConstants.KEY_EXTRA_KEYS_ROW_WEIGHT:
+                return "How heavy the extra keys row feels when you swipe it: the higher, the less it follows the"
+                    + " finger. 100 keeps the row still. Values: "
+                    + TermuxPropertyConstants.IVALUE_EXTRA_KEYS_ROW_WEIGHT_MIN + " to "
+                    + TermuxPropertyConstants.IVALUE_EXTRA_KEYS_ROW_WEIGHT_MAX + ". Default: "
+                    + TermuxPropertyConstants.DEFAULT_IVALUE_EXTRA_KEYS_ROW_WEIGHT + ".";
             case TermuxPropertyConstants.KEY_EXTRA_KEYS_LONG_SWIPE_DISTANCE:
                 return "How far the finger travels for a long swipe on the extra keys, in percent of the row's"
                     + " width, from " + TermuxPropertyConstants.IVALUE_EXTRA_KEYS_LONG_SWIPE_DISTANCE_MIN + " to "
@@ -604,14 +604,14 @@ public final class PropertyInputSpec {
                 return intInRange(value,
                     TermuxPropertyConstants.IVALUE_TERMINAL_CURSOR_BLINK_RATE_MIN,
                     TermuxPropertyConstants.IVALUE_TERMINAL_CURSOR_BLINK_RATE_MAX, true);
-            case TermuxPropertyConstants.KEY_EXTRA_KEYS_KEY_MOTION:
+            case TermuxPropertyConstants.KEY_EXTRA_KEYS_KEY_WEIGHT:
                 return intInRange(value,
-                    TermuxPropertyConstants.IVALUE_EXTRA_KEYS_KEY_MOTION_MIN,
-                    TermuxPropertyConstants.IVALUE_EXTRA_KEYS_KEY_MOTION_MAX, false);
-            case TermuxPropertyConstants.KEY_EXTRA_KEYS_ROW_MOTION:
+                    TermuxPropertyConstants.IVALUE_EXTRA_KEYS_KEY_WEIGHT_MIN,
+                    TermuxPropertyConstants.IVALUE_EXTRA_KEYS_KEY_WEIGHT_MAX, false);
+            case TermuxPropertyConstants.KEY_EXTRA_KEYS_ROW_WEIGHT:
                 return intInRange(value,
-                    TermuxPropertyConstants.IVALUE_EXTRA_KEYS_ROW_MOTION_MIN,
-                    TermuxPropertyConstants.IVALUE_EXTRA_KEYS_ROW_MOTION_MAX, false);
+                    TermuxPropertyConstants.IVALUE_EXTRA_KEYS_ROW_WEIGHT_MIN,
+                    TermuxPropertyConstants.IVALUE_EXTRA_KEYS_ROW_WEIGHT_MAX, false);
             case TermuxPropertyConstants.KEY_EXTRA_KEYS_LONG_SWIPE_DISTANCE:
                 return intInRange(value,
                     TermuxPropertyConstants.IVALUE_EXTRA_KEYS_LONG_SWIPE_DISTANCE_MIN,
@@ -729,8 +729,8 @@ public final class PropertyInputSpec {
             case TermuxPropertyConstants.KEY_TERMINAL_CURSOR_BLINK_RATE:
             case TermuxPropertyConstants.KEY_WAKE_LOCK_TIMEOUT:
             case TermuxPropertyConstants.KEY_EXTRA_KEYS_LONG_SWIPE_DISTANCE:
-            case TermuxPropertyConstants.KEY_EXTRA_KEYS_KEY_MOTION:
-            case TermuxPropertyConstants.KEY_EXTRA_KEYS_ROW_MOTION:
+            case TermuxPropertyConstants.KEY_EXTRA_KEYS_KEY_WEIGHT:
+            case TermuxPropertyConstants.KEY_EXTRA_KEYS_ROW_WEIGHT:
             case TermuxPropertyConstants.KEY_TERMINAL_MARGIN_HORIZONTAL:
             case TermuxPropertyConstants.KEY_TERMINAL_MARGIN_VERTICAL:
             case TermuxPropertyConstants.KEY_TERMINAL_TRANSCRIPT_ROWS:

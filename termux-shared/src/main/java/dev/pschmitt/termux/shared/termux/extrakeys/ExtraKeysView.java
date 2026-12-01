@@ -1108,11 +1108,12 @@ public final class ExtraKeysView extends GridLayout {
 
     /** The most a key follows the finger toward a fling. */
     private static final float FOLLOW_MAX_DP = 10;
-    /** How much of the finger's movement a key follows, in percent. */
+    /** How much of the finger's movement a key follows, in percent: 100 less its weight. */
     private int mKeyMotionPercent = 40;
 
-    public void setKeyMotionPercent(int percent) {
-        mKeyMotionPercent = Math.max(0, Math.min(100, percent));
+    /** How heavy keys feel: the higher, the less a key follows the finger toward a fling; 100 keeps it still. */
+    public void setKeyWeightPercent(int percent) {
+        mKeyMotionPercent = 100 - Math.max(0, Math.min(100, percent));
     }
     private final Map<MaterialButton, ObjectAnimator> mFollowReleases = new HashMap<>();
 

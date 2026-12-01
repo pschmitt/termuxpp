@@ -625,8 +625,8 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
                 }
 
                 @Override
-                public int getRowMotionPercent() {
-                    return mProperties == null ? 100 : mProperties.getExtraKeysRowMotion();
+                public int getRowWeightPercent() {
+                    return mProperties == null ? 0 : mProperties.getExtraKeysRowWeight();
                 }
 
                 @Override
@@ -2158,7 +2158,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
                     mProperties.getExtraKeysButtonActiveBackgroundColor(),
                     mProperties.getExtraKeysButtonCornerRadius());
                 mExtraKeysView.setKeyAnimation(mProperties.getExtraKeysAnimation());
-                mExtraKeysView.setKeyMotionPercent(mProperties.getExtraKeysKeyMotion());
+                mExtraKeysView.setKeyWeightPercent(mProperties.getExtraKeysKeyWeight());
                 mExtraKeysView.setKeyTypeface(TerminalAppearance.loadExtraKeysFont(
                     this, mProperties.getExtraKeysFont(), mProperties.getExtraKeysFontWeight()));
                 mExtraKeysView.reload(mTermuxTerminalExtraKeys.getExtraKeysInfo(), mTerminalToolbarDefaultHeight);
