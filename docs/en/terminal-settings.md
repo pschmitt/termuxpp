@@ -608,8 +608,8 @@ of the row's width, at least 64 dp). Release to run the highlighted action, or m
 the threshold to cancel. The keys under the finger are released without being pressed. Tapping, holding
 and repeating keys, the swipe-up popup and vertical scrolling of the row keep working.
 
-`gestures.extra-keys.key-follow` (0 to 100, default 40) sets how far a key follows the finger toward a fling, as
-a percentage of the finger's movement, and `gestures.extra-keys.row-follow` (0 to 100, default 100) how far the
+`gestures.extra-keys.key-motion` (0 to 100, default 40) sets how far a key follows the finger toward a fling, as
+a percentage of the finger's movement, and `gestures.extra-keys.row-motion` (0 to 100, default 100) how far the
 row follows a swipe; 0 keeps them still.
 
 Keys move for their gestures, unless `extra-keys.animation` is `off`: a key with a bound fling follows the

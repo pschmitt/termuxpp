@@ -289,18 +289,18 @@ public abstract class TermuxSharedProperties {
                 return (int) getTerminalCursorStyleInternalPropertyValueFromValue(value);
             case TermuxPropertyConstants.KEY_EXTRA_KEYS_LONG_SWIPE_DISTANCE:
                 return (int) getExtraKeysLongSwipeDistanceInternalPropertyValueFromValue(value);
-            case TermuxPropertyConstants.KEY_EXTRA_KEYS_KEY_FOLLOW:
+            case TermuxPropertyConstants.KEY_EXTRA_KEYS_KEY_MOTION:
                 return SharedProperties.getDefaultIfNotInRange(key,
-                    DataUtils.getIntFromString(value, TermuxPropertyConstants.DEFAULT_IVALUE_EXTRA_KEYS_KEY_FOLLOW),
-                    TermuxPropertyConstants.DEFAULT_IVALUE_EXTRA_KEYS_KEY_FOLLOW,
-                    TermuxPropertyConstants.IVALUE_EXTRA_KEYS_KEY_FOLLOW_MIN,
-                    TermuxPropertyConstants.IVALUE_EXTRA_KEYS_KEY_FOLLOW_MAX, true, true, LOG_TAG);
-            case TermuxPropertyConstants.KEY_EXTRA_KEYS_ROW_FOLLOW:
+                    DataUtils.getIntFromString(value, TermuxPropertyConstants.DEFAULT_IVALUE_EXTRA_KEYS_KEY_MOTION),
+                    TermuxPropertyConstants.DEFAULT_IVALUE_EXTRA_KEYS_KEY_MOTION,
+                    TermuxPropertyConstants.IVALUE_EXTRA_KEYS_KEY_MOTION_MIN,
+                    TermuxPropertyConstants.IVALUE_EXTRA_KEYS_KEY_MOTION_MAX, true, true, LOG_TAG);
+            case TermuxPropertyConstants.KEY_EXTRA_KEYS_ROW_MOTION:
                 return SharedProperties.getDefaultIfNotInRange(key,
-                    DataUtils.getIntFromString(value, TermuxPropertyConstants.DEFAULT_IVALUE_EXTRA_KEYS_ROW_FOLLOW),
-                    TermuxPropertyConstants.DEFAULT_IVALUE_EXTRA_KEYS_ROW_FOLLOW,
-                    TermuxPropertyConstants.IVALUE_EXTRA_KEYS_ROW_FOLLOW_MIN,
-                    TermuxPropertyConstants.IVALUE_EXTRA_KEYS_ROW_FOLLOW_MAX, true, true, LOG_TAG);
+                    DataUtils.getIntFromString(value, TermuxPropertyConstants.DEFAULT_IVALUE_EXTRA_KEYS_ROW_MOTION),
+                    TermuxPropertyConstants.DEFAULT_IVALUE_EXTRA_KEYS_ROW_MOTION,
+                    TermuxPropertyConstants.IVALUE_EXTRA_KEYS_ROW_MOTION_MIN,
+                    TermuxPropertyConstants.IVALUE_EXTRA_KEYS_ROW_MOTION_MAX, true, true, LOG_TAG);
             case TermuxPropertyConstants.KEY_TERMINAL_MARGIN_HORIZONTAL:
                 return (int) getTerminalMarginHorizontalInternalPropertyValueFromValue(value);
             case TermuxPropertyConstants.KEY_TERMINAL_MARGIN_VERTICAL:
@@ -1490,13 +1490,13 @@ public abstract class TermuxSharedProperties {
     }
 
     /** How far an extra key follows the finger toward a fling, in percent of the finger's movement. */
-    public int getExtraKeysKeyFollow() {
-        return (int) getInternalPropertyValue(TermuxPropertyConstants.KEY_EXTRA_KEYS_KEY_FOLLOW, true);
+    public int getExtraKeysKeyMotion() {
+        return (int) getInternalPropertyValue(TermuxPropertyConstants.KEY_EXTRA_KEYS_KEY_MOTION, true);
     }
 
     /** How far the extra keys row follows a swipe, in percent of its full movement. */
-    public int getExtraKeysRowFollow() {
-        return (int) getInternalPropertyValue(TermuxPropertyConstants.KEY_EXTRA_KEYS_ROW_FOLLOW, true);
+    public int getExtraKeysRowMotion() {
+        return (int) getInternalPropertyValue(TermuxPropertyConstants.KEY_EXTRA_KEYS_ROW_MOTION, true);
     }
 
     /** How far a long swipe on the extra keys travels, in percent of the row's width. */

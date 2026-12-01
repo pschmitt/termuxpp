@@ -310,14 +310,14 @@ public final class TermuxPropertyConstants {
     public static final int DEFAULT_IVALUE_EXTRA_KEYS_LONG_SWIPE_DISTANCE = 70;
 
     /** Defines the keys for how far an extra key and the row follow the finger of a swipe, in percent */
-    public static final String KEY_EXTRA_KEYS_KEY_FOLLOW = "extra-keys-key-follow";
-    public static final int IVALUE_EXTRA_KEYS_KEY_FOLLOW_MIN = 0;
-    public static final int IVALUE_EXTRA_KEYS_KEY_FOLLOW_MAX = 100;
-    public static final int DEFAULT_IVALUE_EXTRA_KEYS_KEY_FOLLOW = 40;
-    public static final String KEY_EXTRA_KEYS_ROW_FOLLOW = "extra-keys-row-follow";
-    public static final int IVALUE_EXTRA_KEYS_ROW_FOLLOW_MIN = 0;
-    public static final int IVALUE_EXTRA_KEYS_ROW_FOLLOW_MAX = 100;
-    public static final int DEFAULT_IVALUE_EXTRA_KEYS_ROW_FOLLOW = 100;
+    public static final String KEY_EXTRA_KEYS_KEY_MOTION = "extra-keys-key-motion";
+    public static final int IVALUE_EXTRA_KEYS_KEY_MOTION_MIN = 0;
+    public static final int IVALUE_EXTRA_KEYS_KEY_MOTION_MAX = 100;
+    public static final int DEFAULT_IVALUE_EXTRA_KEYS_KEY_MOTION = 40;
+    public static final String KEY_EXTRA_KEYS_ROW_MOTION = "extra-keys-row-motion";
+    public static final int IVALUE_EXTRA_KEYS_ROW_MOTION_MIN = 0;
+    public static final int IVALUE_EXTRA_KEYS_ROW_MOTION_MAX = 100;
+    public static final int DEFAULT_IVALUE_EXTRA_KEYS_ROW_MOTION = 100;
 
     public static final String KEY_TERMINAL_MARGIN_HORIZONTAL =  "terminal-margin-horizontal"; // Default: "terminal-margin-horizontal"
     public static final int IVALUE_TERMINAL_MARGIN_HORIZONTAL_MIN = 0;
@@ -814,8 +814,8 @@ public final class TermuxPropertyConstants {
         KEY_TERMINAL_CURSOR_BLINK_RATE,
         KEY_TERMINAL_CURSOR_STYLE,
         KEY_EXTRA_KEYS_LONG_SWIPE_DISTANCE,
-        KEY_EXTRA_KEYS_KEY_FOLLOW,
-        KEY_EXTRA_KEYS_ROW_FOLLOW,
+        KEY_EXTRA_KEYS_KEY_MOTION,
+        KEY_EXTRA_KEYS_ROW_MOTION,
         KEY_TERMINAL_MARGIN_HORIZONTAL,
         KEY_TERMINAL_MARGIN_VERTICAL,
         KEY_TERMINAL_ENGINE,

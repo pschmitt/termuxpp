@@ -231,8 +231,8 @@ named by the direction the finger moves.
 | `extra-keys.swipe.right.{action,keys,command}` | binding | `none` | Swipe along the extra keys row, finger moving to the right. |
 | `extra-keys.swipe.left.{action,keys,command}` | binding | `next-session` | Swipe along the row, finger moving to the left. |
 | `feedback.pills` | mapping | unset | Custom names and icons of the gesture pills, see [Pill names and icons](terminal-settings.md#pill-names-and-icons). |
-| `extra-keys.key-follow` | int | `40` | How far a key follows the finger toward a fling (left, right, down), in percent of the finger's movement, at most 10 dp. `0` keeps keys still. |
-| `extra-keys.row-follow` | int | `100` | How far the extra keys row follows a swipe, in percent of its 24 dp. `0` keeps the row still. |
+| `extra-keys.key-motion` | int | `40` | How far a key follows the finger toward a fling (left, right, down), in percent of the finger's movement, at most 10 dp. `0` keeps keys still. |
+| `extra-keys.row-motion` | int | `100` | How far the extra keys row follows a swipe, in percent of its 24 dp. `0` keeps the row still. |
 | `extra-keys.long-swipe.distance` | int | `70` | How far a long swipe travels, in percent of the extra keys row's width (30 to 95). |
 | `extra-keys.long-swipe.right.{action,keys,command}` | binding | `none` | Longer swipe to the right. |
 | `extra-keys.long-swipe.left.{action,keys,command}` | binding | `none` | Longer swipe to the left. |

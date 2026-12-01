@@ -89,7 +89,7 @@ public class ExtraKeysSwipeViewPager extends ViewPager {
         }
 
         /** How far the row follows a swipe, in percent of {@link #MAX_FOLLOW_DP}. */
-        default int getRowFollowPercent() {
+        default int getRowMotionPercent() {
             return 100;
         }
 
@@ -299,7 +299,7 @@ public class ExtraKeysSwipeViewPager extends ViewPager {
             ? null : mListener.getSwipePill(direction, true);
         mPending = Result.NONE;
         mAnimateFollow = mListener != null && mListener.isFeedbackEnabled() && areSystemAnimationsEnabled();
-        mFollowScale = mListener == null ? 1f : Math.max(0, Math.min(100, mListener.getRowFollowPercent())) / 100f;
+        mFollowScale = mListener == null ? 1f : Math.max(0, Math.min(100, mListener.getRowMotionPercent())) / 100f;
         updateFollow();
     }
 

@@ -190,8 +190,8 @@ public final class TermuxConfigSchema {
         binding("gestures.extra-keys.swipe.right", "extra-keys-swipe-left");
         binding("gestures.extra-keys.swipe.left", "extra-keys-swipe-right");
         add("gestures.extra-keys.long-swipe.distance", "extra-keys-long-swipe-distance");
-        add("gestures.extra-keys.key-follow", "extra-keys-key-follow");
-        add("gestures.extra-keys.row-follow", "extra-keys-row-follow");
+        add("gestures.extra-keys.key-motion", "extra-keys-key-motion");
+        add("gestures.extra-keys.row-motion", "extra-keys-row-motion");
         binding("gestures.extra-keys.long-swipe.right", "extra-keys-long-swipe-left");
         binding("gestures.extra-keys.long-swipe.left", "extra-keys-long-swipe-right");
 
