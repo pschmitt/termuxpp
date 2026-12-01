@@ -594,6 +594,9 @@ The other seven bindings are unbound.
 
 ## Remote tmux integration
 
+The `next-tmux-window` and `previous-tmux-window` actions step through the attached session's windows,
+wrapping around, from any [action binding](terminal-settings.md#tap-and-swipe-actions).
+
 The [TermuxPP tmux plugin](tmux-plugin.md) shows the windows of any attached tmux session, local or over
 SSH or mosh, in the sidebar and window picker, and switches windows from there. tmux reports the windows
 to the terminal in a private OSC sequence that the app never draws, and the app selects a window by

@@ -360,8 +360,8 @@ public final class CommandPalette {
             case SHOW_KEYBOARD: case TOGGLE_KEYBOARD: case HIDE_KEYBOARD: return R.drawable.ui_ic_keyboard;
             case TOGGLE_TEXT_INPUT: return R.drawable.ui_ic_select_text;
             case SHOW_EXTRA_KEYS: case HIDE_EXTRA_KEYS: case TOGGLE_EXTRA_KEYS: return R.drawable.ui_ic_menu_key;
-            case NEXT_SESSION: return R.drawable.ui_ic_action_next;
-            case PREVIOUS_SESSION: return R.drawable.ui_ic_action_previous;
+            case NEXT_SESSION: case NEXT_TMUX_WINDOW: return R.drawable.ui_ic_action_next;
+            case PREVIOUS_SESSION: case PREVIOUS_TMUX_WINDOW: return R.drawable.ui_ic_action_previous;
             case NEW_SESSION: return R.drawable.ui_ic_add;
             case OPEN_SIDEBAR: case OPEN_RIGHT_SIDEBAR: return R.drawable.ui_ic_action_sidebar;
             case OPEN_SESSION_SWITCHER: return R.drawable.ui_ic_action_switch;

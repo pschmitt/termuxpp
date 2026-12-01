@@ -274,7 +274,7 @@ These values work for every `action` key. Volume buttons also accept
 `show-extra-keys`, `hide-extra-keys`, `toggle-extra-keys`, `toggle-text-input`,
 `next-session`, `previous-session`, `new-session`, `open-left-sidebar`
 (alias `open-sidebar`), `open-right-sidebar`, `open-session-switcher`,
-`open-tmux-switcher`, `open-menu`, `open-palette`, `open-shortcuts`, `font-size-up`, `font-size-down`,
+`open-tmux-switcher`, `next-tmux-window`, `previous-tmux-window`, `open-menu`, `open-palette`, `open-shortcuts`, `font-size-up`, `font-size-down`,
 `voice-input`, `send-keys`, `run-command`.
 
 [Tap and swipe actions](terminal-settings.md#tap-and-swipe-actions) describes

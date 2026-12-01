@@ -252,6 +252,8 @@ public class ExtraKeyButton {
             case OPEN_RIGHT_SIDEBAR: return "☰›";
             case OPEN_SESSION_SWITCHER: return "⇆";
             case OPEN_TMUX_SWITCHER: return "▦";
+            case NEXT_TMUX_WINDOW: return "▦»";
+            case PREVIOUS_TMUX_WINDOW: return "«▦";
             case OPEN_MENU: return "⋮";
             case OPEN_PALETTE: return "⌕";
             case OPEN_SHORTCUTS: return "⚡";

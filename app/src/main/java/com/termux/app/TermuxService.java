@@ -1089,6 +1089,12 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
         return session.isRunning() ? tmuxWindows.get(session.mHandle) : new JSONArray();
     }
 
+    /** The tmux window next to the shown one of a session, or null without one. */
+    @Nullable
+    String getAdjacentTmuxWindow(TerminalSession session, boolean forward) {
+        return session.isRunning() ? tmuxWindows.adjacent(session.mHandle, forward) : null;
+    }
+
     TmuxWindows.Selection selectTmuxWindow(TerminalSession session, String windowId) {
         if (!session.isRunning()) return TmuxWindows.Selection.UNAVAILABLE;
         TmuxWindows.Selection selection = tmuxWindows.select(session.mHandle, windowId);

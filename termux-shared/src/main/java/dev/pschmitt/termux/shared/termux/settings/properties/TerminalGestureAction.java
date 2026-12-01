@@ -67,6 +67,12 @@ public enum TerminalGestureAction {
     OPEN_SESSION_SWITCHER("open-session-switcher"),
     OPEN_TMUX_SWITCHER("open-tmux-switcher"),
 
+    /** Switch the current terminal's tmux attachment to the next window, wrapping around. */
+    NEXT_TMUX_WINDOW("next-tmux-window"),
+
+    /** Switch the current terminal's tmux attachment to the previous window, wrapping around. */
+    PREVIOUS_TMUX_WINDOW("previous-tmux-window"),
+
     /**
      * Open the terminal menu, the same bottom sheet that a long press on the terminal and then
      * "More" opens.
@@ -163,6 +169,8 @@ public enum TerminalGestureAction {
             case OPEN_RIGHT_SIDEBAR: return "Open right sidebar";
             case OPEN_SESSION_SWITCHER: return "Session switcher";
             case OPEN_TMUX_SWITCHER: return "Open tmux window picker";
+            case NEXT_TMUX_WINDOW: return "Next tmux window";
+            case PREVIOUS_TMUX_WINDOW: return "Previous tmux window";
             case OPEN_MENU: return "Menu";
             case OPEN_PALETTE: return "Command palette";
             case OPEN_SHORTCUTS: return "Shortcuts";

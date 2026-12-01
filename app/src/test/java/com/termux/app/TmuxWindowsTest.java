@@ -46,6 +46,20 @@ public class TmuxWindowsTest {
     }
 
     @Test
+    public void adjacentWindowsWrapAndFollowAPendingChoice() throws Exception {
+        windows.report("plugin", report("@1\t0\t0\tzsh\ta\n@4\t1\t0\tzsh\tb\n@5\t2\t1\tzsh\tc\n"));
+        assertEquals("@1", windows.adjacent("plugin", true));
+        assertEquals("@4", windows.adjacent("plugin", false));
+        windows.select("plugin", "@1");
+        assertEquals("@4", windows.adjacent("plugin", true));
+        assertEquals("@5", windows.adjacent("plugin", false));
+
+        windows.report("single", report("@1\t0\t1\tzsh\ta\n"));
+        assertNull(windows.adjacent("single", true));
+        assertNull(windows.adjacent("other", true));
+    }
+
+    @Test
     public void choosingAWindowWaitsForTmuxToConfirm() throws Exception {
         assertEquals(TmuxWindows.Selection.SWITCH_REQUESTED, windows.select(TERMINAL, "@2"));
         assertTrue(windows.isSwitchPending(TERMINAL, "@2"));

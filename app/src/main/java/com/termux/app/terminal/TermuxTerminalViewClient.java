@@ -521,6 +521,11 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
             }
 
             @Override
+            public void switchTmuxWindow(boolean forward) {
+                mActivity.switchTmuxWindow(forward);
+            }
+
+            @Override
             public void openSessionSwitcher() {
                 mActivity.showSessionSwitcher();
             }

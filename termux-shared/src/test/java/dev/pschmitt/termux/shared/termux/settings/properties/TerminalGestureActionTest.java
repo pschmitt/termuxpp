@@ -187,7 +187,7 @@ public class TerminalGestureActionTest {
 
     @Test
     public void validValuesListsEveryValue() {
-        assertEquals("none, show-keyboard, toggle-keyboard, hide-keyboard, toggle-text-input, show-extra-keys, hide-extra-keys, toggle-extra-keys, next-session, previous-session, new-session, open-left-sidebar, open-right-sidebar, open-session-switcher, open-tmux-switcher, open-menu, open-palette, open-shortcuts, font-size-up, font-size-down, voice-input, run-command, send-keys",
+        assertEquals("none, show-keyboard, toggle-keyboard, hide-keyboard, toggle-text-input, show-extra-keys, hide-extra-keys, toggle-extra-keys, next-session, previous-session, new-session, open-left-sidebar, open-right-sidebar, open-session-switcher, open-tmux-switcher, next-tmux-window, previous-tmux-window, open-menu, open-palette, open-shortcuts, font-size-up, font-size-down, voice-input, run-command, send-keys",
             TerminalGestureAction.getValidValues());
     }
 

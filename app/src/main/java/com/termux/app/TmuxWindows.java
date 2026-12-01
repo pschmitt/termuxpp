@@ -223,6 +223,28 @@ final class TmuxWindows {
         entry.pending.finish(window != null);
     }
 
+    /**
+     * The window after or before the one shown, wrapping around. A choice still awaiting its report
+     * counts as shown, so that repeated steps keep moving.
+     *
+     * @return The window ID, or null without another window to go to.
+     */
+    @Nullable
+    String adjacent(String terminal, boolean forward) {
+        Attachment entry = attachments.get(terminal);
+        if (entry == null) return null;
+        int count = entry.windows.length();
+        for (int i = 0; i < count; i++) {
+            JSONObject window = entry.windows.optJSONObject(i);
+            boolean current = entry.pending != null
+                ? entry.pending.id.equals(window.optString("id")) : window.optBoolean("active");
+            if (!current) continue;
+            if (count < 2) return null;
+            return entry.windows.optJSONObject((i + (forward ? 1 : count - 1)) % count).optString("id");
+        }
+        return null;
+    }
+
     Selection select(String terminal, String id) {
         Attachment entry = attachments.get(terminal);
         if (entry == null) return Selection.UNAVAILABLE;

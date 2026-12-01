@@ -1188,6 +1188,16 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         selectTmuxWindow(session, id, null);
     }
 
+    /** Switch the current session's tmux attachment to the next or previous window. */
+    public void switchTmuxWindow(boolean forward) {
+        TerminalSession session = getCurrentSession();
+        if (session == null || mTermuxService == null) return;
+        String id = mTermuxService.getAdjacentTmuxWindow(session, forward);
+        if (id != null) requestTmuxWindowSwitch(session, id);
+        else if (mTermuxService.getTmuxWindows(session).length() == 0)
+            Toast.makeText(this, R.string.ui_tmux_attachment_unavailable, Toast.LENGTH_SHORT).show();
+    }
+
     public boolean openTerminalUi(String action, @Nullable String query, boolean right) {
         return openTerminalUi(action, query, right, null);
     }

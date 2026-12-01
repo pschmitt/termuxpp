@@ -40,6 +40,9 @@ public class GestureActionDispatcherTest {
         @Override public void openSidebar(boolean right) { calls.add(right ? "right-sidebar" : "sidebar"); }
         @Override public void openSessionSwitcher() { calls.add("switcher"); }
         @Override public void openTmuxSwitcher() { calls.add("tmuxSwitcher"); }
+        @Override public void switchTmuxWindow(boolean forward) {
+            calls.add(forward ? "nextTmuxWindow" : "previousTmuxWindow");
+        }
         @Override public void openPalette() { calls.add("palette"); }
         @Override public void openShortcuts() { calls.add("shortcuts"); }
         @Override public void openMenu() { calls.add("menu"); }
@@ -121,6 +124,14 @@ public class GestureActionDispatcherTest {
     public void tmuxSwitcherOpensTheTmuxPickerWithoutChangingTheKeyboard() {
         GestureActionDispatcher.perform(TerminalGestureAction.OPEN_TMUX_SWITCHER, mTarget);
         assertEquals(java.util.Collections.singletonList("tmuxSwitcher"), mTarget.calls);
+        assertEquals(0, mTarget.visibilityQueries);
+    }
+
+    @Test
+    public void tmuxWindowActionsSwitchWindowsWithoutChangingTheKeyboard() {
+        GestureActionDispatcher.perform(TerminalGestureAction.NEXT_TMUX_WINDOW, mTarget);
+        GestureActionDispatcher.perform(TerminalGestureAction.PREVIOUS_TMUX_WINDOW, mTarget);
+        assertEquals(java.util.Arrays.asList("nextTmuxWindow", "previousTmuxWindow"), mTarget.calls);
         assertEquals(0, mTarget.visibilityQueries);
     }
 

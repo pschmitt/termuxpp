@@ -430,6 +430,8 @@ The gesture keys are independent and active at the same time. Valid values, case
 | `open-right-sidebar` | Open the right sidebar when it is enabled. |
 | `open-session-switcher` | Open a compact picker with the current session selected, plus New session, Keyboard and Settings actions. |
 | `open-tmux-switcher` | Open the TermuxPP window picker for the current terminal’s local or remote tmux attachment. |
+| `next-tmux-window` | Switch the current terminal’s tmux attachment to the next window, wrapping around. Needs the [tmux plugin](tmux-plugin.md) or `tpp tmux attach`. |
+| `previous-tmux-window` | Switch the current terminal’s tmux attachment to the previous window, wrapping around, like `next-tmux-window`. |
 | `open-palette` | Open the command palette: search actions, sessions, tmux windows and settings. |
 | `open-shortcuts` | Open the shortcuts picker: run a script of `~/.config/termuxpp/shortcuts/`. |
 | `open-menu` | Open the terminal menu, the bottom sheet that a long press on the terminal and then "More..." opens (Extract URL, Share transcript, Autofill, Reset, Kill process, Style, Settings and so on). It never touches the soft keyboard. |
@@ -596,7 +598,7 @@ the same file:
 The two buttons are independent. Valid values of the action keys, case-insensitive, are `modifier`
 and every action of the table above except `run-command` (`none`, `show-keyboard`, `toggle-keyboard`,
 `hide-keyboard`, `show-extra-keys`, `hide-extra-keys`, `toggle-extra-keys`,
-`next-session`, `previous-session`, `open-left-sidebar`, `open-right-sidebar`, `open-session-switcher`, `open-tmux-switcher`, `open-menu`, `open-palette`, `open-shortcuts`, `font-size-up`, `font-size-down`,
+`next-session`, `previous-session`, `open-left-sidebar`, `open-right-sidebar`, `open-session-switcher`, `open-tmux-switcher`, `next-tmux-window`, `previous-tmux-window`, `open-menu`, `open-palette`, `open-shortcuts`, `font-size-up`, `font-size-down`,
 `voice-input`, `send-keys`).
 The `*-keys` keys are written as described in "Sending keys".
 
@@ -833,7 +835,7 @@ extra-keys:
 
 A key, or any of its gestures, can run an app **action** instead of sending input: `action` takes
 the same names as the gesture settings (`open-left-sidebar`, `open-right-sidebar`, `new-session`,
-`next-session`, `previous-session`, `open-session-switcher`, `open-tmux-switcher`, `open-menu`, `open-palette`,
+`next-session`, `previous-session`, `open-session-switcher`, `open-tmux-switcher`, `next-tmux-window`, `previous-tmux-window`, `open-menu`, `open-palette`,
 `show-keyboard`, `toggle-keyboard`, `hide-keyboard`, `toggle-text-input`, `show-extra-keys`,
 `hide-extra-keys`, `toggle-extra-keys`, `font-size-up`, `font-size-down`).
 Use `macro` to send keys and `command` to run a command. An action key shows a symbol unless
