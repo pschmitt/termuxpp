@@ -1005,6 +1005,50 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
      * {@code tpp ui}: show, hide or toggle a surface of the terminal screen, or close all of them. Hiding and
      * closing succeed without a terminal screen (nothing is open then, or only Settings).
      */
+    /**
+     * `tpp ime`: {@code ["ime"]} reports the keyboard inputs, {@code ["ime", NAME, OP]} sets a
+     * runtime override (on, off, toggle) or drops it (reset) and lets the keyboard ask again.
+     */
+    private Object imeCommand(JSONArray args) throws JSONException {
+        if (args.length() == 3) {
+            String name = args.getString(1);
+            String operation = args.getString(2);
+            if (!com.termux.app.terminal.KeyboardInputOverrides.isName(name))
+                throw new IllegalArgumentException("Unknown keyboard input: " + name);
+            Boolean value;
+            switch (operation) {
+                case "on": value = true; break;
+                case "off": value = false; break;
+                case "toggle": value = !imeEnabled(name); break;
+                case "reset": value = null; break;
+                default: throw new IllegalArgumentException("Unknown ime operation: " + operation);
+            }
+            com.termux.app.terminal.KeyboardInputOverrides.set(name, value);
+            if (mTermuxTerminalSessionActivityClient != null)
+                mTermuxTerminalSessionActivityClient.restartKeyboardInput();
+        } else if (args.length() != 1) {
+            throw new IllegalArgumentException("Invalid ime command arguments");
+        }
+        JSONObject result = new JSONObject();
+        for (String name : com.termux.app.terminal.KeyboardInputOverrides.NAMES) {
+            Boolean override = com.termux.app.terminal.KeyboardInputOverrides.get(name);
+            result.put(name, new JSONObject()
+                .put("enabled", imeEnabled(name))
+                .put("configured", imeConfigured(name))
+                .put("override", override == null ? JSONObject.NULL : override));
+        }
+        return result;
+    }
+
+    private boolean imeConfigured(String name) {
+        return com.termux.app.terminal.KeyboardInputOverrides.VOICE.equals(name)
+            ? mProperties.isKeyboardVoiceInputEnabled() : mProperties.isKeyboardImageInputEnabled();
+    }
+
+    private boolean imeEnabled(String name) {
+        return com.termux.app.terminal.KeyboardInputOverrides.resolve(name, imeConfigured(name));
+    }
+
     private void controlTerminalUi(TerminalUiRequest request) {
         boolean closing = "clear".equals(request.action) || "hide".equals(request.operation);
         if (mTermuxTerminalSessionActivityClient == null) {
@@ -1180,6 +1224,7 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
             return JSONObject.NULL;
         }
         if ("shortcuts".equals(command)) return shortcutsCommand(args);
+        if ("ime".equals(command)) return imeCommand(args);
         List<TermuxSession> sessions = getTermuxSessions();
         TermuxAppSharedPreferences preferences = TermuxAppSharedPreferences.build(this);
         String current = preferences == null ? null : preferences.getCurrentSession();

@@ -90,8 +90,9 @@ public final class PropertyInputSpec {
                     + " you press Enter, which happens with some keyboards, for example on Samsung devices.");
             case TermuxPropertyConstants.KEY_KEYBOARD_VOICE_INPUT:
                 return bool(key, "Let keyboards offer voice input, like the microphone of Gboard. The terminal then"
-                    + " presents itself as a text field without suggestions. Turn it off if your keyboard"
-                    + " behaves worse with that, and it gets the plain terminal input of upstream Termux again.");
+                    + " presents itself as a text field, so keyboards also autocorrect, show suggestions and may"
+                    + " hold a word back until it is finished. tpp ime voice on switches it on until the app"
+                    + " restarts.");
             case TermuxPropertyConstants.KEY_KEYBOARD_IMAGE_INPUT:
                 return bool(key, "Let keyboards paste images into the terminal, like a copied screenshot, a GIF or"
                     + " a sticker. Paste in the terminal menu is not affected.");

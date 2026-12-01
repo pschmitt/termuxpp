@@ -94,6 +94,7 @@ actions and options.
 | `shortcuts` | `list`, `run` (`--foreground`, `--background`, `--session`), `cat` | [Shortcuts](terminal-settings.md#shortcuts) |
 | `ui` | `clear`, `more`, `palette`, `picker`, `session-switcher`, `settings`, `shortcuts`, `sidebar`, `tmux-switcher` (pickers take `--fullscreen`) | [Opening the app interface](terminal-settings.md#opening-the-app-interface) |
 | `settings` | `reload` | Reload `config.yaml`, fonts, and colors. |
+| `ime` | `voice`, `image` with `on`, `off`, `toggle`, `reset`, `status` | Switch the keyboard's voice or image input until the app restarts. [Keyboard voice input](termuxpp-differences.md#keyboard-voice-input) |
 | `tmux` | `attach`, `switcher` | [Remote tmux integration](termuxpp-differences.md#remote-tmux-integration) |
 | `api` | `start`, `stop` | Start or stop the API keep-alive service. |
 

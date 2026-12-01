@@ -332,6 +332,12 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
         mActivity.dismissPalette();
     }
 
+    /** Lets the keyboard ask again what the terminal accepts (`tpp ime`). */
+    public void restartKeyboardInput() {
+        if (mActivity.getTermuxTerminalViewClient() != null)
+            mActivity.getTermuxTerminalViewClient().restartKeyboardInput();
+    }
+
     public boolean controlTerminalUi(String action, String operation, String query, boolean right,
                                      Boolean fullscreen) {
         return mActivity.controlTerminalUi(action, operation, query, right, fullscreen);

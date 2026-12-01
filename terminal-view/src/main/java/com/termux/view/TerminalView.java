@@ -424,6 +424,9 @@ public final class TerminalView extends View {
         // Note that IME_ACTION_NONE cannot be used as that makes it impossible to input newlines using the on-screen
         // keyboard on Android TV (see https://github.com/termux/termux-app/issues/221).
         outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_FULLSCREEN;
+        // As a text field the keyboard would learn what is typed, passwords and commands included.
+        if (outAttrs.inputType != InputType.TYPE_NULL && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+            outAttrs.imeOptions |= EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING;
         // Lets keyboards offer images (a copied screenshot, GIFs, stickers) like in messaging apps.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N_MR1 && mClient.isTerminalViewSelected()
             && mClient.acceptsImageInput())

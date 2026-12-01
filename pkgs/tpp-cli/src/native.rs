@@ -12,6 +12,7 @@ use tpp_session::client::SocketExchange;
 
 /// The groups: the word after `tpp` and the one-line description.
 pub const GROUPS: &[(&str, &str)] = &[
+    ("ime", "Switch the keyboard's voice and image input until the app restarts"),
     ("session", tpp_session::SUMMARY),
     ("settings", "Reload app properties and styling"),
     ("shortcuts", "List and run the scripts of ~/.config/termuxpp/shortcuts"),
@@ -61,6 +62,9 @@ pub fn run(name: &str, args: &[OsString], lead_json: bool) -> i32 {
     }
     if name == "ui" {
         return crate::ui::run(&strings(args), lead_json);
+    }
+    if name == "ime" {
+        return crate::ime::run(&strings(args), lead_json);
     }
     if name == "shortcuts" {
         return crate::shortcuts::run(&strings(args), lead_json);
@@ -136,6 +140,9 @@ pub fn complete(name: &str, words: &[String]) -> Vec<String> {
     }
     if name == "ui" {
         return crate::ui::complete(words);
+    }
+    if name == "ime" {
+        return crate::ime::complete(words);
     }
     if name == "shortcuts" {
         return crate::shortcuts::complete(words);

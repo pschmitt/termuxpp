@@ -476,8 +476,8 @@ and the commit content API), so a keyboard such as Gboard pastes a copied
 screenshot, a GIF or a sticker into a session as it does in a messaging app.
 **Paste** in the terminal menu takes an image from the Android clipboard too.
 Upstream offers no content types and pastes clipboard text only.
-`keyboard.image-input: false` stops offering image types to keyboards; the
-menu's **Paste** keeps working.
+`keyboard.image-input: false` (or `tpp ime image off` until the app restarts)
+stops offering image types to keyboards; the menu's **Paste** keeps working.
 
 A terminal carries only text, so TermuxPP hands the image over as a file
 (`~/.cache/termuxpp-clipboard` in the native home, at most 32 MiB) and runs
@@ -508,14 +508,39 @@ and [guest tools](../../pkgs/nixpp/clipboard.nix).
 
 Upstream gives the terminal the input type `TYPE_NULL` (or a visible password
 field with `enforce-char-based-input`), and Gboard answers its microphone with
-"Voice input is not supported here". TermuxPP presents the terminal as a text
-field without suggestions (`TYPE_CLASS_TEXT | TYPE_TEXT_FLAG_NO_SUGGESTIONS`),
-so keyboards offer voice input; the dictated text reaches the session like
-typed text. `keyboard.voice-input: false` restores upstream's `TYPE_NULL`, and
-`keyboard.char-based-input: true` keeps its password-field input type, without
-voice input. A settings reload makes the keyboard ask for the input type again.
-Sources: [input type](../../terminal-view/src/main/java/com/termux/view/TerminalView.java)
-and [setting](../../app/src/main/java/com/termux/app/terminal/TermuxTerminalViewClient.java).
+"Voice input is not supported here". By default TermuxPP does the same.
+
+With `keyboard.voice-input: true`, or `tpp ime voice on` until the app
+restarts, TermuxPP presents the terminal as a text field without suggestions
+(`TYPE_CLASS_TEXT | TYPE_TEXT_FLAG_NO_SUGGESTIONS`), so keyboards offer voice
+input and the dictated text reaches the session like typed text. Keyboards then
+treat the terminal as a text field for typing too. Gboard ignores the
+no-suggestions flag; the only input type it reliably keeps free of corrections
+is a password field, where it also turns the microphone off. Side effects with
+Gboard, and similarly with other keyboards:
+
+- Autocorrect replaces words, and the suggestion strip is shown.
+- A word may be held back (composed) until it is finished with a space or a
+  punctuation mark, so it reaches the program later than with `TYPE_NULL`.
+- Backspace while a word is composed edits it in the keyboard first.
+- Keyboard features meant for text fields (gesture typing, emoji and clipboard
+  suggestions) commit whole words or text at once.
+
+TermuxPP asks keyboards not to learn from what is typed while voice input is on
+(`IME_FLAG_NO_PERSONALIZED_LEARNING`), so commands and passwords do not end up
+in the keyboard's dictionary; keyboards may ignore the flag.
+`keyboard.char-based-input: true` takes precedence and keeps its
+password-field input type, without voice input. A settings reload and every
+`tpp ime` change make the keyboard ask for the input type again.
+
+`tpp ime` (`voice` or `image`, then `on`, `off`, `toggle`, `reset` or
+`status`) overrides `keyboard.voice-input` and `keyboard.image-input` in the
+running app. The override is kept in memory only: it ends when TermuxPP is
+restarted or updated, and `reset` returns to `config.yaml`. Sources:
+[input type](../../terminal-view/src/main/java/com/termux/view/TerminalView.java),
+[setting](../../app/src/main/java/com/termux/app/terminal/TermuxTerminalViewClient.java),
+[overrides](../../app/src/main/java/com/termux/app/terminal/KeyboardInputOverrides.java)
+and [CLI](../../pkgs/tpp-cli/src/ime.rs).
 
 ### Reading clipboard images with tpp
 

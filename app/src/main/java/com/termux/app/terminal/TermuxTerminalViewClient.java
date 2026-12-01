@@ -166,14 +166,20 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
     }
 
     /**
-     * Should be called when mActivity.reloadActivityStyling() is called
+     * Lets the keyboard ask again what the terminal accepts, after keyboard.voice-input,
+     * keyboard.image-input, keyboard.char-based-input or a `tpp ime` override changed.
      */
-    public void onReloadActivityStyling() {
-        // keyboard.voice-input, keyboard.image-input and keyboard.char-based-input change what the
-        // terminal tells the keyboard: let it ask again.
+    public void restartKeyboardInput() {
         android.view.inputmethod.InputMethodManager imm = (android.view.inputmethod.InputMethodManager)
             mActivity.getSystemService(android.content.Context.INPUT_METHOD_SERVICE);
         if (imm != null && mActivity.getTerminalView() != null) imm.restartInput(mActivity.getTerminalView());
+    }
+
+    /**
+     * Should be called when mActivity.reloadActivityStyling() is called
+     */
+    public void onReloadActivityStyling() {
+        restartKeyboardInput();
 
         // Show the soft keyboard if required
         setSoftKeyboardState(false, true);
@@ -607,12 +613,14 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
 
     @Override
     public boolean acceptsImageInput() {
-        return mActivity.getProperties().isKeyboardImageInputEnabled();
+        return KeyboardInputOverrides.resolve(KeyboardInputOverrides.IMAGE,
+            mActivity.getProperties().isKeyboardImageInputEnabled());
     }
 
     @Override
     public boolean acceptsVoiceInput() {
-        return mActivity.getProperties().isKeyboardVoiceInputEnabled();
+        return KeyboardInputOverrides.resolve(KeyboardInputOverrides.VOICE,
+            mActivity.getProperties().isKeyboardVoiceInputEnabled());
     }
 
     @Override

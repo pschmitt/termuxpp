@@ -809,6 +809,59 @@ fn the_session_group_is_part_of_the_binary() {
 }
 
 #[test]
+fn ime_commands_send_overrides_to_the_app() {
+    let fx = Fixture::new("ime");
+    let name = format!("tpp-ime-test-{}", std::process::id());
+    let listener =
+        UnixListener::bind_addr(&SocketAddr::from_abstract_name(&name).unwrap()).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let reply = r#"{"result":{"voice":{"enabled":true,"configured":false,"override":true},"image":{"enabled":true,"configured":true,"override":null}}}"#;
+    for (args, expected, shown) in [
+        (&["ime"][..], r#"["ime"]"#, "voice  on   (override; config.yaml: off)\nimage  on   (config.yaml)\n"),
+        (&["ime", "voice", "on"][..], r#"["ime", "voice", "on"]"#, "voice  on   (override; config.yaml: off)\n"),
+        (&["ime", "v", "tog"][..], r#"["ime", "voice", "toggle"]"#, "voice  on   (override; config.yaml: off)\n"),
+        (&["ime", "image", "status"][..], r#"["ime"]"#, "image  on   (config.yaml)\n"),
+        (&["ime", "image", "reset"][..], r#"["ime", "image", "reset"]"#, "image  on   (config.yaml)\n"),
+    ] {
+        let child = fx
+            .command(args)
+            .env("TPP_SESSION_SOCKET", &name)
+            .env("NO_COLOR", "1")
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let stream = loop {
+            match listener.accept() {
+                Ok((stream, _)) => break stream,
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                    assert!(Instant::now() < deadline, "no ime request for {args:?}");
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Err(error) => panic!("could not accept ime request: {error}"),
+            }
+        };
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut stream = BufReader::new(stream);
+        let mut request = String::new();
+        stream.read_line(&mut request).unwrap();
+        assert_eq!(request.trim_end(), expected);
+        stream.get_mut().write_all(format!("{reply}\n").as_bytes()).unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert_eq!(code(&output), 0, "{}", err(&output));
+        assert_eq!(out(&output), shown);
+    }
+    assert_eq!(code(&fx.run(&["ime", "mic"])), 2);
+    assert_eq!(code(&fx.run(&["ime", "voice", "maybe"])), 2);
+    assert_eq!(code(&fx.run(&["ime", "voice", "on", "extra"])), 2);
+    assert_eq!(complete(&fx, &["ime", "v"]).1, ["voice"]);
+    assert_eq!(complete(&fx, &["ime", "voice", "t"]).1, ["toggle"]);
+}
+
+#[test]
 fn ui_commands_send_actions_and_search_to_the_app() {
     let fx = Fixture::new("ui");
     let name = format!("tpp-ui-test-{}", std::process::id());
