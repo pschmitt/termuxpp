@@ -20,7 +20,7 @@
         android:src="@drawable/ui_ic_search"
         app:tint="@color/ui_on_surface_variant" />
 
-    <EditText
+    <com.termux.app.terminal.BackAwareEditText
         android:id="@+id/palette_search_query"
         android:layout_width="0dp"
         android:layout_height="wrap_content"

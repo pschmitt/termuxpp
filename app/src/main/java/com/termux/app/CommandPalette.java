@@ -33,6 +33,7 @@ import androidx.core.graphics.ColorUtils;
 
 import com.google.android.material.color.MaterialColors;
 import com.termux.R;
+import com.termux.app.terminal.BackAwareEditText;
 import com.termux.app.activities.SettingsActivity;
 import com.termux.app.fragments.settings.termux.PropertiesPreferencesFragment;
 import com.termux.app.settings.SettingsSearchIndex;
@@ -114,7 +115,7 @@ public final class CommandPalette {
     private final List<Entry> entries = new ArrayList<>();
     private List<Entry> shown = Collections.emptyList();
     private int selected;
-    private EditText search;
+    private BackAwareEditText search;
     private LinearLayout list;
     private ScrollView scroll;
     /** Set while the dialog is a {@code tpp ui picker} instead of the palette. */
@@ -216,6 +217,8 @@ public final class CommandPalette {
         search = bar.findViewById(R.id.palette_search_query);
         View clear = bar.findViewById(R.id.palette_search_clear);
         clear.setOnClickListener(view -> search.setText(""));
+        // One Back closes the palette, also while the keyboard is up.
+        search.setOnBack(this::dismiss);
         search.setHint(picked != null ? R.string.ui_picker_hint
             : shortcutsOnly ? R.string.ui_shortcuts_hint : R.string.ui_palette_hint);
         // No autocorrect: keyboards like Gboard replace a query ("font") on Enter despite
