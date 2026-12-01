@@ -784,6 +784,8 @@ and [extra keys swipe documentation](terminal-settings.md#extra-keys-swipe).
 
 The `minimize-extra-keys` action folds the extra keys into a floating, movable bubble that brings them back
 when tapped, like the bubbles of Android's apps. Upstream Termux can only hide the toolbar.
+Key flings are decided by distance, not speed: a key fires its fling on release once the finger is far
+enough in that direction, like a row swipe. Upstream Termux has no key flings.
 Key gestures are animated: a key with a bound fling follows the finger and springs back, popups and
 long-press menus pop out of the key and a long press gives it a short swell (all off with
 `extra-keys.animation: off`). While a row swipe is bound, a key waits for the tap timeout before it shows its press effect, so a swipe

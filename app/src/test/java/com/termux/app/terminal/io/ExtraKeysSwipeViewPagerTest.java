@@ -211,9 +211,27 @@ public class ExtraKeysSwipeViewPagerTest {
         ShadowLooper.idleMainLooper(600, TimeUnit.MILLISECONDS);
         assertEquals("and returns to its place", 0f, keys.getChildAt(0).getTranslationY(), 0.01f);
 
+        // A key that follows the finger reads as armed: a pause before letting go still runs the fling.
+        send(MotionEvent.ACTION_DOWN, 400, 75);
+        ShadowLooper.idleMainLooper(20, TimeUnit.MILLISECONDS);
+        send(MotionEvent.ACTION_MOVE, 403, 140);
+        ShadowLooper.idleMainLooper(200, TimeUnit.MILLISECONDS);
+        send(MotionEvent.ACTION_UP, 403, 140);
+        assertEquals("a slow fling runs too", List.of("END", "PGDN", "PGDN"), pressed);
+        ShadowLooper.idleMainLooper(600, TimeUnit.MILLISECONDS);
+
+        // Going back toward the start calls the fling off.
+        send(MotionEvent.ACTION_DOWN, 400, 75);
+        ShadowLooper.idleMainLooper(20, TimeUnit.MILLISECONDS);
+        send(MotionEvent.ACTION_MOVE, 403, 140);
+        ShadowLooper.idleMainLooper(20, TimeUnit.MILLISECONDS);
+        send(MotionEvent.ACTION_UP, 401, 78);
+        assertEquals("a fling taken back runs nothing", List.of("END", "PGDN", "PGDN"), pressed);
+        ShadowLooper.idleMainLooper(600, TimeUnit.MILLISECONDS);
+
         drag(600, 350);
         assertEquals(List.of("right"), mEvents);
-        assertEquals(List.of("END", "PGDN"), pressed);
+        assertEquals(List.of("END", "PGDN", "PGDN"), pressed);
     }
 
     @Test

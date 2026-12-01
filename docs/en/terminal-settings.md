@@ -877,10 +877,11 @@ New slots appear as faint spacers (␣) in the editor and stay blank in the term
 In YAML, each list under `extra-keys.keys` is a row, and each entry is one column.
 An empty string reserves a blank slot.
 
-**Fling left key**, **Fling right key**, and **Fling down key** assign a key to a quick movement
-that starts on that keycap. The direction follows the finger. A configured horizontal fling takes
-priority over the row swipe when the gesture starts there. Tap, hold, and swipe up keep
-their respective bindings.
+**Fling left key**, **Fling right key**, and **Fling down key** assign a key to a movement
+that starts on that keycap. The direction follows the finger. The fling runs when the finger goes
+up at least about 18dp away in that direction, at any speed; moving back toward the start calls it
+off. A configured horizontal fling takes priority over the row swipe when the gesture starts there.
+Tap, hold, and swipe up keep their respective bindings.
 
 ```yaml
 extra-keys:

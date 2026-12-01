@@ -39,7 +39,6 @@ import android.view.HapticFeedbackConstants;
 import android.view.LayoutInflater;
 import android.view.MotionEvent;
 import android.view.View;
-import android.view.VelocityTracker;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.animation.DecelerateInterpolator;
@@ -287,44 +286,32 @@ public final class ExtraKeysView extends GridLayout {
         return false;
     }
 
+    /**
+     * A fling of a key toward a bound direction. It is decided by distance alone, like a row swipe:
+     * once the finger is far enough in a direction with a fling, the key follows it (armed), and
+     * releasing there runs the fling, however slowly the finger moved or paused before going up.
+     * Moving back toward the start calls it off.
+     */
     private final class KeyFling {
         private final ExtraKeyButton key;
         private final float minDistance;
-        private final float minVelocity;
         private float downX;
         private float downY;
         private boolean dragged;
-        @Nullable private VelocityTracker velocity;
+        private boolean active;
 
         KeyFling(ExtraKeyButton key) {
             this.key = key;
             float density = getResources().getDisplayMetrics().density;
             ViewConfiguration config = ViewConfiguration.get(getContext());
             minDistance = Math.max(18 * density, 2 * config.getScaledTouchSlop());
-            minVelocity = Math.max(300 * density, config.getScaledMinimumFlingVelocity());
         }
 
         void start(MotionEvent event) {
-            finish();
             dragged = false;
+            active = true;
             downX = event.getRawX();
             downY = event.getRawY();
-            velocity = VelocityTracker.obtain();
-            track(event);
-        }
-
-        /**
-         * Feed the velocity tracker with screen coordinates: the key moves with the finger, and the
-         * coordinates relative to the key would hide that part of the movement.
-         */
-        private void track(MotionEvent event) {
-            MotionEvent screen = MotionEvent.obtain(event);
-            try {
-                screen.setLocation(event.getRawX(), event.getRawY());
-                velocity.addMovement(screen);
-            } finally {
-                screen.recycle();
-            }
         }
 
         @Nullable ExtraKeyButton candidate(MotionEvent event) {
@@ -336,8 +323,7 @@ public final class ExtraKeysView extends GridLayout {
         }
 
         boolean move(MotionEvent event) {
-            if (velocity == null) return dragged;
-            track(event);
+            if (!active) return dragged;
             dragged |= candidate(event) != null;
             return dragged;
         }
@@ -350,19 +336,13 @@ public final class ExtraKeysView extends GridLayout {
             followFling(button, dx, dy, Math.abs(dx) > Math.abs(dy));
         }
 
+        /** The fling to run as the finger goes up: the one the key is armed for there, if any. */
         @Nullable ExtraKeyButton release(MotionEvent event) {
-            if (velocity == null) return null;
-            track(event);
-            velocity.computeCurrentVelocity(1000);
-            float dx = event.getRawX() - downX;
-            float dy = event.getRawY() - downY;
-            boolean vertical = Math.abs(dy) > Math.abs(dx);
-            float speed = vertical ? velocity.getYVelocity() : velocity.getXVelocity();
-            float distance = vertical ? dy : dx;
+            if (!active) return null;
             ExtraKeyButton alternate = candidate(event);
             dragged |= alternate != null;
             finish();
-            return alternate != null && distance * speed > 0 && Math.abs(speed) >= minVelocity ? alternate : null;
+            return alternate;
         }
 
         void cancel() {
@@ -371,9 +351,7 @@ public final class ExtraKeysView extends GridLayout {
         }
 
         void finish() {
-            if (velocity == null) return;
-            velocity.recycle();
-            velocity = null;
+            active = false;
         }
     }
 
