@@ -763,7 +763,7 @@ default, and Key bubble, Press in, Pop, Lift, and Off are available in `extra-ke
 
 Configured tap, volume-button and extra-key swipe actions briefly confirm the
 chosen action in a pill above the keys, with the action's icon. The pill is green once releasing runs the
-action and while it confirms it. Motion respects Android's animation
+action and while it confirms it. `gestures.feedback.pills` changes the names and icons. Motion respects Android's animation
 setting. Six selectable confirmation effects are available through `gestures.feedback.style`,
 with soft flash as the default. `gestures.feedback.position` independently places the gesture pill
 at any of nine positions, with bottom center as the default. [Gesture feedback implementation](../../app/src/main/java/com/termux/app/terminal/GestureFeedback.java).

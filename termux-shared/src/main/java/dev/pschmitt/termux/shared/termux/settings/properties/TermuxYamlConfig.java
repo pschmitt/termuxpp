@@ -341,6 +341,13 @@ public final class TermuxYamlConfig {
                 return value;
             }
         }
+        if (TermuxPropertyConstants.KEY_GESTURE_PILLS.equals(entry.key)) {
+            try {
+                return plain(new JSONObject(value));
+            } catch (JSONException e) {
+                return value;
+            }
+        }
         if (entry.inverted) value = TermuxConfigSchema.invert(value);
         if (value.equals("true")) return Boolean.TRUE;
         if (value.equals("false")) return Boolean.FALSE;

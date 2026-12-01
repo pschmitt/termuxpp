@@ -305,4 +305,10 @@
     <!-- Donate Preference -->
     <string name="donate_preference_title">Donate</string>
 
+    <string name="gesture_pills_title">Pill names and icons</string>
+    <string name="gesture_pills_summary">Change what the gesture pills show</string>
+    <string name="gesture_pills_label">Name</string>
+    <string name="gesture_pills_icon">Icons or glyph</string>
+    <string name="gesture_pills_reset">Default</string>
+    <string name="gesture_pills_help">Icons: names like tmux, terminal, next, previous or add, any other text as a glyph, or none. Leave a field empty for its default.</string>
 </resources>

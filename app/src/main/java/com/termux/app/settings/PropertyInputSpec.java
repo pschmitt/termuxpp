@@ -85,6 +85,11 @@ public final class PropertyInputSpec {
             case TermuxPropertyConstants.KEY_CREATE_TMUX_WINDOW_ON_SINGLE_WINDOW_SWITCH:
                 return bool(key, "Create a tmux window when next or previous tmux window is invoked with only one."
                     + " Needs the current tmux plugin or tpp tmux attach on the host.");
+            case TermuxPropertyConstants.KEY_GESTURE_PILLS:
+                return "Custom names and icons of the gesture feedback pills, by action or outcome, like"
+                    + " next-session: {label: Next, icon: terminal next}. icon takes names ("
+                    + String.join(", ", com.termux.app.terminal.GesturePill.iconNames())
+                    + "), any other text as a glyph, or none. Default: not set.";
             case TermuxPropertyConstants.KEY_TERMINAL_TITLE_CHANGE_TOAST:
                 return bool(key, "Show a short message when a session in the background changes its title, like a"
                     + " program reporting what it does. Only a change in the title's words counts, so a spinner"
@@ -505,6 +510,8 @@ public final class PropertyInputSpec {
             case TermuxPropertyConstants.KEY_TMUX_SWITCHER_FULLSCREEN:
             case TermuxPropertyConstants.KEY_SHORTCUTS_FULLSCREEN:
                 return SharedProperties.getBooleanValueForStringValue(value) != null ? null : "Expected true or false";
+            case TermuxPropertyConstants.KEY_GESTURE_PILLS:
+                return dev.pschmitt.termux.shared.termux.settings.properties.GesturePillStyles.getError(value);
             case TermuxPropertyConstants.KEY_EXTRA_KEYS_COMPACT:
                 if (TermuxPropertyConstants.EXTRA_KEYS_COMPACT_CUSTOM.equalsIgnoreCase(value)
                     || SharedProperties.getBooleanValueForStringValue(value) != null) return null;

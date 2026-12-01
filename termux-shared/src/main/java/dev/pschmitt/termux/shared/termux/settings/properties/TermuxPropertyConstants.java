@@ -132,6 +132,8 @@ public final class TermuxPropertyConstants {
     public static final String KEY_TMUX_PREVIOUS_WINDOW_FALLBACK_ACTION = "tmux-previous-window-fallback-action";
     /** Defines the key for whether switching from the only tmux window creates a new one */
     public static final String KEY_CREATE_TMUX_WINDOW_ON_SINGLE_WINDOW_SWITCH = "create-tmux-window-on-single-window-switch";
+    /** Defines the key for the custom names and icons of the gesture feedback pills, see {@link GesturePillStyles} */
+    public static final String KEY_GESTURE_PILLS = "gesture-pills";
     public static final String KEY_DISABLE_TERMINAL_SESSION_CHANGE_TOAST =  "disable-terminal-session-change-toast"; // Default: "disable-terminal-session-change-toast"
 
     /** Whether a background session's new title shows a toast (spinner frames and repeats aside). */
@@ -771,6 +773,7 @@ public final class TermuxPropertyConstants {
         KEY_DISABLE_HARDWARE_KEYBOARD_SHORTCUTS,
         KEY_CREATE_SESSION_ON_SINGLE_SESSION_SWITCH,
         KEY_CREATE_TMUX_WINDOW_ON_SINGLE_WINDOW_SWITCH,
+        KEY_GESTURE_PILLS,
         KEY_TMUX_NEXT_WINDOW_FALLBACK_ACTION,
         KEY_TMUX_PREVIOUS_WINDOW_FALLBACK_ACTION,
         KEY_DISABLE_TERMINAL_SESSION_CHANGE_TOAST,

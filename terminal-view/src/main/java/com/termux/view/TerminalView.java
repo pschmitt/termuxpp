@@ -653,6 +653,12 @@ public final class TerminalView extends View {
         updateSize();
     }
 
+    /** The regular typeface of the terminal, or null before one is set. */
+    @Nullable
+    public Typeface getTerminalTypeface() {
+        return mRenderer == null ? null : mRenderer.mTypeface;
+    }
+
     public void setTypeface(Typeface newTypeface) {
         setTypeface(newTypeface, null, null, null);
     }

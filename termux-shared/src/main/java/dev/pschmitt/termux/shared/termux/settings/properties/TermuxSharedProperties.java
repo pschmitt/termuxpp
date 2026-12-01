@@ -971,6 +971,13 @@ public abstract class TermuxSharedProperties {
         return (boolean) getInternalPropertyValue(TermuxPropertyConstants.KEY_CREATE_TMUX_WINDOW_ON_SINGLE_WINDOW_SWITCH, true);
     }
 
+    /** The custom names and icons of the gesture feedback pills. */
+    @NonNull
+    public java.util.Map<String, GesturePillStyles.Style> getGesturePillStyles() {
+        Object value = getInternalPropertyValue(TermuxPropertyConstants.KEY_GESTURE_PILLS, true);
+        return GesturePillStyles.parse(value instanceof String ? (String) value : null);
+    }
+
     /** Whether a background session's new title shows a toast. */
     public boolean shouldShowTitleChangeToasts() {
         return (boolean) getInternalPropertyValue(TermuxPropertyConstants.KEY_TERMINAL_TITLE_CHANGE_TOAST, true);

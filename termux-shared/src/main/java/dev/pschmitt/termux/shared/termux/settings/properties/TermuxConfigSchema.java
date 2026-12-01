@@ -172,6 +172,7 @@ public final class TermuxConfigSchema {
         add("gestures.animations", "gesture-animations");
         add("gestures.feedback.style", "gesture-feedback-style");
         add("gestures.feedback.position", "gesture-feedback-position");
+        add("gestures.feedback.pills", "gesture-pills");
         for (String taps : new String[] {"single", "double", "triple"})
             binding("gestures.tap." + taps, "terminal-" + taps + "-tap");
         add("gestures.tap.triple.focus-title", "terminal-triple-tap-focus-title");

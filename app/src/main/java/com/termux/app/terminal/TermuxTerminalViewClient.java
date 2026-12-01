@@ -367,8 +367,8 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
     @Override
     public void onTapCount(int tapCount, float x, float y) {
         if (tapCount == 3 && focusTripleTapSession()) {
-            showGestureFeedback(GesturePill.of(mActivity.getString(R.string.ui_gesture_focus_session),
-                R.drawable.ui_ic_terminal, R.drawable.ui_ic_action_switch), x, y);
+            showGestureFeedback(GesturePill.focusSession(mActivity.getString(R.string.ui_gesture_focus_session))
+                .customized(mActivity.getProperties().getGesturePillStyles()), x, y);
             return;
         }
         performTerminalTapAction(tapCount, mActivity.getProperties().getTerminalTapAction(tapCount), x, y);
@@ -409,7 +409,7 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
     /** What a pill shows for an action now, before it runs. */
     @NonNull
     public GesturePill gesturePill(@NonNull TerminalGestureAction action) {
-        return GesturePill.of(action, new GesturePill.State() {
+        GesturePill pill = GesturePill.of(action, new GesturePill.State() {
             @Override public int getTmuxWindowCount() {
                 TermuxService service = mActivity.getTermuxService();
                 TerminalSession session = mActivity.getCurrentSession();
@@ -433,6 +433,7 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
                 return mActivity.getProperties().getTmuxWindowFallbackAction(forward);
             }
         });
+        return pill.customized(mActivity.getProperties().getGesturePillStyles());
     }
 
     private void showGestureFeedback(@NonNull GesturePill pill, float x, float y) {

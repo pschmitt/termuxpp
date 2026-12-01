@@ -10,6 +10,7 @@ import android.graphics.Path;
 import android.graphics.LinearGradient;
 import android.graphics.RadialGradient;
 import android.graphics.Shader;
+import android.graphics.Typeface;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
@@ -26,6 +27,7 @@ import androidx.appcompat.content.res.AppCompatResources;
 
 import com.google.android.material.color.MaterialColors;
 import com.termux.R;
+import com.termux.view.TerminalView;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -221,6 +223,42 @@ public final class GestureFeedback {
         return new Rect(left, top, left + width, top + height);
     }
 
+    /** A character, or a few, drawn like an icon. */
+    private static final class Glyph extends Drawable {
+        private final TextPaint paint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+        private final String glyph;
+
+        Glyph(String glyph, @Nullable Typeface typeface, float size) {
+            this.glyph = glyph;
+            paint.setTextSize(size);
+            paint.setTextAlign(Paint.Align.CENTER);
+            if (typeface != null) paint.setTypeface(typeface);
+        }
+
+        @Override public int getIntrinsicWidth() {
+            return (int) Math.ceil(paint.measureText(glyph));
+        }
+
+        @Override public void draw(@NonNull Canvas canvas) {
+            Rect bounds = getBounds();
+            canvas.drawText(glyph, bounds.exactCenterX(),
+                bounds.exactCenterY() - (paint.ascent() + paint.descent()) / 2f, paint);
+        }
+
+        @Override public void setTint(int color) {
+            int alpha = paint.getAlpha();
+            paint.setColor(color);
+            paint.setAlpha(alpha);
+        }
+
+        @Override public void setAlpha(int alpha) {
+            paint.setAlpha(alpha);
+        }
+
+        @Override public void setColorFilter(@Nullable ColorFilter filter) {}
+        @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
+    }
+
     private static final class Pill extends Drawable {
         private final Paint surface = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final TextPaint text = new TextPaint(Paint.ANTI_ALIAS_FLAG);
@@ -248,15 +286,25 @@ public final class GestureFeedback {
                 view.getResources().getDisplayMetrics()));
             text.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
             float padding = 12 * density;
-            for (int res : content.icons) {
-                Drawable drawable = AppCompatResources.getDrawable(view.getContext(), res);
-                if (drawable != null) icons.add(drawable.mutate());
-            }
+            Typeface glyphs = view instanceof TerminalView ? ((TerminalView) view).getTerminalTypeface() : null;
             int iconSize = Math.round(18 * density);
+            for (Object item : content.icons) {
+                if (item instanceof Integer) {
+                    Drawable drawable = AppCompatResources.getDrawable(view.getContext(), (Integer) item);
+                    if (drawable != null) icons.add(drawable.mutate());
+                } else {
+                    // A glyph of the terminal font, which may be a Nerd Font.
+                    icons.add(new Glyph((String) item, glyphs, text.getTextSize()));
+                }
+            }
             int iconGap = Math.round(4 * density);
-            // The icons and the space that separates them from the text.
-            float iconsWidth = icons.isEmpty() ? 0 : icons.size() * (iconSize + iconGap) + iconGap;
-            String label = icons.isEmpty() && armed ? "✓  " + content.label : content.label;
+            // The icons, and the space that separates them from a text.
+            float iconsWidth = 0;
+            for (Drawable icon : icons) iconsWidth += widthOf(icon, iconSize) + iconGap;
+            if (!icons.isEmpty()) iconsWidth += content.label.isEmpty() ? -iconGap : iconGap;
+            // A plain confirmation, without icons of its own, leads with a check mark.
+            String label = content.icons.isEmpty() && content.id.isEmpty() && armed
+                ? "✓  " + content.label : content.label;
             visibleLabel = TextUtils.ellipsize(label, text,
                 Math.max(0, view.getWidth() - 4 * padding - iconsWidth), TextUtils.TruncateAt.END).toString();
             int width = Math.round(text.measureText(visibleLabel) + iconsWidth + 2 * padding);
@@ -269,13 +317,18 @@ public final class GestureFeedback {
             textStart = padding + (rtl ? 0 : iconsWidth);
             int offset = Math.round(padding);
             for (Drawable icon : icons) {
-                int left = rtl ? bounds.right - offset - iconSize : bounds.left + offset;
+                int iconWidth = widthOf(icon, iconSize);
+                int left = rtl ? bounds.right - offset - iconWidth : bounds.left + offset;
                 int top = bounds.centerY() - iconSize / 2;
-                icon.setBounds(left, top, left + iconSize, top + iconSize);
+                icon.setBounds(left, top, left + iconWidth, top + iconSize);
                 icon.setTint(text.getColor());
-                offset += iconSize + iconGap;
+                offset += iconWidth + iconGap;
             }
             setBounds(bounds);
+        }
+
+        private static int widthOf(Drawable icon, int iconSize) {
+            return icon instanceof Glyph ? Math.max(iconSize, icon.getIntrinsicWidth()) : iconSize;
         }
 
         @Override public void draw(@NonNull Canvas canvas) {

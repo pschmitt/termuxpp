@@ -230,6 +230,7 @@ named by the direction the finger moves.
 | `swipe.{two,three}-finger.{up,down,left,right}.{action,keys,command}` | binding | `none`, except `two-finger.down`: `open-tmux-switcher` | Multi-finger swipes on the terminal. |
 | `extra-keys.swipe.right.{action,keys,command}` | binding | `none` | Swipe along the extra keys row, finger moving to the right. |
 | `extra-keys.swipe.left.{action,keys,command}` | binding | `next-session` | Swipe along the row, finger moving to the left. |
+| `feedback.pills` | mapping | unset | Custom names and icons of the gesture pills, see [Pill names and icons](terminal-settings.md#pill-names-and-icons). |
 | `extra-keys.long-swipe.distance` | int | `70` | How far a long swipe travels, in percent of the extra keys row's width (30 to 95). |
 | `extra-keys.long-swipe.right.{action,keys,command}` | binding | `none` | Longer swipe to the right. |
 | `extra-keys.long-swipe.left.{action,keys,command}` | binding | `none` | Longer swipe to the left. |

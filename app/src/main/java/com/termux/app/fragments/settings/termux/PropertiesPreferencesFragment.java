@@ -98,6 +98,18 @@ public class PropertiesPreferencesFragment extends GroupedPreferencesFragment {
                     }
                     return true;
                 });
+            } else if (key.equals(TermuxPropertyConstants.KEY_GESTURE_PILLS)) {
+                preference = new Preference(requireContext());
+                preference.setPersistent(false);
+                preference.setSummary(R.string.gesture_pills_summary);
+                preference.setOnPreferenceClickListener(p -> {
+                    try {
+                        GesturePillsDialog.show(this, editor.read().getProperty(key, ""));
+                    } catch (IOException | IllegalArgumentException e) {
+                        Toast.makeText(requireContext(), R.string.properties_read_error, Toast.LENGTH_LONG).show();
+                    }
+                    return true;
+                });
             } else if (isBoolean || !options.isEmpty()) {
                 ListPreference choice = new ListPreference(requireContext());
                 choice.setPersistent(false);
@@ -305,6 +317,10 @@ public class PropertiesPreferencesFragment extends GroupedPreferencesFragment {
 
     boolean saveExtraKeys(String value) {
         return save("extra-keys", value);
+    }
+
+    boolean saveSetting(String key, String value) {
+        return save(key, value);
     }
 
     private boolean save(String key, String value) {

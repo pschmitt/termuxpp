@@ -4,13 +4,13 @@ import androidx.annotation.NonNull;
 
 import com.termux.R;
 
+import dev.pschmitt.termux.shared.termux.settings.properties.GesturePillStyles;
 import dev.pschmitt.termux.shared.termux.settings.properties.TerminalGestureAction;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 
-import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 
@@ -40,7 +40,7 @@ public class GesturePillTest {
         windows = 2;
         assertEquals("Next tmux window", pill(TerminalGestureAction.NEXT_TMUX_WINDOW).getLabel());
         windows = 1;
-        assertArrayEquals(new int[] {R.drawable.ui_ic_program_tmux, R.drawable.ui_ic_add},
+        assertEquals(java.util.Arrays.asList(R.drawable.ui_ic_program_tmux, R.drawable.ui_ic_add),
             pill(TerminalGestureAction.NEXT_TMUX_WINDOW).icons);
         windows = 0;
         assertEquals("Next session", pill(TerminalGestureAction.NEXT_TMUX_WINDOW).getLabel());
@@ -59,13 +59,29 @@ public class GesturePillTest {
     }
 
     @Test
+    public void configuredNamesAndIconsReplaceTheDefaults() {
+        windows = 2;
+        java.util.Map<String, GesturePillStyles.Style> styles = GesturePillStyles.parse(
+            "{\"next-tmux-window\": {\"label\": \"Onward\", \"icon\": \"tmux ★\"},"
+                + " \"previous-tmux-window\": {\"icon\": \"none\"}}");
+        GesturePill next = pill(TerminalGestureAction.NEXT_TMUX_WINDOW).customized(styles);
+        assertEquals("Onward", next.getLabel());
+        assertEquals(java.util.Arrays.asList(R.drawable.ui_ic_program_tmux, "★"), next.icons);
+        GesturePill previous = pill(TerminalGestureAction.PREVIOUS_TMUX_WINDOW).customized(styles);
+        assertEquals("Previous tmux window", previous.getLabel());
+        assertEquals(java.util.Collections.emptyList(), previous.icons);
+        org.junit.Assert.assertNull(GesturePillStyles.getError(GesturePillStyles.toValue(styles)));
+        org.junit.Assert.assertNotNull(GesturePillStyles.getError("{\"bogus\": {}}"));
+    }
+
+    @Test
     public void everyActionHasANameAndAnIcon() {
         windows = 2;
         for (TerminalGestureAction action : TerminalGestureAction.values()) {
             if (action == TerminalGestureAction.NONE) continue;
             GesturePill pill = pill(action);
             assertFalse(action.toString(), pill.getLabel().isEmpty());
-            for (int icon : pill.icons) assertFalse(action.toString(), icon == 0);
+            for (Object icon : pill.icons) assertFalse(action.toString(), Integer.valueOf(0).equals(icon));
         }
     }
 }

@@ -391,14 +391,15 @@ example, `gestures.feedback.style: touch-ripples` in `config.yaml`.
 Ripples and bloom start at the tap location; other actions use the terminal center.
 The pill shows icons before the name, such as the tmux or terminal glyph with an arrow or a plus. It names
 what the gesture will do: a tmux window switch that falls back to a session switch, or creates a window,
-says so. It is green when the gesture runs, and not when there is nothing to do.
+says so. It is green when the gesture runs, and not when there is nothing to do. [Pill names and
+icons](#pill-names-and-icons) can be changed.
+
 Choose **Feedback position** to place the gesture action pill at any of
 the nine terminal positions. Its default is `bottom-center`; it is independent
 of `appearance.toast-position`. For example, set
 `gestures.feedback.position: top-right` in `config.yaml`.
 When Android animations are disabled, the action label remains visible briefly
 without an animated effect.
-
 
 | Setting (under `gestures`) | Gesture | Default |
 | --- | --- | --- |
@@ -458,6 +459,30 @@ A recognized custom tap, volume-button action, or extra-keys swipe briefly
 shows the action in a pill above the keys. The ordinary single tap to show
 the keyboard skips confirmation. Motion follows Android's animator duration
 scale.
+
+### Pill names and icons
+
+**Pill names and icons** in the gesture settings, or `gestures.feedback.pills` in `config.yaml`, changes what
+a pill shows. Pills are named after an action, or after an outcome: `new-tmux-window`, `not-in-tmux`,
+`only-one-tmux-window`, `only-one-session` and `focus-session`. Each takes a `label` and an `icon`:
+
+```yaml
+gestures:
+  feedback:
+    pills:
+      next-tmux-window:
+        label: Next
+        icon: tmux next
+      new-tmux-window:
+        icon: "★"
+      next-session:
+        icon: none
+```
+
+`icon` is a space-separated list of the names `tmux`, `terminal`, `next`, `previous`, `add`, `switch`,
+`keyboard`, `sidebar`, `menu`, `search`, `zoom-in`, `zoom-out`, `mic` and `bolt`. Any other text is drawn as a
+glyph in the terminal font, so Nerd Font glyphs work with a Nerd Font. `none` shows no icon. What is left out
+keeps its default.
 
 ## Sending keys
 

@@ -41,6 +41,16 @@ public class TermuxYamlConfigTest {
     }
 
     @Test
+    public void pillStylesAreWrittenAsAMapping() {
+        String value = "{\"next-session\":{\"label\":\"Next\",\"icon\":\"none\"}}";
+        String yaml = TermuxYamlConfig.update("", "gesture-pills", value);
+        assertTrue(yaml, yaml.contains("next-session:\n"));
+        Properties read = TermuxYamlConfig.read(yaml, null);
+        assertEquals(1, dev.pschmitt.termux.shared.termux.settings.properties.GesturePillStyles
+            .parse(read.getProperty("gesture-pills")).size());
+    }
+
+    @Test
     public void groupedValuesAreReadAsFlatSettings() {
         List<String> unknown = new ArrayList<>();
         Properties properties = TermuxYamlConfig.read(""
