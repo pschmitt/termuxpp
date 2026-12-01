@@ -22,6 +22,7 @@ import java.util.Map;
  */
 public final class GesturePillStyles {
 
+    /** The pill of a window switch that creates a window: also the {@code new-tmux-window} action's. */
     public static final String NEW_TMUX_WINDOW = "new-tmux-window";
     public static final String NOT_IN_TMUX = "not-in-tmux";
     public static final String ONLY_ONE_TMUX_WINDOW = "only-one-tmux-window";
@@ -29,7 +30,7 @@ public final class GesturePillStyles {
     public static final String FOCUS_SESSION = "focus-session";
     /** The pills that no action is named after. */
     public static final List<String> OUTCOMES = Collections.unmodifiableList(java.util.Arrays.asList(
-        NEW_TMUX_WINDOW, NOT_IN_TMUX, ONLY_ONE_TMUX_WINDOW, ONLY_ONE_SESSION, FOCUS_SESSION));
+        NOT_IN_TMUX, ONLY_ONE_TMUX_WINDOW, ONLY_ONE_SESSION, FOCUS_SESSION));
 
     /** The icon value for a pill without icons. */
     public static final String NO_ICON = "none";

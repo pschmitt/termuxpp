@@ -27,6 +27,7 @@ mod cli;
 mod commands;
 mod complete;
 mod ctx;
+mod action;
 mod ime;
 mod native;
 mod render;

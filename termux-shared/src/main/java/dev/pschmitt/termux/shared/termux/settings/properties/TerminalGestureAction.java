@@ -79,6 +79,9 @@ public enum TerminalGestureAction {
     /** Switch the current terminal's tmux attachment to the previous window, wrapping around. */
     PREVIOUS_TMUX_WINDOW("previous-tmux-window"),
 
+    /** Create a window in the current terminal's tmux attachment. */
+    NEW_TMUX_WINDOW("new-tmux-window"),
+
     /**
      * Open the terminal menu, the same bottom sheet that a long press on the terminal and then
      * "More" opens.
@@ -178,6 +181,7 @@ public enum TerminalGestureAction {
             case OPEN_TMUX_SWITCHER: return "Open tmux window picker";
             case NEXT_TMUX_WINDOW: return "Next tmux window";
             case PREVIOUS_TMUX_WINDOW: return "Previous tmux window";
+            case NEW_TMUX_WINDOW: return "New tmux window";
             case OPEN_MENU: return "Menu";
             case OPEN_PALETTE: return "Command palette";
             case OPEN_SHORTCUTS: return "Shortcuts";
@@ -226,7 +230,7 @@ public enum TerminalGestureAction {
      * switches themselves would recurse, and the property has no keys or command to send or run.
      */
     public boolean isTmuxWindowFallback() {
-        return this != NEXT_TMUX_WINDOW && this != PREVIOUS_TMUX_WINDOW
+        return this != NEXT_TMUX_WINDOW && this != PREVIOUS_TMUX_WINDOW && this != NEW_TMUX_WINDOW
             && this != SEND_KEYS && this != RUN_COMMAND;
     }
 

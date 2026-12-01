@@ -38,6 +38,7 @@ public class GestureActionDispatcherTest {
             calls.add(visible ? "showExtraKeys" : "hideExtraKeys");
         }
         @Override public void minimizeExtraKeys() { calls.add("minimize"); }
+        @Override public void createTmuxWindow() { calls.add("newTmuxWindow"); }
         @Override public void openSidebar(boolean right) { calls.add(right ? "right-sidebar" : "sidebar"); }
         @Override public void openSessionSwitcher() { calls.add("switcher"); }
         @Override public void openTmuxSwitcher() { calls.add("tmuxSwitcher"); }
@@ -177,6 +178,12 @@ public class GestureActionDispatcherTest {
         mTarget.keyboardDisabled = true;
         GestureActionDispatcher.perform(TerminalGestureAction.NEXT_SESSION, mTarget);
         assertEquals(List.of("next"), mTarget.calls);
+    }
+
+    @Test
+    public void newTmuxWindowCreatesAWindow() {
+        GestureActionDispatcher.perform(TerminalGestureAction.NEW_TMUX_WINDOW, mTarget);
+        assertEquals(List.of("newTmuxWindow"), mTarget.calls);
     }
 
     @Test

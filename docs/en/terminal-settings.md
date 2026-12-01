@@ -127,6 +127,19 @@ sessions:
 `tpp ui session-switcher` and `tpp session switcher` open the same picker. `tpp ui clear` closes
 everything at once: both sidebars, the palette, the pickers, the menu and Settings.
 
+## Running actions from the shell
+
+`tpp action NAME` runs any action of the table above that needs no keys or command, in the visible terminal:
+
+```sh
+tpp action next-tmux-window
+tpp action minimize-extra-keys
+tpp action list
+```
+
+A unique beginning of the name is enough (`tpp action minimize`). `tpp tmux next`, `tpp tmux previous` and
+`tpp tmux new` run `next-tmux-window`, `previous-tmux-window` and `new-tmux-window`. TermuxPP must be on screen.
+
 ## Command palette
 
 The command palette searches everything in one place: the actions (the same ones that taps,
@@ -436,6 +449,7 @@ The gesture keys are independent and active at the same time. Valid values, case
 | `open-tmux-switcher` | Open the TermuxPP window picker for the current terminal’s local or remote tmux attachment. |
 | `next-tmux-window` | Switch the current terminal’s tmux attachment to the next window, wrapping around. Needs the [tmux plugin](tmux-plugin.md) or `tpp tmux attach`; without tmux windows it runs `sessions.tmux-window-fallback.next.action` (default `none`), for example `next-session`. With a single window it creates a new one if `sessions.create-tmux-window-on-single-window-switch: true`. |
 | `previous-tmux-window` | Switch the current terminal’s tmux attachment to the previous window, wrapping around, like `next-tmux-window`, with `sessions.tmux-window-fallback.previous.action` without tmux windows. |
+| `new-tmux-window` | Create a window in the current terminal’s tmux attachment. Needs the current [tmux plugin](tmux-plugin.md) or `tpp tmux attach` on the host. |
 | `open-palette` | Open the command palette: search actions, sessions, tmux windows and settings. |
 | `open-shortcuts` | Open the shortcuts picker: run a script of `~/.config/termuxpp/shortcuts/`. |
 | `open-menu` | Open the terminal menu, the bottom sheet that a long press on the terminal and then "More..." opens (Extract URL, Share transcript, Autofill, Reset, Kill process, Style, Settings and so on). It never touches the soft keyboard. |
@@ -594,6 +608,10 @@ of the row's width, at least 64 dp). Release to run the highlighted action, or m
 the threshold to cancel. The keys under the finger are released without being pressed. Tapping, holding
 and repeating keys, the swipe-up popup and vertical scrolling of the row keep working.
 
+`gestures.extra-keys.key-follow` (0 to 100, default 40) sets how far a key follows the finger toward a fling, as
+a percentage of the finger's movement, and `gestures.extra-keys.row-follow` (0 to 100, default 100) how far the
+row follows a swipe; 0 keeps them still.
+
 Keys move for their gestures, unless `extra-keys.animation` is `off`: a key with a bound fling follows the
 finger a little and springs back, the swipe-up popup and the long-press menu pop out of the key, and a long
 press that takes effect gives the key a short swell.
@@ -635,7 +653,7 @@ the same file:
 The two buttons are independent. Valid values of the action keys, case-insensitive, are `modifier`
 and every action of the table above except `run-command` (`none`, `show-keyboard`, `toggle-keyboard`,
 `hide-keyboard`, `show-extra-keys`, `hide-extra-keys`, `toggle-extra-keys`, `minimize-extra-keys`,
-`next-session`, `previous-session`, `open-left-sidebar`, `open-right-sidebar`, `open-session-switcher`, `open-tmux-switcher`, `next-tmux-window`, `previous-tmux-window`, `open-menu`, `open-palette`, `open-shortcuts`, `font-size-up`, `font-size-down`,
+`next-session`, `previous-session`, `open-left-sidebar`, `open-right-sidebar`, `open-session-switcher`, `open-tmux-switcher`, `next-tmux-window`, `previous-tmux-window`, `new-tmux-window`, `open-menu`, `open-palette`, `open-shortcuts`, `font-size-up`, `font-size-down`,
 `voice-input`, `send-keys`).
 The `*-keys` keys are written as described in "Sending keys".
 
@@ -872,7 +890,7 @@ extra-keys:
 
 A key, or any of its gestures, can run an app **action** instead of sending input: `action` takes
 the same names as the gesture settings (`open-left-sidebar`, `open-right-sidebar`, `new-session`,
-`next-session`, `previous-session`, `open-session-switcher`, `open-tmux-switcher`, `next-tmux-window`, `previous-tmux-window`, `open-menu`, `open-palette`,
+`next-session`, `previous-session`, `open-session-switcher`, `open-tmux-switcher`, `next-tmux-window`, `previous-tmux-window`, `new-tmux-window`, `open-menu`, `open-palette`,
 `show-keyboard`, `toggle-keyboard`, `hide-keyboard`, `toggle-text-input`, `show-extra-keys`,
 `hide-extra-keys`, `toggle-extra-keys`, `minimize-extra-keys`, `font-size-up`, `font-size-down`).
 Use `macro` to send keys and `command` to run a command. An action key shows a symbol unless

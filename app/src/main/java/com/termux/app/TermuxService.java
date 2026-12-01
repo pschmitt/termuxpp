@@ -30,6 +30,9 @@ import com.termux.app.terminal.TermuxTerminalSessionActivityClient;
 import com.termux.app.terminal.TermuxTerminalSessionServiceClient;
 import com.termux.app.terminal.GestureCommandLaunch;
 import com.termux.app.terminal.SessionReorder;
+import dev.pschmitt.termux.shared.termux.extrakeys.TerminalKeySequence;
+import dev.pschmitt.termux.shared.termux.settings.properties.GestureCommandContext;
+import dev.pschmitt.termux.shared.termux.settings.properties.TerminalGestureAction;
 import dev.pschmitt.termux.shared.termux.plugins.TermuxPluginUtils;
 import dev.pschmitt.termux.shared.data.IntentUtils;
 import dev.pschmitt.termux.shared.net.uri.UriUtils;
@@ -1057,6 +1060,52 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
         return new JSONObject().put("listening", listening);
     }
 
+    /**
+     * `tpp action`: {@code ["action", "list"]} names the actions, {@code ["action", NAME]} runs one in the
+     * visible terminal screen, as a gesture bound to it would. {@code send-keys} takes its keys and
+     * {@code run-command} its command and optionally the context, as further words.
+     */
+    private Object actionCommand(JSONArray args) throws JSONException {
+        if (args.length() < 2 || args.length() > 4) throw new IllegalArgumentException("Invalid action command arguments");
+        String name = args.getString(1);
+        if ("list".equals(name)) {
+            JSONArray result = new JSONArray();
+            for (TerminalGestureAction action : TerminalGestureAction.values())
+                if (action != TerminalGestureAction.NONE)
+                    result.put(new JSONObject().put("name", action.getValue()).put("label", action.getLabel()));
+            return result;
+        }
+        TerminalGestureAction action = TerminalGestureAction.parse(name);
+        if (action == null || action == TerminalGestureAction.NONE)
+            throw new IllegalArgumentException("Unknown action: " + name);
+        TerminalKeySequence keys = null;
+        String command = null;
+        GestureCommandContext context = GestureCommandContext.SESSION;
+        if (action == TerminalGestureAction.SEND_KEYS) {
+            if (args.length() != 3) throw new IllegalArgumentException("send-keys needs keys, like CTRL l");
+            String error = TerminalKeySequence.getError(args.getString(2));
+            if (error != null) throw new IllegalArgumentException("Invalid keys: " + error);
+            keys = TerminalKeySequence.parse(args.getString(2));
+        } else if (action == TerminalGestureAction.RUN_COMMAND) {
+            if (args.length() < 3 || args.getString(2).trim().isEmpty())
+                throw new IllegalArgumentException("run-command needs a command");
+            command = args.getString(2);
+            if (args.length() == 4) {
+                GestureCommandContext parsed = GestureCommandContext.parse(args.getString(3));
+                if (parsed == null) throw new IllegalArgumentException("Unknown context: " + args.getString(3));
+                context = parsed;
+            } else if (mProperties != null) {
+                context = mProperties.getGestureCommandContext();
+            }
+        } else if (args.length() != 2) {
+            throw new IllegalArgumentException(name + " takes no arguments");
+        }
+        if (mTermuxTerminalSessionActivityClient == null)
+            throw new IllegalStateException("Actions need the TermuxPP terminal screen in the foreground");
+        mTermuxTerminalSessionActivityClient.performAction(action, keys, command, context);
+        return new JSONObject().put("action", action.getValue());
+    }
+
     private boolean imeConfigured(String name) {
         return com.termux.app.terminal.KeyboardInputOverrides.VOICE.equals(name)
             ? mProperties.isKeyboardVoiceInputEnabled() : mProperties.isKeyboardImageInputEnabled();
@@ -1256,6 +1305,7 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
         if ("shortcuts".equals(command)) return shortcutsCommand(args);
         if ("ime".equals(command)) return imeCommand(args);
         if ("voice".equals(command)) return voiceCommand(args);
+        if ("action".equals(command)) return actionCommand(args);
         List<TermuxSession> sessions = getTermuxSessions();
         TermuxAppSharedPreferences preferences = TermuxAppSharedPreferences.build(this);
         String current = preferences == null ? null : preferences.getCurrentSession();

@@ -88,6 +88,11 @@ public class ExtraKeysSwipeViewPager extends ViewPager {
             return DEFAULT_LONG_SWIPE_PERCENT;
         }
 
+        /** How far the row follows a swipe, in percent of {@link #MAX_FOLLOW_DP}. */
+        default int getRowFollowPercent() {
+            return 100;
+        }
+
         /** Whether the row may follow the finger. The preview is shown even without motion. */
         default boolean isFeedbackEnabled() {
             return true;
@@ -127,6 +132,7 @@ public class ExtraKeysSwipeViewPager extends ViewPager {
     @Nullable private GesturePill mLongPill;
     @NonNull private Result mPending = Result.NONE;
     private boolean mAnimateFollow;
+    private float mFollowScale = 1f;
 
     public ExtraKeysSwipeViewPager(@NonNull Context context) {
         this(context, null);
@@ -293,6 +299,7 @@ public class ExtraKeysSwipeViewPager extends ViewPager {
             ? null : mListener.getSwipePill(direction, true);
         mPending = Result.NONE;
         mAnimateFollow = mListener != null && mListener.isFeedbackEnabled() && areSystemAnimationsEnabled();
+        mFollowScale = mListener == null ? 1f : Math.max(0, Math.min(100, mListener.getRowFollowPercent())) / 100f;
         updateFollow();
     }
 
@@ -303,7 +310,7 @@ public class ExtraKeysSwipeViewPager extends ViewPager {
             performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
         mPending = pending;
         float progress = Math.min(1f, mSwipeDetector.getDistance() / mSwipeDetector.getMinDistance());
-        float translation = mAnimateFollow ? MAX_FOLLOW_DP * mDensity * progress : 0f;
+        float translation = mAnimateFollow ? MAX_FOLLOW_DP * mDensity * progress * mFollowScale : 0f;
         setPagesTranslationX(mFollowDirection.sign() * translation);
         if (mListener != null) {
             GesturePill pill = pending == Result.LONG_SWIPE || mSwipePill == null ? mLongPill : mSwipePill;

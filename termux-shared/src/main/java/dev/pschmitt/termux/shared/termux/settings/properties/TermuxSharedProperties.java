@@ -289,6 +289,18 @@ public abstract class TermuxSharedProperties {
                 return (int) getTerminalCursorStyleInternalPropertyValueFromValue(value);
             case TermuxPropertyConstants.KEY_EXTRA_KEYS_LONG_SWIPE_DISTANCE:
                 return (int) getExtraKeysLongSwipeDistanceInternalPropertyValueFromValue(value);
+            case TermuxPropertyConstants.KEY_EXTRA_KEYS_KEY_FOLLOW:
+                return SharedProperties.getDefaultIfNotInRange(key,
+                    DataUtils.getIntFromString(value, TermuxPropertyConstants.DEFAULT_IVALUE_EXTRA_KEYS_KEY_FOLLOW),
+                    TermuxPropertyConstants.DEFAULT_IVALUE_EXTRA_KEYS_KEY_FOLLOW,
+                    TermuxPropertyConstants.IVALUE_EXTRA_KEYS_KEY_FOLLOW_MIN,
+                    TermuxPropertyConstants.IVALUE_EXTRA_KEYS_KEY_FOLLOW_MAX, true, true, LOG_TAG);
+            case TermuxPropertyConstants.KEY_EXTRA_KEYS_ROW_FOLLOW:
+                return SharedProperties.getDefaultIfNotInRange(key,
+                    DataUtils.getIntFromString(value, TermuxPropertyConstants.DEFAULT_IVALUE_EXTRA_KEYS_ROW_FOLLOW),
+                    TermuxPropertyConstants.DEFAULT_IVALUE_EXTRA_KEYS_ROW_FOLLOW,
+                    TermuxPropertyConstants.IVALUE_EXTRA_KEYS_ROW_FOLLOW_MIN,
+                    TermuxPropertyConstants.IVALUE_EXTRA_KEYS_ROW_FOLLOW_MAX, true, true, LOG_TAG);
             case TermuxPropertyConstants.KEY_TERMINAL_MARGIN_HORIZONTAL:
                 return (int) getTerminalMarginHorizontalInternalPropertyValueFromValue(value);
             case TermuxPropertyConstants.KEY_TERMINAL_MARGIN_VERTICAL:
@@ -1475,6 +1487,16 @@ public abstract class TermuxSharedProperties {
 
     public int getTerminalCursorStyle() {
         return (int) getInternalPropertyValue(TermuxPropertyConstants.KEY_TERMINAL_CURSOR_STYLE, true);
+    }
+
+    /** How far an extra key follows the finger toward a fling, in percent of the finger's movement. */
+    public int getExtraKeysKeyFollow() {
+        return (int) getInternalPropertyValue(TermuxPropertyConstants.KEY_EXTRA_KEYS_KEY_FOLLOW, true);
+    }
+
+    /** How far the extra keys row follows a swipe, in percent of its full movement. */
+    public int getExtraKeysRowFollow() {
+        return (int) getInternalPropertyValue(TermuxPropertyConstants.KEY_EXTRA_KEYS_ROW_FOLLOW, true);
     }
 
     /** How far a long swipe on the extra keys travels, in percent of the row's width. */

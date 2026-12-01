@@ -13,6 +13,15 @@ Maven Central often rate-limits (HTTP 429) the shared egress addresses of remote
 
 A full debug build in this shell compiled the native NDK targets for arm64-v8a, armeabi-v7a, x86 and x86_64 without any NDK patching. Do not treat Java-only tasks as proof the APK build works.
 
+### New actions and `tpp action`
+
+Every action a gesture can be bound to (`TerminalGestureAction`) must also run from the shell with
+`tpp action NAME`. When you add an action, in the same change: add it to `ACTIONS` in
+`pkgs/tpp-cli/src/action.rs` (same order as the enum; `TppActionCoverageTest` fails otherwise), handle
+it in `TermuxService.actionCommand` if it needs arguments, document it in `docs/en/terminal-settings.md`
+(the action table and "Running actions from the shell") and, where a group fits (like `tpp tmux next`),
+add the shorter command too.
+
 ### Keeping the TermuxPP comparison current
 
 [`docs/en/termuxpp-differences.md`](docs/en/termuxpp-differences.md) is the maintained comparison between TermuxPP and upstream Termux. When a change affects runtime behavior, Android package identity, permissions, prefix/bootstrap handling, companion or helper integration, package names, or update feeds, verify the resulting behavior against the current source and upstream, then update the comparison in the same change. Keep compatibility behavior distinct from intentional fork differences and refresh source links when implementation moves.

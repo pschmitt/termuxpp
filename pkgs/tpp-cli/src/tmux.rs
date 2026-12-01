@@ -26,9 +26,17 @@ const MAX_OUTPUT: usize = 256 * 1024;
 const NEW_WINDOW: &str = "new";
 const HELP: &str = "Usage: tpp tmux attach SCRIPT -- SSH_ARGS...
        tpp tmux switcher [--json]
+       tpp tmux next|previous|new [--json]
 
   attach     Run the SSH wrapper's remote script and publish tmux windows
   switcher   Open the window picker for the visible terminal
+  next       Switch to the next tmux window of the visible terminal, wrapping around
+  previous   Switch to the previous tmux window (prev works too)
+  new        Create a tmux window
+
+next and previous run the next-tmux-window and previous-tmux-window actions, so what they do
+without tmux windows follows sessions.tmux-window-fallback, and with a single window
+sessions.create-tmux-window-on-single-window-switch. Needs the tmux plugin or tpp tmux attach.
 ";
 
 pub fn run(args: &[OsString], json: bool) -> i32 {
@@ -52,8 +60,19 @@ pub fn run(args: &[OsString], json: bool) -> i32 {
             words.extend(flags.iter().map(|arg| arg.to_string_lossy().into_owned()));
             crate::ui::run(&words, json)
         }
+        [action, flags @ ..]
+            if matches!(action.to_str(), Some("next" | "previous" | "prev" | "new"))
+                && flags.iter().all(|flag| *flag == "--json") =>
+        {
+            let action = match action.to_str() {
+                Some("next") => "next-tmux-window",
+                Some("new") => "new-tmux-window",
+                _ => "previous-tmux-window",
+            };
+            crate::action::perform(action, json || !flags.is_empty())
+        }
         _ => {
-            err!("expected 'tmux attach SCRIPT -- SSH_ARGS...' or 'tmux switcher'");
+            err!("expected 'tmux attach SCRIPT -- SSH_ARGS...', 'tmux switcher' or 'tmux next|previous|new'");
             2
         }
     }
@@ -66,7 +85,10 @@ fn help() -> i32 {
 
 pub fn complete(words: &[String]) -> Vec<String> {
     let (prefix, candidates) = match words {
-        [prefix] => (prefix, &["attach", "switcher", "--help"][..]),
+        [prefix] => (prefix, &["attach", "switcher", "next", "previous", "new", "--help"][..]),
+        [action, prefix] if matches!(action.as_str(), "next" | "previous" | "prev" | "new") => {
+            (prefix, &["--json", "--help"][..])
+        }
         [action, prefix] if action == "switcher" => (prefix, &["--json", "--help"][..]),
         _ => return Vec::new(),
     };

@@ -46,6 +46,9 @@ public final class GestureActionDispatcher {
         /** Switch to the next or previous tmux window of the current session, wrapping around. */
         void switchTmuxWindow(boolean forward);
 
+        /** Create a tmux window in the current session's tmux. */
+        void createTmuxWindow();
+
         /** Open the command palette. */
         void openPalette();
 
@@ -160,6 +163,10 @@ public final class GestureActionDispatcher {
                 break;
             case OPEN_TMUX_SWITCHER:
                 target.openTmuxSwitcher();
+                break;
+
+            case NEW_TMUX_WINDOW:
+                target.createTmuxWindow();
                 break;
 
             case NEXT_TMUX_WINDOW:

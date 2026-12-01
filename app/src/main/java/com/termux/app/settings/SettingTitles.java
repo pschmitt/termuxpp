@@ -59,6 +59,8 @@ public final class SettingTitles {
         title("sessions.create-tmux-window-on-single-window-switch", "Switching from the only tmux window creates a new one");
         title("gestures.feedback.pills", "Pill names and icons");
         title("gestures.extra-keys.long-swipe.distance", "Long swipe distance");
+        title("gestures.extra-keys.key-follow", "Key follows a fling");
+        title("gestures.extra-keys.row-follow", "Row follows a swipe");
         title("sessions.create-on-single-session-switch", "Switching from the only session creates a new one");
         title("sessions.command-context", "Where commands run");
         title("sessions.tmpdir-cleanup-days", "Delete unused temporary files after (days)");

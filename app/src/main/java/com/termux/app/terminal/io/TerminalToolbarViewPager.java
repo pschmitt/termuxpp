@@ -52,6 +52,7 @@ public class TerminalToolbarViewPager {
                     mActivity.getProperties().getExtraKeysButtonActiveBackgroundColor(),
                     mActivity.getProperties().getExtraKeysButtonCornerRadius());
                 extraKeysView.setKeyAnimation(mActivity.getProperties().getExtraKeysAnimation());
+                extraKeysView.setKeyFollowPercent(mActivity.getProperties().getExtraKeysKeyFollow());
                 extraKeysView.setKeyTypeface(TerminalAppearance.loadExtraKeysFont(mActivity, mActivity.getProperties().getExtraKeysFont(),
                     mActivity.getProperties().getExtraKeysFontWeight()));
                 mActivity.setExtraKeysView(extraKeysView);

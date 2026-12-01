@@ -156,6 +156,9 @@ public final class GesturePill {
                 return pill(action.getValue(), action.getLabel(), R.drawable.ui_ic_terminal,
                     action == TerminalGestureAction.NEXT_SESSION
                         ? R.drawable.ui_ic_action_next : R.drawable.ui_ic_action_previous);
+            case NEW_TMUX_WINDOW:
+                return state.getTmuxWindowCount() == 0 ? nothing(GesturePillStyles.NOT_IN_TMUX)
+                    : pill(action.getValue(), action.getLabel(), R.drawable.ui_ic_program_tmux, R.drawable.ui_ic_add);
             case NEW_SESSION:
                 return pill(action.getValue(), action.getLabel(), R.drawable.ui_ic_terminal, R.drawable.ui_ic_add);
             case OPEN_SESSION_SWITCHER:

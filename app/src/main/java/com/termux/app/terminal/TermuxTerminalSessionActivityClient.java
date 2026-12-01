@@ -15,6 +15,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import com.termux.R;
+import dev.pschmitt.termux.shared.termux.settings.properties.TerminalGestureAction;
 import dev.pschmitt.termux.shared.interact.DialogUtils;
 import dev.pschmitt.termux.shared.interact.ShareUtils;
 import dev.pschmitt.termux.shared.termux.shell.command.runner.terminal.TermuxSession;
@@ -354,6 +355,16 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
                 dictation.stop();
                 return false;
         }
+    }
+
+    /** Run an action of {@code tpp action} in the terminal screen. */
+    public void performAction(@NonNull TerminalGestureAction action,
+                              @Nullable dev.pschmitt.termux.shared.termux.extrakeys.TerminalKeySequence keys,
+                              @Nullable String command,
+                              @NonNull dev.pschmitt.termux.shared.termux.settings.properties.GestureCommandContext context) {
+        if (mActivity.getTermuxTerminalViewClient() == null)
+            throw new IllegalStateException("Actions need the TermuxPP terminal screen in the foreground");
+        mActivity.getTermuxTerminalViewClient().performGestureAction(action, keys, command, context);
     }
 
     public boolean controlTerminalUi(String action, String operation, String query, boolean right,

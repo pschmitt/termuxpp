@@ -367,7 +367,7 @@ public final class CommandPalette {
             case NEW_SESSION: return R.drawable.ui_ic_add;
             case OPEN_SIDEBAR: case OPEN_RIGHT_SIDEBAR: return R.drawable.ui_ic_action_sidebar;
             case OPEN_SESSION_SWITCHER: return R.drawable.ui_ic_action_switch;
-            case OPEN_TMUX_SWITCHER: return R.drawable.ui_ic_program_tmux;
+            case OPEN_TMUX_SWITCHER: case NEW_TMUX_WINDOW: return R.drawable.ui_ic_program_tmux;
             case OPEN_MENU: return R.drawable.ui_ic_menu_more;
             case OPEN_SHORTCUTS: return R.drawable.ui_ic_bolt;
             case FONT_SIZE_UP: return R.drawable.ui_ic_action_zoom_in;

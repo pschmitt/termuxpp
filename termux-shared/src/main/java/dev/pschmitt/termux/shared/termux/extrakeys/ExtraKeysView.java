@@ -310,7 +310,21 @@ public final class ExtraKeysView extends GridLayout {
             downX = event.getRawX();
             downY = event.getRawY();
             velocity = VelocityTracker.obtain();
-            velocity.addMovement(event);
+            track(event);
+        }
+
+        /**
+         * Feed the velocity tracker with screen coordinates: the key moves with the finger, and the
+         * coordinates relative to the key would hide that part of the movement.
+         */
+        private void track(MotionEvent event) {
+            MotionEvent screen = MotionEvent.obtain(event);
+            try {
+                screen.setLocation(event.getRawX(), event.getRawY());
+                velocity.addMovement(screen);
+            } finally {
+                screen.recycle();
+            }
         }
 
         @Nullable ExtraKeyButton candidate(MotionEvent event) {
@@ -323,7 +337,7 @@ public final class ExtraKeysView extends GridLayout {
 
         boolean move(MotionEvent event) {
             if (velocity == null) return dragged;
-            velocity.addMovement(event);
+            track(event);
             dragged |= candidate(event) != null;
             return dragged;
         }
@@ -338,7 +352,7 @@ public final class ExtraKeysView extends GridLayout {
 
         @Nullable ExtraKeyButton release(MotionEvent event) {
             if (velocity == null) return null;
-            velocity.addMovement(event);
+            track(event);
             velocity.computeCurrentVelocity(1000);
             float dx = event.getRawX() - downX;
             float dy = event.getRawY() - downY;
@@ -1092,9 +1106,14 @@ public final class ExtraKeysView extends GridLayout {
             && (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || ValueAnimator.areAnimatorsEnabled());
     }
 
-    /** How far a key follows the finger toward a fling, and the most it moves. */
-    private static final float FOLLOW_FRACTION = 0.4f;
+    /** The most a key follows the finger toward a fling. */
     private static final float FOLLOW_MAX_DP = 10;
+    /** How much of the finger's movement a key follows, in percent. */
+    private int mKeyFollowPercent = 40;
+
+    public void setKeyFollowPercent(int percent) {
+        mKeyFollowPercent = Math.max(0, Math.min(100, percent));
+    }
     private final Map<MaterialButton, ObjectAnimator> mFollowReleases = new HashMap<>();
 
     /**
@@ -1103,16 +1122,16 @@ public final class ExtraKeysView extends GridLayout {
      * @param horizontal The direction of the fling candidate: true for left or right, false for down.
      */
     private void followFling(MaterialButton button, float dx, float dy, boolean horizontal) {
-        if (!isGestureMotionEnabled()) return;
+        if (!isGestureMotionEnabled() || mKeyFollowPercent == 0) return;
         ObjectAnimator release = mFollowReleases.remove(button);
         if (release != null) release.cancel();
         float max = FOLLOW_MAX_DP * getResources().getDisplayMetrics().density;
         if (horizontal) {
-            button.setTranslationX(Math.max(-max, Math.min(max, dx * FOLLOW_FRACTION)));
+            button.setTranslationX(Math.max(-max, Math.min(max, dx * mKeyFollowPercent / 100f)));
         } else {
             float base = mKeyAnimation.showsPreview() ? 0
                 : mKeyAnimation.pressedOffsetDp * getResources().getDisplayMetrics().density;
-            button.setTranslationY(base + Math.max(0, Math.min(max, dy * FOLLOW_FRACTION)));
+            button.setTranslationY(base + Math.max(0, Math.min(max, dy * mKeyFollowPercent / 100f)));
         }
     }
 

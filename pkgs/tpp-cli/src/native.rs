@@ -12,6 +12,7 @@ use tpp_session::client::SocketExchange;
 
 /// The groups: the word after `tpp` and the one-line description.
 pub const GROUPS: &[(&str, &str)] = &[
+    ("action", "Run a bindable action of the app, like next-tmux-window"),
     ("ime", "Switch the keyboard's voice and image input until the app restarts"),
     ("session", tpp_session::SUMMARY),
     ("settings", "Reload app properties and styling"),
@@ -58,6 +59,9 @@ fn expand_action(name: &str, words: &mut [String]) -> bool {
 /// front of its own command, like it does after it.
 pub fn run(name: &str, args: &[OsString], lead_json: bool) -> i32 {
     debug_assert!(is_native(name));
+    if name == "action" {
+        return crate::action::run(&strings(args), lead_json);
+    }
     if name == "tmux" {
         return crate::tmux::run(args, lead_json);
     }
@@ -139,6 +143,9 @@ fn run_session(args: &[String]) -> i32 {
 /// The candidates for the last of `words`, the words behind the group name.
 pub fn complete(name: &str, words: &[String]) -> Vec<String> {
     debug_assert!(is_native(name));
+    if name == "action" {
+        return crate::action::complete(words);
+    }
     if name == "tmux" {
         return crate::tmux::complete(words);
     }

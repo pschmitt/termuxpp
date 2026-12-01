@@ -625,6 +625,11 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
                 }
 
                 @Override
+                public int getRowFollowPercent() {
+                    return mProperties == null ? 100 : mProperties.getExtraKeysRowFollow();
+                }
+
+                @Override
                 public int getLongSwipePercent() {
                     return mProperties == null ? TermuxPropertyConstants.DEFAULT_IVALUE_EXTRA_KEYS_LONG_SWIPE_DISTANCE
                         : mProperties.getExtraKeysLongSwipeDistance();
@@ -1248,6 +1253,16 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         if (windows == 0)
             mTermuxTerminalViewClient.performGestureAction(mProperties.getTmuxWindowFallbackAction(forward));
         else if (windows == 1 && mProperties.shouldCreateTmuxWindowOnSingleWindowSwitch())
+            mTermuxService.createTmuxWindow(session);
+    }
+
+    /** Create a window in the current session's tmux. */
+    public void createTmuxWindow() {
+        TerminalSession session = getCurrentSession();
+        if (session == null || mTermuxService == null) return;
+        if (mTermuxService.getTmuxWindows(session).length() == 0)
+            Toast.makeText(this, R.string.ui_tmux_attachment_unavailable, Toast.LENGTH_SHORT).show();
+        else
             mTermuxService.createTmuxWindow(session);
     }
 
@@ -2143,6 +2158,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
                     mProperties.getExtraKeysButtonActiveBackgroundColor(),
                     mProperties.getExtraKeysButtonCornerRadius());
                 mExtraKeysView.setKeyAnimation(mProperties.getExtraKeysAnimation());
+                mExtraKeysView.setKeyFollowPercent(mProperties.getExtraKeysKeyFollow());
                 mExtraKeysView.setKeyTypeface(TerminalAppearance.loadExtraKeysFont(
                     this, mProperties.getExtraKeysFont(), mProperties.getExtraKeysFontWeight()));
                 mExtraKeysView.reload(mTermuxTerminalExtraKeys.getExtraKeysInfo(), mTerminalToolbarDefaultHeight);
