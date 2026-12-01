@@ -1,5 +1,6 @@
 package dev.pschmitt.termux.shared.termux.extrakeys;
 
+import android.animation.ObjectAnimator;
 import android.animation.ValueAnimator;
 import android.annotation.SuppressLint;
 import android.content.Context;
@@ -39,6 +40,7 @@ import android.view.VelocityTracker;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.animation.DecelerateInterpolator;
+import android.view.animation.OvershootInterpolator;
 import android.widget.GridLayout;
 import android.widget.PopupWindow;
 import android.widget.TextView;
@@ -321,6 +323,14 @@ public final class ExtraKeysView extends GridLayout {
             velocity.addMovement(event);
             dragged |= candidate(event) != null;
             return dragged;
+        }
+
+        /** Move the key with the finger toward the direction of a bound fling. */
+        void follow(MotionEvent event, MaterialButton button) {
+            float dx = event.getRawX() - downX;
+            float dy = event.getRawY() - downY;
+            if (candidate(event) == null) return;
+            followFling(button, dx, dy, Math.abs(dx) > Math.abs(dy));
         }
 
         @Nullable ExtraKeyButton release(MotionEvent event) {
@@ -830,6 +840,7 @@ public final class ExtraKeysView extends GridLayout {
                                 stopScheduledExecutors();
                                 cancelPendingPress(button);
                                 dismissKeyPreview();
+                                fling.follow(event, button);
                                 return true;
                             }
                             if (hold != null && mLongPressCount > 0) return true;
@@ -861,6 +872,7 @@ public final class ExtraKeysView extends GridLayout {
 
                         case MotionEvent.ACTION_CANCEL:
                             if (fling != null) fling.cancel();
+                            releaseFollow(button, false);
                             takeBackPressFeedback(button, buttonInfo);
                             stopScheduledExecutors();
                             if (mPopupWindow != null) dismissPopup();
@@ -884,6 +896,7 @@ public final class ExtraKeysView extends GridLayout {
                             if (fling != null) {
                                 if (mPopupWindow == null && mLongPressCount == 0) {
                                     ExtraKeyButton alternate = fling.release(event);
+                                    releaseFollow(button, alternate != null);
                                     if (alternate != null) {
                                         performExtraKeyButtonHapticFeedback(view, alternate, button);
                                         onAnyExtraKeyButtonClick(view, alternate, button);
@@ -891,6 +904,7 @@ public final class ExtraKeysView extends GridLayout {
                                     if (fling.dragged) return true;
                                 } else {
                                     fling.finish();
+                                    releaseFollow(button, false);
                                 }
                             }
                             // If ACTION_UP up was not from a repetitive key or was with a key with a popup button
@@ -1069,6 +1083,58 @@ public final class ExtraKeysView extends GridLayout {
         button.setBackgroundColor(getRestingBackgroundColor(info));
     }
 
+    /** Whether keys move for their gestures: swipe up, flings and long presses. */
+    private boolean isGestureMotionEnabled() {
+        return mKeyAnimation != ExtraKeyAnimation.OFF
+            && (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || ValueAnimator.areAnimatorsEnabled());
+    }
+
+    /** How far a key follows the finger toward a fling, and the most it moves. */
+    private static final float FOLLOW_FRACTION = 0.4f;
+    private static final float FOLLOW_MAX_DP = 10;
+    private final Map<MaterialButton, ObjectAnimator> mFollowReleases = new HashMap<>();
+
+    /**
+     * Move the key a little toward the finger while a bound fling is recognised, so it reads as armed.
+     *
+     * @param horizontal The direction of the fling candidate: true for left or right, false for down.
+     */
+    private void followFling(MaterialButton button, float dx, float dy, boolean horizontal) {
+        if (!isGestureMotionEnabled()) return;
+        ObjectAnimator release = mFollowReleases.remove(button);
+        if (release != null) release.cancel();
+        float max = FOLLOW_MAX_DP * getResources().getDisplayMetrics().density;
+        if (horizontal) {
+            button.setTranslationX(Math.max(-max, Math.min(max, dx * FOLLOW_FRACTION)));
+        } else {
+            float base = mKeyAnimation.showsPreview() ? 0
+                : mKeyAnimation.pressedOffsetDp * getResources().getDisplayMetrics().density;
+            button.setTranslationY(base + Math.max(0, Math.min(max, dy * FOLLOW_FRACTION)));
+        }
+    }
+
+    /** Let go of a followed key: it springs back, past its place when the fling ran. */
+    private void releaseFollow(MaterialButton button, boolean fired) {
+        float from = button.getTranslationX();
+        if (from == 0f) return;
+        ObjectAnimator release = ObjectAnimator.ofFloat(button, View.TRANSLATION_X, from, 0f);
+        release.setDuration(fired ? 240 : 140);
+        release.setInterpolator(fired ? new OvershootInterpolator(3f) : mKeyReleaseInterpolator);
+        mFollowReleases.put(button, release);
+        release.start();
+    }
+
+    /** A short swell of the key as its long press takes effect. */
+    private void pulseKey(MaterialButton button) {
+        if (!isGestureMotionEnabled()) return;
+        float rest = button.getScaleX();
+        button.animate().cancel();
+        button.animate().scaleX(rest * 1.12f).scaleY(rest * 1.12f).setDuration(70)
+            .setInterpolator(mKeyReleaseInterpolator)
+            .withEndAction(() -> button.animate().scaleX(rest).scaleY(rest).setDuration(110).start())
+            .start();
+    }
+
     private void animateKeyPress(MaterialButton button, boolean pressed) {
         if (mKeyAnimation.showsPreview()) {
             if (pressed) showKeyPreview(button);
@@ -1217,6 +1283,7 @@ public final class ExtraKeysView extends GridLayout {
 
     private void performHold(View view, ExtraKeyButton hold, MaterialButton button) {
         performExtraKeyButtonHapticFeedback(view, hold, button);
+        pulseKey(button);
         if (isSpecialButton(hold)) {
             mSpecialButtons.get(SpecialButton.valueOf(hold.getKey())).toggleLatch();
             if (mKeyPreview != null) showKeyPreview(button);
@@ -1279,6 +1346,10 @@ public final class ExtraKeysView extends GridLayout {
             mButtonTextColor, mButtonActiveTextColor, mButtonActiveBackgroundColor,
             getButtonCornerRadiusPx(), mKeyTypeface, mButtonTextAllCaps);
         view.setBackgroundColor(getRestingBackgroundColor(buttonInfo));
+        if (isGestureMotionEnabled()) {
+            mKeyMenu.animateIn();
+            pulseKey(button);
+        }
         // Sliding sideways picks an item; the toolbar must not take it as a row swipe.
         if (view.getParent() != null) view.getParent().requestDisallowInterceptTouchEvent(true);
         performExtraKeyButtonHapticFeedback(view, buttonInfo, button);
@@ -1395,6 +1466,18 @@ public final class ExtraKeysView extends GridLayout {
         mPopupWindow.setOutsideTouchable(true);
         mPopupWindow.setFocusable(false);
         mPopupWindow.showAsDropDown(view, 0, -2 * height);
+        if (isGestureMotionEnabled()) {
+            // Pop up from the key it was swiped from.
+            float lift = 8 * getResources().getDisplayMetrics().density;
+            button.setPivotX(width / 2f);
+            button.setPivotY(height);
+            button.setAlpha(0f);
+            button.setScaleX(0.85f);
+            button.setScaleY(0.85f);
+            button.setTranslationY(lift);
+            button.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f).setDuration(110)
+                .setInterpolator(mKeyReleaseInterpolator).start();
+        }
     }
 
     public void dismissPopup() {

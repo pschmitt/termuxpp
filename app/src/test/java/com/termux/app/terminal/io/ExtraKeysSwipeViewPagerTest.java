@@ -192,10 +192,13 @@ public class ExtraKeysSwipeViewPagerTest {
         send(MotionEvent.ACTION_DOWN, 400, 75);
         ShadowLooper.idleMainLooper(20, TimeUnit.MILLISECONDS);
         send(MotionEvent.ACTION_MOVE, 520, 75);
+        assertTrue("a bound fling moves the key with the finger", keys.getChildAt(0).getTranslationX() > 0f);
         ShadowLooper.idleMainLooper(20, TimeUnit.MILLISECONDS);
         send(MotionEvent.ACTION_UP, 640, 75);
         assertEquals(0, mSwipes);
         assertEquals(List.of("END"), pressed);
+        ShadowLooper.idleMainLooper(600, TimeUnit.MILLISECONDS);
+        assertEquals("and springs back", 0f, keys.getChildAt(0).getTranslationX(), 0.01f);
 
         send(MotionEvent.ACTION_DOWN, 400, 75);
         ShadowLooper.idleMainLooper(20, TimeUnit.MILLISECONDS);

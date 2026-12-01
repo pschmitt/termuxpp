@@ -198,6 +198,19 @@ final class ExtraKeyMenu {
         return selected < 0 ? null : items.get(selected);
     }
 
+    /** Pop the menu out of the key it grew from. */
+    void animateIn() {
+        View content = window.getContentView();
+        if (content == null) return;
+        content.setPivotX(cellWidth * columns / 2f);
+        content.setPivotY(window.getHeight());
+        content.setAlpha(0f);
+        content.setScaleX(0.85f);
+        content.setScaleY(0.85f);
+        content.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(110)
+            .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+    }
+
     void dismiss() {
         window.dismiss();
     }

@@ -593,6 +593,10 @@ of the row's width, at least 64 dp). Release to run the highlighted action, or m
 the threshold to cancel. The keys under the finger are released without being pressed. Tapping, holding
 and repeating keys, the swipe-up popup and vertical scrolling of the row keep working.
 
+Keys move for their gestures, unless `extra-keys.animation` is `off`: a key with a bound fling follows the
+finger a little and springs back, the swipe-up popup and the long-press menu pop out of the key, and a long
+press that takes effect gives the key a short swell.
+
 A key does not show its press effect at once while the row has a swipe bound: it waits for the tap
 timeout, so that a swipe does not look like a key press. A shorter tap shows the effect on release.
 

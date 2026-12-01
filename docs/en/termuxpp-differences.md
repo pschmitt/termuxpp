@@ -782,7 +782,9 @@ long-swipe threshold. Sources: [swipe pager](../../app/src/main/java/com/termux/
 [swipe detector](../../app/src/main/java/com/termux/app/terminal/io/ExtraKeysSwipeDetector.java)
 and [extra keys swipe documentation](terminal-settings.md#extra-keys-swipe).
 
-While a row swipe is bound, a key waits for the tap timeout before it shows its press effect, so a swipe
+Key gestures are animated: a key with a bound fling follows the finger and springs back, popups and
+long-press menus pop out of the key and a long press gives it a short swell (all off with
+`extra-keys.animation: off`). While a row swipe is bound, a key waits for the tap timeout before it shows its press effect, so a swipe
 does not look like a key press. Upstream Termux shows it as soon as the finger touches the key.
 `gestures.extra-keys.long-swipe.distance` sets how far a long swipe travels, by default 70 percent of the
 row's width.
