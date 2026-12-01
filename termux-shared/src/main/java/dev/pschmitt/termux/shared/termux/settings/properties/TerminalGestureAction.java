@@ -215,6 +215,27 @@ public enum TerminalGestureAction {
     }
 
     /**
+     * Whether the action can stand in for a tmux window switch where there are no tmux windows. The
+     * switches themselves would recurse, and the property has no keys or command to send or run.
+     */
+    public boolean isTmuxWindowFallback() {
+        return this != NEXT_TMUX_WINDOW && this != PREVIOUS_TMUX_WINDOW
+            && this != SEND_KEYS && this != RUN_COMMAND;
+    }
+
+    /** The values that {@link #isTmuxWindowFallback()} allows, comma separated. */
+    @NonNull
+    public static String getTmuxWindowFallbackValues() {
+        StringBuilder builder = new StringBuilder();
+        for (TerminalGestureAction action : values()) {
+            if (!action.isTmuxWindowFallback()) continue;
+            if (builder.length() > 0) builder.append(", ");
+            builder.append(action.mValue);
+        }
+        return builder.toString();
+    }
+
+    /**
      * The action that is really performed for a configured action. {@link #SEND_KEYS} without
      * usable keys or {@link #RUN_COMMAND} without a configured command is {@link #NONE}, so that
      * a broken configuration is a no-op that neither animates, consumes a swipe nor delays taps.

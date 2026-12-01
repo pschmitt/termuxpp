@@ -1195,7 +1195,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         String id = mTermuxService.getAdjacentTmuxWindow(session, forward);
         if (id != null) requestTmuxWindowSwitch(session, id);
         else if (mTermuxService.getTmuxWindows(session).length() == 0)
-            Toast.makeText(this, R.string.ui_tmux_attachment_unavailable, Toast.LENGTH_SHORT).show();
+            mTermuxTerminalViewClient.performGestureAction(mProperties.getTmuxWindowFallbackAction());
     }
 
     public boolean openTerminalUi(String action, @Nullable String query, boolean right) {

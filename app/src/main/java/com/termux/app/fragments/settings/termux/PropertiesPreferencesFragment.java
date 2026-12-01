@@ -270,6 +270,11 @@ public class PropertiesPreferencesFragment extends GroupedPreferencesFragment {
         if (typedChoices != null && typedChoices.length != 0)
             return new LinkedHashSet<>(java.util.Arrays.asList(typedChoices));
         switch (key) {
+            case TermuxPropertyConstants.KEY_TMUX_WINDOW_FALLBACK_ACTION:
+                Set<String> fallbacks = new LinkedHashSet<>();
+                for (TerminalGestureAction action : TerminalGestureAction.values())
+                    if (action.isTmuxWindowFallback()) fallbacks.add(action.getValue());
+                return fallbacks;
             case TermuxPropertyConstants.KEY_BELL_BEHAVIOUR: return TermuxPropertyConstants.MAP_BELL_BEHAVIOUR.keySet();
             case TermuxPropertyConstants.KEY_TERMINAL_CURSOR_STYLE: return TermuxPropertyConstants.MAP_TERMINAL_CURSOR_STYLE.keySet();
             case TermuxPropertyConstants.KEY_BACK_KEY_BEHAVIOUR: return TermuxPropertyConstants.MAP_BACK_KEY_BEHAVIOUR.keySet();

@@ -127,6 +127,8 @@ public final class TermuxPropertyConstants {
 
     /** Defines the key for whether a toast will be shown when user changes the terminal session */
     public static final String KEY_CREATE_SESSION_ON_SINGLE_SESSION_SWITCH = "create-session-on-single-session-switch";
+    /** Defines the key for the action of next/previous-tmux-window in a terminal without tmux windows */
+    public static final String KEY_TMUX_WINDOW_FALLBACK_ACTION = "tmux-window-fallback-action";
     public static final String KEY_DISABLE_TERMINAL_SESSION_CHANGE_TOAST =  "disable-terminal-session-change-toast"; // Default: "disable-terminal-session-change-toast"
 
     /** Whether a background session's new title shows a toast (spinner frames and repeats aside). */
@@ -759,6 +761,7 @@ public final class TermuxPropertyConstants {
         KEY_DISABLE_FILE_VIEW_RECEIVER,
         KEY_DISABLE_HARDWARE_KEYBOARD_SHORTCUTS,
         KEY_CREATE_SESSION_ON_SINGLE_SESSION_SWITCH,
+        KEY_TMUX_WINDOW_FALLBACK_ACTION,
         KEY_DISABLE_TERMINAL_SESSION_CHANGE_TOAST,
         KEY_TERMINAL_TITLE_CHANGE_TOAST,
         KEY_ENFORCE_CHAR_BASED_INPUT,

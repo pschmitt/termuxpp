@@ -367,6 +367,10 @@ public abstract class TermuxSharedProperties {
             case TermuxPropertyConstants.KEY_EXTRA_KEYS_LONG_SWIPE_RIGHT_ACTION:
                 return getGestureActionInternalPropertyValueFromValue(key, value, TermuxPropertyConstants.DEFAULT_EXTRA_KEYS_LONG_SWIPE_RIGHT_ACTION).getValue();
 
+            case TermuxPropertyConstants.KEY_TMUX_WINDOW_FALLBACK_ACTION:
+                TerminalGestureAction fallback = getGestureActionInternalPropertyValueFromValue(key, value, TerminalGestureAction.NONE);
+                return (fallback.isTmuxWindowFallback() ? fallback : TerminalGestureAction.NONE).getValue();
+
             /* GestureCommandContext, stored as its String value since SharedProperties caches primitives and Strings */
             case TermuxPropertyConstants.KEY_GESTURE_COMMAND_CONTEXT:
                 return getGestureCommandContextInternalPropertyValueFromValue(value).getValue();
@@ -941,6 +945,13 @@ public abstract class TermuxSharedProperties {
 
     public boolean shouldCreateSessionOnSingleSessionSwitch() {
         return (boolean) getInternalPropertyValue(TermuxPropertyConstants.KEY_CREATE_SESSION_ON_SINGLE_SESSION_SWITCH, true);
+    }
+
+    /** What next/previous-tmux-window do in a terminal without tmux windows. */
+    @NonNull
+    public TerminalGestureAction getTmuxWindowFallbackAction() {
+        return TerminalGestureAction.parseOrDefault((String) getInternalPropertyValue(
+            TermuxPropertyConstants.KEY_TMUX_WINDOW_FALLBACK_ACTION, true), TerminalGestureAction.NONE);
     }
 
     /** Whether a background session's new title shows a toast. */

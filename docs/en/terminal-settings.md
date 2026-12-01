@@ -430,7 +430,7 @@ The gesture keys are independent and active at the same time. Valid values, case
 | `open-right-sidebar` | Open the right sidebar when it is enabled. |
 | `open-session-switcher` | Open a compact picker with the current session selected, plus New session, Keyboard and Settings actions. |
 | `open-tmux-switcher` | Open the TermuxPP window picker for the current terminal’s local or remote tmux attachment. |
-| `next-tmux-window` | Switch the current terminal’s tmux attachment to the next window, wrapping around. Needs the [tmux plugin](tmux-plugin.md) or `tpp tmux attach`. |
+| `next-tmux-window` | Switch the current terminal’s tmux attachment to the next window, wrapping around. Needs the [tmux plugin](tmux-plugin.md) or `tpp tmux attach`; without tmux windows it runs `sessions.tmux-window-fallback.action` (default `none`), for example `new-session`. |
 | `previous-tmux-window` | Switch the current terminal’s tmux attachment to the previous window, wrapping around, like `next-tmux-window`. |
 | `open-palette` | Open the command palette: search actions, sessions, tmux windows and settings. |
 | `open-shortcuts` | Open the shortcuts picker: run a script of `~/.config/termuxpp/shortcuts/`. |
