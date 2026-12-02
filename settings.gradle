@@ -1,3 +1,15 @@
+// Maven Central rate-limits shared addresses such as GitHub's runners and the build workers
+// (HTTP 429), so Google's mirror of it comes first everywhere, with Maven Central as the fallback.
+// The plugins (Sentry's) resolve through the same list instead of only the plugin portal.
+pluginManagement {
+    repositories {
+        maven { url "https://maven-central.storage-download.googleapis.com/maven2/" }
+        gradlePluginPortal()
+        google()
+        mavenCentral()
+    }
+}
+
 include ':app', ':termux-shared', ':terminal-emulator', ':terminal-view'
 include ':termux-api', ':termux-tasker', ':termux-boot', ':termux-styling', ':termux-widget', ':termux-am'
 

@@ -1,7 +1,10 @@
 buildscript {
     ext.kotlin_version = '1.9.10'
+    // Google's mirror of Maven Central: Maven Central itself rate-limits CI (see settings.gradle).
+    ext.mavenCentralMirror = "https://maven-central.storage-download.googleapis.com/maven2/"
 
     repositories {
+        maven { url mavenCentralMirror }
         mavenCentral()
         google()
     }
@@ -14,7 +17,14 @@ buildscript {
 allprojects {
     repositories {
         google()
+        maven { url mavenCentralMirror }
         mavenCentral()
         maven { url "https://jitpack.io" }
+    }
+    // Robolectric fetches its Android runtimes from Maven Central at test time, outside Gradle's
+    // repositories: from the mirror too.
+    tasks.withType(Test).configureEach {
+        systemProperty "robolectric.dependency.repo.url", mavenCentralMirror
+        systemProperty "robolectric.dependency.repo.id", "maven-central-mirror"
     }
 }
