@@ -134,8 +134,9 @@ if tpp dialog show confirm --hint "Deploy now?"; then deploy; fi
 tpp dialog show radio --values "a,b,c" --bottom-sheet
 ```
 
-`--bottom-sheet` (`-b`) shows any widget but `date`, `time` and `sheet` as a
-bottom sheet instead of a centred dialog. `tpp dialog list` lists the widgets and
+`--bottom-sheet` (`-b`) shows a widget as a bottom sheet instead of a centred
+dialog; `date` and `time` then use the calendar and clock views instead of the
+Material pickers, which only exist as dialogs. `sheet` is a bottom sheet anyway. `tpp dialog list` lists the widgets and
 their options.
 
 ## The app's tpp from the guest

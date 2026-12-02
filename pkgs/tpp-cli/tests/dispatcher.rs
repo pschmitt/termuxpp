@@ -1272,8 +1272,12 @@ fn dialog_prints_only_the_answer() {
         .windows(3)
         .any(|w| w[0] == "--ez" && w[1] == "bottom_sheet" && w[2] == "true"));
 
-    let (output, _) = fx.app(&["dialog", "show", "date", "-b"], b"");
-    assert_ne!(code(&output), 0);
+    let (output, call) = fx.app(
+        &["dialog", "show", "date", "-b"],
+        br#"{"code":-1,"text":"Wed Dec 02 00:00:00 CET 2026"}"#,
+    );
+    assert_eq!(code(&output), 0, "{}", err(&output));
+    assert_eq!(call.extra("input_method"), Some("date"));
     let (output, _) = fx.app(&["dialog", "show", "text", "-u", "x"], b"");
     assert_ne!(code(&output), 0);
 }

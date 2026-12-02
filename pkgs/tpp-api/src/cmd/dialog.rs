@@ -200,7 +200,7 @@ fn list_widgets(io: &mut Io) {
         io.outln("");
     }
     if io.strict_usage {
-        io.outln("Every widget but date, time and sheet:");
+        io.outln("Every widget (sheet is one already):");
         io.outln(&format!("    {OPT_SHEET_DESC}"));
     }
 }
@@ -317,7 +317,6 @@ pub fn run(args: &[String], io: &mut Io) -> i32 {
 
     // the combinations of options the widget accepts
     let invalid = flags & USER_FLAG != 0 && widget != "login"
-        || flags & SHEET_FLAG != 0 && matches!(widget, "date" | "time" | "sheet")
         || match widget {
             "login" => {
                 flags & (MULTI_LINE_FLAG | PASS_FLAG | RANGE_FLAG | VALUES_FLAG | NUM_FLAG) != 0

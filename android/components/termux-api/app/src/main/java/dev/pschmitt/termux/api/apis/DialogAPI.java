@@ -178,7 +178,7 @@ public class DialogAPI {
 
             String methodType = intent.hasExtra("input_method") ? intent.getStringExtra("input_method") : "";
 
-            mInputMethod = InputMethodFactory.get(methodType);
+            mInputMethod = InputMethodFactory.get(methodType, intent.getBooleanExtra(EXTRA_BOTTOM_SHEET, false));
             if (mInputMethod != null) {
                 mInputMethod.create(this, result -> {
                     postResult(context, result);
@@ -344,7 +344,8 @@ public class DialogAPI {
          */
         static class InputMethodFactory {
 
-            public static InputMethod get(final String type) {
+            /** @param sheet Whether the widget is shown as a bottom sheet. */
+            public static InputMethod get(final String type, final boolean sheet) {
 
                 switch (type == null ? "" : type) {
                     case "confirm":
@@ -354,7 +355,8 @@ public class DialogAPI {
                     case "counter":
                         return new CounterInputMethod();
                     case "date":
-                        return new DateInputMethod();
+                        // The Material picker is a dialog of its own: in a sheet, the calendar view.
+                        return sheet ? new SheetDateInputMethod() : new DateInputMethod();
                     case "login":
                         return new LoginInputMethod();
                     case "radio":
@@ -368,7 +370,7 @@ public class DialogAPI {
                     case "text":
                         return new TextInputMethod();
                     case "time":
-                        return new TimeInputMethod();
+                        return sheet ? new SheetTimeInputMethod() : new TimeInputMethod();
                     default:
                         return null;
                 }
@@ -1082,6 +1084,65 @@ public class DialogAPI {
          * Date InputMethod
          * Allow users to pick a specific date with the Material date picker.
          */
+        /**
+         * The day as the answer: in the {@code date_format} of the call, or as
+         * {@link java.util.Date#toString()}. A bad format sets the error of the result.
+         */
+        static String formatDate(@NonNull Intent intent, int year, int month, int day, @NonNull InputResult result) {
+            Calendar calendar = Calendar.getInstance();
+            calendar.clear();
+            calendar.set(year, month, day, 0, 0, 0);
+            String dateFormat = intent.getStringExtra("date_format");
+            if (dateFormat == null) return calendar.getTime().toString();
+            try {
+                SimpleDateFormat format = new SimpleDateFormat(dateFormat, Locale.getDefault());
+                format.setTimeZone(calendar.getTimeZone());
+                return format.format(calendar.getTime());
+            } catch (Exception e) {
+                result.code = Dialog.BUTTON_NEGATIVE;
+                result.error = e.toString();
+                return "";
+            }
+        }
+
+
+        /** Date InputMethod in a bottom sheet: the calendar view, which a sheet can hold. */
+        static class SheetDateInputMethod extends InputDialog {
+            android.widget.DatePicker picker;
+
+            @Override
+            View createView(@NonNull Context dialogContext) {
+                picker = new android.widget.DatePicker(dialogContext);
+                return picker;
+            }
+
+            @Override
+            String getResult() {
+                return formatDate(activity.getIntent(), picker.getYear(), picker.getMonth(), picker.getDayOfMonth(), inputResult);
+            }
+        }
+
+
+        /** Time InputMethod in a bottom sheet: the clock view, which a sheet can hold. */
+        static class SheetTimeInputMethod extends InputDialog {
+            android.widget.TimePicker picker;
+
+            @Override
+            View createView(@NonNull Context dialogContext) {
+                picker = new android.widget.TimePicker(dialogContext);
+                picker.setIs24HourView(android.text.format.DateFormat.is24HourFormat(dialogContext));
+                return picker;
+            }
+
+            @Override
+            String getResult() {
+                int hour = android.os.Build.VERSION.SDK_INT >= 23 ? picker.getHour() : picker.getCurrentHour();
+                int minute = android.os.Build.VERSION.SDK_INT >= 23 ? picker.getMinute() : picker.getCurrentMinute();
+                return String.format(Locale.getDefault(), "%02d:%02d", hour, minute);
+            }
+        }
+
+
         static class DateInputMethod implements InputMethod {
             MaterialDatePicker<Long> picker;
 
@@ -1101,22 +1162,8 @@ public class DialogAPI {
                     // The selection is midnight UTC of the day: the same day at local midnight.
                     Calendar utc = Calendar.getInstance(TimeZone.getTimeZone("UTC"));
                     utc.setTimeInMillis(selection);
-                    Calendar calendar = Calendar.getInstance();
-                    calendar.clear();
-                    calendar.set(utc.get(Calendar.YEAR), utc.get(Calendar.MONTH), utc.get(Calendar.DAY_OF_MONTH), 0, 0, 0);
-
-                    result.text = calendar.getTime().toString();
-                    String dateFormat = intent.getStringExtra("date_format");
-                    if (dateFormat != null) {
-                        try {
-                            SimpleDateFormat format = new SimpleDateFormat(dateFormat, Locale.getDefault());
-                            format.setTimeZone(calendar.getTimeZone());
-                            result.text = format.format(calendar.getTime());
-                        } catch (Exception e) {
-                            result.code = Dialog.BUTTON_NEGATIVE;
-                            result.error = e.toString();
-                        }
-                    }
+                    result.text = formatDate(intent, utc.get(Calendar.YEAR), utc.get(Calendar.MONTH),
+                        utc.get(Calendar.DAY_OF_MONTH), result);
                     resultListener.onResult(result);
                 });
                 picker.addOnNegativeButtonClickListener(v -> resultListener.onResult(InputResult.canceled()));
