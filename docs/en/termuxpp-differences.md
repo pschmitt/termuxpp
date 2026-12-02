@@ -479,6 +479,10 @@ Upstream offers no content types and pastes clipboard text only.
 `keyboard.image-input: false` (or `tpp ime image off` until the app restarts)
 stops offering image types to keyboards; the menu's **Paste** keeps working.
 
+As soon as the image arrives, an "Image received" pill confirms it in the
+gesture feedback style and position (the app's toast when gesture animations
+are off); a failure to deliver it shows its reason.
+
 A terminal carries only text, so TermuxPP hands the image over as a file
 (`~/.cache/termuxpp-clipboard` in the native home, at most 32 MiB) and runs
 the guest helper `termuxpp-image-paste`:

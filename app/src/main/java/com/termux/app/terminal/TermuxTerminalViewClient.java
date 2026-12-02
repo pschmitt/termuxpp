@@ -445,6 +445,23 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
         }
     }
 
+    /**
+     * A short notice on the terminal, like the confirmation of a gesture: a pill in the gesture
+     * feedback style and position, or the app's toast when gesture animations are off.
+     */
+    public void showNotice(@NonNull String label, @androidx.annotation.DrawableRes int icon) {
+        View terminal = mActivity.getTerminalView();
+        if (!mActivity.getProperties().areGestureAnimationsEnabled() || terminal == null) {
+            mActivity.showToast(label, false);
+            return;
+        }
+        String style = (String) mActivity.getProperties().getInternalPropertyValue(
+            TermuxPropertyConstants.KEY_GESTURE_FEEDBACK_STYLE, true);
+        mGestureFeedback.confirm(terminal, GesturePill.of(label, icon), style,
+            terminal.getWidth() / 2f, terminal.getHeight() / 2f,
+            mActivity.getProperties().getGestureFeedbackGravity());
+    }
+
     public void previewGesture(@Nullable GesturePill pill, boolean armed) {
         mGestureFeedback.preview(mActivity.getTerminalView(), pill, armed,
             mActivity.getProperties().getGestureFeedbackGravity());

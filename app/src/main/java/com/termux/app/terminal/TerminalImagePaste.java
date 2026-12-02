@@ -87,6 +87,13 @@ final class TerminalImagePaste {
                       @NonNull String mimeType, @Nullable Runnable release) {
         Context context = activity.getApplicationContext();
         int pid = session.isRunning() ? session.getPid() : -1;
+        // Say at once that the image arrived: delivering it (over SSH, say) can take a moment.
+        if (activity instanceof com.termux.app.TermuxActivity) {
+            TermuxTerminalViewClient client = ((com.termux.app.TermuxActivity) activity).getTermuxTerminalViewClient();
+            if (client != null)
+                client.showNotice(activity.getString(com.termux.R.string.terminal_image_received),
+                    com.termux.R.drawable.ui_ic_check_circle);
+        }
         EXECUTOR.execute(() -> {
             Result result;
             File image = null;

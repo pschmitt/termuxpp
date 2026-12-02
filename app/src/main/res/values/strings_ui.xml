@@ -22,6 +22,8 @@
     <string name="settings_try_bell">Try bell</string>
     <string name="settings_bell_ignored">The bell is silent</string>
     <string name="gesture_feedback_preview_label">Open sidebar</string>
+    <!-- The notice when an image is pasted into a session (TerminalImagePaste). -->
+    <string name="terminal_image_received">Image received</string>
     <string name="gesture_feedback_preview_description">Terminal preview. Tap to replay the selected effect.</string>
     <string name="gesture_feedback_preview_replay">Tap the terminal to replay</string>
     <!-- Drawer -->
