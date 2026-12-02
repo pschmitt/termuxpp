@@ -359,11 +359,12 @@ pub fn run(args: &[String], io: &mut Io) -> i32 {
     let mut username: Option<String> = None;
     let mut sheet = false;
     let mut keep = false;
+    let mut subtitle: Option<String> = None;
     let mut icon: Option<String> = None;
     let mut flags: u32 = 0;
 
     let optstring = if io.strict_usage {
-        ":bhkmnpr:i:t:d:v:u:I:"
+        ":bhkmnpr:i:s:t:d:v:u:I:"
     } else {
         ":hlmnpr:i:t:d:v:"
     };
@@ -393,6 +394,7 @@ pub fn run(args: &[String], io: &mut Io) -> i32 {
             }
             Opt::Arg('t', v) => title = Some(v),
             Opt::Flag('k') => keep = true,
+            Opt::Arg('s', v) => subtitle = Some(v),
             Opt::Arg('I', v) => icon = Some(v),
             Opt::Flag('b') => {
                 sheet = true;
@@ -502,6 +504,9 @@ pub fn run(args: &[String], io: &mut Io) -> i32 {
     }
     if keep {
         call = call.ez("keep_others", true);
+    }
+    if let Some(v) = &subtitle {
+        call = call.es("input_subtitle", v);
     }
     if let Some(value) = &icon {
         match icon_extra(io, value) {

@@ -1207,9 +1207,21 @@ fn dialog_reports_progress_and_keeps_the_answer_on_stdout() {
 fn dialog_icon_and_keep_reach_the_app() {
     let fx = Fixture::new("dialog-icon");
     let answer = br#"{"code":-1,"text":"x"}"#;
-    let (output, call) = fx.app(&["dialog", "show", "--icon", "lock", "--keep"], answer);
+    let (output, call) = fx.app(
+        &[
+            "dialog",
+            "show",
+            "--icon",
+            "lock",
+            "--keep",
+            "--subtitle",
+            "Build host",
+        ],
+        answer,
+    );
     assert_eq!(code(&output), 0, "{}", err(&output));
     assert_eq!(call.extra("input_icon"), Some("lock"));
+    assert_eq!(call.extra("input_subtitle"), Some("Build host"));
     assert!(call
         .args
         .windows(3)
@@ -1236,7 +1248,11 @@ fn dialog_icon_completes_names_and_files() {
     assert!(names.contains(&"lock".to_string()), "{names:?}");
     // Paths, and words no name starts with, are left to the shell's files.
     for word in ["./", "~/pics/", "/sdcard/a", "avatar"] {
-        assert_eq!(complete(&fx, &["dialog", "show", "--icon", word]).0, 1, "{word}");
+        assert_eq!(
+            complete(&fx, &["dialog", "show", "--icon", word]).0,
+            1,
+            "{word}"
+        );
     }
 }
 

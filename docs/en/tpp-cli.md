@@ -142,20 +142,22 @@ selection), and they open where `terminal-picker-position` puts the pickers.
 palette rows: a built-in name (the app's own icons, such as `lock`, `person`,
 `terminal` or `program-rust`), an image file (a value with a `/`, or an
 existing file), or a glyph such as an emoji. A mistyped name fails before the
-dialog opens. The Material `date` and `time` pickers have no place for one. Shell
+dialog opens. Shell
 completion offers the icon names after `--icon`, and file names once the word
 looks like a path (`./`, `~/`, `/`).
+
+`--subtitle` (`-s`) adds a line under the title, in the secondary text colour.
 
 Opening a dialog closes the ones still open; each of those exits with the error
 "Closed by another dialog". `--keep` (`-k`) leaves them open.
 
 `--bottom-sheet` (`-b`) shows a widget as a bottom sheet instead of a centred
-dialog; `date` and `time` then use the calendar and clock views instead of the
-Material pickers, which only exist as dialogs. `sheet` is a bottom sheet anyway.
+dialog. `sheet` is a bottom sheet anyway. `date` and `time` are a calendar and a
+clock under the same header as the other widgets, with the icon and subtitle.
 `tpp dialog show --help` lists the widgets, their options and the icon names.
 
 ```sh
-tpp dialog show confirm --icon warning --title "Delete?" --hint "This cannot be undone"
+tpp dialog show confirm --icon warning --title "Delete?" --subtitle "3 files" --hint "This cannot be undone"
 tpp dialog show radio --icon ~/.cache/avatar.png --values "a,b,c"
 ```
 

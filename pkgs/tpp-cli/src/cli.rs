@@ -1147,6 +1147,7 @@ Widgets:\n\
 \n\
 Options:\n\
   -t, --title TITLE        Set the dialog title.\n\
+  -s, --subtitle TEXT      Set a line under the title.\n\
   -I, --icon ICON          Show an icon next to the title: a built-in icon\n\
                            name (below), an image file, or a glyph such as\n\
                            an emoji.\n\

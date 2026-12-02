@@ -35,10 +35,7 @@ import androidx.fragment.app.DialogFragment;
 import com.google.android.material.bottomsheet.BottomSheetBehavior;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment;
-import com.google.android.material.datepicker.MaterialDatePicker;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
-import com.google.android.material.timepicker.MaterialTimePicker;
-import com.google.android.material.timepicker.TimeFormat;
 
 import dev.pschmitt.termux.api.R;
 import dev.pschmitt.termux.api.activities.TermuxApiPermissionActivity;
@@ -60,7 +57,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.TimeZone;
 import java.util.UUID;
 
 /**
@@ -305,6 +301,13 @@ public class DialogAPI {
             return items;
         }
 
+        /** The line under the title, {@code input_subtitle}. */
+        @Nullable
+        static String getSubtitle(Intent intent) {
+            String subtitle = intent.getStringExtra("input_subtitle");
+            return subtitle == null || subtitle.isEmpty() ? null : subtitle;
+        }
+
         @Nullable
         static String getTitle(Intent intent) {
             String title = intent.getStringExtra("input_title");
@@ -382,8 +385,7 @@ public class DialogAPI {
                     case "counter":
                         return new CounterInputMethod();
                     case "date":
-                        // The Material picker is a dialog of its own: in a sheet, the calendar view.
-                        return sheet ? new SheetDateInputMethod() : new DateInputMethod();
+                        return new DateInputMethod();
                     case "login":
                         return new LoginInputMethod();
                     case "radio":
@@ -397,7 +399,7 @@ public class DialogAPI {
                     case "text":
                         return new TextInputMethod();
                     case "time":
-                        return sheet ? new SheetTimeInputMethod() : new TimeInputMethod();
+                        return new TimeInputMethod();
                     default:
                         return null;
                 }
@@ -545,7 +547,9 @@ public class DialogAPI {
                 }
                 Context context = builder.getContext();
                 String title = getTitle(activity.getIntent());
-                if (title != null || icon != null) builder.setCustomTitle(DialogUi.header(context, title, icon));
+                String subtitle = getSubtitle(activity.getIntent());
+                if (title != null || subtitle != null || icon != null)
+                    builder.setCustomTitle(DialogUi.header(context, title, subtitle, icon));
                 builder.setView(content(context));
                 builder.setNegativeButton(getNegativeButtonText(), (d, which) -> answer(Dialog.BUTTON_NEGATIVE));
                 String positive = getPositiveButtonText();
@@ -561,7 +565,9 @@ public class DialogAPI {
 
                 String title = getTitle(activity.getIntent());
                 FrameLayout header = root.findViewById(R.id.api_sheet_header);
-                if (title != null || icon != null) header.addView(DialogUi.header(context, title, icon));
+                String subtitle = getSubtitle(activity.getIntent());
+                if (title != null || subtitle != null || icon != null)
+                    header.addView(DialogUi.header(context, title, subtitle, icon));
                 ((FrameLayout) root.findViewById(R.id.api_sheet_content)).addView(content(context));
 
                 Button negative = root.findViewById(R.id.api_sheet_negative);
@@ -1164,25 +1170,37 @@ public class DialogAPI {
         }
 
 
-        /** Date InputMethod in a bottom sheet: the calendar view, which a sheet can hold. */
-        static class SheetDateInputMethod extends InputDialog {
-            android.widget.DatePicker picker;
+        /**
+         * Date InputMethod
+         * A calendar under the shared header (icon, title, subtitle), in a dialog or a sheet. The
+         * calendar view has no header of its own, unlike the date picker.
+         */
+        static class DateInputMethod extends InputDialog {
+            final Calendar selected = Calendar.getInstance();
 
             @Override
             View createView(@NonNull Context dialogContext) {
-                picker = new android.widget.DatePicker(dialogContext);
-                return picker;
+                android.widget.CalendarView calendar = new android.widget.CalendarView(dialogContext);
+                calendar.setDate(selected.getTimeInMillis(), false, true);
+                calendar.setOnDateChangeListener((view, year, month, day) -> selected.set(year, month, day));
+                int side = DialogUi.dp(dialogContext, 12);
+                calendar.setPaddingRelative(side, 0, side, 0);
+                return calendar;
             }
 
             @Override
             String getResult() {
-                return formatDate(activity.getIntent(), picker.getYear(), picker.getMonth(), picker.getDayOfMonth(), inputResult);
+                return formatDate(activity.getIntent(), selected.get(Calendar.YEAR), selected.get(Calendar.MONTH),
+                    selected.get(Calendar.DAY_OF_MONTH), inputResult);
             }
         }
 
 
-        /** Time InputMethod in a bottom sheet: the clock view, which a sheet can hold. */
-        static class SheetTimeInputMethod extends InputDialog {
+        /**
+         * Time InputMethod
+         * The clock under the shared header (icon, title, subtitle), in a dialog or a sheet.
+         */
+        static class TimeInputMethod extends InputDialog {
             android.widget.TimePicker picker;
 
             @Override
@@ -1197,81 +1215,6 @@ public class DialogAPI {
                 int hour = android.os.Build.VERSION.SDK_INT >= 23 ? picker.getHour() : picker.getCurrentHour();
                 int minute = android.os.Build.VERSION.SDK_INT >= 23 ? picker.getMinute() : picker.getCurrentMinute();
                 return String.format(Locale.getDefault(), "%02d:%02d", hour, minute);
-            }
-        }
-
-
-        /**
-         * Date InputMethod
-         * Allow users to pick a specific date with the Material date picker, which has no icon.
-         */
-        static class DateInputMethod implements InputMethod {
-            MaterialDatePicker<Long> picker;
-
-            @Override
-            public void create(AppCompatActivity activity, InputResultListener resultListener) {
-                final Intent intent = activity.getIntent();
-                MaterialDatePicker.Builder<Long> builder = MaterialDatePicker.Builder.datePicker()
-                    .setSelection(MaterialDatePicker.todayInUtcMilliseconds());
-                String title = getTitle(intent);
-                if (title != null) builder.setTitleText(title);
-                picker = builder.build();
-
-                picker.addOnPositiveButtonClickListener(selection -> {
-                    InputResult result = new InputResult();
-                    result.code = Dialog.BUTTON_POSITIVE;
-
-                    // The selection is midnight UTC of the day: the same day at local midnight.
-                    Calendar utc = Calendar.getInstance(TimeZone.getTimeZone("UTC"));
-                    utc.setTimeInMillis(selection);
-                    result.text = formatDate(intent, utc.get(Calendar.YEAR), utc.get(Calendar.MONTH),
-                        utc.get(Calendar.DAY_OF_MONTH), result);
-                    resultListener.onResult(result);
-                });
-                picker.addOnNegativeButtonClickListener(v -> resultListener.onResult(InputResult.canceled()));
-                picker.addOnDismissListener(d -> resultListener.onResult(InputResult.canceled()));
-                picker.show(activity.getSupportFragmentManager(), "DATE_PICKER");
-            }
-
-            @Override
-            public void dismiss() {
-                dismissFragment(picker);
-            }
-        }
-
-
-        /**
-         * Time InputMethod
-         * Allow users to pick a specific time with the Material time picker, which has no icon.
-         */
-        static class TimeInputMethod implements InputMethod {
-            MaterialTimePicker picker;
-
-            @Override
-            public void create(AppCompatActivity activity, InputResultListener resultListener) {
-                Calendar now = Calendar.getInstance();
-                MaterialTimePicker.Builder builder = new MaterialTimePicker.Builder()
-                    .setTimeFormat(android.text.format.DateFormat.is24HourFormat(activity) ? TimeFormat.CLOCK_24H : TimeFormat.CLOCK_12H)
-                    .setHour(now.get(Calendar.HOUR_OF_DAY))
-                    .setMinute(now.get(Calendar.MINUTE));
-                String title = getTitle(activity.getIntent());
-                if (title != null) builder.setTitleText(title);
-                picker = builder.build();
-
-                picker.addOnPositiveButtonClickListener(v -> {
-                    InputResult result = new InputResult();
-                    result.code = Dialog.BUTTON_POSITIVE;
-                    result.text = String.format(Locale.getDefault(), "%02d:%02d", picker.getHour(), picker.getMinute());
-                    resultListener.onResult(result);
-                });
-                picker.addOnNegativeButtonClickListener(v -> resultListener.onResult(InputResult.canceled()));
-                picker.addOnDismissListener(d -> resultListener.onResult(InputResult.canceled()));
-                picker.show(activity.getSupportFragmentManager(), "TIME_PICKER");
-            }
-
-            @Override
-            public void dismiss() {
-                dismissFragment(picker);
             }
         }
 
@@ -1320,7 +1263,9 @@ public class DialogAPI {
                 root.setPadding(0, 0, 0, DialogUi.dp(context, 16));
 
                 String title = getTitle(requireActivity().getIntent());
-                if (title != null || icon != null) root.addView(DialogUi.header(context, title, icon));
+                String subtitle = getSubtitle(requireActivity().getIntent());
+                if (title != null || subtitle != null || icon != null)
+                    root.addView(DialogUi.header(context, title, subtitle, icon));
 
                 LinearLayout list = DialogUi.list(context);
                 final String[] values = getInputValues(requireActivity().getIntent());

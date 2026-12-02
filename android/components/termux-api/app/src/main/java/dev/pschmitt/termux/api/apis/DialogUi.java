@@ -164,31 +164,54 @@ final class DialogUi {
 
     /**
      * The title row of a dialog: the icon in its container, then the title in the dialog headline
-     * style. The alert dialogs use it as their custom title, the sheets put it on top.
+     * style with the subtitle under it in the secondary text colour. The alert dialogs use it as
+     * their custom title, the sheets put it on top.
      */
     @NonNull
-    static View header(@NonNull Context context, @Nullable String title, @Nullable Icon icon) {
+    static View header(@NonNull Context context, @Nullable String title, @Nullable String subtitle,
+                       @Nullable Icon icon) {
         LinearLayout row = new LinearLayout(context);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPaddingRelative(dp(context, 24), dp(context, 24), dp(context, 24), dp(context, 8));
+        boolean texts = title != null || subtitle != null;
         if (icon != null) {
             int size = dp(context, 40);
             LinearLayout.LayoutParams layout = new LinearLayout.LayoutParams(size, size);
-            if (title != null) layout.setMarginEnd(dp(context, 16));
+            if (texts) layout.setMarginEnd(dp(context, 16));
             row.addView(iconContainer(context, icon, size), layout);
         }
-        if (title != null) {
-            TextView text = new TextView(context);
-            text.setText(title);
-            text.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
-            text.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-            text.setTextColor(color(context, android.R.attr.textColorPrimary, 0xFF1C1B1F));
-            text.setMaxLines(2);
-            text.setEllipsize(TextUtils.TruncateAt.END);
-            row.addView(text, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        if (texts) {
+            LinearLayout column = new LinearLayout(context);
+            column.setOrientation(LinearLayout.VERTICAL);
+            if (title != null) {
+                TextView text = new TextView(context);
+                text.setText(title);
+                text.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
+                text.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+                text.setTextColor(color(context, android.R.attr.textColorPrimary, 0xFF1C1B1F));
+                text.setMaxLines(2);
+                text.setEllipsize(TextUtils.TruncateAt.END);
+                column.addView(text);
+            }
+            if (subtitle != null) {
+                TextView text = new TextView(context);
+                text.setText(subtitle);
+                text.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+                text.setTextColor(color(context, android.R.attr.textColorSecondary, 0xFF49454F));
+                text.setMaxLines(3);
+                text.setEllipsize(TextUtils.TruncateAt.END);
+                if (title != null) text.setPadding(0, dp(context, 2), 0, 0);
+                column.addView(text);
+            }
+            row.addView(column, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         }
         return row;
+    }
+
+    @NonNull
+    static View header(@NonNull Context context, @Nullable String title, @Nullable Icon icon) {
+        return header(context, title, null, icon);
     }
 
     /** The message under the title: the dialog body text style. */

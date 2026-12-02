@@ -67,12 +67,21 @@ public class DialogUiTest {
     public void headerPutsTheIconInARoundContainerBeforeTheTitle() {
         Activity activity = themed();
         DialogUi.Icon icon = DialogUi.icon(activity, new Intent().putExtra("input_icon", "lock"));
-        ViewGroup header = (ViewGroup) DialogUi.header(activity, "Sign in", icon);
+        ViewGroup header = (ViewGroup) DialogUi.header(activity, "Sign in", "Build host", icon);
         Assert.assertEquals(2, header.getChildCount());
         View container = header.getChildAt(0);
         Assert.assertTrue(container.getBackground() instanceof GradientDrawable);
         Assert.assertEquals(DialogUi.dp(activity, 40), container.getLayoutParams().width);
-        Assert.assertEquals("Sign in", ((TextView) header.getChildAt(1)).getText().toString());
+        // The title, and the subtitle under it in the secondary colour.
+        ViewGroup texts = (ViewGroup) header.getChildAt(1);
+        Assert.assertEquals(2, texts.getChildCount());
+        TextView title = (TextView) texts.getChildAt(0);
+        TextView subtitle = (TextView) texts.getChildAt(1);
+        Assert.assertEquals("Sign in", title.getText().toString());
+        Assert.assertEquals("Build host", subtitle.getText().toString());
+        Assert.assertTrue(subtitle.getTextSize() < title.getTextSize());
+        Assert.assertEquals(MaterialColors.getColor(activity, android.R.attr.textColorSecondary, 0),
+            subtitle.getCurrentTextColor());
         // An icon alone, a title alone.
         Assert.assertEquals(1, ((ViewGroup) DialogUi.header(activity, null, icon)).getChildCount());
         Assert.assertEquals(1, ((ViewGroup) DialogUi.header(activity, "Title", null)).getChildCount());
@@ -105,8 +114,15 @@ public class DialogUiTest {
 
     @NonNull
     private static ActivityController<DialogAPI.DialogActivity> open(@NonNull String id, boolean keep) {
+        return open("radio", id, keep);
+    }
+
+    @NonNull
+    private static ActivityController<DialogAPI.DialogActivity> open(@NonNull String method, @NonNull String id,
+                                                                     boolean keep) {
         Intent intent = new Intent()
-            .putExtra("input_method", "radio")
+            .putExtra("input_method", method)
+            .putExtra("input_subtitle", "Subtitle " + id)
             .putExtra("input_values", "a,b")
             .putExtra("input_title", "Pick " + id)
             .putExtra("input_icon", "lock")
@@ -131,6 +147,32 @@ public class DialogUiTest {
 
         open("second", false);
         Assert.assertTrue("the second dialog closed the first", first.get().isFinishing());
+    }
+
+    @Test
+    public void dateAndTimeShowTheSharedHeader() {
+        for (String method : new String[]{"date", "time"}) {
+            open(method, method, false);
+            Dialog shown = ShadowDialog.getLatestDialog();
+            Assert.assertTrue(method, shown instanceof AlertDialog);
+            ViewGroup root = (ViewGroup) shown.getWindow().getDecorView();
+            Assert.assertNotNull(method + " title", findText(root, "Pick " + method));
+            Assert.assertNotNull(method + " subtitle", findText(root, "Subtitle " + method));
+            Class<?> widget = method.equals("date") ? android.widget.CalendarView.class : android.widget.TimePicker.class;
+            Assert.assertNotNull(method + " widget", find(root, widget));
+        }
+    }
+
+    private static View find(@NonNull ViewGroup root, @NonNull Class<?> type) {
+        for (int i = 0; i < root.getChildCount(); i++) {
+            View child = root.getChildAt(i);
+            if (type.isInstance(child)) return child;
+            if (child instanceof ViewGroup) {
+                View found = find((ViewGroup) child, type);
+                if (found != null) return found;
+            }
+        }
+        return null;
     }
 
     @Test
