@@ -59,7 +59,13 @@ fn app_prefixes() -> Vec<PathBuf> {
             PathBuf::from(format!("/android{APP_DATA}/files/usr")),
         ]
     } else {
-        vec![crate::ctx::prefix()]
+        // Run through Android's linker (tpp --outer), the binary's own
+        // directory says nothing: the app's prefix, also as the guest sees it.
+        vec![
+            crate::ctx::prefix(),
+            PathBuf::from(format!("{APP_DATA}/files/usr")),
+            PathBuf::from(format!("/android{APP_DATA}/files/usr")),
+        ]
     }
 }
 
@@ -93,14 +99,29 @@ fn wrapped_tpp(wrapper: &str) -> Option<&str> {
 
 /// The guest's tpp, read from the outside (the app's side).
 fn guest_side() -> Side {
-    let runtime = std::env::var_os("TPP_GUEST_RUNTIME")
-        .filter(|p| !p.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            PathBuf::from(format!("{APP_DATA}/files/home/.local/share/termuxpp-nix"))
-        });
+    let runtimes = match std::env::var_os("TPP_GUEST_RUNTIME").filter(|p| !p.is_empty()) {
+        Some(runtime) => vec![PathBuf::from(runtime)],
+        // On Android, or (tpp --outer) inside the guest, which sees it under /android.
+        None => ["", "/android"]
+            .iter()
+            .map(|top| {
+                PathBuf::from(format!(
+                    "{top}{APP_DATA}/files/home/.local/share/termuxpp-nix"
+                ))
+            })
+            .collect(),
+    };
+    let source = runtimes.iter().find_map(|runtime| guest_source(runtime));
+    Side {
+        source,
+        ..Side::default()
+    }
+}
+
+/// The guest tpp's source digest, read from the runtime directory.
+fn guest_source(runtime: &Path) -> Option<String> {
     let root = runtime.join("root");
-    let source = read_trimmed(&runtime.join("current-system")).and_then(|system| {
+    read_trimmed(&runtime.join("current-system")).and_then(|system| {
         let wrapper =
             fs::read_to_string(root.join("nix/store").join(&system).join("sw/bin/tpp")).ok()?;
         let package = wrapped_tpp(&wrapper)?;
@@ -109,11 +130,7 @@ fn guest_side() -> Side {
                 .join(package.trim_start_matches('/'))
                 .join("share/tpp/source-version"),
         )
-    });
-    Side {
-        source,
-        ..Side::default()
-    }
+    })
 }
 
 fn short(source: &Option<String>) -> String {
