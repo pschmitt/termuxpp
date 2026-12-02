@@ -19,6 +19,24 @@
         <item name="bottomSheetDialogTheme">@style/Theme.Design.Light.BottomSheetDialog</item>
     </style>
 
+    <!-- The clock of the time dialog in the tpp ui colours (DialogAPI.TimeInputMethod). -->
+    <style name="DialogApiTimePicker" parent="android:Widget.Material.TimePicker">
+        <item name="android:headerBackground">@drawable/dialog_api_time_header</item>
+        <item name="android:numbersBackgroundColor">?attr/termuxUiSearch</item>
+        <item name="android:numbersSelectorColor">?attr/termuxUiPrimary</item>
+        <item name="android:numbersTextColor">@color/dialog_api_time_numbers</item>
+        <item name="android:numbersInnerTextColor">@color/dialog_api_time_inner_numbers</item>
+        <!-- headerTextColor is private; the clock still takes the digits' colour from here. -->
+        <item name="android:headerTimeTextAppearance">@style/DialogApiTimePicker.Digits</item>
+    </style>
+    <style name="DialogApiTimePicker.Digits" parent="android:TextAppearance.Material">
+        <item name="android:textColor">?android:attr/textColorPrimary</item>
+        <item name="android:textSize">56sp</item>
+    </style>
+    <style name="ThemeOverlay.DialogApiTimePicker" parent="">
+        <item name="android:timePickerStyle">@style/DialogApiTimePicker</item>
+    </style>
+
     <style name="TransparentTheme" parent="@style/Theme.AppCompat.Light">
         <item name="android:background">@android:color/transparent</item>
         <item name="background">@android:color/transparent</item>

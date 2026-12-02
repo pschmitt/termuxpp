@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The time dialog's inner ring (13 to 00): the selected one on the primary selector. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:color="@color/ui_on_primary" android:state_activated="true" />
+    <item android:color="@color/ui_on_surface_variant" />
+</selector>

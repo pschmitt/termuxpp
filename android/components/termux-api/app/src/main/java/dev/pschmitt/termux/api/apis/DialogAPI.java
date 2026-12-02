@@ -1205,7 +1205,9 @@ public class DialogAPI {
 
             @Override
             View createView(@NonNull Context dialogContext) {
-                picker = new android.widget.TimePicker(dialogContext);
+                // The clock in the tpp ui colours: the digits on the search pill, a tonal dial.
+                picker = new android.widget.TimePicker(new android.view.ContextThemeWrapper(dialogContext,
+                    R.style.ThemeOverlay_DialogApiTimePicker));
                 picker.setIs24HourView(android.text.format.DateFormat.is24HourFormat(dialogContext));
                 return picker;
             }
