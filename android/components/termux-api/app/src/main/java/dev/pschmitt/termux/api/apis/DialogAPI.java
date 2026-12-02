@@ -634,6 +634,8 @@ public class DialogAPI {
             /** A password pill: hidden text, and an eye button that shows it. */
             static void passwordToggle(@NonNull DialogUi.Pill pill, int inputType) {
                 pill.input.setInputType(inputType);
+                // A password field switches to a monospace font; keep the pill's.
+                pill.input.setTypeface(android.graphics.Typeface.DEFAULT);
                 pill.action.setImageResource(com.google.android.material.R.drawable.design_ic_visibility);
                 pill.action.setContentDescription(pill.view.getContext().getString(R.string.dialog_api_show_password));
                 pill.action.setVisibility(View.VISIBLE);
@@ -643,6 +645,7 @@ public class DialogAPI {
                     int selection = pill.input.getSelectionEnd();
                     pill.input.setTransformationMethod(shown[0] ? null
                         : android.text.method.PasswordTransformationMethod.getInstance());
+                    pill.input.setTypeface(android.graphics.Typeface.DEFAULT);
                     pill.action.setImageResource(shown[0] ? com.google.android.material.R.drawable.design_ic_visibility_off
                         : com.google.android.material.R.drawable.design_ic_visibility);
                     if (selection >= 0) pill.input.setSelection(selection);

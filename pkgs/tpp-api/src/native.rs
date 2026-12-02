@@ -237,7 +237,8 @@ fn contact_plugin(
         }
     }
     let am = am_path(env);
-    let status = Command::new(&am)
+    let mut command = Command::new(&am);
+    command
         .args(am_arguments(
             call,
             input_name,
@@ -247,7 +248,14 @@ fn contact_plugin(
             starttime,
         ))
         .env_clear()
-        .envs(env.iter())
+        .envs(env.iter());
+    // TermuxAm's client quotes the arguments with bash's `printf %q`, which
+    // writes `$'\303\244'` for non-ASCII text outside a UTF-8 locale, and the
+    // app does not read that quoting back: "ä" arrived as "$\303\244".
+    if !utf8_locale(env) {
+        command.env("LC_ALL", "C.UTF-8");
+    }
+    let status = command
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .status()
@@ -257,6 +265,18 @@ fn contact_plugin(
     } else {
         Err(io::Error::other(format!("{am} {status}")))
     }
+}
+
+/// Whether the character locale of `env` is UTF-8: the first of `LC_ALL`,
+/// `LC_CTYPE` and `LANG` that is set decides.
+fn utf8_locale(env: &Env) -> bool {
+    ["LC_ALL", "LC_CTYPE", "LANG"]
+        .iter()
+        .find_map(|name| env.get(name).filter(|v| !v.is_empty()))
+        .is_some_and(|value| {
+            let value = value.to_ascii_lowercase();
+            value.contains("utf-8") || value.contains("utf8")
+        })
 }
 
 /// How often a wait looks for an interrupt while an `InterruptGuard` is active.
@@ -458,6 +478,22 @@ mod tests {
                  --es api_method Battery --ez a true"
             )
         );
+    }
+
+    #[test]
+    fn am_gets_a_utf8_locale_unless_it_has_one() {
+        let mut env = Env::empty();
+        assert!(!utf8_locale(&env));
+        env.set("LANG", "C");
+        assert!(!utf8_locale(&env));
+        env.set("LANG", "en_US.UTF-8");
+        assert!(utf8_locale(&env));
+        // LC_ALL wins over LANG, LC_CTYPE too.
+        env.set("LC_ALL", "POSIX");
+        assert!(!utf8_locale(&env));
+        env.set("LC_ALL", "");
+        env.set("LC_CTYPE", "de_DE.utf8");
+        assert!(utf8_locale(&env));
     }
 
     #[test]
