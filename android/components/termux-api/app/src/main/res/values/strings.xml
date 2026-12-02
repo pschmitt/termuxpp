@@ -90,4 +90,14 @@
 
     <!-- Donate Preference -->
     <string name="link__donate___val__title">Donate</string>
+
+    <!-- tpp dialog -->
+    <string name="dialog_api_username">Username</string>
+    <string name="dialog_api_password">Password</string>
+    <string name="dialog_api_sign_in">Sign in</string>
+    <string name="dialog_api_confirm">Confirm</string>
+    <string name="dialog_api_listening">Listening for speech…</string>
+    <string name="dialog_api_no_speech_recognizer">No voice recognition found</string>
+    <string name="dialog_api_increment">Increase</string>
+    <string name="dialog_api_decrement">Decrease</string>
 </resources>

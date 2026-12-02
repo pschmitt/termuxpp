@@ -53,6 +53,21 @@
     </style>
 
 
+    <!--
+      The invisible activity of tpp dialog (DialogAPI of the API component): only its dialog, bottom
+      sheet or picker shows, with the dialog look of the app. The manifest puts it on that activity.
+    -->
+    <style name="Theme.TermuxPP.ApiDialog" parent="Theme.TermuxApp.DayNight.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowContentOverlay">@null</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:statusBarColor" tools:targetApi="l">@android:color/transparent</item>
+        <item name="android:navigationBarColor" tools:targetApi="l">@android:color/transparent</item>
+    </style>
+
+
     <!-- TermuxActivity DayNight NoActionBar theme. -->
     <style name="Theme.TermuxActivity.DayNight.NoActionBar" parent="Theme.TermuxApp.DayNight.NoActionBar">
         <!-- Primary brand color. -->

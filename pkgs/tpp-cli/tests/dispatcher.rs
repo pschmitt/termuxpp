@@ -1203,6 +1203,82 @@ fn dialog_reports_progress_and_keeps_the_answer_on_stdout() {
 }
 
 #[test]
+fn dialog_prints_only_the_answer() {
+    let fx = Fixture::new("dialog-answer");
+    let (output, call) = fx.app(
+        &["dialog", "show", "text", "-p"],
+        br#"{"code":-1,"text":"secret"}"#,
+    );
+    assert_eq!(code(&output), 0);
+    assert_eq!(out(&output), "secret\n");
+    assert!(call.extra("dialog_id").is_some_and(|id| !id.is_empty()));
+
+    let (output, _) = fx.app(&["--json", "dialog"], br#"{"code":-1,"text":"Ada"}"#);
+    assert_eq!(code(&output), 0);
+    assert!(!out(&output).contains("code"), "{}", out(&output));
+
+    // Cancel, Back or a tap outside
+    let (output, _) = fx.app(&["dialog", "show"], br#"{"code":-2,"text":""}"#);
+    assert_eq!(code(&output), 1);
+    assert!(out(&output).is_empty());
+    assert!(err(&output).contains("cancelled"));
+    let (output, _) = fx.app(&["--json", "dialog", "show"], br#"{"code":-2,"text":""}"#);
+    assert_eq!(code(&output), 1);
+    assert!(out(&output).contains("cancelled"));
+
+    // A confirm answered no is an answer, with status 1
+    let (output, _) = fx.app(
+        &["dialog", "show", "confirm"],
+        br#"{"code":-2,"text":"no"}"#,
+    );
+    assert_eq!(code(&output), 1);
+    assert_eq!(out(&output), "no\n");
+    let (output, _) = fx.app(
+        &["dialog", "show", "confirm"],
+        br#"{"code":-1,"text":"yes"}"#,
+    );
+    assert_eq!(code(&output), 0);
+    assert_eq!(out(&output), "yes\n");
+
+    let (output, _) = fx.app(
+        &["dialog", "show", "checkbox", "-v", "a,b,c"],
+        br#"{"code":-1,"text":"[a, c]","values":[{"index":0,"text":"a"},{"index":2,"text":"c"}]}"#,
+    );
+    assert_eq!(out(&output), "a\nc\n");
+    let (output, _) = fx.app(
+        &["dialog", "show", "checkbox", "-v", "a,b"],
+        br#"{"code":-1,"text":"[]","values":[]}"#,
+    );
+    assert_eq!(code(&output), 0);
+    assert_eq!(out(&output), "");
+
+    let (output, call) = fx.app(
+        &[
+            "dialog",
+            "show",
+            "login",
+            "--username",
+            "ada",
+            "--bottom-sheet",
+        ],
+        br#"{"code":-1,"text":"ada","username":"ada","password":"pw"}"#,
+    );
+    assert_eq!(code(&output), 0, "{}", err(&output));
+    assert_eq!(out(&output), "ada\npw\n");
+    assert_eq!(call.extra("input_method"), Some("login"));
+    assert_eq!(call.extra("input_username"), Some("ada"));
+    assert!(call
+        .args
+        .windows(3)
+        .any(|w| w[0] == "--ez" && w[1] == "bottom_sheet" && w[2] == "true"));
+
+    let (output, _) = fx.app(&["dialog", "show", "date", "-b"], b"");
+    assert_ne!(code(&output), 0);
+    let (output, _) = fx.app(&["dialog", "show", "text", "-u", "x"], b"");
+    assert_ne!(code(&output), 0);
+}
+
+#[test]
 fn valueless_flags_do_not_consume_option_values() {
     let fx = Fixture::new("option-value");
     for args in [

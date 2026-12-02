@@ -534,6 +534,61 @@ fn render_output(class: &str, data: &[u8], json: bool) -> i32 {
     }
 }
 
+/// The answer of `tpp dialog show`. Human mode prints only the answer: the
+/// text, the chosen values one per line, or the username and the password on
+/// two lines. `--json` drops the Android button code. A dialog that was
+/// cancelled, and a confirm answered "no", exit with status 1. `None` when
+/// the output is not a dialog answer.
+fn render_dialog(data: &[u8], json: bool) -> Option<i32> {
+    use tpp_session::json::Value;
+    let value = tpp_session::json::parse(std::str::from_utf8(data).ok()?.trim()).ok()?;
+    let Value::Object(fields) = &value else {
+        return None;
+    };
+    let code = match value.get("code")? {
+        Value::Number(n) => n.as_str(),
+        _ => return None,
+    };
+    let string = |name: &str| match value.get(name) {
+        Some(Value::String(s)) => s.as_str(),
+        _ => "",
+    };
+    if !string("error").is_empty() {
+        return Some(command_error(string("error"), 1, json));
+    }
+    // DialogInterface.BUTTON_NEGATIVE: Cancel, Back, a tap outside, or "No".
+    let negative = code == "-2";
+    let declined = negative && string("text") == "no";
+    if negative && !declined {
+        return Some(command_error("Dialog cancelled", 1, json));
+    }
+    let status = i32::from(declined);
+    if json {
+        let kept = fields
+            .iter()
+            .filter(|(k, _)| k != "code" && k != "error")
+            .cloned()
+            .collect();
+        let rc = render_output("auto", Value::Object(kept).to_compact().as_bytes(), true);
+        return Some(if rc != 0 { rc } else { status });
+    }
+    let mut out = String::new();
+    if let Some(Value::Array(values)) = value.get("values") {
+        for v in values {
+            if let Some(Value::String(text)) = v.get("text") {
+                out.push_str(text);
+                out.push('\n');
+            }
+        }
+    } else if value.get("username").is_some() {
+        out = format!("{}\n{}\n", string("username"), string("password"));
+    } else {
+        out = format!("{}\n", string("text"));
+    }
+    write_out(out.as_bytes());
+    Some(status)
+}
+
 fn api_error(data: &[u8]) -> Option<String> {
     let text = std::str::from_utf8(data).ok()?;
     let value = tpp_session::json::parse(text).ok()?;
@@ -908,6 +963,11 @@ fn run_captured(class: &str, imp: &str, args: &[OsString], json: bool, acknowled
     if status != 0 && data.is_empty() {
         return status;
     }
+    if imp == "dialog" && status == 0 {
+        if let Some(rc) = render_dialog(&data, json) {
+            return rc;
+        }
+    }
     let no_response = data.iter().all(u8::is_ascii_whitespace);
     if status == 0 && no_response && acknowledge {
         if json {
@@ -1091,7 +1151,7 @@ fn run_entry(e: &Entry, args: Vec<OsString>, json: bool) -> i32 {
             ("sensor", "list") => "Usage: tpp sensor list\nList available sensors.\n",
             ("sensor", "cleanup") => "Usage: tpp sensor cleanup\nStop sensor listeners.\n",
             ("sensor", "read") => "Usage: tpp sensor read [-a | -s SENSORS] [-d MS] [-n COUNT]\nRead sensor values.\n  -a  Read all sensors.\n  -s SENSORS  Read selected sensors.\n  -d MS  Set the delay.\n  -n COUNT  Limit readings.\n",
-            ("dialog", "show") => "Usage: tpp dialog show [WIDGET] [OPTIONS]\nOpen a dialog and wait for the answer. Defaults to the text widget.\nRun tpp dialog list for supported widgets.\n\nOptions:\n  -t TITLE       Set the dialog title.\n  -i HINT        Set the input hint.\n  -m             Allow multiple lines.\n  -p             Hide password input.\n  -n             Accept numeric input.\n  -d FORMAT      Format a date result.\n  -v VALUES      Set comma-separated choices.\n  -r MIN,MAX,START  Set the counter range.\n",
+            ("dialog", "show") => "Usage: tpp dialog show [WIDGET] [OPTIONS]\nOpen a dialog and wait for the answer. Defaults to the text widget.\nRun tpp dialog list for supported widgets.\n\nPrints only the answer: the text, the chosen values one per line, or for\nlogin the username and the password on two lines. Exits with status 1 when\nthe dialog is cancelled or a confirm is answered no. Ctrl-C closes the\ndialog on the device.\n\nOptions:\n  -t TITLE       Set the dialog title.\n  -i HINT        Set the input hint.\n  -m             Allow multiple lines.\n  -p             Hide password input.\n  -n             Accept numeric input.\n  -d FORMAT      Format a date result.\n  -v VALUES      Set comma-separated choices.\n  -r MIN,MAX,START  Set the counter range.\n  -u USERNAME    Prefill the username of the login widget.\n  -b             Show as a bottom sheet (not date, time or sheet).\n",
             ("dialog", "list") => "Usage: tpp dialog list\nList supported widgets and their options.\n",
             ("audio", "record") => "Usage: tpp audio record [OPTIONS]\nStart recording audio.\n\nOptions:\n  -f FILE      Save the recording to FILE.\n  -l SECONDS   Limit the recording duration. Use 0 for unlimited.\n  -e ENCODER   Set the encoder (aac, amr_wb, amr_nb, opus).\n  -b KBPS      Set the bitrate.\n  -r HZ        Set the sample rate.\n  -c COUNT     Set the number of channels.\n",
             ("audio", "recording") => "Usage: tpp audio recording\nShow information about the current recording.\n",

@@ -111,6 +111,33 @@ actions and options.
 | Phone | `telephony`, `sms`, `call-log`, `contacts` |
 | Network and location | `wifi`, `location` |
 
+### Dialogs
+
+`tpp dialog show [WIDGET] [OPTIONS]` opens a dialog in the app's look and prints
+only the answer, so `name=$(tpp dialog show text --title Name)` works as is:
+
+| Widget | Prints |
+| --- | --- |
+| `text`, `counter`, `date`, `time`, `radio`, `spinner`, `sheet`, `speech` | the answer |
+| `checkbox` | the chosen values, one per line |
+| `confirm` | `yes` (status 0) or `no` (status 1) |
+| `login` | the username and the password, on two lines |
+
+A cancelled dialog (Cancel, Back or a tap outside) prints nothing and exits with
+status 1. Ctrl-C in the terminal closes the dialog on the device and exits with
+status 130. `--json` prints the answer object without the Android button code,
+for example `{"username": "ada", "password": "..."}` for `login`.
+
+```sh
+{ read -r user; read -r pass; } < <(tpp dialog show login --title "Sign in" --username "$USER")
+if tpp dialog show confirm --hint "Deploy now?"; then deploy; fi
+tpp dialog show radio --values "a,b,c" --bottom-sheet
+```
+
+`--bottom-sheet` (`-b`) shows any widget but `date`, `time` and `sheet` as a
+bottom sheet instead of a centred dialog. `tpp dialog list` lists the widgets and
+their options.
+
 ## The app's tpp from the guest
 
 In the Nix guest, `tpp --outer COMMAND ...` runs the native `tpp` that the

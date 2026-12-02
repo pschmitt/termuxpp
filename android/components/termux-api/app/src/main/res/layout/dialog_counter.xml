@@ -1,34 +1,50 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- tpp dialog show counter: the value between a minus and a plus button. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="wrap_content"
-    android:layout_height="match_parent"
-    android:orientation="vertical">
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:gravity="center"
+    android:orientation="horizontal"
+    android:paddingStart="24dp"
+    android:paddingTop="16dp"
+    android:paddingEnd="24dp"
+    android:paddingBottom="8dp">
 
-    <Button
-        android:id="@+id/incrementButton"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="center"
-        android:padding="16dp"
-        android:text="▲"
-        android:textSize="28sp" />
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/decrementButton"
+        style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+        android:layout_width="56dp"
+        android:layout_height="56dp"
+        android:contentDescription="@string/dialog_api_decrement"
+        android:insetTop="0dp"
+        android:insetBottom="0dp"
+        android:padding="0dp"
+        android:text="−"
+        android:textSize="24sp"
+        app:cornerRadius="28dp" />
 
     <TextView
         android:id="@+id/counterTextView"
-        android:layout_width="match_parent"
+        android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_margin="8dp"
+        android:layout_weight="1"
+        android:gravity="center"
         android:text="0"
-        android:textAlignment="center"
-        android:textSize="24sp"
-        android:textStyle="bold" />
+        android:textAppearance="@style/TextAppearance.MaterialComponents.Headline3"
+        android:textColor="?android:attr/textColorPrimary" />
 
-    <Button
-        android:id="@+id/decrementButton"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="center"
-        android:padding="16dp"
-        android:text="▼"
-        android:textSize="28sp" />
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/incrementButton"
+        style="@style/Widget.MaterialComponents.Button.UnelevatedButton"
+        android:layout_width="56dp"
+        android:layout_height="56dp"
+        android:contentDescription="@string/dialog_api_increment"
+        android:insetTop="0dp"
+        android:insetBottom="0dp"
+        android:padding="0dp"
+        android:text="+"
+        android:textSize="24sp"
+        app:cornerRadius="28dp" />
+
 </LinearLayout>

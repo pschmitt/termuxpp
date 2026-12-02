@@ -11,7 +11,7 @@
 //! Deviations: the `\u` and `\U` escapes of `echo -e` are always written as
 //! UTF-8 (bash decides by the locale).
 use crate::getopts::{Getopts, Opt};
-use crate::{Call, Io};
+use crate::{native, sys, Call, Io};
 
 pub const USAGE: &str = include_str!("../help/dialog.txt");
 const NAME: &str = "tpp dialog";
@@ -19,6 +19,8 @@ const DEFAULT_WIDGET: &str = "text";
 const WIDGETS: &[&str] = &[
     "confirm", "checkbox", "counter", "date", "radio", "sheet", "spinner", "speech", "text", "time",
 ];
+/// Widgets of `tpp dialog` only: the legacy script does not know them.
+const STRICT_WIDGETS: &[&str] = &["login"];
 
 const OPT_HINT_DESC: &str = "[-i hint] text hint (optional)";
 const OPT_MULTI_LINE_DESC: &str = "[-m] multiple lines instead of single (optional)";
@@ -27,6 +29,8 @@ const OPT_NUMERIC_DESC: &str = "[-n] enter input as numbers (optional)";
 const OPT_TITLE_DESC: &str = "[-t title] set title of dialog (optional)";
 const OPT_RANGE_DESC: &str = "[-r min,max,start] comma delim of (3) numbers to use (optional)";
 const OPT_VALUES_DESC: &str = "[-v \",,,\"] comma delim values to use (required)";
+const OPT_SHEET_DESC: &str = "[-b] show as a bottom sheet instead of a dialog (optional)";
+const OPT_USER_DESC: &str = "[-u username] prefill the username (optional)";
 const OPT_DATEFORMAT_DESC: &str =
     "[-d \"dd-MM-yyyy k:m:s\"] SimpleDateFormat Pattern for date widget output (optional)";
 
@@ -36,6 +40,8 @@ const PASS_FLAG: u32 = 4;
 const RANGE_FLAG: u32 = 8;
 const VALUES_FLAG: u32 = 16;
 const NUM_FLAG: u32 = 32;
+const USER_FLAG: u32 = 64;
+const SHEET_FLAG: u32 = 128;
 
 /// The bytes bash's `echo -e` writes for `s`, and whether `\c` cut the output
 /// short (which also suppresses the final newline).
@@ -171,6 +177,12 @@ fn widget_usage(io: &mut Io, widget: &str) {
             "       * cannot use [-m] with [-n]".into(),
         ],
         "time" => vec!["Pick a time value".into(), format!("    {OPT_TITLE_DESC}")],
+        "login" => vec![
+            "Ask for a username and a password".into(),
+            format!("    {OPT_HINT_DESC}"),
+            format!("    {OPT_USER_DESC}"),
+            format!("    {OPT_TITLE_DESC}"),
+        ],
         _ => vec![format!("\\tUnknown usage for '{widget}'")],
     };
     for l in lines {
@@ -182,9 +194,14 @@ fn widget_usage(io: &mut Io, widget: &str) {
 fn list_widgets(io: &mut Io) {
     io.outln("Supported widgets:");
     io.outln("");
-    for w in WIDGETS {
+    let strict: &[&str] = if io.strict_usage { STRICT_WIDGETS } else { &[] };
+    for w in WIDGETS.iter().chain(strict) {
         widget_usage(io, w);
         io.outln("");
+    }
+    if io.strict_usage {
+        io.outln("Every widget but date, time and sheet:");
+        io.outln(&format!("    {OPT_SHEET_DESC}"));
     }
 }
 
@@ -207,9 +224,11 @@ fn has_dash_lowercase(s: &str) -> bool {
 }
 
 pub fn run(args: &[String], io: &mut Io) -> i32 {
+    let is_widget =
+        |w: &str| WIDGETS.contains(&w) || (io.strict_usage && STRICT_WIDGETS.contains(&w));
     let (widget, args): (&str, &[String]) = if args.is_empty() {
         (DEFAULT_WIDGET, args)
-    } else if !WIDGETS.contains(&args[0].as_str()) {
+    } else if !is_widget(args[0].as_str()) {
         // the first argument is not a widget: see whether it at least looks
         // like options (even illegal ones)
         if !has_dash_lowercase(&args[0]) {
@@ -236,9 +255,16 @@ pub fn run(args: &[String], io: &mut Io) -> i32 {
     let mut title: Option<String> = None;
     let mut values: Option<String> = None;
     let mut date_format: Option<String> = None;
+    let mut username: Option<String> = None;
+    let mut sheet = false;
     let mut flags: u32 = 0;
 
-    let mut g = Getopts::new(args, ":hlmnpr:i:t:d:v:");
+    let optstring = if io.strict_usage {
+        ":bhlmnpr:i:t:d:v:u:"
+    } else {
+        ":hlmnpr:i:t:d:v:"
+    };
+    let mut g = Getopts::new(args, optstring);
     while let Some(o) = g.next_opt() {
         match o {
             Opt::Flag('h') => return super::show_usage(io, USAGE),
@@ -263,6 +289,14 @@ pub fn run(args: &[String], io: &mut Io) -> i32 {
                 flags |= NUM_FLAG;
             }
             Opt::Arg('t', v) => title = Some(v),
+            Opt::Flag('b') => {
+                sheet = true;
+                flags |= SHEET_FLAG;
+            }
+            Opt::Arg('u', v) => {
+                username = Some(v);
+                flags |= USER_FLAG;
+            }
             Opt::Arg('d', v) => date_format = Some(v),
             Opt::Arg('v', v) => {
                 values = Some(v);
@@ -282,30 +316,41 @@ pub fn run(args: &[String], io: &mut Io) -> i32 {
     let rest = g.rest();
 
     // the combinations of options the widget accepts
-    let invalid = match widget {
-        "text" => {
-            flags & (RANGE_FLAG | VALUES_FLAG) != 0
-                || (flags & MULTI_LINE_FLAG != 0 && flags & NUM_FLAG != 0)
-        }
-        "confirm" | "speech" => {
-            flags & (MULTI_LINE_FLAG | PASS_FLAG | RANGE_FLAG | VALUES_FLAG | NUM_FLAG) != 0
-        }
-        "counter" => flags & (MULTI_LINE_FLAG | PASS_FLAG | VALUES_FLAG | NUM_FLAG) != 0,
-        "date" | "time" => {
-            flags & (HINT_FLAG | MULTI_LINE_FLAG | PASS_FLAG | RANGE_FLAG | VALUES_FLAG | NUM_FLAG)
-                != 0
-        }
-        _ => {
-            // checkbox, radio, sheet, spinner
-            if values.is_none() {
-                io.outln(&format!(
-                    "ERROR: '{widget}' must be called with {OPT_VALUES_DESC}"
-                ));
-                return 1;
+    let invalid = flags & USER_FLAG != 0 && widget != "login"
+        || flags & SHEET_FLAG != 0 && matches!(widget, "date" | "time" | "sheet")
+        || match widget {
+            "login" => {
+                flags & (MULTI_LINE_FLAG | PASS_FLAG | RANGE_FLAG | VALUES_FLAG | NUM_FLAG) != 0
             }
-            flags & (HINT_FLAG | MULTI_LINE_FLAG | PASS_FLAG | RANGE_FLAG | NUM_FLAG) != 0
-        }
-    };
+            "text" => {
+                flags & (RANGE_FLAG | VALUES_FLAG) != 0
+                    || (flags & MULTI_LINE_FLAG != 0 && flags & NUM_FLAG != 0)
+            }
+            "confirm" | "speech" => {
+                flags & (MULTI_LINE_FLAG | PASS_FLAG | RANGE_FLAG | VALUES_FLAG | NUM_FLAG) != 0
+            }
+            "counter" => flags & (MULTI_LINE_FLAG | PASS_FLAG | VALUES_FLAG | NUM_FLAG) != 0,
+            "date" | "time" => {
+                flags
+                    & (HINT_FLAG
+                        | MULTI_LINE_FLAG
+                        | PASS_FLAG
+                        | RANGE_FLAG
+                        | VALUES_FLAG
+                        | NUM_FLAG)
+                    != 0
+            }
+            _ => {
+                // checkbox, radio, sheet, spinner
+                if values.is_none() {
+                    io.outln(&format!(
+                        "ERROR: '{widget}' must be called with {OPT_VALUES_DESC}"
+                    ));
+                    return 1;
+                }
+                flags & (HINT_FLAG | MULTI_LINE_FLAG | PASS_FLAG | RANGE_FLAG | NUM_FLAG) != 0
+            }
+        };
     if invalid {
         return options_error(io, widget);
     }
@@ -345,5 +390,43 @@ pub fn run(args: &[String], io: &mut Io) -> i32 {
     if let Some(v) = &date_format {
         call = call.es("date_format", v);
     }
-    io.run_call(call)
+    if let Some(v) = &username {
+        call = call.es("input_username", v);
+    }
+    if sheet {
+        call = call.ez("bottom_sheet", true);
+    }
+    if !io.strict_usage {
+        return io.run_call(call);
+    }
+    run_dismissible(io, call)
+}
+
+/// Run the call so that an interrupt (Ctrl-C) also closes the dialog on the
+/// device: the dialog gets an id, and on the signal a second call asks the
+/// app to dismiss the dialog with that id. The exit status is 128 + signal.
+fn run_dismissible(io: &mut Io, call: Call) -> i32 {
+    let id = native::generate_uuid();
+    let call = call.es("dialog_id", &id);
+    let _guard = sys::InterruptGuard::install();
+    let result = io.call(call);
+    if let Some(signal) = sys::take_interrupt() {
+        if let Ok(mut reply) = io
+            .call_capture(Call::new("Dialog").es("dismiss", &id))
+            .map(|r| r.1)
+        {
+            reply.close_fd();
+        }
+        return 128 + signal;
+    }
+    match result {
+        Ok(mut reply) => {
+            reply.close_fd();
+            0
+        }
+        Err(e) => {
+            io.errln(&format!("tpp: {e}"));
+            1
+        }
+    }
 }

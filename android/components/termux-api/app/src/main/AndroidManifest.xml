@@ -92,8 +92,8 @@
             android:excludeFromRecents="true"
             android:exported="false" />
 
+        <!-- The app gives it its theme (Theme.TermuxPP.ApiDialog): an invisible host of the dialog. -->
         <activity android:name=".apis.DialogAPI$DialogActivity"
-            android:theme="@style/DialogTheme"
             android:noHistory="true"
             android:excludeFromRecents="true"
             android:exported="false" />

@@ -262,6 +262,11 @@
             android:exported="false"
             android:excludeFromRecents="true" />
 
+        <!-- tpp dialog (DialogAPI of the API component): an invisible host with the dialog look of the app. -->
+        <activity
+            android:name="dev.pschmitt.termux.api.apis.DialogAPI$DialogActivity"
+            android:theme="@style/Theme.TermuxPP.ApiDialog" />
+
         <service
             android:name=".app.AdbShellService"
             android:exported="false" />

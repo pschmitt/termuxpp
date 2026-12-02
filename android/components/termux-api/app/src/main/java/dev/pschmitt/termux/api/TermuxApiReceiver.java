@@ -132,7 +132,7 @@ public class TermuxApiReceiver extends BroadcastReceiver {
                 }
                 break;
             case "Dialog":
-                DialogAPI.onReceive(context, intent);
+                DialogAPI.onReceive(this, context, intent);
                 break;
             case "Download":
                 DownloadAPI.onReceive(this, context, intent);
