@@ -53,7 +53,9 @@ impl Transport for Progress {
         err: &mut dyn Write,
         env: &Env,
     ) -> io::Result<Reply> {
-        if self.human {
+        // The dismissal that follows Ctrl-C on a dialog waits for nothing.
+        let dismissal = call.method == "Dialog" && call.args.iter().any(|a| a == "dismiss");
+        if self.human && !dismissal {
             let message = match call.method.as_str() {
                 "Dialog" => Some("Opening dialog. Answer on the device…"),
                 "Location" => Some("Waiting for location…"),
