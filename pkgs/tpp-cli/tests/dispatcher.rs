@@ -1630,3 +1630,70 @@ fn shortcuts_list_and_run_ask_the_app() {
     );
     assert!(out(&fx.run(&["shortcuts", "--help"])).contains("--foreground"));
 }
+
+#[test]
+fn version_shows_the_guest_and_the_app() {
+    let fx = Fixture::new("version");
+    let share = fx.dir.join("usr/share/tpp");
+    fs::create_dir_all(&share).unwrap();
+    fs::write(
+        share.join("source-version"),
+        format!("{}\n", "a".repeat(64)),
+    )
+    .unwrap();
+    fs::write(share.join("app-version"), "1.0.0+abc1234\n").unwrap();
+    // The guest: its current system runs a tpp package with its source digest.
+    let runtime = fx.dir.join("runtime");
+    let system = "cccccccccccccccccccccccccccccccc-termuxpp-system-p11";
+    let package = "nix/store/dddddddddddddddddddddddddddddddd-tpp-0.1.0";
+    let root = runtime.join("root");
+    fs::create_dir_all(root.join("nix/store").join(system).join("sw/bin")).unwrap();
+    fs::create_dir_all(root.join(package).join("share/tpp")).unwrap();
+    fs::write(runtime.join("current-system"), system).unwrap();
+    fs::write(
+        root.join("nix/store").join(system).join("sw/bin/tpp"),
+        format!("exec /{package}/bin/tpp \"$@\"\n"),
+    )
+    .unwrap();
+    fs::write(
+        root.join(package).join("share/tpp/source-version"),
+        "b".repeat(64),
+    )
+    .unwrap();
+
+    for args in [&["version"][..], &["--version"][..]] {
+        let output = fx
+            .command(args)
+            .env("TPP_APP_PREFIX", fx.dir.join("usr"))
+            .env("TPP_GUEST_RUNTIME", &runtime)
+            .output()
+            .unwrap();
+        assert_eq!(code(&output), 0, "{args:?}: {}", err(&output));
+        let text = out(&output);
+        assert!(text.contains("1.0.0+abc1234"), "{text}");
+        assert!(text.contains(&"a".repeat(12)), "{text}");
+        // A guest build (the Nix package's tests) is the guest itself; any
+        // other reads the guest from its runtime.
+        let guest = text.lines().find(|l| l.starts_with("guest")).unwrap_or("");
+        assert!(
+            guest.contains(&"b".repeat(12)) || guest.contains("(this tpp)"),
+            "{text}"
+        );
+        assert!(text.contains("different builds"), "{text}");
+    }
+
+    let output = fx
+        .command(&["--json", "version"])
+        .env("TPP_APP_PREFIX", fx.dir.join("usr"))
+        .env("TPP_GUEST_RUNTIME", &runtime)
+        .output()
+        .unwrap();
+    let text = out(&output);
+    assert!(text.contains(r#""app_version": "1.0.0+abc1234""#), "{text}");
+    assert!(text.contains(r#""same_build": false"#), "{text}");
+
+    let output = fx.run(&["version", "--help"]);
+    assert_eq!(code(&output), 0);
+    assert!(out(&output).contains("tpp --version"));
+    assert_eq!(code(&fx.run(&["version", "extra"])), 2);
+}

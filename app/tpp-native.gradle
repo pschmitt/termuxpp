@@ -36,7 +36,20 @@ def tppVersionSources = rootProject.fileTree(rootProject.projectDir) {
         "pkgs/tpp-session/src/**"
 }
 
+// The digest of the tpp sources: the APK's share/tpp/source-version, and what its tpp says it is
+// (tpp version). The Nix guest build computes the same (pkgs/nixpp/tpp.nix).
+def tppSourceVersion = { ->
+    def sha256 = { byte[] bytes -> MessageDigest.getInstance("SHA-256").digest(bytes).encodeHex().toString() }
+    def sources = new TreeMap<String, File>()
+    tppVersionSources.visit { details ->
+        if (!details.directory) sources.put(details.relativePath.pathString, details.file)
+    }
+    def sourceHashes = sources.collect { path, file -> path + " " + sha256(file.bytes) + "\n" }.join()
+    sha256(sourceHashes.getBytes("UTF-8"))
+}
+
 tasks.register("stageTppNative") {
+    inputs.property("appVersionName", { android.defaultConfig.versionName })
     inputs.dir(apiPackage).withPropertyName("apiPackage")
         .withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.files(tppVersionSources).withPropertyName("tppVersionSources")
@@ -62,16 +75,13 @@ tasks.register("stageTppNative") {
         asset("share/zsh/site-functions/_tpp", new File(apiPackage, "completions/tpp.zsh"), false, false)
         asset("share/fish/vendor_completions.d/tpp.fish", new File(apiPackage, "completions/tpp.fish"), false, false)
 
-        def sha256 = { byte[] bytes -> MessageDigest.getInstance("SHA-256").digest(bytes).encodeHex().toString() }
-        def sources = new TreeMap<String, File>()
-        tppVersionSources.visit { details ->
-            if (!details.directory) sources.put(details.relativePath.pathString, details.file)
-        }
-        def sourceHashes = sources.collect { path, file -> path + " " + sha256(file.bytes) + "\n" }.join()
         def versionFile = new File(files, "share/tpp/source-version")
         versionFile.parentFile.mkdirs()
-        versionFile.setText(sha256(sourceHashes.getBytes("UTF-8")) + "\n", "UTF-8")
+        versionFile.setText(tppSourceVersion() + "\n", "UTF-8")
         entries << [path: "share/tpp/source-version", type: "asset", source: "tpp-native/files/share/tpp/source-version"]
+        // The app's version name for tpp version (from the guest, which cannot ask the package manager).
+        new File(files, "share/tpp/app-version").setText(android.defaultConfig.versionName + "\n", "UTF-8")
+        entries << [path: "share/tpp/app-version", type: "asset", source: "tpp-native/files/share/tpp/app-version"]
 
         // One executable for the dispatcher, the API commands and the session control; there
         // are no command scripts
@@ -119,6 +129,9 @@ tasks.register("buildTppRust") {
             builder.environment().put("CARGO_TARGET_" + env + "_LINKER", clang)
             builder.environment().put("CARGO_HOME", new File(targetDir, "cargo-home").path)
             builder.environment().put("CARGO_ENCODED_RUSTFLAGS", "--remap-path-prefix=" + workspace.path + "=.")
+            // tpp version: the app's build of tpp
+            builder.environment().put("TPP_BUILD_FLAVOR", "app")
+            builder.environment().put("TPP_SOURCE_VERSION", tppSourceVersion())
             builder.redirectErrorStream(true)
             def process = builder.start()
             def log = process.inputStream.text

@@ -52,6 +52,14 @@ rustPlatform.buildRustPackage {
   # The parity tests of tpp-api run the former scripts (tpp-api/tests/oracle)
   # as the reference; those need getopt, which the sandbox lacks otherwise.
   nativeCheckInputs = [ util-linux ];
+  # tpp version: what this build is, and the file the app's tpp reads to show it.
+  env = {
+    TPP_BUILD_FLAVOR = "guest";
+    TPP_SOURCE_VERSION = sourceVersion;
+  };
+  postInstall = ''
+    install -Dm644 /dev/stdin "$out/share/tpp/source-version" <<< "${sourceVersion}"
+  '';
   passthru = { inherit sourceVersion; };
 
   meta = {

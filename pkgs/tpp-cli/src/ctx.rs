@@ -26,7 +26,7 @@ fn env_nonempty(name: &str) -> Option<OsString> {
 
 /// The prefix: the one tpp was built for (`TPP_PREFIX` at build time), else
 /// the one it is installed in (`PREFIX/bin/tpp`), else the Termux app prefix.
-fn prefix() -> PathBuf {
+pub(crate) fn prefix() -> PathBuf {
     if let Some(p) = option_env!("TPP_PREFIX") {
         return PathBuf::from(p);
     }

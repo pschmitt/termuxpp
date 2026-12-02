@@ -36,7 +36,7 @@ fn lossy(arg: &OsString) -> String {
     arg.to_string_lossy().into_owned()
 }
 
-fn write_out(bytes: &[u8]) {
+pub(crate) fn write_out(bytes: &[u8]) {
     let mut out = io::stdout().lock();
     let _ = out.write_all(bytes);
     let _ = out.flush();
@@ -169,7 +169,8 @@ fn usage(app: &App) -> String {
     }
     s.push_str(
         "\nOther commands:\n\
-         \x20 help    Show help for a command\n",
+         \x20 help     Show help for a command\n\
+         \x20 version  Show the version of the guest's tpp and of the app's\n",
     );
     s
 }
@@ -203,7 +204,7 @@ pub(crate) fn group_names(app: &App) -> Vec<String> {
         .iter()
         .cloned()
         .chain(native::GROUPS.iter().map(|(name, _)| name.to_string()))
-        .chain(["help".to_owned()])
+        .chain(["help".to_owned(), "version".to_owned()])
         .chain(app.ctx.list_plugins(&app.table))
         .collect()
 }
@@ -278,6 +279,10 @@ fn show_help(app: &App, args: &[OsString]) -> i32 {
     let action = args.get(1).map(lossy);
     if group == "help" {
         write_help("Usage: tpp help [COMMAND [ACTION]]\nShow help for a command or action.\n");
+        return 0;
+    }
+    if group == "version" {
+        write_help(VERSION_HELP);
         return 0;
     }
     if native::is_native(group) {
@@ -481,6 +486,11 @@ fn first_significant(data: &[u8]) -> Option<u8> {
 
 /// Print the captured output of a command. Binary data is never altered: it
 /// is copied as is, or --json refuses it.
+/// Print a value as --json output.
+pub(crate) fn render_json(value: &tpp_session::json::Value) -> i32 {
+    render_output("auto", value.to_compact().as_bytes(), true)
+}
+
 fn render_output(class: &str, data: &[u8], json: bool) -> i32 {
     if data.is_empty() {
         if json {
@@ -1427,6 +1437,10 @@ fn run_plugin(plugin: &Path, lead_json: bool, mut args: Vec<OsString>) -> i32 {
     exec(plugin, &args)
 }
 
+const VERSION_HELP: &str = "Usage: tpp version [--json]\n       tpp --version\n\
+Show the tpp of the Nix guest and the one the app ships: the app's version and\n\
+the source digest of each tpp build, and whether they are the same build.\n";
+
 pub fn run(mut args: Vec<OsString>) -> i32 {
     let ctx = Ctx::from_env();
     let app = App {
@@ -1456,6 +1470,7 @@ pub fn run(mut args: Vec<OsString>) -> i32 {
                 lead_json = true;
                 i += 1;
             }
+            "-V" | "--version" => return crate::version::run(lead_json),
             "--" => {
                 i += 1;
                 break;
@@ -1478,6 +1493,20 @@ pub fn run(mut args: Vec<OsString>) -> i32 {
     let Ok(group) = resolve_group(&names, &word) else {
         return 2;
     };
+
+    if group == "version" {
+        if rest.iter().any(|arg| is(arg, "--help") || is(arg, "-h")) {
+            write_help(VERSION_HELP);
+            return 0;
+        }
+        let json = lead_json || rest.iter().any(|arg| is(arg, "--json"));
+        if let Some(other) = rest.iter().find(|arg| !is(arg, "--json")) {
+            err!("unexpected argument '{}'", lossy(other));
+            write_usage_error(VERSION_HELP);
+            return 2;
+        }
+        return crate::version::run(json);
+    }
 
     if group == "help" {
         if rest

@@ -36,6 +36,7 @@ mod storage;
 mod table;
 mod tmux;
 mod ui;
+mod version;
 mod voice;
 
 fn main() {
