@@ -14,7 +14,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::os::unix::io::AsRawFd;
 use std::os::unix::net::{SocketAddr, UnixStream};
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
+use std::sync::{mpsc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 use tpp_api::sys::{CmsgHdr, IoVec, MsgHdr, SCM_RIGHTS, SOL_SOCKET};
@@ -29,6 +29,21 @@ fn which(name: &str) -> Option<PathBuf> {
     std::env::split_paths(&path)
         .map(|d| d.join(name))
         .find(|p| p.is_file())
+}
+
+/// Held while a fake `am` is written and while a call runs (which starts one).
+///
+/// The tests run in parallel threads of one process, and a fork holds copies
+/// of all the process's descriptors until its `exec`. A fork for one test's
+/// `am` while another test was writing its script made running that script
+/// fail with ETXTBSY (the call failed), and a fork during another test's call
+/// kept that call's abstract socket bound after it returned (the name was not
+/// free yet). Writes and forks never overlap under the lock.
+static FORKS: Mutex<()> = Mutex::new(());
+
+fn forks() -> MutexGuard<'static, ()> {
+    // A test that panicked while holding it must not fail the others.
+    FORKS.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// A scratch directory with a fake `am`. The script writes its arguments, one
@@ -52,8 +67,11 @@ impl FakeAm {
             "#!{}\nprintf '%s\\n' \"$@\" > \"$TPP_FAKE_ARGV.tmp\"\nmv \"$TPP_FAKE_ARGV.tmp\" \"$TPP_FAKE_ARGV\"\n{tail}\n",
             sh.display()
         );
-        fs::write(&script, body).unwrap();
-        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+        {
+            let _forks = forks();
+            fs::write(&script, body).unwrap();
+            fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+        }
         Some(FakeAm { dir, script, argv })
     }
 
@@ -173,7 +191,10 @@ pub fn call_native(call: Call, stdin: Box<dyn Read + Send>, env: Env) -> Done {
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
         let (mut out, mut err) = (Vec::new(), Vec::new());
-        let result = Native.call(&call, stdin, &mut out, &mut err, &env);
+        let result = {
+            let _forks = forks();
+            Native.call(&call, stdin, &mut out, &mut err, &env)
+        };
         let _ = tx.send(Done { result, out, err });
     });
     rx.recv_timeout(Duration::from_secs(20))
