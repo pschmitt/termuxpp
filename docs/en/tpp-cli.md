@@ -134,10 +134,30 @@ if tpp dialog show confirm --hint "Deploy now?"; then deploy; fi
 tpp dialog show radio --values "a,b,c" --bottom-sheet
 ```
 
+The dialogs are built like the `tpp ui` pickers: text fields are the
+command palette's search pill, choices are its rows (the chosen ones carry its
+selection), and they open where `terminal-picker-position` puts the pickers.
+
+`--icon` (`-I`) shows an icon next to the title, in the round container of the
+palette rows: a built-in name (the app's own icons, such as `lock`, `person`,
+`terminal` or `program-rust`), an image file (a value with a `/`, or an
+existing file), or a glyph such as an emoji. A mistyped name fails before the
+dialog opens. The Material `date` and `time` pickers have no place for one. Shell
+completion offers the icon names after `--icon`, and file names once the word
+looks like a path (`./`, `~/`, `/`).
+
+Opening a dialog closes the ones still open; each of those exits with the error
+"Closed by another dialog". `--keep` (`-k`) leaves them open.
+
 `--bottom-sheet` (`-b`) shows a widget as a bottom sheet instead of a centred
 dialog; `date` and `time` then use the calendar and clock views instead of the
-Material pickers, which only exist as dialogs. `sheet` is a bottom sheet anyway. `tpp dialog list` lists the widgets and
-their options.
+Material pickers, which only exist as dialogs. `sheet` is a bottom sheet anyway.
+`tpp dialog show --help` lists the widgets, their options and the icon names.
+
+```sh
+tpp dialog show confirm --icon warning --title "Delete?" --hint "This cannot be undone"
+tpp dialog show radio --icon ~/.cache/avatar.png --values "a,b,c"
+```
 
 ## The app's tpp from the guest
 

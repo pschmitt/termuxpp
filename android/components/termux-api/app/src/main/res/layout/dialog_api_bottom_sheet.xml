@@ -5,7 +5,7 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
-    android:paddingTop="8dp"
+    android:paddingTop="0dp"
     android:paddingBottom="16dp">
 
     <!-- The drag handle. -->
@@ -18,28 +18,11 @@
         android:alpha="0.4"
         android:background="@drawable/dialog_api_drag_handle" />
 
-    <TextView
-        android:id="@+id/api_sheet_title"
+    <!-- The shared header (icon and title, DialogUi.header) and the message. -->
+    <FrameLayout
+        android:id="@+id/api_sheet_header"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:paddingStart="24dp"
-        android:paddingTop="8dp"
-        android:paddingEnd="24dp"
-        android:paddingBottom="8dp"
-        android:textAppearance="@style/TextAppearance.MaterialComponents.Headline6"
-        android:textColor="?android:attr/textColorPrimary"
-        android:visibility="gone" />
-
-    <TextView
-        android:id="@+id/api_sheet_message"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:paddingStart="24dp"
-        android:paddingEnd="24dp"
-        android:paddingBottom="8dp"
-        android:textAppearance="@style/TextAppearance.MaterialComponents.Body1"
-        android:textColor="?android:attr/textColorSecondary"
-        android:visibility="gone" />
+        android:layout_height="wrap_content" />
 
     <FrameLayout
         android:id="@+id/api_sheet_content"

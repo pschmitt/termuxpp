@@ -1026,7 +1026,6 @@ fn normalize_args(
     args: Vec<OsString>,
 ) -> Result<(Vec<OsString>, bool, bool), (String, bool)> {
     let reserved: &[(&str, &str)] = match (entry.group.as_str(), entry.action.as_str()) {
-        ("dialog", "show") => &[("-l", "list")],
         ("audio", "record") => &[("-i", "recording"), ("-q", "stop")],
         ("job-scheduler", "schedule") => &[
             ("-p", "list"),
@@ -1118,6 +1117,68 @@ fn normalize_args(
     }
 }
 
+/// `tpp dialog show --help`: the options, every widget with what it takes, and
+/// the built-in icon names.
+fn dialog_help() -> String {
+    let mut text = String::from(
+        "Usage: tpp dialog show [WIDGET] [OPTIONS]\n\
+Open a dialog on the device and wait for the answer. WIDGET defaults to text.\n\
+\n\
+Prints only the answer: the text, the chosen values one per line, or for\n\
+login the username and the password on two lines. Exits with status 1 when\n\
+the dialog is cancelled or a confirm is answered no. Ctrl-C closes the dialog\n\
+on the device. A new dialog closes the ones still open, unless --keep.\n\
+\n\
+Widgets:\n\
+  text       Enter text.                  --hint, --multiline | --numeric,\n\
+                                          --password\n\
+  login      A username and a password.   --hint MESSAGE, --username\n\
+  confirm    Answer yes or no.            --hint QUESTION\n\
+  radio      Pick one value.              --values\n\
+  spinner    Pick one value, the first\n\
+             one chosen to begin with.    --values\n\
+  checkbox   Pick any number of values.   --values\n\
+  sheet      Pick one value from a\n\
+             bottom sheet; a tap answers. --values\n\
+  counter    Pick a number in a range.    --range\n\
+  date       Pick a date.                 --date-format\n\
+  time       Pick a time.\n\
+  speech     Speak, print what was heard. --hint\n\
+\n\
+Options:\n\
+  -t, --title TITLE        Set the dialog title.\n\
+  -I, --icon ICON          Show an icon next to the title: a built-in icon\n\
+                           name (below), an image file, or a glyph such as\n\
+                           an emoji.\n\
+  -i, --hint HINT          Set the input hint, or the message of login and\n\
+                           confirm.\n\
+  -m, --multiline          Allow multiple lines.\n\
+  -n, --numeric            Accept numeric input.\n\
+  -p, --password           Hide password input.\n\
+  -u, --username NAME      Prefill the username of the login widget.\n\
+  -v, --values VALUES      Set comma-separated choices (\\, for a comma).\n\
+  -r, --range MIN,MAX,START  Set the counter range.\n\
+  -d, --date-format FORMAT Format a date result (e.g. yyyy-MM-dd).\n\
+  -b, --bottom-sheet       Show as a bottom sheet instead of a centred dialog.\n\
+  -k, --keep               Keep the dialogs that are already open.\n\
+\n\
+Icons:\n",
+    );
+    let mut line = String::from(" ");
+    for name in tpp_api::cmd::dialog::ICONS {
+        if line.len() + name.len() + 1 > 78 {
+            text.push_str(&line);
+            text.push('\n');
+            line = String::from(" ");
+        }
+        line.push(' ');
+        line.push_str(name);
+    }
+    text.push_str(&line);
+    text.push('\n');
+    text
+}
+
 fn write_location_help(action: &str) -> i32 {
     let description = match action {
         "get" => "Get a current location fix.",
@@ -1151,8 +1212,10 @@ fn run_entry(e: &Entry, args: Vec<OsString>, json: bool) -> i32 {
             ("sensor", "list") => "Usage: tpp sensor list\nList available sensors.\n",
             ("sensor", "cleanup") => "Usage: tpp sensor cleanup\nStop sensor listeners.\n",
             ("sensor", "read") => "Usage: tpp sensor read [-a | -s SENSORS] [-d MS] [-n COUNT]\nRead sensor values.\n  -a  Read all sensors.\n  -s SENSORS  Read selected sensors.\n  -d MS  Set the delay.\n  -n COUNT  Limit readings.\n",
-            ("dialog", "show") => "Usage: tpp dialog show [WIDGET] [OPTIONS]\nOpen a dialog and wait for the answer. Defaults to the text widget.\nRun tpp dialog list for supported widgets.\n\nPrints only the answer: the text, the chosen values one per line, or for\nlogin the username and the password on two lines. Exits with status 1 when\nthe dialog is cancelled or a confirm is answered no. Ctrl-C closes the\ndialog on the device.\n\nOptions:\n  -t TITLE       Set the dialog title.\n  -i HINT        Set the input hint.\n  -m             Allow multiple lines.\n  -p             Hide password input.\n  -n             Accept numeric input.\n  -d FORMAT      Format a date result.\n  -v VALUES      Set comma-separated choices.\n  -r MIN,MAX,START  Set the counter range.\n  -u USERNAME    Prefill the username of the login widget.\n  -b             Show as a bottom sheet instead of a centred dialog.\n",
-            ("dialog", "list") => "Usage: tpp dialog list\nList supported widgets and their options.\n",
+            ("dialog", "show") => {
+                write_help(&dialog_help());
+                return 0;
+            }
             ("audio", "record") => "Usage: tpp audio record [OPTIONS]\nStart recording audio.\n\nOptions:\n  -f FILE      Save the recording to FILE.\n  -l SECONDS   Limit the recording duration. Use 0 for unlimited.\n  -e ENCODER   Set the encoder (aac, amr_wb, amr_nb, opus).\n  -b KBPS      Set the bitrate.\n  -r HZ        Set the sample rate.\n  -c COUNT     Set the number of channels.\n",
             ("audio", "recording") => "Usage: tpp audio recording\nShow information about the current recording.\n",
             ("audio", "stop") => "Usage: tpp audio stop\nStop the current recording.\n",
@@ -1220,7 +1283,7 @@ fn run_entry(e: &Entry, args: Vec<OsString>, json: bool) -> i32 {
         return 0;
     }
     let expected = match (e.group.as_str(), e.action.as_str()) {
-        ("dialog" | "job-scheduler" | "volume", "list")
+        ("job-scheduler" | "volume", "list")
         | ("audio", "recording" | "stop")
         | ("job-scheduler", "cancel-all") => Some(0),
         ("job-scheduler", "cancel") | ("notification", "delete-channel") => Some(1),
@@ -1293,9 +1356,7 @@ fn run_entry(e: &Entry, args: Vec<OsString>, json: bool) -> i32 {
         return command_error("usage: tpp nfc write --text TEXT", 2, json);
     }
     fixed.extend(args);
-    if (e.imp == "notification" && fixed.first().is_some_and(|arg| is(arg, "--help-actions")))
-        || (e.group == "dialog" && e.action == "list" && !json)
-    {
+    if (e.imp == "notification" && fixed.first().is_some_and(|arg| is(arg, "--help-actions"))) {
         let mut output = Vec::new();
         let status = api::run_to(&e.imp, &fixed, &mut output, false);
         write_help(&public_help(e, &String::from_utf8_lossy(&output)));

@@ -85,6 +85,9 @@ fn complete_arguments(
         }
     }
 
+    if skip && (group, action) == ("dialog", "show") && matches!(prev, "--icon" | "-I") {
+        return icon_candidates(cur);
+    }
     if skip {
         // The word to complete is the value of an option
         return match takes.get(prev).filter(|c| !c.is_empty()) {
@@ -112,6 +115,21 @@ fn complete_arguments(
         return (0, matching(cur, &positionals));
     }
     NOTHING
+}
+
+/// The value of `tpp dialog show --icon`: the built-in icon names, or the
+/// shell's file names for a path (a word with `/`, or starting with `.` or `~`)
+/// and for a word no name starts with.
+fn icon_candidates(cur: &str) -> Answer {
+    if cur.contains('/') || cur.starts_with('.') || cur.starts_with('~') {
+        return NOTHING;
+    }
+    let names = matching(cur, tpp_api::cmd::dialog::ICONS);
+    if names.is_empty() {
+        NOTHING
+    } else {
+        (0, names)
+    }
 }
 
 /// The candidates for the last of `words`; the text goes to `out`.

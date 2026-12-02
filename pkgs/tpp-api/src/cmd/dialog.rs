@@ -22,6 +22,103 @@ const WIDGETS: &[&str] = &[
 /// Widgets of `tpp dialog` only: the legacy script does not know them.
 const STRICT_WIDGETS: &[&str] = &["login"];
 
+/// The built-in icons of `--icon`: the app's `ui_ic_*` drawables, with dashes
+/// for underscores. `icons_match_the_app_drawables` keeps the list in step.
+pub const ICONS: &[&str] = &[
+    "action-next",
+    "action-previous",
+    "action-sidebar",
+    "action-switch",
+    "action-zoom-in",
+    "action-zoom-out",
+    "add",
+    "bolt",
+    "bug",
+    "check-circle",
+    "chevron-end",
+    "circle-outline",
+    "delete",
+    "extension",
+    "favorite",
+    "info",
+    "keyboard",
+    "lightbulb",
+    "link",
+    "lock",
+    "menu-arrow-bottom",
+    "menu-arrow-down",
+    "menu-arrow-top",
+    "menu-arrow-up",
+    "menu-chevron-down",
+    "menu-edit",
+    "menu-key",
+    "menu-link",
+    "menu-lock",
+    "menu-more",
+    "menu-power",
+    "menu-reset",
+    "menu-selection",
+    "menu-settings",
+    "menu-share",
+    "menu-sun",
+    "menu-terminal",
+    "menu-transcript",
+    "menu-user",
+    "mic",
+    "palette",
+    "person",
+    "power",
+    "program-agent",
+    "program-bash",
+    "program-build",
+    "program-claude",
+    "program-codex",
+    "program-copilot",
+    "program-database",
+    "program-docker",
+    "program-download",
+    "program-editor",
+    "program-files",
+    "program-fish",
+    "program-gemini",
+    "program-git",
+    "program-github",
+    "program-go",
+    "program-helix",
+    "program-kubernetes",
+    "program-monitor",
+    "program-neovim",
+    "program-node",
+    "program-nushell",
+    "program-opencode",
+    "program-pager",
+    "program-python",
+    "program-rust",
+    "program-search",
+    "program-shell",
+    "program-ssh",
+    "program-tmux",
+    "program-vim",
+    "program-web",
+    "program-zsh",
+    "refresh",
+    "rocket",
+    "search",
+    "search-clear",
+    "selected-text",
+    "select-text",
+    "service-status",
+    "settings",
+    "share",
+    "system-update",
+    "terminal",
+    "tmux-window-next",
+    "tmux-window-previous",
+    "transcript",
+    "warning",
+    "widgets",
+];
+
 const OPT_HINT_DESC: &str = "[-i hint] text hint (optional)";
 const OPT_MULTI_LINE_DESC: &str = "[-m] multiple lines instead of single (optional)";
 const OPT_PASS_DESC: &str = "[-p] enter input as password (optional)";
@@ -231,10 +328,14 @@ pub fn run(args: &[String], io: &mut Io) -> i32 {
     } else if !is_widget(args[0].as_str()) {
         // the first argument is not a widget: see whether it at least looks
         // like options (even illegal ones)
-        if !has_dash_lowercase(&args[0]) {
+        // `tpp dialog` takes any option first (`-I ICON`); the script only
+        // a dash and a lowercase letter.
+        let looks_like_options =
+            has_dash_lowercase(&args[0]) || (io.strict_usage && args[0].starts_with('-'));
+        if !looks_like_options {
             if io.strict_usage {
                 io.errln(&format!(
-                    "tpp dialog show: unknown widget '{}'. See 'tpp dialog list'.",
+                    "tpp dialog show: unknown widget '{}'. See 'tpp dialog show --help'.",
                     args[0]
                 ));
                 return 2;
@@ -257,10 +358,12 @@ pub fn run(args: &[String], io: &mut Io) -> i32 {
     let mut date_format: Option<String> = None;
     let mut username: Option<String> = None;
     let mut sheet = false;
+    let mut keep = false;
+    let mut icon: Option<String> = None;
     let mut flags: u32 = 0;
 
     let optstring = if io.strict_usage {
-        ":bhlmnpr:i:t:d:v:u:"
+        ":bhkmnpr:i:t:d:v:u:I:"
     } else {
         ":hlmnpr:i:t:d:v:"
     };
@@ -289,6 +392,8 @@ pub fn run(args: &[String], io: &mut Io) -> i32 {
                 flags |= NUM_FLAG;
             }
             Opt::Arg('t', v) => title = Some(v),
+            Opt::Flag('k') => keep = true,
+            Opt::Arg('I', v) => icon = Some(v),
             Opt::Flag('b') => {
                 sheet = true;
                 flags |= SHEET_FLAG;
@@ -395,10 +500,47 @@ pub fn run(args: &[String], io: &mut Io) -> i32 {
     if sheet {
         call = call.ez("bottom_sheet", true);
     }
+    if keep {
+        call = call.ez("keep_others", true);
+    }
+    if let Some(value) = &icon {
+        match icon_extra(io, value) {
+            Ok((key, value)) => call = call.es(key, value),
+            Err(message) => {
+                io.errln(&format!("tpp dialog show: {message}"));
+                return 2;
+            }
+        }
+    }
     if !io.strict_usage {
         return io.run_call(call);
     }
     run_dismissible(io, call)
+}
+
+/// The extra for `--icon VALUE`: a built-in icon name, an image file (any
+/// value with a `/`, or an existing file), or a glyph (an emoji, a Nerd Font
+/// character: text without ASCII letters or digits). Anything else is a
+/// mistyped name.
+fn icon_extra(io: &Io, value: &str) -> Result<(&'static str, String), String> {
+    if ICONS.contains(&value) {
+        return Ok(("input_icon", value.to_owned()));
+    }
+    if value.contains('/') || std::path::Path::new(value).is_file() {
+        if !std::path::Path::new(value).is_file() {
+            return Err(format!("no such icon image: {value}"));
+        }
+        return io
+            .realpath(value)
+            .map(|path| ("input_icon_path", path))
+            .map_err(|e| format!("cannot resolve the icon image {value}: {e}"));
+    }
+    if !value.is_empty() && !value.chars().any(|c| c.is_ascii_alphanumeric()) {
+        return Ok(("input_icon_glyph", value.to_owned()));
+    }
+    Err(format!(
+        "unknown icon '{value}'. See 'tpp dialog show --help' for the icon names."
+    ))
 }
 
 /// Run the call so that an interrupt (Ctrl-C) also closes the dialog on the
@@ -427,5 +569,36 @@ fn run_dismissible(io: &mut Io, call: Call) -> i32 {
             io.errln(&format!("tpp: {e}"));
             1
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ICONS;
+
+    /// The names must be the app's drawables: a name without one is an error
+    /// on the device instead of here.
+    #[test]
+    fn icons_match_the_app_drawables() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../app/src/main/res/drawable");
+        // Not in a source tree without the app (a package build).
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            return;
+        };
+        let mut names: Vec<String> = entries
+            .filter_map(|e| e.ok()?.file_name().into_string().ok())
+            .filter_map(|n| {
+                Some(
+                    n.strip_prefix("ui_ic_")?
+                        .strip_suffix(".xml")?
+                        .replace('_', "-"),
+                )
+            })
+            .collect();
+        names.sort();
+        let mut listed: Vec<String> = ICONS.iter().map(|s| s.to_string()).collect();
+        listed.sort();
+        assert_eq!(listed, names);
     }
 }

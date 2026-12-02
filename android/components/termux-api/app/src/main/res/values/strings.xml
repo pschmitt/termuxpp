@@ -100,4 +100,5 @@
     <string name="dialog_api_no_speech_recognizer">No voice recognition found</string>
     <string name="dialog_api_increment">Increase</string>
     <string name="dialog_api_decrement">Decrease</string>
+    <string name="dialog_api_show_password">Show password</string>
 </resources>

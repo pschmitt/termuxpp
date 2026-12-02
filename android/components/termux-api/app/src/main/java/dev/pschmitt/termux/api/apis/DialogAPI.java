@@ -14,33 +14,29 @@ import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
 import android.text.InputType;
 import android.util.JsonWriter;
+import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
-import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
-import android.widget.RadioGroup;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.widget.NestedScrollView;
 import androidx.fragment.app.DialogFragment;
 
 import com.google.android.material.bottomsheet.BottomSheetBehavior;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment;
-import com.google.android.material.checkbox.MaterialCheckBox;
 import com.google.android.material.datepicker.MaterialDatePicker;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
-import com.google.android.material.radiobutton.MaterialRadioButton;
-import com.google.android.material.textfield.MaterialAutoCompleteTextView;
-import com.google.android.material.textfield.TextInputEditText;
-import com.google.android.material.textfield.TextInputLayout;
 import com.google.android.material.timepicker.MaterialTimePicker;
 import com.google.android.material.timepicker.TimeFormat;
 
@@ -58,21 +54,25 @@ import java.lang.ref.WeakReference;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Calendar;
-import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TimeZone;
+import java.util.UUID;
 
 /**
  * API that allows receiving user input interactively in a variety of different ways.
  * <p>
- * Every widget is a Material dialog built by {@link DialogUtils}, so it takes the look of the app
- * from the theme of {@link DialogActivity} (the app replaces that theme with its own in its
- * manifest). A {@code dialog_id} extra names the dialog, and a later call with a {@code dismiss}
- * extra of that id closes it without an answer: {@code tpp dialog} sends that on Ctrl-C.
+ * Every widget is built from the pieces of the {@code tpp ui} pickers ({@link DialogUi}) on a
+ * Material dialog from {@link DialogUtils}, so it looks like the rest of the app (the app gives
+ * {@link DialogActivity} its theme in its manifest).
+ * <p>
+ * A {@code dialog_id} extra names the dialog, and a later call with a {@code dismiss} extra of that
+ * id closes it without an answer: {@code tpp dialog} sends that on Ctrl-C. A new dialog closes the
+ * ones still open, which answer with an error, unless it has the {@code keep_others} extra.
  */
 public class DialogAPI {
 
@@ -84,6 +84,11 @@ public class DialogAPI {
     static final String EXTRA_DISMISS = "dismiss";
     /** Show the widget as a bottom sheet instead of a dialog. */
     static final String EXTRA_BOTTOM_SHEET = "bottom_sheet";
+    /** Leave the dialogs that are already open alone. */
+    static final String EXTRA_KEEP_OTHERS = "keep_others";
+
+    /** The error a dialog answers with when a newer one replaced it. */
+    static final String REPLACED = "Closed by another dialog";
 
     public static void onReceive(final BroadcastReceiver receiver, final Context context, final Intent intent) {
         Logger.logDebug(LOG_TAG, "onReceive");
@@ -104,8 +109,8 @@ public class DialogAPI {
 
         private static final String LOG_TAG = "DialogActivity";
 
-        /** The dialogs that are open, by their id. */
-        private static final Map<String, WeakReference<DialogActivity>> OPEN = new HashMap<>();
+        /** The dialogs that are open, by their id (a generated one when the call has none). */
+        private static final Map<String, WeakReference<DialogActivity>> OPEN = new LinkedHashMap<>();
         /** Ids that were dismissed before their dialog opened. */
         private static final Set<String> DISMISSED = new HashSet<>();
 
@@ -146,6 +151,27 @@ public class DialogAPI {
             finish();
         }
 
+        /** Close every other open dialog; each tells its client that a newer dialog replaced it. */
+        private void closeOthers() {
+            List<DialogActivity> others = new ArrayList<>();
+            synchronized (OPEN) {
+                for (WeakReference<DialogActivity> ref : OPEN.values()) {
+                    DialogActivity other = ref.get();
+                    if (other != null && other != this) others.add(other);
+                }
+                OPEN.values().removeIf(ref -> ref.get() != this);
+            }
+            for (DialogActivity other : others) other.runOnUiThread(other::closeAsReplaced);
+        }
+
+        private void closeAsReplaced() {
+            InputResult result = InputResult.canceled();
+            result.error = REPLACED;
+            postResult(this, result);
+            if (mInputMethod != null) mInputMethod.dismiss();
+            finish();
+        }
+
         @Override
         protected void onCreate(Bundle savedInstanceState) {
             Logger.logDebug(LOG_TAG, "onCreate");
@@ -164,29 +190,37 @@ public class DialogAPI {
             final Intent intent = getIntent();
             final Context context = this;
 
-            mDialogId = intent.getStringExtra(EXTRA_DIALOG_ID);
-            if (mDialogId != null) {
-                synchronized (OPEN) {
-                    if (DISMISSED.remove(mDialogId)) {
-                        resultReturned = true;
-                        finish();
-                        return;
-                    }
-                    OPEN.put(mDialogId, new WeakReference<>(this));
+            String id = intent.getStringExtra(EXTRA_DIALOG_ID);
+            mDialogId = id != null ? id : "anonymous-" + UUID.randomUUID();
+            synchronized (OPEN) {
+                if (id != null && DISMISSED.remove(id)) {
+                    resultReturned = true;
+                    finish();
+                    return;
                 }
+                OPEN.put(mDialogId, new WeakReference<>(this));
             }
+            if (!intent.getBooleanExtra(EXTRA_KEEP_OTHERS, false)) closeOthers();
 
             String methodType = intent.hasExtra("input_method") ? intent.getStringExtra("input_method") : "";
 
             mInputMethod = InputMethodFactory.get(methodType, intent.getBooleanExtra(EXTRA_BOTTOM_SHEET, false));
-            if (mInputMethod != null) {
+            if (mInputMethod == null) {
+                InputResult result = new InputResult();
+                result.error = "Unknown Input Method: " + methodType;
+                postResult(context, result);
+                finish();
+                return;
+            }
+            try {
                 mInputMethod.create(this, result -> {
                     postResult(context, result);
                     finish();
                 });
-            } else {
-                InputResult result = new InputResult();
-                result.error = "Unknown Input Method: " + methodType;
+            } catch (IllegalArgumentException e) {
+                // A bad icon, for example: say why instead of showing nothing.
+                InputResult result = InputResult.canceled();
+                result.error = e.getMessage();
                 postResult(context, result);
                 finish();
             }
@@ -269,13 +303,6 @@ public class DialogAPI {
                 }
             }
             return items;
-        }
-
-        /** Long lists scroll inside the dialog. */
-        static View scroll(@NonNull Context context, @NonNull View content) {
-            androidx.core.widget.NestedScrollView scroll = new androidx.core.widget.NestedScrollView(context);
-            scroll.addView(content);
-            return scroll;
         }
 
         @Nullable
@@ -432,10 +459,10 @@ public class DialogAPI {
 
 
         /**
-         * Base class of the widgets that are a title, an optional message, an optional view and the
-         * buttons: a Material alert dialog, or with the {@code bottom_sheet} extra a Material bottom
-         * sheet with the same content. Cancel, Back and a tap outside answer
-         * {@link Dialog#BUTTON_NEGATIVE}.
+         * Base class of the widgets that are a header (icon and title), an optional message, an
+         * optional view and the buttons: a Material alert dialog placed like the pickers, or with the
+         * {@code bottom_sheet} extra a Material bottom sheet with the same content. Cancel, Back and a
+         * tap outside answer {@link Dialog#BUTTON_NEGATIVE}.
          */
         abstract static class InputDialog implements InputMethod {
             // result that belongs to us
@@ -453,7 +480,7 @@ public class DialogAPI {
                 return null;
             }
 
-            /** The view of the widget, inflated with the themed context of the dialog, if any. */
+            /** The view of the widget, made with the themed context of the dialog, if any. */
             @Nullable
             View createView(@NonNull Context dialogContext) {
                 return null;
@@ -485,27 +512,41 @@ public class DialogAPI {
             public void create(AppCompatActivity activity, final InputResultListener resultListener) {
                 this.activity = activity;
                 this.resultListener = resultListener;
+                // Before anything is shown: a bad icon is an error, not a dialog without one.
+                DialogUi.Icon icon = DialogUi.icon(activity, activity.getIntent());
 
-                if (activity.getIntent().getBooleanExtra(EXTRA_BOTTOM_SHEET, false)) {
-                    dialog = createSheet();
-                } else {
-                    dialog = createAlert();
-                }
+                boolean sheet = activity.getIntent().getBooleanExtra(EXTRA_BOTTOM_SHEET, false);
+                dialog = sheet ? createSheet(icon) : createAlert(icon);
                 // Back, a tap outside, or a dismissal from the client: no answer.
                 dialog.setOnDismissListener(d -> postCanceledResult());
                 dialog.setCanceledOnTouchOutside(true);
                 dialog.setOnShowListener(d -> onShown());
                 dialog.show();
+                if (!sheet) DialogUi.place(dialog);
             }
 
-            private Dialog createAlert() {
-                MaterialAlertDialogBuilder builder = DialogUtils.builder(activity);
-                String title = getTitle(activity.getIntent());
-                if (title != null) builder.setTitle(title);
+            /** The message and the widget's view, one under the other. */
+            private View content(@NonNull Context context) {
+                LinearLayout content = new LinearLayout(context);
+                content.setOrientation(LinearLayout.VERTICAL);
                 CharSequence message = getMessage();
-                if (message != null) builder.setMessage(message);
-                View view = createView(builder.getContext());
-                if (view != null) builder.setView(view);
+                if (message != null) content.addView(DialogUi.message(context, message));
+                View view = createView(context);
+                if (view != null) content.addView(view);
+                return content;
+            }
+
+            private Dialog createAlert(@Nullable DialogUi.Icon icon) {
+                MaterialAlertDialogBuilder builder = DialogUtils.builder(activity);
+                // The pickers keep a small inset away from the middle of the screen.
+                if (DialogUi.atTop()) {
+                    int inset = DialogUi.dp(activity, 16);
+                    builder.setBackgroundInsetTop(inset).setBackgroundInsetBottom(inset);
+                }
+                Context context = builder.getContext();
+                String title = getTitle(activity.getIntent());
+                if (title != null || icon != null) builder.setCustomTitle(DialogUi.header(context, title, icon));
+                builder.setView(content(context));
                 builder.setNegativeButton(getNegativeButtonText(), (d, which) -> answer(Dialog.BUTTON_NEGATIVE));
                 String positive = getPositiveButtonText();
                 if (positive != null)
@@ -513,25 +554,15 @@ public class DialogAPI {
                 return builder.create();
             }
 
-            private Dialog createSheet() {
+            private Dialog createSheet(@Nullable DialogUi.Icon icon) {
                 BottomSheetDialog sheet = new BottomSheetDialog(activity);
                 Context context = sheet.getContext();
                 View root = LayoutInflater.from(context).inflate(R.layout.dialog_api_bottom_sheet, null);
 
-                TextView titleView = root.findViewById(R.id.api_sheet_title);
                 String title = getTitle(activity.getIntent());
-                if (title != null) {
-                    titleView.setText(title);
-                    titleView.setVisibility(View.VISIBLE);
-                }
-                TextView messageView = root.findViewById(R.id.api_sheet_message);
-                CharSequence message = getMessage();
-                if (message != null) {
-                    messageView.setText(message);
-                    messageView.setVisibility(View.VISIBLE);
-                }
-                View view = createView(context);
-                if (view != null) ((FrameLayout) root.findViewById(R.id.api_sheet_content)).addView(view);
+                FrameLayout header = root.findViewById(R.id.api_sheet_header);
+                if (title != null || icon != null) header.addView(DialogUi.header(context, title, icon));
+                ((FrameLayout) root.findViewById(R.id.api_sheet_content)).addView(content(context));
 
                 Button negative = root.findViewById(R.id.api_sheet_negative);
                 negative.setText(getNegativeButtonText());
@@ -600,30 +631,80 @@ public class DialogAPI {
                 });
             }
 
-            /** A list of check boxes or radio buttons: padded like the dialog lists. */
-            static void padChoice(@NonNull TextView choice) {
-                float density = choice.getResources().getDisplayMetrics().density;
-                choice.setMinHeight((int) (48 * density));
-                choice.setPaddingRelative((int) (12 * density), 0, 0, 0);
-                androidx.core.widget.TextViewCompat.setTextAppearance(choice, com.google.android.material.R.style.TextAppearance_MaterialComponents_Body1);
-                choice.setTextColor(resolveColor(choice.getContext(), android.R.attr.textColorPrimary));
+            /** A password pill: hidden text, and an eye button that shows it. */
+            static void passwordToggle(@NonNull DialogUi.Pill pill, int inputType) {
+                pill.input.setInputType(inputType);
+                pill.action.setImageResource(com.google.android.material.R.drawable.design_ic_visibility);
+                pill.action.setContentDescription(pill.view.getContext().getString(R.string.dialog_api_show_password));
+                pill.action.setVisibility(View.VISIBLE);
+                boolean[] shown = {false};
+                pill.action.setOnClickListener(v -> {
+                    shown[0] = !shown[0];
+                    int selection = pill.input.getSelectionEnd();
+                    pill.input.setTransformationMethod(shown[0] ? null
+                        : android.text.method.PasswordTransformationMethod.getInstance());
+                    pill.action.setImageResource(shown[0] ? com.google.android.material.R.drawable.design_ic_visibility_off
+                        : com.google.android.material.R.drawable.design_ic_visibility);
+                    if (selection >= 0) pill.input.setSelection(selection);
+                });
+            }
+        }
+
+
+        /**
+         * Choices as palette rows: each row leads with a check or an empty circle, and the chosen
+         * rows carry the palette's selection.
+         */
+        abstract static class ChoiceDialog extends InputDialog {
+            String[] values;
+            final List<View> rows = new ArrayList<>();
+            final List<DialogUi.Icon> marks = new ArrayList<>();
+
+            abstract boolean isChosen(int index);
+
+            abstract void toggle(int index);
+
+            @Override
+            View createView(@NonNull Context context) {
+                values = getInputValues(activity.getIntent());
+                LinearLayout list = DialogUi.list(context);
+                for (int j = 0; j < values.length; ++j) {
+                    final int index = j;
+                    LinearLayout row = DialogUi.row(context, values[j], mark(context, false));
+                    row.setOnClickListener(v -> {
+                        toggle(index);
+                        refresh(context);
+                    });
+                    rows.add(row);
+                    list.addView(row);
+                }
+                refresh(context);
+                NestedScrollView scroll = new NestedScrollView(context);
+                scroll.addView(list);
+                return scroll;
             }
 
-            static int resolveColor(@NonNull Context context, int attr) {
-                android.util.TypedValue value = new android.util.TypedValue();
-                context.getTheme().resolveAttribute(attr, value, true);
-                if (value.resourceId != 0)
-                    return androidx.core.content.ContextCompat.getColor(context, value.resourceId);
-                return value.data;
+            private DialogUi.Icon mark(@NonNull Context context, boolean chosen) {
+                android.graphics.drawable.Drawable drawable = DialogUi.uiIcon(context,
+                    chosen ? "check-circle" : "circle-outline");
+                return drawable == null ? null : new DialogUi.Icon(drawable, true);
             }
 
-            /** A vertical container for choices, padded like the dialog content. */
-            static LinearLayout choiceList(@NonNull Context context) {
-                LinearLayout layout = new LinearLayout(context);
-                layout.setOrientation(LinearLayout.VERTICAL);
-                float density = context.getResources().getDisplayMetrics().density;
-                layout.setPaddingRelative((int) (16 * density), (int) (8 * density), (int) (24 * density), 0);
-                return layout;
+            void refresh(@NonNull Context context) {
+                for (int j = 0; j < rows.size(); ++j) {
+                    View row = rows.get(j);
+                    boolean chosen = isChosen(j);
+                    DialogUi.highlight(row, chosen);
+                    row.setSelected(chosen);
+                    // The leading icon: swap the drawable in its container.
+                    if (row instanceof ViewGroup && ((ViewGroup) row).getChildAt(0) instanceof ViewGroup) {
+                        ViewGroup container = (ViewGroup) ((ViewGroup) row).getChildAt(0);
+                        if (container.getChildAt(0) instanceof android.widget.ImageView) {
+                            DialogUi.Icon icon = mark(context, chosen);
+                            if (icon != null) ((android.widget.ImageView) container.getChildAt(0)).setImageDrawable(icon.drawable);
+                        }
+                    }
+                }
             }
         }
 
@@ -632,25 +713,17 @@ public class DialogAPI {
          * CheckBox InputMethod
          * Allow users to select multiple options from a range of values
          */
-        static class CheckBoxInputMethod extends InputDialog {
-            String[] values;
+        static class CheckBoxInputMethod extends ChoiceDialog {
             boolean[] checked;
 
             @Override
-            View createView(@NonNull Context dialogContext) {
-                values = getInputValues(activity.getIntent());
-                checked = new boolean[values.length];
-                LinearLayout layout = choiceList(dialogContext);
-                for (int j = 0; j < values.length; ++j) {
-                    final int index = j;
-                    MaterialCheckBox box = new MaterialCheckBox(dialogContext);
-                    box.setText(values[j]);
-                    padChoice(box);
-                    box.setOnCheckedChangeListener((v, isChecked) -> checked[index] = isChecked);
-                    layout.addView(box);
-                }
-                return scroll(dialogContext, layout);
+            View createView(@NonNull Context context) {
+                checked = new boolean[getInputValues(activity.getIntent()).length];
+                return super.createView(context);
             }
+
+            @Override boolean isChosen(int index) { return checked[index]; }
+            @Override void toggle(int index) { checked[index] = !checked[index]; }
 
             @Override
             String getResult() {
@@ -668,6 +741,41 @@ public class DialogAPI {
                 inputResult.values = picked;
                 inputResult.multipleValues = true;
                 return sb.append("]").toString();
+            }
+        }
+
+
+        /**
+         * Radio InputMethod
+         * Allow users to pick a single value
+         */
+        static class RadioInputMethod extends ChoiceDialog {
+            int selected = -1;
+
+            @Override boolean isChosen(int index) { return index == selected; }
+            @Override void toggle(int index) { selected = index; }
+
+            @Override
+            String getResult() {
+                inputResult.index = selected;
+                return selected >= 0 ? values[selected] : "";
+            }
+        }
+
+
+        /**
+         * Spinner InputMethod
+         * A single choice like radio, with the first value chosen to begin with.
+         */
+        static class SpinnerInputMethod extends RadioInputMethod {
+            SpinnerInputMethod() {
+                selected = 0;
+            }
+
+            @Override
+            String getResult() {
+                if (values.length == 0) return "";
+                return super.getResult();
             }
         }
 
@@ -728,6 +836,7 @@ public class DialogAPI {
                 decrementButton = layout.findViewById(R.id.decrementButton);
                 incrementButton.setOnClickListener(view -> step(1));
                 decrementButton.setOnClickListener(view -> step(-1));
+                updateLabel();
                 return layout;
             }
 
@@ -751,7 +860,6 @@ public class DialogAPI {
                     counter = (DEFAULT_MAX - DEFAULT_MIN) / 2;
                 }
                 super.create(activity, resultListener);
-                updateLabel();
             }
 
             @Override
@@ -779,23 +887,16 @@ public class DialogAPI {
          * Allow users to enter plaintext or a password
          */
         static class TextInputMethod extends InputDialog {
-            TextInputEditText input;
+            DialogUi.Pill pill;
 
             @Override
-            View createView(@NonNull Context dialogContext) {
+            View createView(@NonNull Context context) {
                 final Intent intent = activity.getIntent();
-                View layout = LayoutInflater.from(dialogContext).inflate(R.layout.dialog_api_text, null);
-                TextInputLayout field = layout.findViewById(R.id.api_input_layout);
-                input = layout.findViewById(R.id.api_input);
-
-                if (intent.hasExtra("input_hint")) {
-                    field.setHint(intent.getStringExtra("input_hint"));
-                }
-
                 boolean multiLine = intent.getBooleanExtra("multiple_lines", false);
                 boolean numeric = intent.getBooleanExtra("numeric", false);
                 boolean password = intent.getBooleanExtra("password", false);
 
+                pill = new DialogUi.Pill(context, password ? "lock" : null, intent.getStringExtra("input_hint"));
                 int flags = InputType.TYPE_CLASS_TEXT;
                 if (numeric) {
                     flags = InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_SIGNED | InputType.TYPE_NUMBER_FLAG_DECIMAL;
@@ -805,25 +906,34 @@ public class DialogAPI {
                 }
                 if (multiLine) {
                     flags |= InputType.TYPE_TEXT_FLAG_MULTI_LINE;
-                    input.setMinLines(4);
-                    input.setGravity(android.view.Gravity.TOP | android.view.Gravity.START);
+                    pill.input.setMinLines(4);
+                    pill.input.setGravity(Gravity.TOP | Gravity.START);
+                    // A tall field keeps the pill's look with smaller corners.
+                    if (pill.view.getBackground() instanceof android.graphics.drawable.GradientDrawable)
+                        ((android.graphics.drawable.GradientDrawable) pill.view.getBackground())
+                            .setCornerRadius(DialogUi.dp(context, 20));
+                } else {
+                    pill.input.setSingleLine(true);
+                    pill.input.setImeOptions(EditorInfo.IME_ACTION_DONE);
                 }
-                input.setInputType(flags);
-                if (password) {
-                    field.setEndIconMode(TextInputLayout.END_ICON_PASSWORD_TOGGLE);
-                }
-                return layout;
+                if (password) passwordToggle(pill, flags);
+                else pill.input.setInputType(flags);
+
+                LinearLayout content = new LinearLayout(context);
+                content.setOrientation(LinearLayout.VERTICAL);
+                content.addView(pill.view, pill.layout(context));
+                return content;
             }
 
             @Override
             void onShown() {
-                if (!activity.getIntent().getBooleanExtra("multiple_lines", false)) submitOnDone(input);
-                focus(input);
+                if (!activity.getIntent().getBooleanExtra("multiple_lines", false)) submitOnDone(pill.input);
+                focus(pill.input);
             }
 
             @Override
             String getResult() {
-                return input.getText() == null ? "" : input.getText().toString();
+                return pill.input.getText() == null ? "" : pill.input.getText().toString();
             }
         }
 
@@ -833,8 +943,8 @@ public class DialogAPI {
          * Ask for a username and a password in one dialog.
          */
         static class LoginInputMethod extends InputDialog {
-            TextInputEditText username;
-            TextInputEditText password;
+            DialogUi.Pill username;
+            DialogUi.Pill password;
 
             @Override
             CharSequence getMessage() {
@@ -843,14 +953,29 @@ public class DialogAPI {
             }
 
             @Override
-            View createView(@NonNull Context dialogContext) {
-                final Intent intent = activity.getIntent();
-                View layout = LayoutInflater.from(dialogContext).inflate(R.layout.dialog_api_login, null);
-                username = layout.findViewById(R.id.api_username);
-                password = layout.findViewById(R.id.api_password);
-                String user = intent.getStringExtra("input_username");
-                if (user != null) username.setText(user);
-                return layout;
+            View createView(@NonNull Context context) {
+                username = new DialogUi.Pill(context, "person", context.getString(R.string.dialog_api_username));
+                username.input.setSingleLine(true);
+                username.input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+                username.input.setImeOptions(EditorInfo.IME_ACTION_NEXT);
+                String user = activity.getIntent().getStringExtra("input_username");
+                if (user != null) username.input.setText(user);
+
+                password = new DialogUi.Pill(context, "lock", context.getString(R.string.dialog_api_password));
+                password.input.setSingleLine(true);
+                password.input.setImeOptions(EditorInfo.IME_ACTION_DONE);
+                passwordToggle(password, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                    username.input.setAutofillHints(View.AUTOFILL_HINT_USERNAME);
+                    password.input.setAutofillHints(View.AUTOFILL_HINT_PASSWORD);
+                }
+
+                LinearLayout content = new LinearLayout(context);
+                content.setOrientation(LinearLayout.VERTICAL);
+                content.addView(username.view, username.layout(context));
+                content.addView(password.view, password.layout(context));
+                return content;
             }
 
             @Override
@@ -860,82 +985,16 @@ public class DialogAPI {
 
             @Override
             void onShown() {
-                submitOnDone(password);
-                boolean prefilled = username.getText() != null && username.getText().length() > 0;
-                focus(prefilled ? password : username);
+                submitOnDone(password.input);
+                boolean prefilled = username.input.getText() != null && username.input.getText().length() > 0;
+                focus(prefilled ? password.input : username.input);
             }
 
             @Override
             String getResult() {
-                inputResult.username = username.getText() == null ? "" : username.getText().toString();
-                inputResult.password = password.getText() == null ? "" : password.getText().toString();
+                inputResult.username = username.input.getText() == null ? "" : username.input.getText().toString();
+                inputResult.password = password.input.getText() == null ? "" : password.input.getText().toString();
                 return inputResult.username;
-            }
-        }
-
-
-        /**
-         * Radio InputMethod
-         * Allow users to confirm from radio button options
-         */
-        static class RadioInputMethod extends InputDialog {
-            String[] values;
-            int selected = -1;
-
-            @Override
-            View createView(@NonNull Context dialogContext) {
-                values = getInputValues(activity.getIntent());
-                RadioGroup group = new RadioGroup(dialogContext);
-                float density = dialogContext.getResources().getDisplayMetrics().density;
-                group.setPaddingRelative((int) (16 * density), (int) (8 * density), (int) (24 * density), 0);
-                for (int j = 0; j < values.length; ++j) {
-                    MaterialRadioButton button = new MaterialRadioButton(dialogContext);
-                    button.setId(View.generateViewId());
-                    button.setTag(j);
-                    button.setText(values[j]);
-                    padChoice(button);
-                    group.addView(button);
-                }
-                group.setOnCheckedChangeListener((g, id) -> {
-                    View checked = g.findViewById(id);
-                    selected = checked == null ? -1 : (int) checked.getTag();
-                });
-                return scroll(dialogContext, group);
-            }
-
-            @Override
-            String getResult() {
-                inputResult.index = selected;
-                return selected >= 0 ? values[selected] : "";
-            }
-        }
-
-
-        /**
-         * Spinner InputMethod
-         * Allow users to make a selection based on a list of specified values
-         */
-        static class SpinnerInputMethod extends InputDialog {
-            String[] values;
-            int selected = 0;
-
-            @Override
-            View createView(@NonNull Context dialogContext) {
-                values = getInputValues(activity.getIntent());
-                View layout = LayoutInflater.from(dialogContext).inflate(R.layout.dialog_api_spinner, null);
-                MaterialAutoCompleteTextView dropdown = layout.findViewById(R.id.api_dropdown);
-                dropdown.setAdapter(new ArrayAdapter<>(dialogContext,
-                    com.google.android.material.R.layout.mtrl_auto_complete_simple_item, values));
-                if (values.length > 0) dropdown.setText(values[0], false);
-                dropdown.setOnItemClickListener((parent, view, position, id) -> selected = position);
-                return layout;
-            }
-
-            @Override
-            String getResult() {
-                if (values.length == 0) return "";
-                inputResult.index = selected;
-                return values[selected];
             }
         }
 
@@ -1081,10 +1140,6 @@ public class DialogAPI {
 
 
         /**
-         * Date InputMethod
-         * Allow users to pick a specific date with the Material date picker.
-         */
-        /**
          * The day as the answer: in the {@code date_format} of the call, or as
          * {@link java.util.Date#toString()}. A bad format sets the error of the result.
          */
@@ -1143,6 +1198,10 @@ public class DialogAPI {
         }
 
 
+        /**
+         * Date InputMethod
+         * Allow users to pick a specific date with the Material date picker, which has no icon.
+         */
         static class DateInputMethod implements InputMethod {
             MaterialDatePicker<Long> picker;
 
@@ -1180,7 +1239,7 @@ public class DialogAPI {
 
         /**
          * Time InputMethod
-         * Allow users to pick a specific time with the Material time picker.
+         * Allow users to pick a specific time with the Material time picker, which has no icon.
          */
         static class TimeInputMethod implements InputMethod {
             MaterialTimePicker picker;
@@ -1216,15 +1275,18 @@ public class DialogAPI {
 
         /**
          * BottomSheet InputMethod
-         * Allow users to select from a variety of options in a bottom sheet dialog
+         * Pick one value from palette rows in a bottom sheet: a tap answers.
          */
         public static class BottomSheetInputMethod extends BottomSheetDialogFragment implements InputMethod {
             private InputResultListener resultListener;
+            private DialogUi.Icon icon;
 
 
             @Override
             public void create(AppCompatActivity activity, InputResultListener resultListener) {
                 this.resultListener = resultListener;
+                // Before anything is shown: a bad icon is an error, not a sheet without one.
+                icon = DialogUi.icon(activity, activity.getIntent());
                 show(activity.getSupportFragmentManager(), "BOTTOM_SHEET");
             }
 
@@ -1249,23 +1311,21 @@ public class DialogAPI {
             @SuppressLint("RestrictedApi")
             @Override
             public void setupDialog(@NonNull final Dialog dialog, int style) {
-                View root = LayoutInflater.from(dialog.getContext()).inflate(R.layout.dialog_api_sheet, null);
-                LinearLayout items = root.findViewById(R.id.api_sheet_items);
-                TextView titleView = root.findViewById(R.id.api_sheet_title);
+                Context context = dialog.getContext();
+                LinearLayout root = new LinearLayout(context);
+                root.setOrientation(LinearLayout.VERTICAL);
+                root.setPadding(0, 0, 0, DialogUi.dp(context, 16));
 
                 String title = getTitle(requireActivity().getIntent());
-                if (title != null) {
-                    titleView.setText(title);
-                    titleView.setVisibility(View.VISIBLE);
-                }
+                if (title != null || icon != null) root.addView(DialogUi.header(context, title, icon));
 
+                LinearLayout list = DialogUi.list(context);
                 final String[] values = getInputValues(requireActivity().getIntent());
-                LayoutInflater inflater = LayoutInflater.from(dialog.getContext());
                 for (int i = 0; i < values.length; ++i) {
                     final int j = i;
-                    TextView item = (TextView) inflater.inflate(R.layout.dialog_api_sheet_item, items, false);
-                    item.setText(values[j]);
-                    item.setOnClickListener(view -> {
+                    LinearLayout row = DialogUi.row(context, values[j], null);
+                    row.setOnClickListener(view -> {
+                        DialogUi.highlight(row, true);
                         InputResult result = new InputResult();
                         result.code = Dialog.BUTTON_POSITIVE;
                         result.text = values[j];
@@ -1273,8 +1333,11 @@ public class DialogAPI {
                         resultListener.onResult(result);
                         dismissDialog(dialog);
                     });
-                    items.addView(item);
+                    list.addView(row);
                 }
+                NestedScrollView scroll = new NestedScrollView(context);
+                scroll.addView(list);
+                root.addView(scroll);
                 dialog.setContentView(root);
                 KeyboardUtils.setSoftKeyboardAlwaysHiddenFlags(getActivity());
             }

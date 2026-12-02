@@ -1193,13 +1193,51 @@ fn dialog_reports_progress_and_keeps_the_answer_on_stdout() {
     let (output, _) = fx.app(&["--json", "dialog"], br#"{"code":-1,"text":"Ada"}"#);
     assert!(err(&output).is_empty());
     assert!(out(&output).contains(r#""text": "Ada""#));
-    let output = fx.run(&["dialog", "list"]);
+    // The widgets, options and icon names are in the help; there is no list.
+    let output = fx.run(&["dialog", "show", "--help"]);
     assert_eq!(code(&output), 0);
-    assert!(out(&output).contains("confirm"));
+    for word in ["confirm", "login", "--icon", "--keep", "program-rust"] {
+        assert!(out(&output).contains(word), "{word}: {}", out(&output));
+    }
+    assert_ne!(code(&fx.run(&["dialog", "list"])), 0);
+    assert_ne!(code(&fx.run(&["dialog", "show", "-l"])), 0);
+}
 
-    let rejected = fx.run(&["dialog", "show", "-l"]);
-    assert_eq!(code(&rejected), 2);
-    assert!(err(&rejected).contains("tpp dialog list"));
+#[test]
+fn dialog_icon_and_keep_reach_the_app() {
+    let fx = Fixture::new("dialog-icon");
+    let answer = br#"{"code":-1,"text":"x"}"#;
+    let (output, call) = fx.app(&["dialog", "show", "--icon", "lock", "--keep"], answer);
+    assert_eq!(code(&output), 0, "{}", err(&output));
+    assert_eq!(call.extra("input_icon"), Some("lock"));
+    assert!(call
+        .args
+        .windows(3)
+        .any(|w| w[0] == "--ez" && w[1] == "keep_others" && w[2] == "true"));
+
+    let (_, call) = fx.app(&["dialog", "show", "-I", "\u{1f512}"], answer);
+    assert_eq!(call.extra("input_icon_glyph"), Some("\u{1f512}"));
+
+    // A mistyped name fails here, before anything opens.
+    let output = fx.run(&["dialog", "show", "--icon", "lok"]);
+    assert_eq!(code(&output), 2);
+    assert!(err(&output).contains("unknown icon"), "{}", err(&output));
+    let output = fx.run(&["dialog", "show", "--icon", "/nonexistent/icon.png"]);
+    assert_eq!(code(&output), 2);
+}
+
+#[test]
+fn dialog_icon_completes_names_and_files() {
+    let fx = Fixture::new("dialog-icon-complete");
+    let (status, names) = complete(&fx, &["dialog", "show", "--icon", "program-r"]);
+    assert_eq!(status, 0);
+    assert_eq!(names, ["program-rust"]);
+    let (_, names) = complete(&fx, &["dialog", "show", "-t", "x", "--icon", ""]);
+    assert!(names.contains(&"lock".to_string()), "{names:?}");
+    // Paths, and words no name starts with, are left to the shell's files.
+    for word in ["./", "~/pics/", "/sdcard/a", "avatar"] {
+        assert_eq!(complete(&fx, &["dialog", "show", "--icon", word]).0, 1, "{word}");
+    }
 }
 
 #[test]
