@@ -165,7 +165,7 @@ a message naming the fallback: open the app's failsafe session and run
    fields `private_key` and `public_key`), the optional `age_key` of
    `nixpp-enrollment-{host}`, the binary cache's access key and secret
    (`nixpp Niks3 cache`, fields `username` and `password`, written as the AWS
-   profile `niks3`), and the dotfiles deploy key (`yadm-init-deploy-key`,
+   profile `niks3`), and the dotfiles deploy key (`dotfiles-deploy-key`,
    field `private_key`). The item names are options (`--key-item`,
    `--enrollment-item`, `--cache-item`, `--deploy-key-item`).
 3. **Build.** By default the latest `--flake` target is built on a freshly

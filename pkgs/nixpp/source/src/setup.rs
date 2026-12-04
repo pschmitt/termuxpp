@@ -95,7 +95,7 @@ pub struct Args {
     #[arg(long, default_value = "nixpp Niks3 cache", value_name = "ITEM")]
     pub cache_item: String,
     /// Bitwarden item with the dotfiles deploy key (`private_key`)
-    #[arg(long, default_value = "yadm-init-deploy-key", value_name = "ITEM")]
+    #[arg(long, default_value = "dotfiles-deploy-key", value_name = "ITEM")]
     pub deploy_key_item: String,
     /// Repository the dotfiles are cloned from, an ssh:// URL reached through
     /// ssh.github.com (default: `dotfiles_repo` of the setup config; none: no clone)
