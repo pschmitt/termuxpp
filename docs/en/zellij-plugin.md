@@ -10,16 +10,21 @@ switches the other clients, as it does when you use Zellij's own controls.
 
 ## Install
 
-Build the plugin from the repository root with a Rust toolchain that has the
-`wasm32-wasip1` target installed.
+From the repository root, run `nix build .#zellij-termuxpp`. The plugin is at
+`result/share/zellij/plugins/zellij-termuxpp.wasm`. The flake also exposes
+`lib.zellij.packagesFor pkgs` for callers with their own Nixpkgs.
+
+For a Cargo build, use a Rust toolchain with the `wasm32-wasip1` target installed.
 
 ```sh
 cargo build --manifest-path pkgs/zellij-termuxpp/Cargo.toml --release --locked --target wasm32-wasip1
 ```
 
-Copy `pkgs/zellij-termuxpp/target/wasm32-wasip1/release/zellij-termuxpp.wasm` to the host
-that runs Zellij. Add it as a borderless pane in the default tab template of your
-Zellij layout, for example in `~/.config/zellij/layouts/default.kdl`:
+Cargo writes the plugin to
+`pkgs/zellij-termuxpp/target/wasm32-wasip1/release/zellij-termuxpp.wasm`.
+Use the absolute path to the WASM on the host that runs Zellij. Add it as a
+borderless pane in the default tab template of your layout, for example in
+`~/.config/zellij/layouts/default.kdl`:
 
 ```kdl
 layout {

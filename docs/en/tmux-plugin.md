@@ -17,9 +17,11 @@ plugin at the root of its repository, which this one is not, so load the file di
 run-shell /path/to/termuxpp/pkgs/tmux-termuxpp/termuxpp.tmux
 ```
 
-With Nix, the flake provides the package `tmux-termuxpp` (also `lib.tmux.packagesFor pkgs` for another
-Nixpkgs). Add it to Home Manager's `programs.tmux.plugins`, or load
-`${pkg}/share/tmux-plugins/termuxpp/termuxpp.tmux`.
+From the repository root, run `nix build .#tmux-termuxpp`. Load
+`result/share/tmux-plugins/termuxpp/termuxpp.tmux` from your tmux configuration,
+using its absolute path. With Home Manager, add the package to
+`programs.tmux.plugins`. The flake also exposes `lib.tmux.packagesFor pkgs`
+for callers with their own Nixpkgs.
 
 The plugin needs tmux 3.2 or newer, a POSIX shell and `base64`. Loading it again, for example when the
 configuration is reloaded, replaces its hooks and keys instead of adding them twice.

@@ -36,10 +36,16 @@
           "termuxpp-outer-bootstrap"
         ]
         // adbShellFor nixpkgs.legacyPackages.aarch64-linux
-        // tmuxPluginFor nixpkgs.legacyPackages.aarch64-linux;
+        // tmuxPluginFor nixpkgs.legacyPackages.aarch64-linux
+        // zellijPluginFor nixpkgs.legacyPackages.aarch64-linux;
       # The tmux plugin that reports windows to the app, for any host running tmux.
       tmuxPluginFor = pkgs: {
         tmux-termuxpp = pkgs.callPackage ./pkgs/tmux-termuxpp { };
+      };
+      zellijPluginFor = pkgs: {
+        zellij-termuxpp = pkgs.callPackage ./pkgs/zellij-termuxpp {
+          fenix = inputs.fenix.packages.${pkgs.stdenv.hostPlatform.system};
+        };
       };
       # Host-side ADB client built with a caller's Nixpkgs.
       adbShellFor = pkgs: {
@@ -199,6 +205,7 @@
         # The tmux plugin for a caller's Nixpkgs (nixos-config:
         # `inputs.termuxpp.lib.tmux.packagesFor pkgs`).
         tmux.packagesFor = tmuxPluginFor;
+        zellij.packagesFor = zellijPluginFor;
       };
 
       circus.consumerBuilds.nixos-config = {
@@ -239,6 +246,7 @@
         )
         // adbShellFor pkgs
         // tmuxPluginFor pkgs
+        // zellijPluginFor pkgs
         // {
           default = apk;
           inherit apk;
