@@ -39,13 +39,24 @@ without tmux windows follows sessions.tmux-window-fallback, and with a single wi
 sessions.create-tmux-window-on-single-window-switch. Needs the tmux plugin or tpp tmux attach.
 ";
 
-pub fn run(args: &[OsString], json: bool) -> i32 {
+const ZELLIJ_HELP: &str = "Usage: tpp zellij|zj switcher [--json]
+       tpp zellij|zj next|previous|new [--json]
+
+  switcher   Open the window picker for the visible terminal
+  next       Switch to the next tab
+  previous   Switch to the previous tab (prev works too)
+  new        Create a tab
+
+Uses the visible terminal's multiplexer attachment. For Zellij, load the TermuxPP Zellij plugin.
+";
+
+pub fn run(args: &[OsString], json: bool, tmux: bool) -> i32 {
     let args: Vec<&OsStr> = args.iter().map(OsString::as_os_str).collect();
     match args.as_slice() {
-        [] => help(),
-        [word] | [_, word] if matches!(word.to_str(), Some("help" | "-h" | "--help")) => help(),
+        [] => help(tmux),
+        [word] | [_, word] if matches!(word.to_str(), Some("help" | "-h" | "--help")) => help(tmux),
         [action, script, separator, ssh_args @ ..]
-            if *action == "attach" && *separator == "--" && !ssh_args.is_empty() && !json =>
+            if tmux && *action == "attach" && *separator == "--" && !ssh_args.is_empty() && !json =>
         {
             match attach(script, ssh_args) {
                 Ok(code) => code,
@@ -72,20 +83,27 @@ pub fn run(args: &[OsString], json: bool) -> i32 {
             crate::action::perform(action, json || !flags.is_empty())
         }
         _ => {
-            err!("expected 'tmux attach SCRIPT -- SSH_ARGS...', 'tmux switcher' or 'tmux next|previous|new'");
+            if tmux {
+                err!("expected 'tmux attach SCRIPT -- SSH_ARGS...', 'tmux switcher' or 'tmux next|previous|new'");
+            } else {
+                err!("expected 'zellij switcher' or 'zellij next|previous|new'");
+            }
             2
         }
     }
 }
 
-fn help() -> i32 {
-    print!("{}", crate::ctx::color_help(HELP));
+fn help(tmux: bool) -> i32 {
+    print!("{}", crate::ctx::color_help(if tmux { HELP } else { ZELLIJ_HELP }));
     0
 }
 
-pub fn complete(words: &[String]) -> Vec<String> {
+pub fn complete(words: &[String], tmux: bool) -> Vec<String> {
     let (prefix, candidates) = match words {
-        [prefix] => (prefix, &["attach", "switcher", "next", "previous", "new", "--help"][..]),
+        [prefix] => {
+            let candidates = &["attach", "switcher", "next", "previous", "new", "--help"];
+            (prefix, if tmux { &candidates[..] } else { &candidates[1..] })
+        }
         [action, prefix] if matches!(action.as_str(), "next" | "previous" | "prev" | "new") => {
             (prefix, &["--json", "--help"][..])
         }

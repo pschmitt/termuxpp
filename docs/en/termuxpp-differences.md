@@ -614,8 +614,8 @@ the terminal clears its plugin attachment. Upstream Termux has no tmux integrati
 The [TermuxPP Zellij plugin](zellij-plugin.md) adds Zellij tabs to the same picker
 and sidebar. It uses hyperlink metadata on the visible tab bar cells and sends
 mouse clicks back through the attached terminal. It needs one plugin pane per
-tab and works with the Termux terminal engine. Upstream Termux does not have
-a Zellij tab picker.
+tab and works with the Termux terminal engine. Use `tpp zellij` or `tpp zj` for
+the shell controls. Upstream Termux does not have a Zellij tab picker.
 
 A shell-launched SSH attachment can publish its remote tmux windows under its
 TermuxPP sidebar entry. Tapping a window closes the sidebar or picker and queues

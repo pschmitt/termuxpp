@@ -913,7 +913,7 @@ fn voice_commands_ask_the_app_to_listen() {
 }
 
 #[test]
-fn action_and_tmux_commands_run_actions_in_the_app() {
+fn action_and_multiplexer_commands_run_actions_in_the_app() {
     let fx = Fixture::new("action");
     let name = format!("tpp-action-test-{}", std::process::id());
     let listener =
@@ -927,6 +927,9 @@ fn action_and_tmux_commands_run_actions_in_the_app() {
         (&["tmux", "next"][..], r#"["action", "next-tmux-window"]"#),
         (&["tmux", "prev"][..], r#"["action", "previous-tmux-window"]"#),
         (&["tmux", "new"][..], r#"["action", "new-tmux-window"]"#),
+        (&["zellij", "next"][..], r#"["action", "next-tmux-window"]"#),
+        (&["zj", "prev"][..], r#"["action", "previous-tmux-window"]"#),
+        (&["zellij", "new"][..], r#"["action", "new-tmux-window"]"#),
     ] {
         let child = fx
             .command(args)
@@ -965,6 +968,9 @@ fn action_and_tmux_commands_run_actions_in_the_app() {
     assert_eq!(code(&fx.run(&["action", "next-session", "extra"])), 2);
     assert_eq!(complete(&fx, &["action", "min"]).1, ["minimize-extra-keys"]);
     assert_eq!(complete(&fx, &["tmux", "ne"]).1, ["next", "new"]);
+    assert_eq!(complete(&fx, &["zj", "ne"]).1, ["next", "new"]);
+    assert!(complete(&fx, &["zellij", "att"]).1.is_empty());
+    assert_eq!(code(&fx.run(&["zj", "attach"])), 2);
 }
 
 #[test]
@@ -1017,6 +1023,10 @@ fn ui_commands_send_actions_and_search_to_the_app() {
         (
             &["ui", "tmux-switcher", "toggle", "--no-fullscreen"][..],
             r#"["ui", "tmux-switcher", {"op": "toggle", "fullscreen": false}]"#,
+        ),
+        (
+            &["zj", "switcher", "--fs"][..],
+            r#"["ui", "tmux-switcher", {"op": "show", "fullscreen": true}]"#,
         ),
     ] {
         let child = fx

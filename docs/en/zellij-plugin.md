@@ -47,6 +47,13 @@ tab. Each control needs one rendered cell. If you have more tabs than fit in the
 plugin pane, increase the height of the pane. Hiding the pane or turning off
 mouse mode removes the tab controls from TermuxPP.
 
+## Shell commands
+
+Use `tpp zellij switcher` to open the picker and `tpp zellij next`,
+`tpp zellij previous`, or `tpp zellij new` to control tabs in the visible
+TermuxPP terminal. `tpp zj` is an alias. These commands use the same
+multiplexer actions as `tpp tmux`.
+
 ## Protocol
 
 The plugin attaches an OSC 8 hyperlink to each control cell using a private

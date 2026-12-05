@@ -20,6 +20,8 @@ pub const GROUPS: &[(&str, &str)] = &[
     ("tmux", "Attach to remote tmux from the shell"),
     ("ui", "Show, hide or toggle the TermuxPP interface"),
     ("voice", "Dictate into the current session with the speech recognizer"),
+    ("zellij", "Open the window picker and control Zellij tabs"),
+    ("zj", "Alias for zellij"),
 ];
 
 pub fn is_native(name: &str) -> bool {
@@ -62,8 +64,8 @@ pub fn run(name: &str, args: &[OsString], lead_json: bool) -> i32 {
     if name == "action" {
         return crate::action::run(&strings(args), lead_json);
     }
-    if name == "tmux" {
-        return crate::tmux::run(args, lead_json);
+    if matches!(name, "tmux" | "zellij" | "zj") {
+        return crate::tmux::run(args, lead_json, name == "tmux");
     }
     if name == "ui" {
         return crate::ui::run(&strings(args), lead_json);
@@ -146,8 +148,8 @@ pub fn complete(name: &str, words: &[String]) -> Vec<String> {
     if name == "action" {
         return crate::action::complete(words);
     }
-    if name == "tmux" {
-        return crate::tmux::complete(words);
+    if matches!(name, "tmux" | "zellij" | "zj") {
+        return crate::tmux::complete(words, name == "tmux");
     }
     if name == "ui" {
         return crate::ui::complete(words);

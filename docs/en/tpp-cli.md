@@ -98,6 +98,7 @@ actions and options.
 | `ime` | `voice`, `image` with `on`, `off`, `toggle`, `reset`, `status` | Switch the keyboard's voice or image input until the app restarts. [Keyboard voice input](termuxpp-differences.md#keyboard-voice-input) |
 | `voice` | `toggle` (default), `start`, `stop`; `--language TAG` | Dictate into the current session with Android's speech recognizer; the transcript is pasted, not submitted. [Voice input without the keyboard](termuxpp-differences.md#voice-input-without-the-keyboard) |
 | `tmux` | `attach`, `switcher`, `next`, `previous`, `new` | [Remote tmux integration](termuxpp-differences.md#remote-tmux-integration) |
+| `zellij`, `zj` | `switcher`, `next`, `previous`, `new` | [Zellij tab controls](zellij-plugin.md#shell-commands) |
 | `api` | `start`, `stop` | Start or stop the API keep-alive service. |
 
 **Android**
