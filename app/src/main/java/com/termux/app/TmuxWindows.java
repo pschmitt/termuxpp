@@ -29,6 +29,7 @@ final class TmuxWindows {
     private static final long LEASE_MS = 6000;
     /** The prefix of a plugin report: the protocol name and version, then the base64 window list. */
     static final String REPORT_PREFIX = "tmux-windows;1;";
+    private static final String ZELLIJ_REPORT_PREFIX = "zellij-tabs;1;";
     /**
      * The plugin's select key ({@code user-keys[77]}, key {@code User77}): typed into the terminal, followed
      * by the digits of a window ID and Return, it selects that window.
@@ -46,6 +47,7 @@ final class TmuxWindows {
     private static final class Attachment {
         /** The helper's token, or null for windows the plugin reports through the terminal. */
         @Nullable final String token;
+        boolean zellij;
         JSONArray windows;
         String signature;
         Runnable expire;
@@ -114,14 +116,16 @@ final class TmuxWindows {
     boolean report(String terminal, @Nullable String report) {
         JSONArray rows = report == null ? new JSONArray() : parseReport(report);
         if (rows == null) return false;
+        boolean zellij = report != null && report.startsWith(ZELLIJ_REPORT_PREFIX);
         Attachment entry = attachments.get(terminal);
         if (rows.length() == 0) {
-            if (entry != null && entry.token == null) remove(terminal);
+            if (entry != null && entry.token == null && entry.zellij == zellij) remove(terminal);
             return true;
         }
-        if (entry == null || entry.token != null) {
+        if (entry == null || entry.token != null || entry.zellij != zellij) {
             if (entry != null) forget(entry);
             entry = new Attachment(null);
+            entry.zellij = zellij;
             attachments.put(terminal, entry);
         }
         String signature = rows.toString();
@@ -141,6 +145,11 @@ final class TmuxWindows {
         return entry != null && entry.token == null;
     }
 
+    boolean isZellij(String terminal) {
+        Attachment entry = attachments.get(terminal);
+        return entry != null && entry.zellij;
+    }
+
     /**
      * Parse a plugin report: {@code tmux-windows;1;} and the base64 of one line per window, with the ID,
      * index, active flag (0 or 1), the active pane's command and the name, separated by tabs.
@@ -149,10 +158,12 @@ final class TmuxWindows {
      */
     @Nullable
     static JSONArray parseReport(String report) {
-        if (!report.startsWith(REPORT_PREFIX)) return null;
+        boolean zellij = report.startsWith(ZELLIJ_REPORT_PREFIX);
+        String prefix = zellij ? ZELLIJ_REPORT_PREFIX : REPORT_PREFIX;
+        if (!report.startsWith(prefix)) return null;
         String text;
         try {
-            text = new String(Base64.decode(report.substring(REPORT_PREFIX.length()), Base64.DEFAULT),
+            text = new String(Base64.decode(report.substring(prefix.length()), Base64.DEFAULT),
                 java.nio.charset.StandardCharsets.UTF_8);
         } catch (IllegalArgumentException e) {
             return null;
@@ -162,7 +173,7 @@ final class TmuxWindows {
             for (String line : text.split("\n")) {
                 if (line.isEmpty()) continue;
                 String[] fields = line.split("\t", 5);
-                if (fields.length != 5 || !fields[0].matches("@[0-9]+") || !fields[1].matches("[0-9]+")
+                if (fields.length != 5 || !fields[0].matches(zellij ? "z[0-9]+" : "@[0-9]+") || !fields[1].matches("[0-9]+")
                     || !fields[2].matches("[01]")) return null;
                 String name = fields[4].length() > 100 ? fields[4].substring(0, 100) : fields[4];
                 JSONObject row = new JSONObject()

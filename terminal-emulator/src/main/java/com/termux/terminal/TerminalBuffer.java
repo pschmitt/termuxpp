@@ -694,9 +694,31 @@ public final class TerminalBuffer {
 
     /** Get the `OSC 8` hyperlink at a cell, or `null`. The row is external, from {@code -getActiveTranscriptRows()}. */
     public TerminalHyperlink getHyperlinkAt(int externalRow, int column) {
+        TerminalHyperlink link = getCellLink(externalRow, column);
+        return link == null || link.isZellijControl() ? null : link;
+    }
+
+    private TerminalHyperlink getCellLink(int externalRow, int column) {
         if (externalRow < -mActiveTranscriptRows || externalRow >= mScreenRows || column < 0 || column >= mColumns) return null;
         TerminalRow line = mLines[externalToInternalRow(externalRow)];
         return (line == null) ? null : mHyperlinks.get(line.getLinkId(column));
+    }
+
+    boolean hasZellijControlAt(int row, int column, String uri) {
+        TerminalHyperlink link = getCellLink(row, column);
+        return link != null && link.isZellijControl() && uri.equals(link.getUri());
+    }
+
+    void collectZellijControls(ZellijTabBar tabBar) {
+        for (int row = 0; row < mScreenRows; row++) {
+            TerminalRow line = mLines[externalToInternalRow(row)];
+            if (line == null || !line.hasLinkIds()) continue;
+            for (int column = 0; column < mColumns; column++) {
+                TerminalHyperlink link = mHyperlinks.get(line.getLinkId(column));
+                if (link != null && link.isZellijControl())
+                    tabBar.add(link.getUri(), column, row);
+            }
+        }
     }
 
     /**
@@ -709,7 +731,7 @@ public final class TerminalBuffer {
         TerminalRow tapped = mLines[externalToInternalRow(externalRow)];
         if (tapped == null) return null;
         final int id = tapped.getLinkId(column);
-        if (mHyperlinks.get(id) == null) return null;
+        if (getHyperlinkAt(externalRow, column) == null) return null;
 
         int top = externalRow;
         while (top > -mActiveTranscriptRows && externalRow - top < MAX_HYPERLINK_LABEL_ROWS && rowHasLinkId(top - 1, id)) top--;
@@ -772,7 +794,7 @@ public final class TerminalBuffer {
                 if (runStart >= 0) {
                     // The run [runStart, x) ended.
                     TerminalHyperlink link = mHyperlinks.get(runId);
-                    if (link != null) {
+                    if (link != null && !link.isZellijControl()) {
                         if (currentLink != null && currentId == runId && currentLastRow >= row - 1) {
                             currentLastRow = row;
                         } else {

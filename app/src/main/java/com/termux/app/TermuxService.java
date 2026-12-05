@@ -1138,6 +1138,10 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
         return session.isRunning() ? tmuxWindows.get(session.mHandle) : new JSONArray();
     }
 
+    boolean hasZellijTabs(TerminalSession session) {
+        return session != null && tmuxWindows.isZellij(session.mHandle);
+    }
+
     /** The tmux window next to the shown one of a session, or null without one. */
     @Nullable
     String getAdjacentTmuxWindow(TerminalSession session, boolean forward) {
@@ -1146,18 +1150,29 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
 
     TmuxWindows.Selection selectTmuxWindow(TerminalSession session, String windowId) {
         if (!session.isRunning()) return TmuxWindows.Selection.UNAVAILABLE;
+        boolean zellij = tmuxWindows.isZellij(session.mHandle);
+        TerminalEmulator emulator = session.getEmulator();
+        if (zellij && (emulator == null || !emulator.hasZellijControl(windowId)))
+            return TmuxWindows.Selection.UNAVAILABLE;
         TmuxWindows.Selection selection = tmuxWindows.select(session.mHandle, windowId);
         // The plugin's tmux takes the choice as keys typed into the terminal, wherever tmux runs.
-        if (selection == TmuxWindows.Selection.SWITCH_REQUESTED && tmuxWindows.isReported(session.mHandle))
-            session.write(TmuxWindows.SELECT_KEYS + windowId.substring(1) + "\r");
+        if (selection == TmuxWindows.Selection.SWITCH_REQUESTED) {
+            if (zellij) emulator.clickZellijControl(windowId);
+            else if (tmuxWindows.isReported(session.mHandle))
+                session.write(TmuxWindows.SELECT_KEYS + windowId.substring(1) + "\r");
+        }
         return selection;
     }
 
     /** Create a window in a session's tmux, unless one is already on its way. */
     void createTmuxWindow(TerminalSession session) {
-        if (!session.isRunning() || !tmuxWindows.create(session.mHandle)) return;
-        // The plugin's select key without digits asks for a new window; older plugins ignore it.
-        if (tmuxWindows.isReported(session.mHandle)) session.write(TmuxWindows.SELECT_KEYS + "\r");
+        if (!session.isRunning()) return;
+        boolean zellij = tmuxWindows.isZellij(session.mHandle);
+        TerminalEmulator emulator = session.getEmulator();
+        if (zellij && (emulator == null || !emulator.hasZellijControl(TmuxWindows.NEW_WINDOW))) return;
+        if (!tmuxWindows.create(session.mHandle)) return;
+        if (zellij) emulator.clickZellijControl(TmuxWindows.NEW_WINDOW);
+        else if (tmuxWindows.isReported(session.mHandle)) session.write(TmuxWindows.SELECT_KEYS + "\r");
     }
 
     /** A window report of the TermuxPP tmux plugin in a session's output, or null when its client has gone. */

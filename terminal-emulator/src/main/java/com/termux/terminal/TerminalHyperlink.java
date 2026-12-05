@@ -37,6 +37,14 @@ public final class TerminalHyperlink {
         mId = id;
     }
 
+    static TerminalHyperlink zellijControl(String uri) {
+        return new TerminalHyperlink(uri, null);
+    }
+
+    boolean isZellijControl() {
+        return mUri.startsWith(ZellijTabBar.PREFIX);
+    }
+
     /** The validated URI. */
     public String getUri() {
         return mUri;

@@ -279,6 +279,7 @@ public final class TerminalEmulator {
     public static final int OSC_TMUX_WINDOWS = 7769;
     /** Whether tmux reported windows since the alternate screen was entered, so leaving it clears them. */
     private boolean mTmuxWindowsReported;
+    private ZellijTabBar mZellijTabBar;
 
     /** The current screen buffer, pointing at either {@link #mMainBuffer} or {@link #mAltBuffer}. */
     private TerminalBuffer mScreen;
@@ -1174,6 +1175,16 @@ public final class TerminalEmulator {
         }
         for (int i = 0; i < length; i++)
             processByte(buffer[i]);
+        if (mZellijTabBar != null)
+            mZellijTabBar.update(isAlternateBufferActive() && isMouseTrackingActive() ? mScreen : null);
+    }
+
+    public boolean hasZellijControl(String id) {
+        return mZellijTabBar != null && mZellijTabBar.canClick(id);
+    }
+
+    public void clickZellijControl(String id) {
+        if (mZellijTabBar != null) mZellijTabBar.click(id);
     }
 
     private void processByte(byte byteToProcess) {
@@ -4204,6 +4215,11 @@ public final class TerminalEmulator {
         }
         String params = paramsAndUri.substring(0, separator);
         String uri = paramsAndUri.substring(separator + 1);
+        if (ZellijTabBar.isControl(uri)) {
+            if (mZellijTabBar == null) mZellijTabBar = new ZellijTabBar(this, mSession);
+            mCurrentHyperlink = TerminalHyperlink.zellijControl(uri);
+            return;
+        }
         // An empty URI ends the link, an unacceptable one results in null as well.
         mCurrentHyperlink = TerminalHyperlink.parse(params, uri);
     }
@@ -4959,6 +4975,7 @@ public final class TerminalEmulator {
 
     /** Reset terminal state so user can interact with it regardless of present state. */
     public void reset() {
+        if (mZellijTabBar != null) mZellijTabBar.update(null);
         if (ghostty != null) {
             ghostty.reset();
             ghosttyViewport = Integer.MAX_VALUE;

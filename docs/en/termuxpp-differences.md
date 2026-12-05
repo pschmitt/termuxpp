@@ -611,6 +611,12 @@ typing a key the plugin binds. Hosts need only the plugin; the `tpp tmux attach`
 for hosts without it. When both report windows for the same terminal, the plugin handles switches until
 the terminal clears its plugin attachment. Upstream Termux has no tmux integration.
 
+The [TermuxPP Zellij plugin](zellij-plugin.md) adds Zellij tabs to the same picker
+and sidebar. It uses hyperlink metadata on the visible tab bar cells and sends
+mouse clicks back through the attached terminal. It needs one plugin pane per
+tab and works with the Termux terminal engine. Upstream Termux does not have
+a Zellij tab picker.
+
 A shell-launched SSH attachment can publish its remote tmux windows under its
 TermuxPP sidebar entry. Tapping a window closes the sidebar or picker and queues
 the switch. Window labels stay in place, and the active highlight follows tmux

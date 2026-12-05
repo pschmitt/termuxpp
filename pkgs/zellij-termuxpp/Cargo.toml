@@ -1,0 +1,15 @@
+[package]
+name = "zellij-termuxpp"
+version = "0.1.0"
+edition = "2024"
+
+[workspace]
+
+[dependencies]
+base64 = "0.22"
+zellij-tile = "=0.46.0"
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true

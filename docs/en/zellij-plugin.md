@@ -1,0 +1,58 @@
+# Zellij plugin
+
+TermuxPP can list, switch and create Zellij tabs from the same sidebar and window
+picker used for tmux. The plugin works through the terminal stream, including
+over SSH. Start or attach to Zellij as usual.
+
+Tested with Zellij 0.46.0 and the default Termux terminal engine. Keep Zellij
+mouse mode on. When Zellij's `mirror_session` is enabled, switching tabs also
+switches the other clients, as it does when you use Zellij's own controls.
+
+## Install
+
+Build the plugin from the repository root with a Rust toolchain that has the
+`wasm32-wasip1` target installed.
+
+```sh
+cargo build --manifest-path pkgs/zellij-termuxpp/Cargo.toml --release --locked --target wasm32-wasip1
+```
+
+Copy `pkgs/zellij-termuxpp/target/wasm32-wasip1/release/zellij-termuxpp.wasm` to the host
+that runs Zellij. Add it as a borderless pane in the default tab template of your
+Zellij layout, for example in `~/.config/zellij/layouts/default.kdl`:
+
+```kdl
+layout {
+    default_tab_template {
+        children
+        pane size=1 borderless=true {
+            plugin location="file:/absolute/path/to/zellij-termuxpp.wasm"
+        }
+    }
+}
+```
+
+If you already use a default tab template, add the plugin pane to it. Allow the
+plugin to read and change Zellij state. If the prompt is in the one-line bar,
+click the bar to focus it, then press `y`. Tabs created with another layout
+also need the plugin pane.
+
+The plugin displays a **+** and one marker per tab. An asterisk marks the active
+tab. Each control needs one rendered cell. If you have more tabs than fit in the
+plugin pane, increase the height of the pane. Hiding the pane or turning off
+mouse mode removes the tab controls from TermuxPP.
+
+## Protocol
+
+The plugin attaches an OSC 8 hyperlink to each control cell using a private
+`termuxpp://zellij/v1/` URL. The URL ends in `new` for the create control, or
+an unpadded URL-safe base64 record with tab-separated fields for each tab:
+
+```text
+z<TAB_ID>    DISPLAY_POSITION    ACTIVE    COMMAND    TITLE
+```
+
+The position starts at one, and the active flag is either 0 or 1. TermuxPP reads
+these records from the current screen and excludes the private URLs from its
+link picker. Choosing a tab sends a mouse click to its control cell in that
+terminal. The plugin finds the current position of the requested tab by its ID and switches the attached client.

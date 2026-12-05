@@ -1335,7 +1335,8 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
                 if (nested && !collapsedTmuxSessions.contains(session.mHandle)) {
                     addTmuxWindows(windowsView, session, windows, true, () -> sessionSwitcher);
                 } else {
-                    addTmuxHeading(windowsView, getString(R.string.ui_tmux_sidebar_drill), view -> {
+                    addTmuxHeading(windowsView, getString(mTermuxService.hasZellijTabs(session)
+                        ? R.string.ui_zellij_sidebar_drill : R.string.ui_tmux_sidebar_drill), view -> {
                         dismissSessionSwitcher();
                         showTmuxSwitcher(session);
                     });
@@ -1517,7 +1518,8 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         if (!visible) return;
 
         if (layout.equals(TermuxPropertyConstants.TMUX_SIDEBAR_DRILL_DOWN)) {
-            addTmuxHeading(container, getString(R.string.ui_tmux_sidebar_drill), view -> {
+            addTmuxHeading(container, getString(mTermuxService.hasZellijTabs(session)
+                    ? R.string.ui_zellij_sidebar_drill : R.string.ui_tmux_sidebar_drill), view -> {
                 sidebar.drilledSession = session;
                 sidebar.update();
             });
@@ -1698,6 +1700,12 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         ScrollView content = pickerContent(list);
         list.setPaddingRelative(sidebarDp(12), sidebarDp(12), sidebarDp(12), sidebarDp(8));
         View activeRow = addTmuxWindows(list, session, windows, false, () -> tmuxSwitcher);
+        if (mTermuxService.hasZellijTabs(session)) {
+            addTmuxHeading(list, getString(R.string.ui_zellij_new_tab), view -> {
+                if (tmuxSwitcher != null) tmuxSwitcher.dismiss();
+                if (mTermuxService != null) mTermuxService.createTmuxWindow(session);
+            });
+        }
         scrollPickerTo(content, activeRow);
 
         tmuxSwitcher = pickerBuilder(fullscreen)
@@ -1833,7 +1841,9 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
             panel.findViewById(R.id.new_session_button).setVisibility(showCreate ? View.VISIBLE : View.GONE);
             panel.findViewById(R.id.sidebar_actions).setVisibility(showCreate || showKeyboard ? View.VISIBLE : View.GONE);
 
-            int title = showTmux && !showSessions ? R.string.ui_tmux_switcher_title : R.string.ui_drawer_title;
+            int windowTitle = mTermuxService != null && mTermuxService.hasZellijTabs(getCurrentSession())
+                ? R.string.ui_zellij_tabs : R.string.ui_tmux_switcher_title;
+            int title = showTmux && !showSessions ? windowTitle : R.string.ui_drawer_title;
             ((TextView) panel.findViewById(R.id.sidebar_title)).setText(title);
             getDrawer().setDrawerTitle(right ? Gravity.END : Gravity.START, getString(title));
             String layout = tmuxSidebarLayout();
@@ -1860,7 +1870,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
             TextView navigation = panel.findViewById(R.id.tmux_sidebar_navigation);
             navigation.setVisibility(modes || drilledSession != null ? View.VISIBLE : View.GONE);
             navigation.setText(drilledSession != null ? R.string.ui_tmux_sidebar_back
-                : tmuxMode ? R.string.ui_tmux_sidebar_sessions : R.string.ui_tmux_switcher_title);
+                : tmuxMode ? R.string.ui_tmux_sidebar_sessions : windowTitle);
             navigation.setOnClickListener(view -> {
                 if (drilledSession != null) drilledSession = null;
                 else tmuxMode = !tmuxMode;
