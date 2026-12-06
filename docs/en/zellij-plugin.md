@@ -52,7 +52,9 @@ mouse mode removes the tab controls from TermuxPP.
 Use `tpp zellij switcher` to open the picker and `tpp zellij next`,
 `tpp zellij previous`, or `tpp zellij new` to control tabs in the visible
 TermuxPP terminal. `tpp zj` is an alias. These commands use the same
-multiplexer actions as `tpp tmux`.
+multiplexer actions as `tpp tmux`. With `--json`, the reply names the action
+`next-zellij-tab`, `previous-zellij-tab` or `new-zellij-tab`; the app runs the
+shared `next-tmux-window`, `previous-tmux-window` and `new-tmux-window` actions.
 
 ## Protocol
 

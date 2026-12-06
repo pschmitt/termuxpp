@@ -80,7 +80,13 @@ pub fn run(args: &[OsString], json: bool, tmux: bool) -> i32 {
                 Some("new") => "new-tmux-window",
                 _ => "previous-tmux-window",
             };
-            crate::action::perform(action, json || !flags.is_empty())
+            let json = json || !flags.is_empty();
+            if tmux {
+                crate::action::perform(action, json)
+            } else {
+                let shown = action.replace("tmux-window", "zellij-tab");
+                crate::action::perform_shown_as(action, &shown, json)
+            }
         }
         _ => {
             if tmux {

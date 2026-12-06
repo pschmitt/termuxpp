@@ -126,6 +126,30 @@ pub fn perform(action: &str, json_output: bool) -> i32 {
     perform_with(action, &[], json_output)
 }
 
+/// Like [`perform`], but the JSON reply names the action `shown`: `tpp zellij new` runs the app's
+/// `new-tmux-window` and reports `new-zellij-tab`.
+pub fn perform_shown_as(action: &str, shown: &str, json_output: bool) -> i32 {
+    match ask(&[Value::string("action"), Value::string(action)]) {
+        Ok(mut reply) => {
+            if let Value::Object(fields) = &mut reply {
+                for (key, value) in fields.iter_mut() {
+                    if key == "action" {
+                        *value = Value::string(shown);
+                    }
+                }
+            }
+            if json_output {
+                print_json(&reply);
+            }
+            0
+        }
+        Err(message) => {
+            err!("{message}");
+            1
+        }
+    }
+}
+
 /// Ask the app to run `action` with its arguments: the keys of send-keys, or the command of
 /// run-command and the context it runs in.
 fn perform_with(action: &str, arguments: &[String], json_output: bool) -> i32 {

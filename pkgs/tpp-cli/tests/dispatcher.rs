@@ -962,6 +962,47 @@ fn action_and_multiplexer_commands_run_actions_in_the_app() {
         assert_eq!(code(&output), 0, "{}", err(&output));
         assert_eq!(out(&output), "");
     }
+    for (args, shown) in [
+        (&["zellij", "new", "--json"][..], "new-zellij-tab"),
+        (&["zj", "next", "--json"][..], "next-zellij-tab"),
+        (&["zj", "prev", "--json"][..], "previous-zellij-tab"),
+        (&["tmux", "new", "--json"][..], "new-tmux-window"),
+    ] {
+        let child = fx
+            .command(args)
+            .env("TPP_SESSION_SOCKET", &name)
+            .env("NO_COLOR", "1")
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let stream = loop {
+            match listener.accept() {
+                Ok((stream, _)) => break stream,
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                    assert!(Instant::now() < deadline, "no action request for {args:?}");
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Err(error) => panic!("could not accept action request: {error}"),
+            }
+        };
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut stream = BufReader::new(stream);
+        let mut request = String::new();
+        stream.read_line(&mut request).unwrap();
+        let action = shown.replace("zellij-tab", "tmux-window");
+        assert_eq!(request.trim_end(), format!(r#"["action", "{action}"]"#));
+        stream
+            .get_mut()
+            .write_all(format!("{{\"result\":{{\"action\":\"{action}\"}}}}\n").as_bytes())
+            .unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert_eq!(code(&output), 0, "{}", err(&output));
+        assert!(out(&output).contains(shown), "{args:?}: {}", out(&output));
+    }
     assert_eq!(code(&fx.run(&["action"])), 2);
     assert_eq!(code(&fx.run(&["action", "bogus"])), 2);
     assert_eq!(code(&fx.run(&["action", "send-keys"])), 2);
