@@ -61,6 +61,7 @@ let
         ./launcher-sigsys-onstack.patch
         ./launcher-handler-stack.patch
         ./launcher-stub-pinned.patch
+        ./launcher-close-range.patch
       ];
       buildPhase = ''
         if [ "$((${stub} & 0xf))" != 0 ] || [ "$((${stub} + 0x30))" -gt "$((0x1000006000))" ] \

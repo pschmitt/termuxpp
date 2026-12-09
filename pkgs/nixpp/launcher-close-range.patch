@@ -1,0 +1,129 @@
+--- a/launcher.c
++++ b/launcher.c
+@@ -47,6 +47,7 @@
+ #include <sys/socket.h>
+ #include <sys/stat.h>
+ #include <sys/syscall.h>
++#include <sys/utsname.h>
+ #include <termios.h>
+ #include <sys/types.h>
+ #include <ucontext.h>
+@@ -72,6 +73,18 @@
+ #ifndef SYS_fchmodat2
+ #define SYS_fchmodat2 452
+ #endif
++#ifndef SYS_close_range
++#define SYS_close_range 436
++#endif
++#ifndef CLOSE_RANGE_UNSHARE
++#define CLOSE_RANGE_UNSHARE (1U << 1)
++#endif
++#ifndef CLOSE_RANGE_CLOEXEC
++#define CLOSE_RANGE_CLOEXEC (1U << 2)
++#endif
++#ifndef CLONE_FILES
++#define CLONE_FILES 0x00000400
++#endif
+ #ifndef SYS_clone3
+ #define SYS_clone3 435
+ #endif
+@@ -1256,6 +1269,64 @@
+ // posix_spawn child (a clone that shares the parent's memory) runs on a
+ // 36 KiB stack, and overflowing it corrupts the parent. Everything else
+ // goes to handle, with its buffers.
++// close_range(2) appeared in Linux 5.9. Without it, glibc's closefrom
++// (posix_spawn's POSIX_SPAWN_CLOSEFROM, which CPython's subprocess and
++// OpenSSH use) falls back to scanning /proc/self/fd in the vfork child,
++// through trapped openat/getdents64 calls on posix_spawn's small helper
++// stack. Under this launcher that stalls for tens of seconds per spawn or
++// never returns (a Mi Pad 4 on 4.4). On such kernels the filter traps
++// close_range and the handler emulates it here: a bounded close (or
++// F_SETFD) loop, no path, no allocation, little stack. Kernels with
++// close_range are not trapped (see install_filter).
++static int g_close_range_native = 1;
++
++static long emulate_close_range(const unsigned long *r)
++{
++	unsigned int first = (unsigned int)r[0], last = (unsigned int)r[1];
++	unsigned int flags = (unsigned int)r[2];
++	if (first > last || (flags & ~(CLOSE_RANGE_UNSHARE | CLOSE_RANGE_CLOEXEC)))
++		return -EINVAL;
++	if (flags & CLOSE_RANGE_UNSHARE) {
++		long e = SYS1(SYS_unshare, CLONE_FILES);
++		if (e < 0)
++			return e;
++	}
++	// No descriptor is at or above the hard RLIMIT_NOFILE (unless it was
++	// lowered after opening one, which nothing here does); cap the loop
++	// for "unlimited".
++	uint64_t lim[2] = { 0, 0 };
++	uint64_t top = 1U << 20;
++	if (SYS4(SYS_prlimit64, 0, 7 /*RLIMIT_NOFILE*/, 0, lim) == 0 && lim[1] < top)
++		top = lim[1];
++	if (top == 0)
++		return 0;
++	if ((uint64_t)last > top - 1)
++		last = (unsigned int)(top - 1);
++	for (uint64_t fd = first; fd <= last; fd++) {
++		if (flags & CLOSE_RANGE_CLOEXEC)
++			SYS3(SYS_fcntl, fd, F_SETFD, FD_CLOEXEC);
++		else
++			SYS1(SYS_close, fd);
++	}
++	return 0;
++}
++
++static int kernel_has_close_range(void)
++{
++	struct utsname u;
++	if (SYS1(SYS_uname, &u) != 0)
++		return 1;
++	const char *p = u.release;
++	unsigned long major = 0, minor = 0;
++	while (*p >= '0' && *p <= '9')
++		major = major * 10 + (unsigned long)(*p++ - '0');
++	if (*p == '.')
++		p++;
++	while (*p >= '0' && *p <= '9')
++		minor = minor * 10 + (unsigned long)(*p++ - '0');
++	return major > 5 || (major == 5 && minor >= 9);
++}
++
+ static void sigsys_handler(int sig, siginfo_t *si, void *ctx)
+ {
+ 	(void)sig;
+@@ -1320,6 +1391,8 @@
+ 	const uint64_t *mask = (const uint64_t *)&((ucontext_t *)ctx)->uc_sigmask;
+ 	if (nr == SYS_execve)
+ 		r[0] = (unsigned long)reexec((const char *)r[0], (char **)r[1], (char **)r[2], mask);
++	else if (nr == SYS_close_range)
++		r[0] = (unsigned long)emulate_close_range(r);
+ 	else if (nr == SYS_execveat)
+ 		r[0] = (unsigned long)execveat_reexec(r, mask);
+ 	else
+@@ -1769,7 +1842,7 @@
+ 	SYS_mount_setattr, SYS_fchmodat2,     SYS_setxattrat,     SYS_getxattrat,
+ 	SYS_listxattrat,  SYS_removexattrat,  SYS_open_tree_attr, SYS_file_getattr,
+ 	SYS_file_setattr, SYS_rt_sigaction,   SYS_rt_sigprocmask, SYS_clone3,
+-	SYS_getdents64,
++	SYS_getdents64,   SYS_close_range,
+ };
+ #define NTRACED (int)(sizeof traced / sizeof traced[0])
+ 
+@@ -1792,9 +1865,15 @@
+ 	f[k++] = (struct sock_filter)BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW);
+ 	f[k++] = (struct sock_filter)BPF_STMT(BPF_LD | BPF_W | BPF_ABS,
+ 					      offsetof(struct seccomp_data, nr));
++	// close_range is trapped only where the kernel lacks it (see
++	// emulate_close_range); elsewhere it is allowed as before.
++	g_close_range_native = kernel_has_close_range();
+ 	for (int i = 0; i < NTRACED; i++, k++)
+ 		f[k] = (struct sock_filter)BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, traced[i],
+-						    TO(IPCHK), 0);
++						    traced[i] == SYS_close_range && g_close_range_native
++							    ? TO(ALLOW)
++							    : TO(IPCHK),
++						    0);
+ 	f[k] = (struct sock_filter)BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_ioctl, 0, TO(ALLOW));
+ 	k++;
+ 	// The cmd is an unsigned int: its low 32 bits (little endian) decide.
