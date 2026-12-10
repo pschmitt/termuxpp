@@ -50,6 +50,88 @@ printf '#!/usr/bin/env bash\ngit -C ~/notes pull --quiet && echo "notes updated"
 
 In Tasker, set the executable to `pull-notes`.
 
+## Intent scripts
+
+Other apps can run scripts in TermuxPP with a broadcast, without Tasker: for
+example Home Assistant's companion app with `command_broadcast_intent`. Put the
+scripts in `~/.config/termuxpp/intents/`. A broadcast names one script:
+
+- With the action `dev.pschmitt.termux.INTENT`, the string extra `tpp_script`
+  names it. This works with a package-only broadcast.
+- A broadcast sent to the receiver's class,
+  `com.termux.app.intents.IntentScriptReceiver`, may carry any action; the
+  action is then the script's name.
+
+Names are letters, digits, `.`, `_` and `-`, at most 128 characters, and do not
+start with a dot, so they cannot leave the directory.
+
+Nothing runs until one of these is configured:
+
+- **A token.** Put a random string in `~/.config/termuxpp/intents.token` (the
+  first line counts) and send it as the extra `tpp_token`. Keep this file out
+  of the Nix store: with Home Manager, link it to a secret (sops-nix or agenix)
+  rather than writing it with `home.file.*.text`.
+- **Allowed packages.** **Apps that may run intent scripts** in **Settings →
+  Properties → Integrations** (`integrations.intents.allowed-packages` in
+  `config.yaml`, `intents-allowed-packages` in `termuxpp.properties`) lists
+  package names, comma-separated. Such a sender needs no token. Android only
+  tells the receiver who sent a broadcast from Android 14 on, and only when the
+  sender opted in with `BroadcastOptions.setShareIdentityEnabled(true)`
+  ([`BroadcastReceiver.getSentFromPackage`](https://developer.android.com/reference/android/content/BroadcastReceiver#getSentFromPackage())).
+  Most apps, `adb shell am broadcast` and Home Assistant's companion app (as of
+  December 2026) do not, so they need the token.
+
+A refused broadcast is logged (without the token) and runs nothing. An allowed
+one runs the script in the background, without a terminal, for at most ten
+minutes:
+
+- With the Nix guest ready, a script in the guest's
+  `~/.config/termuxpp/intents/` runs inside the guest through `nixpp login`,
+  with the guest's login environment. Home Manager links into `/nix/store`
+  work. Otherwise the native directory is used and the script runs in the
+  native app shell.
+- The extras that are strings, numbers, booleans or characters (except
+  `tpp_token` and `tpp_script`) are in `TPP_INTENT_EXTRA_<KEY>`, the key in
+  upper case with other characters replaced by `_`, and as one JSON object on
+  stdin, where numbers and booleans keep their type.
+- `TPP_INTENT_NAME` is the script's name, `TPP_INTENT_ACTION` the action and
+  `TPP_INTENT_SENDER` the sender's package, empty when it is unknown.
+
+A failure shows up like a failed Tasker command: in the app log and as an error
+notification.
+
+```sh
+mkdir -p ~/.config/termuxpp/intents
+head -c 32 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' > ~/.config/termuxpp/intents.token
+printf '#!/usr/bin/env bash\ntpp toast "$TPP_INTENT_EXTRA_MESSAGE"\n' \
+  > ~/.config/termuxpp/intents/toast
+chmod +x ~/.config/termuxpp/intents/toast
+# Test from a computer:
+adb shell am broadcast -a dev.pschmitt.termux.INTENT -p dev.pschmitt.termux \
+  --es tpp_script toast --es tpp_token TOKEN --es message hello
+```
+
+A Home Assistant script that calls it through the companion app:
+
+```yaml
+sequence:
+  - action: notify.mobile_app_phone
+    data:
+      message: command_broadcast_intent
+      data:
+        intent_package_name: dev.pschmitt.termux
+        intent_action: dev.pschmitt.termux.INTENT
+        intent_extras: "tpp_script:toast:String,tpp_token:TOKEN:String,message:hello:String"
+```
+
+`!secret` cannot be part of a string, so keep the token out of a shared
+configuration by moving the whole `intent_extras` value into `secrets.yaml`,
+or by building it in a template from a helper or secret-backed sensor. The
+companion app splits `intent_extras` at `,` and `:`. A value without a type
+that is all digits becomes an integer, and `true`/`false` a boolean; give
+`:String` to keep text. Pass values that contain `:` or `,` (URLs) URL-encoded
+with the type `:urlencoded`.
+
 ## Boot, Styling, and Widget
 
 | Integration | Where to use it |

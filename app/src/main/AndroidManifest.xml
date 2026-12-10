@@ -239,6 +239,17 @@
             android:name=".app.update.ShizukuCommandReceiver"
             android:exported="false" />
 
+        <!-- Intent scripts: other apps (Home Assistant's command_broadcast_intent) run scripts from
+             ~/.config/termuxpp/intents. Exported on purpose; IntentScripts authorizes each broadcast
+             (allowed sender package or token) and does nothing until one of them is configured. -->
+        <receiver
+            android:name=".app.intents.IntentScriptReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="${TERMUX_PACKAGE_NAME}.INTENT" />
+            </intent-filter>
+        </receiver>
+
         <receiver
             android:name=".app.event.SystemEventReceiver"
             android:exported="false">

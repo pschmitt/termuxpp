@@ -560,6 +560,9 @@ public final class TermuxPropertyConstants {
 
     public static final String KEY_ADB_SHELL_ALLOWED_SSIDS = "adb-shell-allowed-ssids";
 
+    /** Packages whose broadcasts may run intent scripts without the token, when they share their identity. */
+    public static final String KEY_INTENTS_ALLOWED_PACKAGES = "intents-allowed-packages";
+
     public static final String KEY_GESTURE_ANIMATIONS = "gesture-animations";
     public static final String KEY_GESTURE_FEEDBACK_POSITION = "gesture-feedback-position";
     public static final int DEFAULT_GESTURE_FEEDBACK_GRAVITY = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
@@ -788,6 +791,7 @@ public final class TermuxPropertyConstants {
         KEY_GESTURE_FEEDBACK_POSITION,
         KEY_WAKE_LOCK_WIFI,
         KEY_ADB_SHELL_ALLOWED_SSIDS,
+        KEY_INTENTS_ALLOWED_PACKAGES,
         KEY_DISABLE_FILE_SHARE_RECEIVER,
         KEY_DISABLE_FILE_VIEW_RECEIVER,
         KEY_DISABLE_HARDWARE_KEYBOARD_SHORTCUTS,

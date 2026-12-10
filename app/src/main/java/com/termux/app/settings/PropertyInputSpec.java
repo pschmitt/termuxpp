@@ -309,6 +309,12 @@ public final class PropertyInputSpec {
                 return "Restrict the ADB shell service to these Wi-Fi networks. Enter exact, comma-separated SSIDs. "
                     + "Leave empty to allow any network. Android must allow TermuxPP to read the connected SSID.";
 
+            case TermuxPropertyConstants.KEY_INTENTS_ALLOWED_PACKAGES:
+                return "Apps whose broadcasts run scripts from ~/.config/termuxpp/intents without the token. "
+                    + "Enter comma-separated package names. Android only tells TermuxPP the sender when the sender "
+                    + "shares its identity (Android 14 or newer); other senders need the token from "
+                    + "~/.config/termuxpp/intents.token.";
+
             case TermuxPropertyConstants.KEY_WAKE_LOCK_WIFI:
                 return "Also keep the Wi-Fi radio out of power save while a wake lock is held (a high-performance"
                     + " Wi-Fi lock). Costs battery; the wake lock alone keeps programs and SSH sessions running."
