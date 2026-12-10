@@ -48,9 +48,13 @@ impl Step {
     }
 }
 
-/// Nix's counters of one build: derivations built and store paths copied
-/// (fetched from caches), done and expected, and the derivation it started
-/// building last.
+/// Nix's counters: derivations built and store paths copied (fetched from
+/// caches), done and expected, and the derivation it started building last.
+///
+/// Every batch of work Nix does (each input fetched during evaluation, then
+/// the build itself) has its own Builds and CopyPaths activities, all at the
+/// top level. Only those still running count, so a finished batch does not
+/// add to the next one's totals.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct NixProgress {
     pub built: u64,
@@ -114,7 +118,8 @@ const LEVEL_INFO: u64 = 3;
 pub struct NixLog {
     /// Activity id → its type, and for builds the derivation's name.
     activities: HashMap<u64, (u64, Option<String>)>,
-    /// Progress of each Builds and CopyPaths activity: (type, done, expected).
+    /// Progress of each running Builds and CopyPaths activity:
+    /// (type, done, expected).
     counters: HashMap<u64, (u64, u64, u64)>,
     progress: NixProgress,
 }
@@ -148,6 +153,10 @@ impl NixLog {
             }
             "stop" => {
                 self.activities.remove(&id);
+                if self.counters.remove(&id).is_some() {
+                    self.sum();
+                    self.report();
+                }
                 None
             }
             "result" => match number("type") {
@@ -253,6 +262,10 @@ mod tests {
             None
         );
         assert_eq!(line(r#"@nix {"action":"stop","id":7}"#.into()), None);
+        // An earlier batch that finished does not count.
+        line(r#"@nix {"action":"start","id":3,"level":0,"type":103,"text":"","fields":[]}"#.into());
+        line(r#"@nix {"action":"result","id":3,"type":105,"fields":[7,7,0,0]}"#.into());
+        line(r#"@nix {"action":"stop","id":3}"#.into());
         assert_eq!(
             log.progress(),
             &NixProgress {

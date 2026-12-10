@@ -174,8 +174,11 @@ struct Notifier {
     sender: Sender,
     /// The current step; `None` once finished.
     step: Option<String>,
-    /// The progress bar, in percent; it never moves back.
+    /// The progress bar, in percent, of the steps; it never moves back.
     percent: u32,
+    /// Within the build's share, Nix's running work, which may move back when
+    /// a bigger batch starts (evaluation fetches inputs in small ones).
+    nix_percent: Option<u32>,
     nix: Option<NixProgress>,
     /// Nix's progress changed since the last notification.
     changed: bool,
@@ -191,6 +194,7 @@ impl Notifier {
             sender,
             step: None,
             percent: 0,
+            nix_percent: None,
             nix: None,
             changed: false,
             posted: Instant::now(),
@@ -201,6 +205,7 @@ impl Notifier {
         self.step = Some(step.to_owned());
         self.percent = self.percent.max(percent);
         self.nix = None;
+        self.nix_percent = None;
         self.post_running();
     }
 
@@ -223,12 +228,11 @@ impl Notifier {
             }
             Event::Nix(progress) => {
                 let total = progress.to_build + progress.to_copy;
-                if total > 0 {
+                self.nix_percent = (total > 0).then(|| {
                     let done = (progress.built + progress.copied).min(total);
                     let share = u64::from(NIX_TO - NIX_FROM) * done / total;
-                    let percent = NIX_FROM + u32::try_from(share).unwrap_or(0);
-                    self.percent = self.percent.max(percent);
-                }
+                    NIX_FROM + u32::try_from(share).unwrap_or(0)
+                });
                 self.nix = Some(progress.clone());
                 self.changed = true;
             }
@@ -256,7 +260,10 @@ impl Notifier {
             "--ongoing".to_owned(),
             "--alert-once".to_owned(),
             "--progress".to_owned(),
-            format!("{}/100", self.percent),
+            format!(
+                "{}/100",
+                self.percent.max(self.nix_percent.unwrap_or_default())
+            ),
         ]);
         self.post(args);
     }
@@ -684,6 +691,11 @@ mod tests {
             assert_eq!(calls.lock().unwrap().len(), 2, "too soon");
             nix.built = 1;
             nix.copied = 1;
+            notifier.event(&Event::Nix(nix.clone()));
+            notifier.posted -= DETAIL_INTERVAL;
+            notifier.tick();
+            // A bigger batch after a small one moves the build's share back.
+            nix.to_copy = 10;
             notifier.event(&Event::Nix(nix));
             notifier.posted -= DETAIL_INTERVAL;
             notifier.tick();
@@ -699,7 +711,9 @@ mod tests {
             .collect();
         assert_eq!(
             progress,
-            ["0/100", "10/100", "47/100", "82/100", "88/100", "88/100"]
+            [
+                "0/100", "10/100", "47/100", "29/100", "82/100", "88/100", "88/100"
+            ]
         );
         assert_eq!(
             value(&calls[1], "--subtitle").as_deref(),
@@ -714,7 +728,7 @@ mod tests {
             Some("1/2 built, 1/2 fetched")
         );
         assert_eq!(
-            value(&calls[5], "--subtitle").as_deref(),
+            value(&calls[6], "--subtitle").as_deref(),
             Some("uploading to the signed cache")
         );
     }
