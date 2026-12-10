@@ -134,7 +134,9 @@ pub fn run(words: &[String], mut json_output: bool) -> i32 {
                 print!("{}", crate::ctx::color_help(&usage(action)));
                 return 0;
             }
-            "--search" if matches!(action, "settings" | "palette" | "shortcuts") && query.is_none() => {
+            "--search"
+                if matches!(action, "settings" | "palette" | "shortcuts") && query.is_none() =>
+            {
                 let Some(value) = args.next_if(|value| !value.starts_with("--")) else {
                     err!("ui {action}: --search requires a query");
                     return 2;
@@ -326,12 +328,19 @@ pub fn complete(words: &[String]) -> Vec<String> {
             return Vec::new();
         }
         let fullscreen_used = prior.iter().any(|word| fullscreen_flag(word).is_some());
-        return ["--fs", "--fullscreen", "--help", "--no-fullscreen", "--query", "--title"]
-            .into_iter()
-            .filter(|word| !(fullscreen_used && fullscreen_flag(word).is_some()))
-            .filter(|word| word.starts_with(current) && !prior.iter().any(|used| used == word))
-            .map(str::to_owned)
-            .collect();
+        return [
+            "--fs",
+            "--fullscreen",
+            "--help",
+            "--no-fullscreen",
+            "--query",
+            "--title",
+        ]
+        .into_iter()
+        .filter(|word| !(fullscreen_used && fullscreen_flag(word).is_some()))
+        .filter(|word| word.starts_with(current) && !prior.iter().any(|used| used == word))
+        .map(str::to_owned)
+        .collect();
     }
     let mut candidates = vec!["--help", "--json"];
     if action != "clear" && !prior.iter().any(|word| OPERATIONS.contains(&word.as_str())) {
@@ -342,7 +351,9 @@ pub fn complete(words: &[String]) -> Vec<String> {
         "sidebar" => candidates.push("--right"),
         _ => {}
     }
-    if FULLSCREEN_ACTIONS.contains(&action) && !prior.iter().any(|word| fullscreen_flag(word).is_some()) {
+    if FULLSCREEN_ACTIONS.contains(&action)
+        && !prior.iter().any(|word| fullscreen_flag(word).is_some())
+    {
         candidates.extend(["--fs", "--fullscreen", "--no-fullscreen"]);
     }
     candidates

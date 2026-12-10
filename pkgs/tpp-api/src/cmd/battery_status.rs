@@ -125,7 +125,10 @@ mod tests {
 
     #[test]
     fn reads_strings_and_scalars() {
-        assert_eq!(field_value(STATUS, "plugged").as_deref(), Some("PLUGGED_AC"));
+        assert_eq!(
+            field_value(STATUS, "plugged").as_deref(),
+            Some("PLUGGED_AC")
+        );
         assert_eq!(field_value(STATUS, "percentage").as_deref(), Some("85"));
         assert_eq!(field_value(STATUS, "temperature").as_deref(), Some("25.0"));
         assert_eq!(field_value(STATUS, "current").as_deref(), Some("null"));

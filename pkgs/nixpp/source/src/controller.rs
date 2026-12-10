@@ -461,7 +461,15 @@ pub fn switch_with_backup(
         previous: old.current.clone(),
         previous_home_manager: old.home_manager.clone(),
     };
-    activate_selection(&runtime, name, &old, &new, backup, data.thorough_check, runner)
+    activate_selection(
+        &runtime,
+        name,
+        &old,
+        &new,
+        backup,
+        data.thorough_check,
+        runner,
+    )
 }
 
 /// Activate the installed generation again while preserving selection history.
@@ -1542,7 +1550,10 @@ mod tests {
             runner.calls
         );
         for (command, _) in &runner.calls {
-            assert!(!command.iter().any(|arg| arg == "--thorough"), "{command:?}");
+            assert!(
+                !command.iter().any(|arg| arg == "--thorough"),
+                "{command:?}"
+            );
         }
     }
 

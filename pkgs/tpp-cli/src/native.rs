@@ -12,14 +12,26 @@ use tpp_session::client::SocketExchange;
 
 /// The groups: the word after `tpp` and the one-line description.
 pub const GROUPS: &[(&str, &str)] = &[
-    ("action", "Run a bindable action of the app, like next-tmux-window"),
-    ("ime", "Switch the keyboard's voice and image input until the app restarts"),
+    (
+        "action",
+        "Run a bindable action of the app, like next-tmux-window",
+    ),
+    (
+        "ime",
+        "Switch the keyboard's voice and image input until the app restarts",
+    ),
     ("session", tpp_session::SUMMARY),
     ("settings", "Reload app properties and styling"),
-    ("shortcuts", "List and run the scripts of ~/.config/termuxpp/shortcuts"),
+    (
+        "shortcuts",
+        "List and run the scripts of ~/.config/termuxpp/shortcuts",
+    ),
     ("tmux", "Attach to remote tmux from the shell"),
     ("ui", "Show, hide or toggle the TermuxPP interface"),
-    ("voice", "Dictate into the current session with the speech recognizer"),
+    (
+        "voice",
+        "Dictate into the current session with the speech recognizer",
+    ),
     ("zellij", "Open the window picker and control Zellij tabs"),
     ("zj", "Alias for zellij"),
 ];

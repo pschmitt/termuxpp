@@ -7,7 +7,7 @@ use std::path::Path;
 use std::process::Command;
 
 use tpp_session::client::{
-    COMMAND_TIMEOUT, COMPLETION_TIMEOUT, Exchange, ExchangeError, SocketExchange,
+    Exchange, ExchangeError, SocketExchange, COMMAND_TIMEOUT, COMPLETION_TIMEOUT,
 };
 use tpp_session::json::{self, Value};
 
@@ -147,7 +147,11 @@ fn list(json_output: bool) -> i32 {
         } else {
             "session"
         };
-        let side = if flag(item, "guest") { "guest" } else { "native" };
+        let side = if flag(item, "guest") {
+            "guest"
+        } else {
+            "native"
+        };
         println!(
             "{:width$}  {mode:10}  {side:6}  ~/{}",
             text(item, "name"),
@@ -181,7 +185,10 @@ fn cat(name: &str) -> i32 {
 fn request_text(request_value: Value) -> Result<String, String> {
     match request(request_value, COMMAND_TIMEOUT)? {
         Value::String(text) => Ok(text),
-        other => Err(format!("unexpected reply from TermuxPP: {}", other.to_compact())),
+        other => Err(format!(
+            "unexpected reply from TermuxPP: {}",
+            other.to_compact()
+        )),
     }
 }
 
@@ -296,7 +303,9 @@ fn foreground(name: &str, args: &[String]) -> i32 {
         // A native script from the guest: through the native side.
         (true, false) => {
             let mut command = Command::new("nixpp");
-            command.args(["login", "--outer", "--", &native_path]).args(args);
+            command
+                .args(["login", "--outer", "--", &native_path])
+                .args(args);
             command
         }
         // A guest script from the native side: in a guest login shell.
@@ -362,9 +371,12 @@ pub fn complete(words: &[String]) -> Vec<String> {
         ["cat" | "show", _] => Vec::new(),
         ["list" | "ls"] => vec!["--json".to_owned()],
         _ => {
-            let chosen = prior
-                .iter()
-                .any(|word| matches!(*word, "-f" | "--foreground" | "--here" | "-b" | "--background" | "-s" | "--session"));
+            let chosen = prior.iter().any(|word| {
+                matches!(
+                    *word,
+                    "-f" | "--foreground" | "--here" | "-b" | "--background" | "-s" | "--session"
+                )
+            });
             let mut options = vec!["--"];
             if !chosen {
                 options.extend(["--foreground", "--background", "--session"]);

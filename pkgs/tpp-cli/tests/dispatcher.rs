@@ -817,11 +817,31 @@ fn ime_commands_send_overrides_to_the_app() {
     listener.set_nonblocking(true).unwrap();
     let reply = r#"{"result":{"voice":{"enabled":true,"configured":false,"override":true},"image":{"enabled":true,"configured":true,"override":null}}}"#;
     for (args, expected, shown) in [
-        (&["ime"][..], r#"["ime"]"#, "voice  on   (override; config.yaml: off)\nimage  on   (config.yaml)\n"),
-        (&["ime", "voice", "on"][..], r#"["ime", "voice", "on"]"#, "voice  on   (override; config.yaml: off)\n"),
-        (&["ime", "v", "tog"][..], r#"["ime", "voice", "toggle"]"#, "voice  on   (override; config.yaml: off)\n"),
-        (&["ime", "image", "status"][..], r#"["ime"]"#, "image  on   (config.yaml)\n"),
-        (&["ime", "image", "reset"][..], r#"["ime", "image", "reset"]"#, "image  on   (config.yaml)\n"),
+        (
+            &["ime"][..],
+            r#"["ime"]"#,
+            "voice  on   (override; config.yaml: off)\nimage  on   (config.yaml)\n",
+        ),
+        (
+            &["ime", "voice", "on"][..],
+            r#"["ime", "voice", "on"]"#,
+            "voice  on   (override; config.yaml: off)\n",
+        ),
+        (
+            &["ime", "v", "tog"][..],
+            r#"["ime", "voice", "toggle"]"#,
+            "voice  on   (override; config.yaml: off)\n",
+        ),
+        (
+            &["ime", "image", "status"][..],
+            r#"["ime"]"#,
+            "image  on   (config.yaml)\n",
+        ),
+        (
+            &["ime", "image", "reset"][..],
+            r#"["ime", "image", "reset"]"#,
+            "image  on   (config.yaml)\n",
+        ),
     ] {
         let child = fx
             .command(args)
@@ -849,7 +869,10 @@ fn ime_commands_send_overrides_to_the_app() {
         let mut request = String::new();
         stream.read_line(&mut request).unwrap();
         assert_eq!(request.trim_end(), expected);
-        stream.get_mut().write_all(format!("{reply}\n").as_bytes()).unwrap();
+        stream
+            .get_mut()
+            .write_all(format!("{reply}\n").as_bytes())
+            .unwrap();
         let output = child.wait_with_output().unwrap();
         assert_eq!(code(&output), 0, "{}", err(&output));
         assert_eq!(out(&output), shown);
@@ -869,10 +892,30 @@ fn voice_commands_ask_the_app_to_listen() {
         UnixListener::bind_addr(&SocketAddr::from_abstract_name(&name).unwrap()).unwrap();
     listener.set_nonblocking(true).unwrap();
     for (args, expected, reply, shown) in [
-        (&["voice"][..], r#"["voice", "toggle"]"#, true, "listening\n"),
-        (&["voice", "sto"][..], r#"["voice", "stop"]"#, false, "stopped\n"),
-        (&["voice", "start", "-l", "en-US"][..], r#"["voice", "start", "en-US"]"#, true, "listening\n"),
-        (&["voice", "--language=de-DE"][..], r#"["voice", "toggle", "de-DE"]"#, true, "listening\n"),
+        (
+            &["voice"][..],
+            r#"["voice", "toggle"]"#,
+            true,
+            "listening\n",
+        ),
+        (
+            &["voice", "sto"][..],
+            r#"["voice", "stop"]"#,
+            false,
+            "stopped\n",
+        ),
+        (
+            &["voice", "start", "-l", "en-US"][..],
+            r#"["voice", "start", "en-US"]"#,
+            true,
+            "listening\n",
+        ),
+        (
+            &["voice", "--language=de-DE"][..],
+            r#"["voice", "toggle", "de-DE"]"#,
+            true,
+            "listening\n",
+        ),
     ] {
         let child = fx
             .command(args)
@@ -901,7 +944,10 @@ fn voice_commands_ask_the_app_to_listen() {
         stream.read_line(&mut request).unwrap();
         assert_eq!(request.trim_end(), expected);
         let reply = format!(r#"{{"result":{{"listening":{reply}}}}}"#);
-        stream.get_mut().write_all(format!("{reply}\n").as_bytes()).unwrap();
+        stream
+            .get_mut()
+            .write_all(format!("{reply}\n").as_bytes())
+            .unwrap();
         let output = child.wait_with_output().unwrap();
         assert_eq!(code(&output), 0, "{}", err(&output));
         assert_eq!(out(&output), shown);
@@ -920,12 +966,27 @@ fn action_and_multiplexer_commands_run_actions_in_the_app() {
         UnixListener::bind_addr(&SocketAddr::from_abstract_name(&name).unwrap()).unwrap();
     listener.set_nonblocking(true).unwrap();
     for (args, expected) in [
-        (&["action", "next-tmux-window"][..], r#"["action", "next-tmux-window"]"#),
-        (&["action", "minimize"][..], r#"["action", "minimize-extra-keys"]"#),
-        (&["action", "send-keys", "CTRL", "l"][..], r#"["action", "send-keys", "CTRL l"]"#),
-        (&["action", "run-command", "--context", "nix", "ls", "-l"][..], r#"["action", "run-command", "ls -l", "nix"]"#),
+        (
+            &["action", "next-tmux-window"][..],
+            r#"["action", "next-tmux-window"]"#,
+        ),
+        (
+            &["action", "minimize"][..],
+            r#"["action", "minimize-extra-keys"]"#,
+        ),
+        (
+            &["action", "send-keys", "CTRL", "l"][..],
+            r#"["action", "send-keys", "CTRL l"]"#,
+        ),
+        (
+            &["action", "run-command", "--context", "nix", "ls", "-l"][..],
+            r#"["action", "run-command", "ls -l", "nix"]"#,
+        ),
         (&["tmux", "next"][..], r#"["action", "next-tmux-window"]"#),
-        (&["tmux", "prev"][..], r#"["action", "previous-tmux-window"]"#),
+        (
+            &["tmux", "prev"][..],
+            r#"["action", "previous-tmux-window"]"#,
+        ),
         (&["tmux", "new"][..], r#"["action", "new-tmux-window"]"#),
         (&["zellij", "next"][..], r#"["action", "next-tmux-window"]"#),
         (&["zj", "prev"][..], r#"["action", "previous-tmux-window"]"#),
@@ -957,7 +1018,10 @@ fn action_and_multiplexer_commands_run_actions_in_the_app() {
         let mut request = String::new();
         stream.read_line(&mut request).unwrap();
         assert_eq!(request.trim_end(), expected);
-        stream.get_mut().write_all(b"{\"result\":{\"action\":\"x\"}}\n").unwrap();
+        stream
+            .get_mut()
+            .write_all(b"{\"result\":{\"action\":\"x\"}}\n")
+            .unwrap();
         let output = child.wait_with_output().unwrap();
         assert_eq!(code(&output), 0, "{}", err(&output));
         assert_eq!(out(&output), "");
@@ -1109,7 +1173,10 @@ fn ui_commands_send_actions_and_search_to_the_app() {
     assert_eq!(code(&fx.run(&["ui", "sidebar", "--search", "font"])), 2);
     assert_eq!(code(&fx.run(&["ui", "palette", "--right"])), 2);
     assert_eq!(code(&fx.run(&["ui", "sidebar", "--fullscreen"])), 2);
-    assert_eq!(code(&fx.run(&["ui", "palette", "--fs", "--no-fullscreen"])), 2);
+    assert_eq!(
+        code(&fx.run(&["ui", "palette", "--fs", "--no-fullscreen"])),
+        2
+    );
     assert_eq!(code(&fx.run(&["ui", "palette", "hide", "--fs"])), 2);
     assert_eq!(code(&fx.run(&["ui", "clear", "toggle"])), 2);
     assert_eq!(code(&fx.run(&["ui", "more", "show", "hide"])), 2);
@@ -1118,8 +1185,14 @@ fn ui_commands_send_actions_and_search_to_the_app() {
         2
     );
     assert_eq!(complete(&fx, &["ui", "settings", "--s"]).1, ["--search"]);
-    assert_eq!(complete(&fx, &["ui", "palette", "--f"]).1, ["--fs", "--fullscreen"]);
-    assert!(complete(&fx, &["ui", "palette", "--fs", "--"]).1.iter().all(|word| word != "--fullscreen"));
+    assert_eq!(
+        complete(&fx, &["ui", "palette", "--f"]).1,
+        ["--fs", "--fullscreen"]
+    );
+    assert!(complete(&fx, &["ui", "palette", "--fs", "--"])
+        .1
+        .iter()
+        .all(|word| word != "--fullscreen"));
     assert_eq!(complete(&fx, &["ui", "si"]).1, ["sidebar"]);
     assert_eq!(complete(&fx, &["ui", "palette", "t"]).1, ["toggle"]);
     assert_eq!(
@@ -1668,10 +1741,17 @@ fn shortcuts_list_and_run_ask_the_app() {
         let mut request = String::new();
         stream.read_line(&mut request).unwrap();
         assert_eq!(request.trim_end(), expected);
-        stream.get_mut().write_all(format!("{reply}\n").as_bytes()).unwrap();
+        stream
+            .get_mut()
+            .write_all(format!("{reply}\n").as_bytes())
+            .unwrap();
         let output_result = child.wait_with_output().unwrap();
         assert_eq!(code(&output_result), 0, "{}", err(&output_result));
-        assert!(out(&output_result).contains(output), "{}", out(&output_result));
+        assert!(
+            out(&output_result).contains(output),
+            "{}",
+            out(&output_result)
+        );
     }
 
     assert_eq!(code(&fx.run(&["shortcuts", "run"])), 2);

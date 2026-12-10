@@ -46,7 +46,10 @@ pub fn run(words: &[String], mut json_output: bool) -> i32 {
                         return 2;
                     }
                     Err(matches) => {
-                        err!("ime: ambiguous input '{word}'. Matches: {}", matches.join(", "));
+                        err!(
+                            "ime: ambiguous input '{word}'. Matches: {}",
+                            matches.join(", ")
+                        );
                         return 2;
                     }
                 }
@@ -59,7 +62,10 @@ pub fn run(words: &[String], mut json_output: bool) -> i32 {
                         return 2;
                     }
                     Err(matches) => {
-                        err!("ime: ambiguous operation '{word}'. Matches: {}", matches.join(", "));
+                        err!(
+                            "ime: ambiguous operation '{word}'. Matches: {}",
+                            matches.join(", ")
+                        );
                         return 2;
                     }
                 }
@@ -105,7 +111,11 @@ pub fn run(words: &[String], mut json_output: bool) -> i32 {
             return 1;
         };
         let on_off = |key: &str| {
-            if state.get(key).is_some_and(Value::truthy) { "on" } else { "off" }
+            if state.get(key).is_some_and(Value::truthy) {
+                "on"
+            } else {
+                "off"
+            }
         };
         let source = match state.get("override") {
             Some(Value::Bool(_)) => format!("override; config.yaml: {}", on_off("configured")),

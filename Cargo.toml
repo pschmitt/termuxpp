@@ -5,6 +5,8 @@
 resolver = "2"
 members = ["pkgs/tpp-cli", "pkgs/tpp-session", "pkgs/tpp-api"]
 default-members = ["pkgs/tpp-cli"]
+# Separate crates with their own Cargo.lock, built on their own.
+exclude = ["pkgs/nixpp/source", "pkgs/zellij-termuxpp"]
 
 [profile.release]
 opt-level = "s"

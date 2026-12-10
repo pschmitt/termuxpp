@@ -59,7 +59,10 @@ pub fn run(words: &[String], mut json_output: bool) -> i32 {
                         return 2;
                     }
                     Err(matches) => {
-                        err!("voice: ambiguous operation '{word}'. Matches: {}", matches.join(", "));
+                        err!(
+                            "voice: ambiguous operation '{word}'. Matches: {}",
+                            matches.join(", ")
+                        );
                         return 2;
                     }
                 }
@@ -70,7 +73,10 @@ pub fn run(words: &[String], mut json_output: bool) -> i32 {
             }
         }
     }
-    let mut request = vec![Value::string("voice"), Value::string(operation.unwrap_or("toggle"))];
+    let mut request = vec![
+        Value::string("voice"),
+        Value::string(operation.unwrap_or("toggle")),
+    ];
     if let Some(language) = language.filter(|language| !language.is_empty()) {
         request.push(Value::string(language));
     }

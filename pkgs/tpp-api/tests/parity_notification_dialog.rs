@@ -577,8 +577,34 @@ fn notification_action_context() {
     let Some(h) = harness("notifcontext", true) else {
         return;
     };
-    n(&h, &["--action-context", "guest", "-t", "T", "-c", "x", "--action", "a"]);
-    n(&h, &["--action-context", "native", "-t", "T", "-c", "x", "--button1", "B", "--button1-action", "b"]);
+    n(
+        &h,
+        &[
+            "--action-context",
+            "guest",
+            "-t",
+            "T",
+            "-c",
+            "x",
+            "--action",
+            "a",
+        ],
+    );
+    n(
+        &h,
+        &[
+            "--action-context",
+            "native",
+            "-t",
+            "T",
+            "-c",
+            "x",
+            "--button1",
+            "B",
+            "--button1-action",
+            "b",
+        ],
+    );
     n(&h, &["--action-context", "bogus", "-t", "T", "-c", "x"]);
     n(&h, &["--action-c", "guest", "-c", "x"]);
 }

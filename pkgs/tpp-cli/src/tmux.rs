@@ -56,7 +56,11 @@ pub fn run(args: &[OsString], json: bool, tmux: bool) -> i32 {
         [] => help(tmux),
         [word] | [_, word] if matches!(word.to_str(), Some("help" | "-h" | "--help")) => help(tmux),
         [action, script, separator, ssh_args @ ..]
-            if tmux && *action == "attach" && *separator == "--" && !ssh_args.is_empty() && !json =>
+            if tmux
+                && *action == "attach"
+                && *separator == "--"
+                && !ssh_args.is_empty()
+                && !json =>
         {
             match attach(script, ssh_args) {
                 Ok(code) => code,
@@ -100,7 +104,10 @@ pub fn run(args: &[OsString], json: bool, tmux: bool) -> i32 {
 }
 
 fn help(tmux: bool) -> i32 {
-    print!("{}", crate::ctx::color_help(if tmux { HELP } else { ZELLIJ_HELP }));
+    print!(
+        "{}",
+        crate::ctx::color_help(if tmux { HELP } else { ZELLIJ_HELP })
+    );
     0
 }
 
@@ -108,7 +115,14 @@ pub fn complete(words: &[String], tmux: bool) -> Vec<String> {
     let (prefix, candidates) = match words {
         [prefix] => {
             let candidates = &["attach", "switcher", "next", "previous", "new", "--help"];
-            (prefix, if tmux { &candidates[..] } else { &candidates[1..] })
+            (
+                prefix,
+                if tmux {
+                    &candidates[..]
+                } else {
+                    &candidates[1..]
+                },
+            )
         }
         [action, prefix] if matches!(action.as_str(), "next" | "previous" | "prev" | "new") => {
             (prefix, &["--json", "--help"][..])
@@ -602,7 +616,8 @@ mod tests {
     #[test]
     fn accepts_unicode_and_prioritizes_the_active_window() {
         let (session, windows) =
-            parse_windows("$4\n@1 1 0 first\tzsh\n@15 2 1 é spaces\tclaude\n@3; 3 1 invalid\n").unwrap();
+            parse_windows("$4\n@1 1 0 first\tzsh\n@15 2 1 é spaces\tclaude\n@3; 3 1 invalid\n")
+                .unwrap();
         assert_eq!(session, "$4");
         assert_eq!(windows.len(), 2);
         assert_eq!(windows[0].id, "@15");

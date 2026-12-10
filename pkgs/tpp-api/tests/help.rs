@@ -21,8 +21,14 @@ fn wake_lock_asks_the_termuxpp_service() {
         let (o, calls) = h.rust(imp, &[], b"", &[]);
         assert_eq!(o.status, 0, "{imp}");
         let calls = format!("{calls:?}");
-        assert!(calls.contains("startservice") && calls.contains(action), "{imp}: {calls}");
-        assert!(calls.contains("dev.pschmitt.termux/com.termux.app.TermuxService"), "{calls}");
+        assert!(
+            calls.contains("startservice") && calls.contains(action),
+            "{imp}: {calls}"
+        );
+        assert!(
+            calls.contains("dev.pschmitt.termux/com.termux.app.TermuxService"),
+            "{calls}"
+        );
         let (o, calls) = h.rust(imp, &["--help"], b"", &[]);
         assert_eq!((o.status, calls.is_empty()), (0, true), "{imp} --help");
         assert_eq!(o.stdout_str(), tpp_api::usage(imp).unwrap());

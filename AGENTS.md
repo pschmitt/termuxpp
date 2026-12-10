@@ -25,3 +25,11 @@ add the shorter command too.
 ### Keeping the TermuxPP comparison current
 
 [`docs/en/termuxpp-differences.md`](docs/en/termuxpp-differences.md) is the maintained comparison between TermuxPP and upstream Termux. When a change affects runtime behavior, Android package identity, permissions, prefix/bootstrap handling, companion or helper integration, package names, or update feeds, verify the resulting behavior against the current source and upstream, then update the comparison in the same change. Keep compatibility behavior distinct from intentional fork differences and refresh source links when implementation moves.
+
+## Rust formatting
+
+Run `cargo fmt --all --manifest-path M` for each of `Cargo.toml` (the tpp
+workspace), `pkgs/nixpp/source/Cargo.toml` and
+`pkgs/zellij-termuxpp/Cargo.toml` before committing Rust changes. The
+`Rust format` workflow fails on unformatted code. Formatting needs no build
+and may run locally.

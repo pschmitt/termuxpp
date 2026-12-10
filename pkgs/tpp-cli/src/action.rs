@@ -95,7 +95,10 @@ pub fn run(words: &[String], mut json_output: bool) -> i32 {
             return 2;
         }
         Err(matches) => {
-            err!("action: ambiguous action '{name}'. Matches: {}", matches.join(", "));
+            err!(
+                "action: ambiguous action '{name}'. Matches: {}",
+                matches.join(", ")
+            );
             return 2;
         }
     };
@@ -103,7 +106,11 @@ pub fn run(words: &[String], mut json_output: bool) -> i32 {
         "send-keys" | "run-command" if rest.is_empty() => {
             err!(
                 "action: {action} needs {}",
-                if action == "send-keys" { "keys, like CTRL l" } else { "a command" }
+                if action == "send-keys" {
+                    "keys, like CTRL l"
+                } else {
+                    "a command"
+                }
             );
             2
         }
