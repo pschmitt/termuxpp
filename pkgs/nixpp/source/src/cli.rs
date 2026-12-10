@@ -593,6 +593,7 @@ fn rebuild_system(
         Some(build.flake.clone()),
         Some(build.host.clone()),
     )?;
+    let _lock = upgrade_lock(&runtime)?;
     let mut progress = crate::notify::Upgrade::start(&target.host);
     let result = guest::rebuild_target(
         &runtime,
@@ -613,6 +614,23 @@ fn rebuild_system(
 }
 
 const UPGRADE_CONFIG: &str = "/etc/nixpp/upgrade.json";
+
+/// Held for a whole `upgrade` or `rebuild`. The controller's lock only
+/// covers preparing and switching, so without it two upgrades would build
+/// side by side, the later switch would win even with an older system, and
+/// both would write the same log and notification.
+const UPGRADE_LOCK: &str = "system-upgrade.lock";
+
+fn upgrade_lock(runtime: &Path) -> Result<crate::fsutil::FileLock> {
+    crate::fsutil::FileLock::try_acquire(&runtime.join(UPGRADE_LOCK))?.ok_or_else(|| {
+        let log = crate::notify::log_path()
+            .map(|path| format!(" (its log: {})", path.display()))
+            .unwrap_or_default();
+        Error::invalid(format!(
+            "another nixpp upgrade or rebuild is running{log}; wait for it to finish"
+        ))
+    })
+}
 
 /// Show the outcome of an upgrade in its notification and stop its log.
 fn finish_progress(progress: crate::notify::Upgrade, result: Result<PathBuf>) -> Result<PathBuf> {
@@ -669,6 +687,7 @@ fn upgrade_system(
                 "upgrade requires NIXPP_RUNTIME or --runtime",
             )?)
         };
+        let _lock = runtime.as_deref().map(upgrade_lock).transpose()?;
         let mut progress = runtime
             .as_ref()
             .map(|_| crate::notify::Upgrade::start(&target.host));
@@ -708,6 +727,7 @@ fn upgrade_system(
         guest::plan_upgrade(&target, &mut ProcessBuilder)?;
     } else {
         let runtime = require(runtime, "upgrade requires NIXPP_RUNTIME or --runtime")?;
+        let _lock = upgrade_lock(&runtime)?;
         let mut progress = crate::notify::Upgrade::start(&target.host);
         report_stage(ui, Stage::Build);
         progress.stage(Stage::Build);
@@ -1599,6 +1619,16 @@ mod tests {
         let plain = Ui::new(false, false, false, false);
         assert_eq!(path_output(&json_ui, Path::new("/x")), r#"{"path": "/x"}"#);
         assert_eq!(path_output(&plain, Path::new("/x")), "/x");
+    }
+
+    #[test]
+    fn a_second_upgrade_is_refused_while_one_runs() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = upgrade_lock(dir.path()).unwrap();
+        let error = upgrade_lock(dir.path()).unwrap_err().to_string();
+        assert!(error.contains("another nixpp upgrade"), "{error}");
+        drop(first);
+        upgrade_lock(dir.path()).unwrap();
     }
 
     #[test]
