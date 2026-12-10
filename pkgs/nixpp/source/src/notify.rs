@@ -146,9 +146,14 @@ impl Upgrade {
         }
     }
 
-    /// Replace the ongoing notification with the outcome and stop logging.
+    /// Replace the ongoing notification with the outcome, end the log with
+    /// it (the CLI reports it on standard output or after logging stopped,
+    /// so a log follower would never see the end) and stop logging.
     pub fn finish(mut self, outcome: Result<&Path, &str>) {
         crate::upgrade_events::stop_listening();
+        if self.tee.is_some() {
+            eprintln!("{}", outcome_line(outcome));
+        }
         lock(&self.notifier).finish(outcome);
         if let Some(tee) = self.tee.take() {
             tee.stop();
@@ -375,6 +380,20 @@ fn nix_texts(nix: &NixProgress) -> Option<(String, String)> {
         _ => return None,
     };
     Some((subtitle, counts.join(", ")))
+}
+
+/// The last line of the log.
+fn outcome_line(outcome: Result<&Path, &str>) -> String {
+    match outcome {
+        Ok(generation) => format!(
+            ":: done, switched to {}",
+            generation.file_name().map_or_else(
+                || generation.display().to_string(),
+                |name| { name.to_string_lossy().into_owned() }
+            )
+        ),
+        Err(error) => format!(":: failed: {error}"),
+    }
 }
 
 /// The action that follows the log in a new terminal session.
@@ -744,6 +763,18 @@ mod tests {
         notifier.posted -= DETAIL_INTERVAL;
         notifier.tick();
         assert_eq!(calls.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn the_log_ends_with_the_outcome() {
+        assert_eq!(
+            outcome_line(Ok(Path::new("/nix/store/abc-termuxpp-system-mp4"))),
+            ":: done, switched to abc-termuxpp-system-mp4"
+        );
+        assert_eq!(
+            outcome_line(Err("the build worker command failed\ndetails")),
+            ":: failed: the build worker command failed\ndetails"
+        );
     }
 
     #[test]
