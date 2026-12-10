@@ -1031,8 +1031,8 @@ pub fn build_script(
         // as Nix's event stream: nixpp prints it as usual and shows the
         // build's progress (`upgrade_events::NixLog`).
         "-L".to_owned(),
-        "--log-format".to_owned(),
-        "internal-json".to_owned(),
+        upgrade_events::NIX_JSON[0].to_owned(),
+        upgrade_events::NIX_JSON[1].to_owned(),
         // The flake's own nixConfig (its extra substituters and keys).
         "--accept-flake-config".to_owned(),
     ];
@@ -1110,13 +1110,51 @@ then
   exec {command}
 fi
 # fd 3 keeps the output path on standard output; the logs go through tee.
+# Nix's event stream (--log-format internal-json) goes to the phone as is;
+# the job log gets Nix's usual output when jq can render it, else the stream.
 exec 3>&1
-{{ {command} 2>&1 1>&3 3>&-; printf '%s\n' "$?" > "$job/exit"; }} | tee -a "$job/log" >&2
+sink="$job/log"
+render=""
+if command -v jq >/dev/null 2>&1 && mkfifo "$job/events" 2>/dev/null
+then
+  {{ jq -nrR --unbuffered {render} || cat; }} < "$job/events" >> "$job/log" 2>/dev/null 3>&- &
+  render=$!
+  sink="$job/events"
+fi
+{{ {command} 2>&1 1>&3 3>&-; printf '%s\n' "$?" > "$job/exit"; }} | tee -a "$sink" >&2
+if [ -n "$render" ]
+then
+  wait "$render"
+  rm -f "$job/events"
+fi
 exit "$(cat "$job/exit")"
 "#,
         topic = shell_quote(&topic),
+        render = shell_quote(JQ_NIX_LOG),
     )
 }
+
+/// Renders Nix's event stream as Nix's usual output, like
+/// [`upgrade_events::NixLog`]: messages, the text of activities at the
+/// default verbosity and build logs as `NAME> LINE`; other lines unchanged.
+const JQ_NIX_LOG: &str = r#"foreach inputs as $line ({names: {}, out: null};
+  if ($line | startswith("@nix ")) then
+    ($line[5:] | fromjson? // null) as $e
+    | if $e == null then .out = $line
+      elif $e.action == "msg" then .out = $e.msg
+      elif $e.action == "start" then
+        (if $e.type == 105 then
+           .names[$e.id | tostring] = ($e.fields[0] // "" | tostring
+             | sub("^.*/[0-9a-z]{32}-"; "") | sub("\\.drv$"; ""))
+         else . end)
+        | .out = (if ($e.level // 0) <= 3 and ($e.text // "") != ""
+                  then $e.text else null end)
+      elif $e.action == "stop" then del(.names[$e.id | tostring]) | .out = null
+      elif $e.action == "result" and ($e.type == 101 or $e.type == 107) then
+        .out = "\(.names[$e.id | tostring] // "build")> \($e.fields[0])"
+      else .out = null end
+  else .out = $line end;
+  .out // empty)"#;
 
 /// The `ssh` command for `script` on the worker; with an agent socket the
 /// agent is forwarded (`-A`), so the key never leaves the phone.
@@ -1177,23 +1215,7 @@ fn run_on_worker_decoding(lease: &Lease, agent: Option<&Agent>, script: &str) ->
         .stderr(Stdio::piped());
     let mut child = command.spawn().context("unable to start ssh")?;
     let stderr = child.stderr.take().context("no standard error of ssh")?;
-    let printer = std::thread::spawn(move || {
-        let mut log = upgrade_events::NixLog::default();
-        let mut reader = std::io::BufReader::new(stderr);
-        let mut line = Vec::new();
-        loop {
-            line.clear();
-            match std::io::BufRead::read_until(&mut reader, b'\n', &mut line) {
-                Ok(0) | Err(_) => break,
-                Ok(_) => {
-                    let text = String::from_utf8_lossy(&line);
-                    if let Some(text) = log.line(text.trim_end_matches(['\n', '\r'])) {
-                        eprintln!("{text}");
-                    }
-                }
-            }
-        }
-    });
+    let printer = upgrade_events::print_nix_stream(stderr);
     let output = child.wait_with_output()?;
     let _ = printer.join();
     ensure!(
@@ -1768,6 +1790,57 @@ mod tests {
     }
 
     #[test]
+    fn worker_job_logs_show_nix_events_as_nix_output() {
+        if Command::new("jq").arg("--version").output().is_err() {
+            eprintln!("skipped: no jq");
+            return;
+        }
+        let home = tempfile::tempdir().unwrap();
+        let events = [
+            r#"@nix {"action":"msg","level":1,"msg":"warning: dirty"}"#,
+            r#"@nix {"action":"start","id":7,"level":3,"type":105,"text":"building '/nix/store/air59vmr8k9imqk8sm6jh2cb0fba81i9-a-1.drv'","fields":["/nix/store/air59vmr8k9imqk8sm6jh2cb0fba81i9-a-1.drv","",1,1]}"#,
+            r#"@nix {"action":"result","id":7,"type":101,"fields":["compiling"]}"#,
+            r#"@nix {"action":"result","id":1,"type":105,"fields":[1,2,0,0]}"#,
+            "plain line",
+        ];
+        let emit: String = events
+            .iter()
+            .map(|line| format!("printf '%s\\n' {} >&2; ", shell_quote(line)))
+            .collect();
+        let script = rworker_job(
+            "t",
+            &format!(
+                "sh -c {}",
+                shell_quote(&format!("{emit}echo /nix/store/out"))
+            ),
+        )
+        .replace("/var/lib/rworker/jobs", "/nonexistent/rworker/jobs");
+        let output = Command::new("sh")
+            .arg("-c")
+            .arg(&script)
+            .env("HOME", home.path())
+            .env_remove("RWORKER_JOBS_DIR")
+            .output()
+            .unwrap();
+        assert_eq!(output.stdout, b"/nix/store/out\n");
+        // The phone gets the stream itself.
+        assert_eq!(
+            String::from_utf8(output.stderr).unwrap(),
+            events.join("\n") + "\n"
+        );
+        let jobs = home.path().join(".local/state/rworker/jobs");
+        let job = fs::read_dir(&jobs).unwrap().next().unwrap().unwrap().path();
+        assert_eq!(
+            fs::read_to_string(job.join("log")).unwrap(),
+            "warning: dirty\n\
+             building '/nix/store/air59vmr8k9imqk8sm6jh2cb0fba81i9-a-1.drv'\n\
+             a-1> compiling\n\
+             plain line\n"
+        );
+        assert!(!job.join("events").exists());
+    }
+
+    #[test]
     fn worker_builds_are_rworker_jobs_with_their_logs() {
         let home = tempfile::tempdir().unwrap();
         // The script prefers a writable /var/lib/rworker/jobs, which every
@@ -1804,6 +1877,7 @@ mod tests {
         );
         assert_eq!(fs::read_to_string(job.join("log")).unwrap(), "building\n");
         assert_eq!(fs::read_to_string(job.join("exit")).unwrap(), "3\n");
+        assert!(!job.join("events").exists());
         assert!(job.join("started").is_file() && job.join("pid").is_file());
 
         // In a shared job directory (RWORKER_JOBS_DIR) the job is the group's too.

@@ -384,6 +384,13 @@ fn stage_candidate(
 /// Runs a build command and returns what it printed on stdout.
 pub trait Builder {
     fn output(&mut self, command: &[String]) -> Result<String>;
+
+    /// Run a Nix command that reports through its event stream
+    /// ([`crate::upgrade_events::NIX_JSON`]): its output is printed as usual
+    /// and its progress reported.
+    fn nix_output(&mut self, command: &[String]) -> Result<String> {
+        self.output(command)
+    }
 }
 
 fn diff_endpoints(
@@ -571,6 +578,37 @@ impl Builder for ProcessBuilder {
             .stderr(Stdio::inherit())
             .output()
             .map_err(|error| Error::invalid(format!("cannot run {program}: {error}")))?;
+        if !output.status.success() {
+            return Err(Error::invalid(format!(
+                "{program} failed ({})",
+                output.status
+            )));
+        }
+        String::from_utf8(output.stdout)
+            .map_err(|_| Error::invalid("build output is not valid UTF-8"))
+    }
+
+    fn nix_output(&mut self, command: &[String]) -> Result<String> {
+        let (program, arguments) = command
+            .split_first()
+            .ok_or_else(|| Error::invalid("empty command"))?;
+        let mut child = Command::new(program)
+            .args(arguments)
+            .stdin(Stdio::inherit())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|error| Error::invalid(format!("cannot run {program}: {error}")))?;
+        let printer = child
+            .stderr
+            .take()
+            .map(crate::upgrade_events::print_nix_stream);
+        let output = child
+            .wait_with_output()
+            .map_err(|error| Error::invalid(format!("cannot run {program}: {error}")))?;
+        if let Some(printer) = printer {
+            let _ = printer.join();
+        }
         if !output.status.success() {
             return Err(Error::invalid(format!(
                 "{program} failed ({})",
@@ -958,9 +996,12 @@ fn build_on_builder(
     }
 
     let target = format!("{locked}#termuxppConfigurations.{host}.system");
+    crate::upgrade_events::step(crate::upgrade_events::Step::Evaluate(destination.clone()));
     let remote = [
         "nix",
         "build",
+        crate::upgrade_events::NIX_JSON[0],
+        crate::upgrade_events::NIX_JSON[1],
         "--accept-flake-config",
         "--no-link",
         "--print-out-paths",
@@ -968,11 +1009,24 @@ fn build_on_builder(
     ]
     .map(shell_quote)
     .join(" ");
-    let output = builder
-        .output(&["ssh", "-o", "BatchMode=yes", "--", &destination, &remote].map(str::to_owned))?;
+    let output = builder.nix_output(
+        &["ssh", "-o", "BatchMode=yes", "--", &destination, &remote].map(str::to_owned),
+    )?;
     let generation = single_system(&output)?;
     let path = path_str(&generation)?;
-    builder.output(&["nix", "copy", "--from", &store, &path].map(str::to_owned))?;
+    crate::upgrade_events::step(crate::upgrade_events::Step::Copy(destination));
+    builder.nix_output(
+        &[
+            "nix",
+            crate::upgrade_events::NIX_JSON[0],
+            crate::upgrade_events::NIX_JSON[1],
+            "copy",
+            "--from",
+            &store,
+            &path,
+        ]
+        .map(str::to_owned),
+    )?;
     Ok(generation)
 }
 
@@ -1035,11 +1089,10 @@ pub fn build_target(
     if refresh {
         command.insert(2, "--refresh".to_owned());
     }
-    built_system(&command, builder)
-}
-
-fn built_system(command: &[String], builder: &mut dyn Builder) -> Result<PathBuf> {
-    single_system(&builder.output(command)?)
+    // Nix reports its progress as an event stream; the rworker-nix wrappers
+    // pass the option to the Nix they run.
+    command.splice(2..2, crate::upgrade_events::NIX_JSON.map(str::to_owned));
+    single_system(&builder.nix_output(&command)?)
 }
 
 /// The one system generation a build printed.
@@ -1809,6 +1862,8 @@ mod tests {
             [
                 "nix",
                 "build",
+                "--log-format",
+                "internal-json",
                 "--max-jobs",
                 "0",
                 "--no-link",
@@ -1842,6 +1897,8 @@ mod tests {
             [
                 "rworker-nix",
                 "build",
+                "--log-format",
+                "internal-json",
                 "--no-link",
                 "--print-out-paths",
                 "github:example/config#termuxppConfigurations.test.system"
@@ -1930,8 +1987,14 @@ mod tests {
         let mut builder = Scripted::new(&format!("{}\n", system_path()));
         build_upgrade(&target, Worker::RworkerRemoteEval, &mut builder).unwrap();
         assert_eq!(
-            builder.commands[0][..3],
-            ["rworker-nix", "remote-build", "--refresh"]
+            builder.commands[0][..5],
+            [
+                "rworker-nix",
+                "remote-build",
+                "--log-format",
+                "internal-json",
+                "--refresh"
+            ]
         );
     }
 
@@ -1999,12 +2062,16 @@ mod tests {
         assert_eq!(ssh[4], "b2");
         assert_eq!(
             ssh[5],
-            "'nix' 'build' '--accept-flake-config' '--no-link' '--print-out-paths' \
+            "'nix' 'build' '--log-format' 'internal-json' '--accept-flake-config' \
+             '--no-link' '--print-out-paths' \
              'github:o/cfg/rev?narHash=sha256-x&dir=y#termuxppConfigurations.test.system'"
         );
         assert_eq!(
             commands.last().unwrap(),
-            &format!("nix copy --from ssh-ng://b2 {}", system_path())
+            &format!(
+                "nix --log-format internal-json copy --from ssh-ng://b2 {}",
+                system_path()
+            )
         );
     }
 

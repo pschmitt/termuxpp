@@ -31,8 +31,12 @@ const DETAIL_INTERVAL: Duration = Duration::from_secs(3);
 /// How often the log copy looks whether there is progress to show.
 const TICK: Duration = Duration::from_secs(1);
 /// The share of the progress bar a Nix build on a worker moves through.
-const NIX_FROM: u32 = 20;
-const NIX_TO: u32 = 75;
+const WORKER_BUILD: (u32, u32) = (20, 75);
+/// The share of copying the system to the phone.
+const COPY: (u32, u32) = (82, 88);
+/// The share of a build with the configured builders (`--build`), which has
+/// no steps of its own.
+const BUILD: (u32, u32) = (5, 88);
 
 /// Posts one `tpp` command line; the error says why it failed.
 type Sender = Box<dyn FnMut(&[String]) -> Result<(), String> + Send>;
@@ -130,18 +134,18 @@ impl Upgrade {
 
     /// The cache pin is being checked (published systems).
     pub fn verifying(&mut self) {
-        lock(&self.notifier).running("checking the cache pin", 5);
+        lock(&self.notifier).running("checking the cache pin", 5, None);
     }
 
     /// A phase of the upgrade began.
     pub fn stage(&mut self, stage: Stage) {
         let mut notifier = lock(&self.notifier);
         match stage {
-            Stage::Build => notifier.running("building the system", 0),
-            Stage::Prepare => notifier.running("preparing the new generation", 90),
-            Stage::Switch => notifier.running("switching to the new generation", 95),
+            Stage::Build => notifier.running("building the system", 0, Some(BUILD)),
+            Stage::Prepare => notifier.running("preparing the new generation", 90, None),
+            Stage::Switch => notifier.running("switching to the new generation", 95, None),
             Stage::ThoroughCheck => {
-                notifier.running("running the thorough runtime checks (slow)", 97)
+                notifier.running("running the thorough runtime checks (slow)", 97, None)
             }
         }
     }
@@ -184,6 +188,8 @@ struct Notifier {
     /// Within the build's share, Nix's running work, which may move back when
     /// a bigger batch starts (evaluation fetches inputs in small ones).
     nix_percent: Option<u32>,
+    /// The share of the bar Nix's counters move through in this step.
+    nix_range: Option<(u32, u32)>,
     nix: Option<NixProgress>,
     /// Nix's progress changed since the last notification.
     changed: bool,
@@ -200,14 +206,16 @@ impl Notifier {
             step: None,
             percent: 0,
             nix_percent: None,
+            nix_range: None,
             nix: None,
             changed: false,
             posted: Instant::now(),
         }
     }
 
-    fn running(&mut self, step: &str, percent: u32) {
+    fn running(&mut self, step: &str, percent: u32, nix_range: Option<(u32, u32)>) {
         self.step = Some(step.to_owned());
+        self.nix_range = nix_range;
         self.percent = self.percent.max(percent);
         self.nix = None;
         self.nix_percent = None;
@@ -220,23 +228,29 @@ impl Notifier {
         }
         match event {
             Event::Step(step) => {
-                let (text, percent) = match step {
-                    Step::Lease(_) => ("leasing a build worker".to_owned(), 2),
-                    Step::Lock => ("resolving the flake lock".to_owned(), 6),
-                    Step::Evaluate(worker) => (format!("evaluating on {worker}"), 10),
-                    Step::Upload => ("uploading to the signed cache".to_owned(), NIX_TO + 1),
-                    Step::CheckCache => ("checking the signed cache".to_owned(), 80),
-                    Step::Copy => ("copying the system to the phone".to_owned(), 82),
-                    Step::Release(_) => ("releasing the worker".to_owned(), 88),
+                let (text, percent, range) = match step {
+                    Step::Lease(_) => ("leasing a build worker".to_owned(), 2, None),
+                    Step::Lock => ("resolving the flake lock".to_owned(), 6, None),
+                    Step::Evaluate(worker) => {
+                        (format!("evaluating on {worker}"), 10, Some(WORKER_BUILD))
+                    }
+                    Step::Upload => (
+                        "uploading to the signed cache".to_owned(),
+                        WORKER_BUILD.1 + 1,
+                        None,
+                    ),
+                    Step::CheckCache => ("checking the signed cache".to_owned(), 80, Some(COPY)),
+                    Step::Copy(_) => ("copying the system to the phone".to_owned(), 82, Some(COPY)),
+                    Step::Release(_) => ("releasing the worker".to_owned(), 88, None),
                 };
-                self.running(&text, percent);
+                self.running(&text, percent, range);
             }
             Event::Nix(progress) => {
                 let total = progress.to_build + progress.to_copy;
-                self.nix_percent = (total > 0).then(|| {
+                self.nix_percent = self.nix_range.filter(|_| total > 0).map(|(from, to)| {
                     let done = (progress.built + progress.copied).min(total);
-                    let share = u64::from(NIX_TO - NIX_FROM) * done / total;
-                    NIX_FROM + u32::try_from(share).unwrap_or(0)
+                    let share = u64::from(to - from) * done / total;
+                    from + u32::try_from(share).unwrap_or(0)
                 });
                 self.nix = Some(progress.clone());
                 self.changed = true;
@@ -719,7 +733,7 @@ mod tests {
             notifier.posted -= DETAIL_INTERVAL;
             notifier.tick();
             // A step back (releasing after copying) keeps the bar.
-            notifier.event(&Event::Step(Step::Copy));
+            notifier.event(&Event::Step(Step::Copy("the worker".to_owned())));
             notifier.event(&Event::Step(Step::Release("gha-1".to_owned())));
             notifier.event(&Event::Step(Step::Upload));
         }
@@ -758,7 +772,7 @@ mod tests {
         let notifier = Arc::clone(&upgrade.notifier);
         upgrade.finish(Ok(Path::new("/nix/store/abc-system")));
         let mut notifier = lock(&notifier);
-        notifier.event(&Event::Step(Step::Copy));
+        notifier.event(&Event::Step(Step::Copy("the worker".to_owned())));
         notifier.changed = true;
         notifier.posted -= DETAIL_INTERVAL;
         notifier.tick();

@@ -29,8 +29,8 @@ pub enum Step {
     Release(String),
     /// Checking the signed cache for the system.
     CheckCache,
-    /// Copying the system from the worker.
-    Copy,
+    /// Copying the system to the phone from this source ("the worker").
+    Copy(String),
 }
 
 impl Step {
@@ -43,7 +43,7 @@ impl Step {
             Self::Upload => "Uploading the system to the signed cache…".to_owned(),
             Self::Release(worker) => format!("Releasing worker {worker}…"),
             Self::CheckCache => "Checking the signed cache…".to_owned(),
-            Self::Copy => "Copying the system from the worker…".to_owned(),
+            Self::Copy(from) => format!("Copying the system from {from}…"),
         }
     }
 }
@@ -100,6 +100,32 @@ fn emit(event: &Event) {
 pub fn step(step: Step) {
     eprintln!("{}", step.message());
     emit(&Event::Step(step));
+}
+
+/// The Nix options that make it report through its event stream.
+pub const NIX_JSON: [&str; 2] = ["--log-format", "internal-json"];
+
+/// Print Nix's event stream from `stderr` as its usual output, on a thread.
+pub fn print_nix_stream(
+    stderr: impl std::io::Read + Send + 'static,
+) -> std::thread::JoinHandle<()> {
+    std::thread::spawn(move || {
+        let mut log = NixLog::default();
+        let mut reader = std::io::BufReader::new(stderr);
+        let mut line = Vec::new();
+        loop {
+            line.clear();
+            match std::io::BufRead::read_until(&mut reader, b'\n', &mut line) {
+                Ok(0) | Err(_) => break,
+                Ok(_) => {
+                    let text = String::from_utf8_lossy(&line);
+                    if let Some(text) = log.line(text.trim_end_matches(['\n', '\r'])) {
+                        eprintln!("{text}");
+                    }
+                }
+            }
+        }
+    })
 }
 
 /// Nix activity types (`ActivityType` in Nix's logging.hh).

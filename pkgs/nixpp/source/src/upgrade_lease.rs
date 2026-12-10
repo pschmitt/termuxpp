@@ -130,6 +130,8 @@ fn cache_copy_command(cache: &UpgradeCache, generation: &str) -> Result<Vec<Stri
     command.extend(
         [
             "nix",
+            crate::upgrade_events::NIX_JSON[0],
+            crate::upgrade_events::NIX_JSON[1],
             "--refresh",
             "--option",
             "trusted-public-keys",
@@ -166,6 +168,8 @@ fn lease_copy_command(ssh_config: &Path, store_uri: &str, generation: &str) -> R
         "env".to_owned(),
         format!("NIX_SSHOPTS=-F {}", fsutil::path_str(ssh_config)?),
         "nix".to_owned(),
+        crate::upgrade_events::NIX_JSON[0].to_owned(),
+        crate::upgrade_events::NIX_JSON[1].to_owned(),
         "copy".to_owned(),
         "--no-check-sigs".to_owned(),
         "--from".to_owned(),
@@ -191,7 +195,7 @@ fn fetch(
             lease::cache_probe_command(&cache.store, &cache.public_keys.join(" "), generation);
         if builder.output(&with_credentials(cache, probe)?).is_ok() {
             if builder
-                .output(&cache_copy_command(cache, generation)?)
+                .nix_output(&cache_copy_command(cache, generation)?)
                 .is_ok()
             {
                 return Ok(());
@@ -201,8 +205,8 @@ fn fetch(
             eprintln!("Not in the signed cache; copying from the worker.");
         }
     }
-    crate::upgrade_events::step(crate::upgrade_events::Step::Copy);
-    builder.output(&lease_copy_command(ssh_config, store_uri, generation)?)?;
+    crate::upgrade_events::step(crate::upgrade_events::Step::Copy("the worker".to_owned()));
+    builder.nix_output(&lease_copy_command(ssh_config, store_uri, generation)?)?;
     Ok(())
 }
 
@@ -445,6 +449,8 @@ mod tests {
                     "env",
                     "AWS_SHARED_CREDENTIALS_FILE=/home/u/aws",
                     "nix",
+                    "--log-format",
+                    "internal-json",
                     "--refresh",
                     "--option",
                     "trusted-public-keys",
@@ -483,6 +489,8 @@ mod tests {
                 "env",
                 "NIX_SSHOPTS=-F /scratch/ssh_config",
                 "nix",
+                "--log-format",
+                "internal-json",
                 "copy",
                 "--no-check-sigs",
                 "--from",
