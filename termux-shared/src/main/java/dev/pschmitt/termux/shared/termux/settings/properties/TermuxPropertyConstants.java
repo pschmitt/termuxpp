@@ -504,6 +504,16 @@ public final class TermuxPropertyConstants {
     public static final String TMUX_SIDEBAR_ROUNDED = "rounded";
     public static final String DEFAULT_TMUX_SIDEBAR_STYLE = TMUX_SIDEBAR_ROUNDED;
 
+    /** Which tmux-agentbar agent states the tmux plugin reports raise an Android notification. */
+    public static final String KEY_AGENT_NOTIFICATIONS = "agent-notifications";
+    /** No agent notifications. */
+    public static final String AGENT_NOTIFICATIONS_OFF = "off";
+    /** When an agent needs you or failed. */
+    public static final String AGENT_NOTIFICATIONS_ATTENTION = "attention";
+    /** Also when an agent finished its turn. */
+    public static final String AGENT_NOTIFICATIONS_ALL = "all";
+    public static final String DEFAULT_AGENT_NOTIFICATIONS = AGENT_NOTIFICATIONS_ATTENTION;
+
     /** Where the session picker and the tmux window picker open. */
     public static final String KEY_TERMINAL_PICKER_POSITION = "terminal-picker-position";
     /** At the top of the screen. */
@@ -844,6 +854,7 @@ public final class TermuxPropertyConstants {
         KEY_TERMINAL_TOAST_POSITION,
         KEY_TERMINAL_TMUX_SIDEBAR_LAYOUT,
         KEY_TERMINAL_TMUX_SIDEBAR_STYLE,
+        KEY_AGENT_NOTIFICATIONS,
         KEY_TMUX_RIGHT_SIDEBAR,
         KEY_SIDEBAR_LEFT_SESSIONS,
         KEY_SIDEBAR_LEFT_TMUX_WINDOWS,

@@ -28,6 +28,13 @@ for hook in client-attached client-session-changed session-window-changed window
 do
   tmux set-hook -g "${hook}[77]" "run-shell -b \"'$notify' report '#{session_id}'\""
 done
+# tmux-agentbar runs @agb-on-state-change when an agent's state changes: report it, for the app's agent
+# notifications. Leave a command of the user's own alone.
+case $(tmux show-options -gqv @agb-on-state-change) in
+  '' | *"/notify.sh' report "*)
+    tmux set-option -g @agb-on-state-change "run-shell -b \"'$notify' report '#{session_id}'\""
+    ;;
+esac
 # No report on detach: the app forgets the windows when the tmux client leaves the alternate screen.
 
 # Clients that were attached before the plugin was loaded.

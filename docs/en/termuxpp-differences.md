@@ -612,6 +612,12 @@ typing a key the plugin binds. Hosts need only the plugin; the `tpp tmux attach`
 for hosts without it. When both report windows for the same terminal, the plugin handles switches until
 the terminal clears its plugin attachment. Upstream Termux has no tmux integration.
 
+With [tmux-agentbar](https://github.com/pschmitt/tmux-agentbar) on the host, the plugin's reports also
+carry the state of the coding agents in each window, and the app posts
+[agent notifications](tmux-plugin.md#agent-notifications) on its own "Coding agents" channel
+(`sessions.agent-notifications`, default `attention`) when an agent needs you or failed. Tapping one
+opens the terminal at that window. Upstream Termux has nothing similar.
+
 The [TermuxPP Zellij plugin](zellij-plugin.md) adds Zellij tabs to the same picker
 and sidebar. It uses hyperlink metadata on the visible tab bar cells and sends
 mouse clicks back through the attached terminal. It needs one plugin pane per

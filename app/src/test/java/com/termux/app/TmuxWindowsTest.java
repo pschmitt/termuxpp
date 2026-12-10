@@ -214,7 +214,28 @@ public class TmuxWindowsTest {
     }
 
     @Test
+    public void version2ReportsCarryTheAgentStateAndPrompt() throws Exception {
+        String lines = "@4\t1\t1\tclaude\twaiting\tfix the build\tcode review\n"
+            + "@5\t2\t0\tzsh\t\t\tsh\n@6\t3\t0\tcodex\tbogus\tx\tother\n";
+        JSONArray rows = TmuxWindows.parseReport(TmuxWindows.REPORT_PREFIX_V2 + android.util.Base64.encodeToString(
+            lines.getBytes(java.nio.charset.StandardCharsets.UTF_8), android.util.Base64.NO_WRAP));
+        assertEquals(3, rows.length());
+        assertEquals("1  code review", rows.getJSONObject(0).getString("label"));
+        assertEquals("code review", rows.getJSONObject(0).getString("name"));
+        assertEquals("waiting", rows.getJSONObject(0).getString("agent"));
+        assertEquals("fix the build", rows.getJSONObject(0).getString("agentPrompt"));
+        assertFalse(rows.getJSONObject(1).has("agent"));
+        assertFalse(rows.getJSONObject(1).has("agentPrompt"));
+        // An unknown state is left out, not rejected.
+        assertFalse(rows.getJSONObject(2).has("agent"));
+        // A version 1 line does not parse as version 2.
+        assertNull(TmuxWindows.parseReport(TmuxWindows.REPORT_PREFIX_V2 + android.util.Base64.encodeToString(
+            "@4\t1\t1\tzsh\tname\n".getBytes(java.nio.charset.StandardCharsets.UTF_8), android.util.Base64.NO_WRAP)));
+    }
+
+    @Test
     public void reportsOfAnotherVersionOrShapeAreIgnored() {
+        assertNull(TmuxWindows.parseReport("tmux-windows;3;" + "QA=="));
         assertNull(TmuxWindows.parseReport("tmux-windows;2;" + "QA=="));
         assertNull(TmuxWindows.parseReport(report("@4\t1\t1\tzsh\n")));
         assertNull(TmuxWindows.parseReport(report("4\t1\t1\tzsh\tname\n")));

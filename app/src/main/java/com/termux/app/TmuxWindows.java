@@ -29,6 +29,11 @@ final class TmuxWindows {
     private static final long LEASE_MS = 6000;
     /** The prefix of a plugin report: the protocol name and version, then the base64 window list. */
     static final String REPORT_PREFIX = "tmux-windows;1;";
+    /** Version 2 adds the tmux-agentbar state and prompt of each window, before the name. */
+    static final String REPORT_PREFIX_V2 = "tmux-windows;2;";
+    /** The tmux-agentbar states a report may carry; others are left out. */
+    static final java.util.Set<String> AGENT_STATES = new java.util.HashSet<>(
+        java.util.Arrays.asList("idle", "working", "done", "error", "waiting"));
     private static final String ZELLIJ_REPORT_PREFIX = "zellij-tabs;1;";
     /**
      * The plugin's select key ({@code user-keys[77]}, key {@code User77}): typed into the terminal, followed
@@ -152,14 +157,17 @@ final class TmuxWindows {
 
     /**
      * Parse a plugin report: {@code tmux-windows;1;} and the base64 of one line per window, with the ID,
-     * index, active flag (0 or 1), the active pane's command and the name, separated by tabs.
+     * index, active flag (0 or 1), the active pane's command and the name, separated by tabs. Version 2
+     * ({@code tmux-windows;2;}) has the agent state and the agent's last prompt before the name, both
+     * possibly empty.
      *
      * @return The rows, or null for a report of another protocol or version, or one that does not parse.
      */
     @Nullable
     static JSONArray parseReport(String report) {
         boolean zellij = report.startsWith(ZELLIJ_REPORT_PREFIX);
-        String prefix = zellij ? ZELLIJ_REPORT_PREFIX : REPORT_PREFIX;
+        boolean agents = report.startsWith(REPORT_PREFIX_V2);
+        String prefix = zellij ? ZELLIJ_REPORT_PREFIX : agents ? REPORT_PREFIX_V2 : REPORT_PREFIX;
         if (!report.startsWith(prefix)) return null;
         String text;
         try {
@@ -168,26 +176,36 @@ final class TmuxWindows {
         } catch (IllegalArgumentException e) {
             return null;
         }
+        int count = agents ? 7 : 5;
         JSONArray rows = new JSONArray();
         try {
             for (String line : text.split("\n")) {
                 if (line.isEmpty()) continue;
-                String[] fields = line.split("\t", 5);
-                if (fields.length != 5 || !fields[0].matches(zellij ? "z[0-9]+" : "@[0-9]+") || !fields[1].matches("[0-9]+")
+                String[] fields = line.split("\t", count);
+                if (fields.length != count || !fields[0].matches(zellij ? "z[0-9]+" : "@[0-9]+") || !fields[1].matches("[0-9]+")
                     || !fields[2].matches("[01]")) return null;
-                String name = fields[4].length() > 100 ? fields[4].substring(0, 100) : fields[4];
+                String name = truncate(fields[count - 1], 100);
                 JSONObject row = new JSONObject()
                     .put("id", fields[0])
                     .put("label", fields[1] + "  " + name)
+                    .put("name", name)
                     .put("active", fields[2].equals("1"));
                 if (!fields[3].isEmpty())
-                    row.put("program", fields[3].length() > 64 ? fields[3].substring(0, 64) : fields[3]);
+                    row.put("program", truncate(fields[3], 64));
+                if (agents && AGENT_STATES.contains(fields[4])) {
+                    row.put("agent", fields[4]);
+                    if (!fields[5].isEmpty()) row.put("agentPrompt", truncate(fields[5], 200));
+                }
                 rows.put(row);
             }
         } catch (JSONException e) {
             return null;
         }
         return rows;
+    }
+
+    private static String truncate(String text, int length) {
+        return text.length() > length ? text.substring(0, length) : text;
     }
 
     JSONArray get(String terminal) {

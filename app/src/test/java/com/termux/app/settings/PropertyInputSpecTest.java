@@ -408,8 +408,13 @@ public class PropertyInputSpecTest {
         String animationKey = TermuxPropertyConstants.KEY_EXTRA_KEYS_ANIMATION;
         assertArrayEquals(new String[]{"key-preview", "key-bubble", "press-in", "pop", "lift", "off"}, PropertyInputSpec.choices(animationKey));
 
+        String agentKey = TermuxPropertyConstants.KEY_AGENT_NOTIFICATIONS;
+        assertArrayEquals(new String[]{"off", "attention", "all"}, PropertyInputSpec.choices(agentKey));
+        valid(agentKey, "off", "attention", "all");
+        invalid(agentKey, "on", "waiting");
+
         for (String key : TermuxPropertyConstants.TERMUX_APP_PROPERTIES_LIST) {
-            if (key.equals("extra-keys-style") || key.equals(TermuxPropertyConstants.KEY_GESTURE_COMMAND_CONTEXT)
+            if (key.equals(agentKey) || key.equals("extra-keys-style") || key.equals(TermuxPropertyConstants.KEY_GESTURE_COMMAND_CONTEXT)
                 || key.equals(toastKey) || key.equals(engineKey) || key.equals(feedbackKey)
                 || key.equals(gesturePositionKey) || key.equals(tmuxKey) || key.equals(tmuxStyle)
                 || key.equals(pickerKey) || key.equals(fontKey) || key.equals(animationKey) || key.equals(themeKey)

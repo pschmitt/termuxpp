@@ -39,26 +39,53 @@ configuration is reloaded, replaces its hooks and keys instead of adding them tw
   window highlight follows tmux reports. A request expires after three seconds without confirmation.
 - **Clearing.** The app forgets the windows when the tmux client leaves the terminal's alternate
   screen: on detach, on exit, and when a connection drops and the shell takes over the terminal again.
+- **Agent notifications.** With [tmux-agentbar](https://github.com/pschmitt/tmux-agentbar) on the host,
+  each report carries the state of the coding agents (Claude Code, Codex, ...) in each window, and the app
+  shows an Android notification when an agent needs you (a permission prompt or a question) or failed,
+  and with `sessions.agent-notifications: all` also when it finished its turn. See below.
+
+## Agent notifications
+
+tmux-agentbar's agent hooks record each agent's state in pane options; the plugin sets tmux-agentbar's
+`@agb-on-state-change` option so that every state change sends a report, unless that option already holds
+a command of your own. Wire the agent hooks as the
+[tmux-agentbar documentation](https://github.com/pschmitt/tmux-agentbar/blob/main/docs/agents.md) describes.
+
+The app notifies when a window's agent enters a state that `sessions.agent-notifications` selects:
+`attention` (default) for needs you and failed, `all` for those and finished, `off` for none. It does not
+notify about the window on screen, and the notification goes away when the agent moves on (you answered
+it, or it started working again), when you open the window, when the window closes or when the tmux client
+leaves the terminal. Tapping the notification opens the terminal and switches to the window. Attaching
+does not notify about states from before. The notifications use the "Coding agents" channel, which
+Android's notification settings can mute or turn off.
+
+Limits: tmux-agentbar marks a finished turn as seen, not finished, when its window is the active window of
+an attached session, so `all` misses turns that end in the window tmux shows, even with the app in the
+background. Windows from `tpp tmux attach` and zellij tabs carry no agent states.
 
 ## Protocol
 
 tmux to the app, an OSC sequence the app never draws (other terminals ignore it):
 
 ```text
-ESC ] 7769 ; tmux-windows ; 1 ; BASE64 BEL
+ESC ] 7769 ; tmux-windows ; 2 ; BASE64 BEL
 ```
 
 `BASE64` encodes one line per window, with tab-separated fields:
 
 ```text
-WINDOW_ID  INDEX  ACTIVE  COMMAND  NAME
-@4         1      1       claude   code review
+WINDOW_ID  INDEX  ACTIVE  COMMAND  AGENT    PROMPT         NAME
+@4         1      1       claude   waiting  fix the build  code review
 ```
 
 `WINDOW_ID` is `@` and digits, `ACTIVE` is `0` or `1`, `COMMAND` is the active pane's
 `pane_current_command` (may be empty) and `NAME` is the window name, which may contain spaces but not tabs.
-An empty list clears the windows. A report with another version, or a line that does not parse, is
-ignored as a whole.
+`AGENT` is the most urgent tmux-agentbar state (`@agb_state`) of the window's panes, in the order
+`waiting`, `error`, `done`, `working`, `idle`, and `PROMPT` that pane's last prompt (`@agb_prompt`), tabs
+replaced by spaces; both are empty without an agent, and the app ignores a state it does not know.
+Version 1, which plugins before the agent states send and the app still reads, has no `AGENT` and
+`PROMPT` fields. An empty list clears the windows. A report with another version, or a line that does not
+parse, is ignored as a whole.
 
 The app to tmux, typed into the terminal:
 

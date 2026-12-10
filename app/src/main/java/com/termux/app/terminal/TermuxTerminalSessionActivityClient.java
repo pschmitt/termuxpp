@@ -376,6 +376,11 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
         return mActivity.getCurrentSession();
     }
 
+    /** Whether a session is the one on screen. */
+    public boolean isOnScreen(TerminalSession session) {
+        return mActivity.isVisible() && session == mActivity.getCurrentSession();
+    }
+
     /** Try switching to session. */
     public void setCurrentSession(TerminalSession session) {
         if (session == null) return;
@@ -385,6 +390,9 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
             // notify about switched session if not already displaying the session
             notifyOfSessionChange();
         }
+        // Coming on screen withdraws the notification of its active tmux window's agent.
+        TermuxService service = mActivity.getTermuxService();
+        if (service != null) service.refreshAgentNotifications(session);
 
         // We call the following even when the session is already being displayed since config may
         // be stale, like current session not selected or scrolled to.

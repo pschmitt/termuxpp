@@ -7,14 +7,39 @@
 #        notify.sh select CLIENT_TTY SESSION_ID
 
 osc() {
-  printf '\033]7769;tmux-windows;1;%s\007' "$2" 2>/dev/null > "$1" || :
+  printf '\033]7769;tmux-windows;2;%s\007' "$2" 2>/dev/null > "$1" || :
+}
+
+# One line per window: ID, index, active flag, the active pane's command, the agent state and prompt, and
+# the name, tab-separated. The agent state is the most urgent tmux-agentbar state (@agb_state) of the
+# window's panes, with that pane's last prompt; both are empty without an agent.
+windows() {
+  {
+    tmux list-panes -s -t "$1" -F 'P	#{window_id}	#{@agb_state}	#{@agb_prompt}'
+    tmux list-windows -t "$1" -F \
+      'W	#{window_id}	#{window_index}	#{window_active}	#{pane_current_command}	#{window_name}'
+  } 2>/dev/null | awk -F '\t' '
+    BEGIN {
+      OFS = "\t"
+      rank["idle"] = 1; rank["working"] = 2; rank["done"] = 3; rank["error"] = 4; rank["waiting"] = 5
+    }
+    $1 == "P" {
+      prompt = $4
+      for (i = 5; i <= NF; i++) prompt = prompt " " $i
+      if (($3 in rank) && rank[$3] > best[$2] + 0) {
+        best[$2] = rank[$3]; state[$2] = $3; text[$2] = prompt
+      }
+      next
+    }
+    $1 == "W" {
+      name = $6
+      for (i = 7; i <= NF; i++) name = name " " $i
+      print $2, $3, $4, $5, state[$2], text[$2], name
+    }'
 }
 
 report_session() {
-  # One line per window: ID, index, active flag, the active pane's command and the name, tab-separated.
-  payload=$(tmux list-windows -t "$1" -F \
-    '#{window_id}	#{window_index}	#{window_active}	#{pane_current_command}	#{window_name}' \
-    2>/dev/null | base64 | tr -d '\n')
+  payload=$(windows "$1" | base64 | tr -d '\n')
   [ -n "$payload" ] || return 0
   tmux list-clients -t "$1" -F '#{client_tty}' 2>/dev/null | while IFS= read -r tty
   do

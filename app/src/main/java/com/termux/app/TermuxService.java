@@ -40,6 +40,7 @@ import dev.pschmitt.termux.shared.errors.Errno;
 import dev.pschmitt.termux.shared.shell.ShellUtils;
 import dev.pschmitt.termux.shared.shell.command.runner.app.AppShell;
 import dev.pschmitt.termux.shared.termux.settings.properties.TermuxAppSharedProperties;
+import dev.pschmitt.termux.shared.termux.settings.properties.TermuxPropertyConstants;
 import dev.pschmitt.termux.shared.termux.settings.properties.GestureCommandContext;
 import dev.pschmitt.termux.shared.termux.nix.TermuxNix;
 import dev.pschmitt.termux.shared.termux.shell.command.environment.TermuxShellEnvironment;
@@ -113,6 +114,20 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
     private final TmuxWindows tmuxWindows = new TmuxWindows(mHandler, () -> {
         if (mTermuxTerminalSessionActivityClient != null)
             mTermuxTerminalSessionActivityClient.termuxSessionListNotifyUpdated();
+    });
+    private static final String AGENT_NOTIFICATION_CHANNEL_ID = "termuxpp_agent_notification_channel";
+    private static final int AGENT_NOTIFICATION_ID = 1341;
+    private final AgentNotifications agentNotifications = new AgentNotifications(new AgentNotifications.Poster() {
+        @Override
+        public void post(String terminal, JSONObject window, String state) {
+            postAgentNotification(terminal, window, state);
+        }
+
+        @Override
+        public void cancel(String terminal, String windowId) {
+            NotificationManager manager = NotificationUtils.getNotificationManager(TermuxService.this);
+            if (manager != null) manager.cancel(agentNotificationTag(terminal, windowId), AGENT_NOTIFICATION_ID);
+        }
     });
 
     /** The basic implementation of the {@link TerminalSessionClient} interface to be used by {@link TerminalSession}
@@ -893,6 +908,7 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
     public synchronized int removeTermuxSession(TerminalSession sessionToRemove) {
         int index = getIndexOfSession(sessionToRemove);
         tmuxWindows.remove(sessionToRemove.mHandle);
+        agentNotifications.forget(sessionToRemove.mHandle);
         closingSessions.remove(sessionToRemove.mHandle);
 
         if (index >= 0)
@@ -1178,6 +1194,59 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
     /** A window report of the TermuxPP tmux plugin in a session's output, or null when its client has gone. */
     public void onTmuxWindowsReport(TerminalSession session, @Nullable String report) {
         tmuxWindows.report(session.mHandle, report);
+        refreshAgentNotifications(session);
+    }
+
+    /**
+     * Notify about the agents in a terminal's tmux windows that need you, and withdraw the notifications of
+     * windows that no longer do or that are on screen. Called after each report and when the terminal shown
+     * changes.
+     */
+    public void refreshAgentNotifications(@Nullable TerminalSession session) {
+        if (session == null) return;
+        String mode = mProperties == null ? TermuxPropertyConstants.DEFAULT_AGENT_NOTIFICATIONS
+            : mProperties.getAgentNotificationsMode();
+        boolean onScreen = mTermuxTerminalSessionActivityClient != null
+            && mTermuxTerminalSessionActivityClient.isOnScreen(session);
+        agentNotifications.update(session.mHandle, getTmuxWindows(session), AgentNotifications.statesFor(mode),
+            onScreen);
+    }
+
+    private static String agentNotificationTag(String terminal, String windowId) {
+        return "agent:" + terminal + ":" + windowId;
+    }
+
+    private void postAgentNotification(String terminal, JSONObject window, String state) {
+        NotificationManager manager = NotificationUtils.getNotificationManager(this);
+        if (manager == null) return;
+        NotificationUtils.setupNotificationChannel(this, AGENT_NOTIFICATION_CHANNEL_ID,
+            getString(R.string.notification_channel_agents), NotificationManager.IMPORTANCE_HIGH);
+        String windowId = window.optString("id");
+        int stateText;
+        switch (state) {
+            case "waiting": stateText = R.string.notification_agent_waiting; break;
+            case "error": stateText = R.string.notification_agent_error; break;
+            default: stateText = R.string.notification_agent_done; break;
+        }
+        String title = getString(stateText, window.optString("name", windowId));
+        String prompt = window.optString("agentPrompt", null);
+        Intent open = TermuxActivity.newInstance(this)
+            .putExtra(TermuxActivity.EXTRA_AGENT_SESSION, terminal)
+            .putExtra(TermuxActivity.EXTRA_AGENT_WINDOW, windowId);
+        PendingIntent contentIntent = PendingIntent.getActivity(this, agentNotificationTag(terminal, windowId).hashCode(),
+            open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        Notification.Builder builder = NotificationUtils.geNotificationBuilder(this, AGENT_NOTIFICATION_CHANNEL_ID,
+            Notification.PRIORITY_HIGH, title, prompt, prompt, contentIntent, null,
+            NotificationUtils.NOTIFICATION_MODE_ALL);
+        if (builder == null) return;
+        TerminalSession session = getTerminalSessionForHandle(terminal);
+        if (session != null && session.getTitle() != null) builder.setSubText(session.getTitle());
+        builder.setSmallIcon(R.drawable.ic_service_notification);
+        builder.setColor(0xFF607D8B);
+        builder.setAutoCancel(true);
+        builder.setShowWhen(true);
+        builder.setGroup(AGENT_NOTIFICATION_CHANNEL_ID);
+        manager.notify(agentNotificationTag(terminal, windowId), AGENT_NOTIFICATION_ID, builder.build());
     }
 
     /** Called on a socket thread: hand the helper of an attachment its chosen window as soon as there is one. */

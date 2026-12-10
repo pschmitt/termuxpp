@@ -109,6 +109,10 @@
     <string name="notification_action_exit">Exit</string>
     <string name="notification_action_wake_lock">Acquire wakelock</string>
     <string name="notification_action_wake_unlock">Release wakelock</string>
+    <string name="notification_channel_agents">Coding agents</string>
+    <string name="notification_agent_waiting">%1$s needs you</string>
+    <string name="notification_agent_error">%1$s failed</string>
+    <string name="notification_agent_done">%1$s is done</string>
 
 
 

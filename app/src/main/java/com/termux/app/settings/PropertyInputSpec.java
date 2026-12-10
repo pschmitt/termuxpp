@@ -275,6 +275,10 @@ public final class PropertyInputSpec {
 
             case TermuxPropertyConstants.KEY_GESTURE_FEEDBACK_POSITION:
                 return "Where gesture action labels appear in the terminal. Default: bottom-center.";
+            case TermuxPropertyConstants.KEY_AGENT_NOTIFICATIONS:
+                return "Notify when a coding agent in a tmux window needs you (off, attention: needs you or failed,"
+                    + " all: also finished), unless the window is on screen. Needs tmux-agentbar and the"
+                    + " TermuxPP tmux plugin on the host. Default: attention.";
             case TermuxPropertyConstants.KEY_TERMINAL_TMUX_SIDEBAR_STYLE:
                 return "How the current session and the active tmux window are marked in the sidebars and pickers."
                     + " Subtle uses an outlined row with an accent dot. "
@@ -511,6 +515,11 @@ public final class PropertyInputSpec {
                     if (style.equalsIgnoreCase(value)) return null;
                 }
                 return "Expected subtle or rounded";
+            case TermuxPropertyConstants.KEY_AGENT_NOTIFICATIONS:
+                for (String mode : choices(key)) {
+                    if (mode.equalsIgnoreCase(value)) return null;
+                }
+                return "Expected off, attention or all";
             case TermuxPropertyConstants.KEY_TERMINAL_PICKER_POSITION:
                 for (String position : choices(key)) {
                     if (position.equalsIgnoreCase(value)) return null;
@@ -766,6 +775,9 @@ public final class PropertyInputSpec {
         if (TermuxPropertyConstants.KEY_TERMINAL_PICKER_POSITION.equals(key))
             return new String[] {TermuxPropertyConstants.PICKER_POSITION_TOP,
                 TermuxPropertyConstants.PICKER_POSITION_CENTER, TermuxPropertyConstants.PICKER_POSITION_TERMINAL};
+        if (TermuxPropertyConstants.KEY_AGENT_NOTIFICATIONS.equals(key))
+            return new String[] {TermuxPropertyConstants.AGENT_NOTIFICATIONS_OFF,
+                TermuxPropertyConstants.AGENT_NOTIFICATIONS_ATTENTION, TermuxPropertyConstants.AGENT_NOTIFICATIONS_ALL};
         if (TermuxPropertyConstants.KEY_TERMINAL_TMUX_SIDEBAR_STYLE.equals(key))
             return new String[] {TermuxPropertyConstants.TMUX_SIDEBAR_SUBTLE,
                 TermuxPropertyConstants.TMUX_SIDEBAR_ROUNDED};

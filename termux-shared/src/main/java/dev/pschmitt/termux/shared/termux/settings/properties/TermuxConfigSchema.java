@@ -121,6 +121,7 @@ public final class TermuxConfigSchema {
         for (String direction : new String[] {"next", "previous"})
             add("sessions.tmux-window-fallback." + direction + ".action", "tmux-" + direction + "-window-fallback-action");
         add("sessions.create-tmux-window-on-single-window-switch", "create-tmux-window-on-single-window-switch");
+        add("sessions.agent-notifications", "agent-notifications");
         add("sessions.command-context", "gesture-command-context");
         add("sessions.tmpdir-cleanup-days", "delete-tmpdir-files-older-than-x-days-on-exit");
         add("sessions.nix.enabled", "nix-session");

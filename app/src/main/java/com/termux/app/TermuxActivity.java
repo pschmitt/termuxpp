@@ -198,6 +198,10 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
      */
     private boolean mIsVisible;
 
+    /** Extras of an agent notification's intent: the session handle and the tmux window to show. */
+    static final String EXTRA_AGENT_SESSION = TermuxConstants.TERMUX_PACKAGE_NAME + ".app.agent_session";
+    static final String EXTRA_AGENT_WINDOW = TermuxConstants.TERMUX_PACKAGE_NAME + ".app.agent_window";
+
     /**
      * If onResume() was called after onCreate().
      */
@@ -513,6 +517,27 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
 
         // Update the {@link TerminalSession} and {@link TerminalEmulator} clients.
         mTermuxService.setTermuxTerminalSessionClient(mTermuxTerminalSessionActivityClient);
+        openAgentWindow(intent);
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        openAgentWindow(intent);
+    }
+
+    /** Show the session and tmux window of a tapped agent notification. */
+    private void openAgentWindow(@Nullable Intent intent) {
+        if (intent == null || mTermuxService == null) return;
+        String handle = intent.getStringExtra(EXTRA_AGENT_SESSION);
+        String window = intent.getStringExtra(EXTRA_AGENT_WINDOW);
+        if (handle == null) return;
+        TerminalSession session = mTermuxService.getTerminalSessionForHandle(handle);
+        if (session == null) return;
+        // onStart, which follows when the app was in the background, restores the stored session.
+        mTermuxTerminalSessionActivityClient.setCurrentSession(session);
+        mTermuxTerminalSessionActivityClient.setCurrentStoredSession();
+        if (window != null) mTermuxService.selectTmuxWindow(session, window);
     }
 
     @Override

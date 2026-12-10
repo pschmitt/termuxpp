@@ -322,6 +322,12 @@ public abstract class TermuxSharedProperties {
                     if (position.equalsIgnoreCase(value)) return position;
                 }
                 return TermuxPropertyConstants.DEFAULT_PICKER_POSITION;
+            case TermuxPropertyConstants.KEY_AGENT_NOTIFICATIONS:
+                for (String mode : new String[] {TermuxPropertyConstants.AGENT_NOTIFICATIONS_OFF,
+                    TermuxPropertyConstants.AGENT_NOTIFICATIONS_ATTENTION, TermuxPropertyConstants.AGENT_NOTIFICATIONS_ALL}) {
+                    if (mode.equalsIgnoreCase(value == null ? null : value.trim())) return mode;
+                }
+                return TermuxPropertyConstants.DEFAULT_AGENT_NOTIFICATIONS;
             case TermuxPropertyConstants.KEY_TERMINAL_TMUX_SIDEBAR_STYLE:
                 return TermuxPropertyConstants.TMUX_SIDEBAR_SUBTLE.equalsIgnoreCase(value)
                     ? TermuxPropertyConstants.TMUX_SIDEBAR_SUBTLE : TermuxPropertyConstants.DEFAULT_TMUX_SIDEBAR_STYLE;
@@ -977,6 +983,12 @@ public abstract class TermuxSharedProperties {
         return TerminalGestureAction.parseOrDefault((String) getInternalPropertyValue(forward
             ? TermuxPropertyConstants.KEY_TMUX_NEXT_WINDOW_FALLBACK_ACTION
             : TermuxPropertyConstants.KEY_TMUX_PREVIOUS_WINDOW_FALLBACK_ACTION, true), TerminalGestureAction.NONE);
+    }
+
+    /** One of the {@code TermuxPropertyConstants.AGENT_NOTIFICATIONS_*} modes. */
+    @NonNull
+    public String getAgentNotificationsMode() {
+        return (String) getInternalPropertyValue(TermuxPropertyConstants.KEY_AGENT_NOTIFICATIONS, true);
     }
 
     public boolean shouldCreateTmuxWindowOnSingleWindowSwitch() {
