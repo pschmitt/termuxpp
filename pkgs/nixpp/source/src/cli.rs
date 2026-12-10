@@ -212,7 +212,8 @@ pub enum Command {
     /// Check the native controller, Nix store, builders and signed cache
     Doctor,
     /// Print the log of the running or last `upgrade` or `rebuild`
-    Log {
+    #[command(alias = "log")]
+    Logs {
         /// Keep printing new output until the running upgrade ends
         #[arg(short, long)]
         follow: bool,
@@ -635,10 +636,10 @@ fn upgrade_lock(runtime: &Path) -> Result<crate::fsutil::FileLock> {
             .unwrap_or_default();
         Error::invalid(format!(
             "another nixpp upgrade or rebuild is running{log}; wait for it to finish \
-             or follow it with `nixpp log -f`"
+             or follow it with `nixpp logs -f`"
         ))
     })?;
-    // For `nixpp log -f`, which must not take the lock to probe it: an
+    // For `nixpp logs -f`, which must not take the lock to probe it: an
     // upgrade starting at that moment would be refused.
     std::fs::write(&path, format!("{}\n", std::process::id()))?;
     Ok(lock)
@@ -884,7 +885,7 @@ fn guest_command(
             },
         )?,
         Command::Doctor => doctor(ui, &socket)?,
-        Command::Log { follow } => upgrade_log(runtime.as_deref(), *follow)?,
+        Command::Logs { follow } => upgrade_log(runtime.as_deref(), *follow)?,
         Command::Diff { from, to, full } => {
             let runtime = require(runtime, "diff requires NIXPP_RUNTIME or --runtime")?;
             let format = if ui.json() {
@@ -1359,8 +1360,8 @@ mod tests {
                 "hm",
                 "init",
                 "list-generations",
-                "log",
                 "login",
+                "logs",
                 "native-shell",
                 "prepare",
                 "reapply",
@@ -1732,6 +1733,18 @@ mod tests {
         let ui = Ui::new(false, false, true, false);
         let error = serve_command(Some(PathBuf::from("/rt")), None, &ui).unwrap_err();
         assert_eq!(error.to_string(), "serve requires --socket or NIXPP_SOCKET");
+    }
+
+    #[test]
+    fn logs_keeps_log_as_an_alias() {
+        assert!(matches!(
+            parse(&["logs"]).unwrap().command,
+            Command::Logs { follow: false }
+        ));
+        assert!(matches!(
+            parse(&["log", "-f"]).unwrap().command,
+            Command::Logs { follow: true }
+        ));
     }
 
     #[test]

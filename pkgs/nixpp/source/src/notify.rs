@@ -413,7 +413,7 @@ fn outcome_line(outcome: Result<&Path, &str>) -> String {
 /// The action that follows the log in a new terminal session.
 fn show_log_action(log: &Path) -> String {
     format!(
-        "tpp session new --name 'nixpp log' -- tail -n +1 -F {}",
+        "tpp session new --name 'nixpp logs' -- tail -n +1 -F {}",
         shell_quote(&log.to_string_lossy())
     )
 }
@@ -603,7 +603,7 @@ mod tests {
             assert_eq!(
                 value(call, "--button1-action").as_deref(),
                 Some(
-                    "tpp session new --name 'nixpp log' -- tail -n +1 -F \
+                    "tpp session new --name 'nixpp logs' -- tail -n +1 -F \
                      '/home/u/.local/state/nixpp/upgrade.log'"
                 )
             );
