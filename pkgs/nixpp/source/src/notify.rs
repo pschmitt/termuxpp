@@ -39,6 +39,53 @@ pub fn log_path() -> Option<PathBuf> {
     Some(state.join("nixpp/upgrade.log"))
 }
 
+/// Copy the upgrade log at `path` to `out`. With `follow`, keep copying new
+/// output while `running` says the upgrade runs, starting over when a new
+/// upgrade truncates the log, and wait for a log that does not exist yet.
+pub fn print_log(
+    path: &Path,
+    out: &mut dyn Write,
+    follow: bool,
+    running: &mut dyn FnMut() -> bool,
+    poll: Duration,
+) -> std::io::Result<()> {
+    let mut position = 0u64;
+    let mut buffer = [0u8; 8192];
+    loop {
+        // Ask before reading, so the output written before the end is copied.
+        let still_running = follow && running();
+        match File::open(path) {
+            Ok(mut file) => {
+                if file.metadata()?.len() < position {
+                    position = 0;
+                }
+                std::io::Seek::seek(&mut file, std::io::SeekFrom::Start(position))?;
+                loop {
+                    let n = file.read(&mut buffer)?;
+                    if n == 0 {
+                        break;
+                    }
+                    out.write_all(&buffer[..n])?;
+                    position += n as u64;
+                }
+                out.flush()?;
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound && still_running => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Err(std::io::Error::new(
+                    error.kind(),
+                    format!("no upgrade log at {}", path.display()),
+                ));
+            }
+            Err(error) => return Err(error),
+        }
+        if !still_running {
+            return Ok(());
+        }
+        std::thread::sleep(poll);
+    }
+}
+
 /// The notification of one upgrade, and the copy of standard error to its log.
 pub struct Upgrade {
     host: String,
@@ -403,6 +450,54 @@ mod tests {
         let args = upgrade.common("t", "s", "c", "done");
         assert!(!args.iter().any(|arg| arg == "--button1"));
         upgrade.verifying();
+    }
+
+    #[test]
+    fn print_log_follows_until_the_upgrade_ends() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("upgrade.log");
+        fs::write(&path, "one\n").unwrap();
+        let mut out = Vec::new();
+        let mut polls = 0;
+        let log = path.clone();
+        print_log(
+            &path,
+            &mut out,
+            true,
+            &mut || {
+                polls += 1;
+                match polls {
+                    2 => fs::write(&log, "one\ntwo\n").unwrap(),
+                    // a new upgrade starts over
+                    3 => fs::write(&log, "new\n").unwrap(),
+                    _ => {}
+                }
+                polls < 4
+            },
+            Duration::ZERO,
+        )
+        .unwrap();
+        assert_eq!(String::from_utf8(out).unwrap(), "one\ntwo\nnew\n");
+    }
+
+    #[test]
+    fn print_log_without_follow_prints_once_and_needs_a_log() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("upgrade.log");
+        let error =
+            print_log(&path, &mut Vec::new(), false, &mut || true, Duration::ZERO).unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
+        fs::write(&path, "done\n").unwrap();
+        let mut out = Vec::new();
+        print_log(
+            &path,
+            &mut out,
+            false,
+            &mut || panic!("not asked"),
+            Duration::ZERO,
+        )
+        .unwrap();
+        assert_eq!(out, b"done\n");
     }
 
     #[test]

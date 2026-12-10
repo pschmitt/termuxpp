@@ -211,6 +211,12 @@ pub enum Command {
     },
     /// Check the native controller, Nix store, builders and signed cache
     Doctor,
+    /// Print the log of the running or last `upgrade` or `rebuild`
+    Log {
+        /// Keep printing new output until the running upgrade ends
+        #[arg(short, long)]
+        follow: bool,
+    },
     /// Prune old system generations and collect unreferenced Nix store paths
     Gc {
         /// Minimum number of generations to keep
@@ -622,14 +628,52 @@ const UPGRADE_CONFIG: &str = "/etc/nixpp/upgrade.json";
 const UPGRADE_LOCK: &str = "system-upgrade.lock";
 
 fn upgrade_lock(runtime: &Path) -> Result<crate::fsutil::FileLock> {
-    crate::fsutil::FileLock::try_acquire(&runtime.join(UPGRADE_LOCK))?.ok_or_else(|| {
+    let path = runtime.join(UPGRADE_LOCK);
+    let lock = crate::fsutil::FileLock::try_acquire(&path)?.ok_or_else(|| {
         let log = crate::notify::log_path()
             .map(|path| format!(" (its log: {})", path.display()))
             .unwrap_or_default();
         Error::invalid(format!(
-            "another nixpp upgrade or rebuild is running{log}; wait for it to finish"
+            "another nixpp upgrade or rebuild is running{log}; wait for it to finish \
+             or follow it with `nixpp log -f`"
         ))
-    })
+    })?;
+    // For `nixpp log -f`, which must not take the lock to probe it: an
+    // upgrade starting at that moment would be refused.
+    std::fs::write(&path, format!("{}\n", std::process::id()))?;
+    Ok(lock)
+}
+
+/// Whether the upgrade recorded in the lock file still runs.
+fn upgrade_running(runtime: &Path) -> bool {
+    std::fs::read_to_string(runtime.join(UPGRADE_LOCK))
+        .ok()
+        .and_then(|text| text.trim().parse::<u32>().ok())
+        .and_then(|pid| std::fs::read(format!("/proc/{pid}/cmdline")).ok())
+        .is_some_and(|cmdline| {
+            cmdline
+                .split(|byte| *byte == 0)
+                .any(|arg| arg.ends_with(b"nixpp"))
+        })
+}
+
+fn upgrade_log(runtime: Option<&Path>, follow: bool) -> Result<()> {
+    let path = crate::notify::log_path()
+        .ok_or_else(|| Error::invalid("no upgrade log: HOME is not set"))?;
+    // Without the runtime nobody can tell when the upgrade ends: follow until
+    // interrupted, like tail -f.
+    let mut running = || runtime.is_none_or(upgrade_running);
+    if follow && !running() {
+        eprintln!("nixpp: no upgrade or rebuild is running; printing the last log");
+    }
+    crate::notify::print_log(
+        &path,
+        &mut io::stdout().lock(),
+        follow,
+        &mut running,
+        std::time::Duration::from_millis(250),
+    )?;
+    Ok(())
 }
 
 /// Show the outcome of an upgrade in its notification and stop its log.
@@ -840,6 +884,7 @@ fn guest_command(
             },
         )?,
         Command::Doctor => doctor(ui, &socket)?,
+        Command::Log { follow } => upgrade_log(runtime.as_deref(), *follow)?,
         Command::Diff { from, to, full } => {
             let runtime = require(runtime, "diff requires NIXPP_RUNTIME or --runtime")?;
             let format = if ui.json() {
@@ -1314,6 +1359,7 @@ mod tests {
                 "hm",
                 "init",
                 "list-generations",
+                "log",
                 "login",
                 "native-shell",
                 "prepare",
@@ -1624,7 +1670,11 @@ mod tests {
     #[test]
     fn a_second_upgrade_is_refused_while_one_runs() {
         let dir = tempfile::tempdir().unwrap();
+        assert!(!upgrade_running(dir.path()));
         let first = upgrade_lock(dir.path()).unwrap();
+        // The lock records this process (the test binary is not nixpp).
+        let pid = std::fs::read_to_string(dir.path().join(UPGRADE_LOCK)).unwrap();
+        assert_eq!(pid.trim(), std::process::id().to_string());
         let error = upgrade_lock(dir.path()).unwrap_err().to_string();
         assert!(error.contains("another nixpp upgrade"), "{error}");
         drop(first);
