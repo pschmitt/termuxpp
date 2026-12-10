@@ -9,6 +9,7 @@
 //! runners alike only see the forwarded agent.
 
 use crate::bootstrap::shell_quote;
+use crate::upgrade_events::{self, Step};
 use crate::{fsutil, store};
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::Value;
@@ -683,7 +684,7 @@ impl Lease {
         if !self.cache_push {
             return;
         }
-        eprintln!("Uploading the system to the signed cache…");
+        upgrade_events::step(Step::Upload);
         if let Err(error) = run_on_worker(self, None, &niks3_push_script(generation), None, false) {
             eprintln!(
                 "Could not upload to the signed cache ({error:#}); the system is copied from the worker."
@@ -697,7 +698,7 @@ impl Lease {
             return;
         }
         let command = release_command(&self.worker.release, &self.owner);
-        eprintln!("Releasing worker {}…", self.worker.name);
+        upgrade_events::step(Step::Release(self.worker.name.clone()));
         let status = self
             .side
             .command("ssh", &[])
@@ -765,7 +766,7 @@ pub fn lease(
     ensure!(!profiles.is_empty(), "no worker profile to lease");
     let mut failures = Vec::new();
     for profile in profiles {
-        eprintln!("Leasing a build worker ({profile:?})…");
+        upgrade_events::step(Step::Lease(format!("{profile:?}")));
         let result = match profile {
             Profile::Adhoc(name) => {
                 controller_output(side, controller, &adhoc_up(request, name.as_deref()))
@@ -1026,8 +1027,12 @@ pub fn build_script(
         "build".to_owned(),
         "--no-link".to_owned(),
         "--print-out-paths".to_owned(),
-        // Build logs, for the job log on the worker and the phone's output.
+        // Build logs, for the job log on the worker and the phone's output,
+        // as Nix's event stream: nixpp prints it as usual and shows the
+        // build's progress (`upgrade_events::NixLog`).
         "-L".to_owned(),
+        "--log-format".to_owned(),
+        "internal-json".to_owned(),
         // The flake's own nixConfig (its extra substituters and keys).
         "--accept-flake-config".to_owned(),
     ];
@@ -1162,6 +1167,43 @@ fn run_on_worker(
     Ok(String::from_utf8(output.stdout)?)
 }
 
+/// Run the build `script` and return its standard output; its standard
+/// error is Nix's event stream, printed through [`upgrade_events::NixLog`].
+fn run_on_worker_decoding(lease: &Lease, agent: Option<&Agent>, script: &str) -> Result<String> {
+    let mut command = worker_command(lease, agent.map(Agent::socket), script);
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = command.spawn().context("unable to start ssh")?;
+    let stderr = child.stderr.take().context("no standard error of ssh")?;
+    let printer = std::thread::spawn(move || {
+        let mut log = upgrade_events::NixLog::default();
+        let mut reader = std::io::BufReader::new(stderr);
+        let mut line = Vec::new();
+        loop {
+            line.clear();
+            match std::io::BufRead::read_until(&mut reader, b'\n', &mut line) {
+                Ok(0) | Err(_) => break,
+                Ok(_) => {
+                    let text = String::from_utf8_lossy(&line);
+                    if let Some(text) = log.line(text.trim_end_matches(['\n', '\r'])) {
+                        eprintln!("{text}");
+                    }
+                }
+            }
+        }
+    });
+    let output = child.wait_with_output()?;
+    let _ = printer.join();
+    ensure!(
+        output.status.success(),
+        "the build worker command failed ({})",
+        output.status
+    );
+    Ok(String::from_utf8(output.stdout)?)
+}
+
 fn put_file(lease: &Lease, name: &str, content: &str) -> Result<()> {
     let script =
         format!("umask 077; mkdir -p \"$HOME/{WORKER_DIR}\"; cat > \"$HOME/{WORKER_DIR}/{name}\"");
@@ -1173,7 +1215,7 @@ pub fn build(lease: &Lease, agent: Option<&Agent>, spec: &Build) -> Result<Strin
     let mut flake = spec.flake.clone();
     let mut overrides = Vec::new();
     if !spec.ssh_inputs.is_empty() {
-        eprintln!("Resolving the flake lock on the worker…");
+        upgrade_events::step(Step::Lock);
         let store = if lease.worker.is_hosted() {
             HOSTED_NIX_CONFIG
         } else {
@@ -1209,7 +1251,7 @@ pub fn build(lease: &Lease, agent: Option<&Agent>, spec: &Build) -> Result<Strin
     if let Some(cache) = &spec.cache {
         put_file(lease, "aws", &cache.credentials)?;
     }
-    eprintln!("Building the guest configuration on {}…", lease.worker.name);
+    upgrade_events::step(Step::Evaluate(lease.worker.name.clone()));
     let script = build_script(
         &flake,
         &spec.target_attribute,
@@ -1219,7 +1261,7 @@ pub fn build(lease: &Lease, agent: Option<&Agent>, spec: &Build) -> Result<Strin
         spec.refresh,
         &spec.topic,
     );
-    let output = run_on_worker(lease, agent, &script, None, true)?;
+    let output = run_on_worker_decoding(lease, agent, &script)?;
     let generation = output
         .lines()
         .rev()

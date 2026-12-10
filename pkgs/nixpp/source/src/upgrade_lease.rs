@@ -185,7 +185,7 @@ fn fetch(
     generation: &str,
 ) -> Result<()> {
     if let Some(cache) = cache {
-        eprintln!("Checking the signed cache…");
+        crate::upgrade_events::step(crate::upgrade_events::Step::CheckCache);
         // Ask first: `nix copy` of a path the cache lacks prints an error.
         let probe =
             lease::cache_probe_command(&cache.store, &cache.public_keys.join(" "), generation);
@@ -201,7 +201,7 @@ fn fetch(
             eprintln!("Not in the signed cache; copying from the worker.");
         }
     }
-    eprintln!("Copying the system from the worker…");
+    crate::upgrade_events::step(crate::upgrade_events::Step::Copy);
     builder.output(&lease_copy_command(ssh_config, store_uri, generation)?)?;
     Ok(())
 }

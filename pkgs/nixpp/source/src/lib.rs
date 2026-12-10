@@ -36,6 +36,7 @@ mod setup;
 pub mod signal_stack;
 pub mod store;
 pub mod ui;
+pub mod upgrade_events;
 mod upgrade_lease;
 pub(crate) mod watch;
 

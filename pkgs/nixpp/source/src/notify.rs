@@ -9,12 +9,14 @@
 //! before; a failed notification is reported once and not tried again.
 
 use crate::guest::Stage;
+use crate::upgrade_events::{Event, NixProgress, Step};
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -24,11 +26,16 @@ const ID: &str = "nixpp-upgrade";
 const SEND_TIMEOUT: Duration = Duration::from_secs(5);
 /// How long the log copy may take to drain after the upgrade.
 const DRAIN_TIMEOUT: Duration = Duration::from_secs(2);
-/// Progress bar steps: check or build, prepare, switch, done.
-const STEPS: u32 = 4;
+/// The least time between two notifications about Nix's progress.
+const DETAIL_INTERVAL: Duration = Duration::from_secs(3);
+/// How often the log copy looks whether there is progress to show.
+const TICK: Duration = Duration::from_secs(1);
+/// The share of the progress bar a Nix build on a worker moves through.
+const NIX_FROM: u32 = 20;
+const NIX_TO: u32 = 75;
 
 /// Posts one `tpp` command line; the error says why it failed.
-type Sender = Box<dyn FnMut(&[String]) -> Result<(), String>>;
+type Sender = Box<dyn FnMut(&[String]) -> Result<(), String> + Send>;
 
 /// Where the upgrade log goes: `$XDG_STATE_HOME/nixpp/upgrade.log`.
 pub fn log_path() -> Option<PathBuf> {
@@ -88,58 +95,174 @@ pub fn print_log(
 
 /// The notification of one upgrade, and the copy of standard error to its log.
 pub struct Upgrade {
-    host: String,
-    log: Option<PathBuf>,
+    notifier: Arc<Mutex<Notifier>>,
     tee: Option<Tee>,
-    /// Cleared after the first failed notification.
-    notify: bool,
-    sender: Sender,
 }
 
 impl Upgrade {
-    /// Start logging to [`log_path`] and show the notification.
+    /// Start logging to [`log_path`], show the notification and follow the
+    /// upgrade's [`Event`]s.
     pub fn start(host: &str) -> Self {
         let log = log_path();
-        let tee = log.as_deref().and_then(|path| match Tee::start(path) {
-            Ok(tee) => Some(tee),
-            Err(error) => {
-                eprintln!("nixpp: not logging to {}: {error}", path.display());
-                None
-            }
-        });
-        let log = tee.as_ref().and(log);
-        Self::with_sender(host, log, tee, Box::new(send))
+        let notifier = Arc::new(Mutex::new(Notifier::new(host, None, Box::new(send))));
+        let tee = log
+            .as_deref()
+            .and_then(|path| match Tee::start(path, Arc::clone(&notifier)) {
+                Ok(tee) => Some(tee),
+                Err(error) => {
+                    eprintln!("nixpp: not logging to {}: {error}", path.display());
+                    None
+                }
+            });
+        lock(&notifier).log = tee.as_ref().and(log);
+        let listener = Arc::clone(&notifier);
+        crate::upgrade_events::listen(Box::new(move |event| lock(&listener).event(event)));
+        Self { notifier, tee }
     }
 
-    fn with_sender(host: &str, log: Option<PathBuf>, tee: Option<Tee>, sender: Sender) -> Self {
+    #[cfg(test)]
+    fn with_sender(host: &str, log: Option<PathBuf>, sender: Sender) -> Self {
         Self {
-            host: host.to_owned(),
-            log,
-            tee,
-            notify: true,
-            sender,
+            notifier: Arc::new(Mutex::new(Notifier::new(host, log, sender))),
+            tee: None,
         }
     }
 
     /// The cache pin is being checked (published systems).
     pub fn verifying(&mut self) {
-        self.running("checking the cache pin", Some(1));
+        lock(&self.notifier).running("checking the cache pin", 5);
     }
 
     /// A phase of the upgrade began.
     pub fn stage(&mut self, stage: Stage) {
+        let mut notifier = lock(&self.notifier);
         match stage {
-            Stage::Build => self.running("building the system", None),
-            Stage::Prepare => self.running("preparing the candidate", Some(2)),
-            Stage::Switch => self.running("switching to the candidate", Some(3)),
+            Stage::Build => notifier.running("building the system", 0),
+            Stage::Prepare => notifier.running("preparing the new generation", 90),
+            Stage::Switch => notifier.running("switching to the new generation", 95),
             Stage::ThoroughCheck => {
-                self.running("running the thorough runtime checks (slow)", Some(3))
+                notifier.running("running the thorough runtime checks (slow)", 97)
             }
         }
     }
 
     /// Replace the ongoing notification with the outcome and stop logging.
     pub fn finish(mut self, outcome: Result<&Path, &str>) {
+        crate::upgrade_events::stop_listening();
+        lock(&self.notifier).finish(outcome);
+        if let Some(tee) = self.tee.take() {
+            tee.stop();
+        }
+    }
+}
+
+/// A poisoned lock only means a panicking thread; the state is still usable.
+fn lock(notifier: &Mutex<Notifier>) -> MutexGuard<'_, Notifier> {
+    notifier
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// The notification state, shared by the upgrade, the event listener and the
+/// log copy, whose clock shows Nix's progress at most every
+/// [`DETAIL_INTERVAL`].
+struct Notifier {
+    host: String,
+    log: Option<PathBuf>,
+    /// Cleared after the first failed notification.
+    notify: bool,
+    sender: Sender,
+    /// The current step; `None` once finished.
+    step: Option<String>,
+    /// The progress bar, in percent; it never moves back.
+    percent: u32,
+    nix: Option<NixProgress>,
+    /// Nix's progress changed since the last notification.
+    changed: bool,
+    posted: Instant,
+}
+
+impl Notifier {
+    fn new(host: &str, log: Option<PathBuf>, sender: Sender) -> Self {
+        Self {
+            host: host.to_owned(),
+            log,
+            notify: true,
+            sender,
+            step: None,
+            percent: 0,
+            nix: None,
+            changed: false,
+            posted: Instant::now(),
+        }
+    }
+
+    fn running(&mut self, step: &str, percent: u32) {
+        self.step = Some(step.to_owned());
+        self.percent = self.percent.max(percent);
+        self.nix = None;
+        self.post_running();
+    }
+
+    fn event(&mut self, event: &Event) {
+        if self.step.is_none() {
+            return;
+        }
+        match event {
+            Event::Step(step) => {
+                let (text, percent) = match step {
+                    Step::Lease(_) => ("leasing a build worker".to_owned(), 2),
+                    Step::Lock => ("resolving the flake lock".to_owned(), 6),
+                    Step::Evaluate(worker) => (format!("evaluating on {worker}"), 10),
+                    Step::Upload => ("uploading to the signed cache".to_owned(), NIX_TO + 1),
+                    Step::CheckCache => ("checking the signed cache".to_owned(), 80),
+                    Step::Copy => ("copying the system to the phone".to_owned(), 82),
+                    Step::Release(_) => ("releasing the worker".to_owned(), 88),
+                };
+                self.running(&text, percent);
+            }
+            Event::Nix(progress) => {
+                let total = progress.to_build + progress.to_copy;
+                if total > 0 {
+                    let done = (progress.built + progress.copied).min(total);
+                    let share = u64::from(NIX_TO - NIX_FROM) * done / total;
+                    let percent = NIX_FROM + u32::try_from(share).unwrap_or(0);
+                    self.percent = self.percent.max(percent);
+                }
+                self.nix = Some(progress.clone());
+                self.changed = true;
+            }
+        }
+    }
+
+    /// Show Nix's latest progress, at most every [`DETAIL_INTERVAL`].
+    fn tick(&mut self) {
+        if self.changed && self.step.is_some() && self.posted.elapsed() >= DETAIL_INTERVAL {
+            self.post_running();
+        }
+    }
+
+    fn post_running(&mut self) {
+        let Some(step) = self.step.clone() else {
+            return;
+        };
+        let (subtitle, content) = match &self.nix {
+            Some(nix) => nix_texts(nix).unwrap_or_else(|| (step.clone(), step.clone())),
+            None => (step.clone(), step.clone()),
+        };
+        let title = format!("Upgrading {}", self.host);
+        let mut args = self.common(&title, &subtitle, &content, "system_update_alt");
+        args.extend([
+            "--ongoing".to_owned(),
+            "--alert-once".to_owned(),
+            "--progress".to_owned(),
+            format!("{}/100", self.percent),
+        ]);
+        self.post(args);
+    }
+
+    fn finish(&mut self, outcome: Result<&Path, &str>) {
+        self.step = None;
         let (title, subtitle, content, icon) = match outcome {
             Ok(generation) => (
                 format!("Upgraded {}", self.host),
@@ -161,20 +284,6 @@ impl Upgrade {
             ),
         };
         let args = self.common(&title, &subtitle, &content, icon);
-        self.post(args);
-        if let Some(tee) = self.tee.take() {
-            tee.stop();
-        }
-    }
-
-    fn running(&mut self, subtitle: &str, step: Option<u32>) {
-        let title = format!("Upgrading {}", self.host);
-        let mut args = self.common(&title, subtitle, subtitle, "system_update_alt");
-        args.extend(["--ongoing".to_owned(), "--alert-once".to_owned()]);
-        match step {
-            Some(step) => args.extend(["--progress".to_owned(), format!("{step}/{STEPS}")]),
-            None => args.push("--progress-indeterminate".to_owned()),
-        }
         self.post(args);
     }
 
@@ -214,6 +323,8 @@ impl Upgrade {
     }
 
     fn post(&mut self, args: Vec<String>) {
+        self.changed = false;
+        self.posted = Instant::now();
         if !self.notify {
             return;
         }
@@ -222,6 +333,41 @@ impl Upgrade {
             eprintln!("nixpp: no upgrade notification ({error}); the upgrade continues");
         }
     }
+}
+
+/// Subtitle and content for Nix's progress: "building rworker-0.1.0
+/// (12/115)" and "12/115 built, 300/1320 fetched".
+fn nix_texts(nix: &NixProgress) -> Option<(String, String)> {
+    let mut counts = Vec::new();
+    if nix.to_build > 0 {
+        counts.push(format!(
+            "{}/{} built",
+            nix.built.min(nix.to_build),
+            nix.to_build
+        ));
+    }
+    if nix.to_copy > 0 {
+        counts.push(format!(
+            "{}/{} fetched",
+            nix.copied.min(nix.to_copy),
+            nix.to_copy
+        ));
+    }
+    let subtitle = match (&nix.building, nix.to_build > 0, nix.to_copy > 0) {
+        (Some(name), true, _) => format!(
+            "building {name} ({}/{})",
+            nix.built.min(nix.to_build),
+            nix.to_build
+        ),
+        (_, _, true) => format!("fetching ({}/{})", nix.copied.min(nix.to_copy), nix.to_copy),
+        (_, true, false) => format!(
+            "building ({}/{})",
+            nix.built.min(nix.to_build),
+            nix.to_build
+        ),
+        _ => return None,
+    };
+    Some((subtitle, counts.join(", ")))
 }
 
 /// The action that follows the log in a new terminal session.
@@ -279,7 +425,7 @@ struct Tee {
 }
 
 impl Tee {
-    fn start(path: &Path) -> std::io::Result<Self> {
+    fn start(path: &Path, notifier: Arc<Mutex<Notifier>>) -> std::io::Result<Self> {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
         }
@@ -301,11 +447,18 @@ impl Tee {
         let copier = std::thread::spawn(move || {
             let mut buffer = [0u8; 8192];
             loop {
+                // Wake up now and then to show the latest activity even when
+                // the output pauses (a long build step).
+                if !readable(&reader, TICK) {
+                    lock(&notifier).tick();
+                    continue;
+                }
                 match reader.read(&mut buffer) {
                     Ok(0) => break,
                     Ok(n) => {
                         let _ = terminal.write_all(&buffer[..n]);
                         let _ = log.write_all(&buffer[..n]);
+                        lock(&notifier).tick();
                     }
                     Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
                     Err(_) => break,
@@ -332,6 +485,19 @@ impl Tee {
     }
 }
 
+/// Whether `file` has input (or is closed) within `timeout`. An error counts
+/// as readable, so the following read reports it.
+fn readable(file: &File, timeout: Duration) -> bool {
+    let mut poll = libc::pollfd {
+        fd: file.as_raw_fd(),
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    let millis = libc::c_int::try_from(timeout.as_millis()).unwrap_or(libc::c_int::MAX);
+    // SAFETY: one valid pollfd for the duration of the call.
+    unsafe { libc::poll(&mut poll, 1, millis) != 0 }
+}
+
 fn dup(fd: i32) -> std::io::Result<OwnedFd> {
     // SAFETY: F_DUPFD_CLOEXEC returns a new descriptor this function owns.
     let new = unsafe { libc::fcntl(fd, libc::F_DUPFD_CLOEXEC, 3) };
@@ -355,18 +521,17 @@ fn pipe() -> std::io::Result<(OwnedFd, OwnedFd)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::cell::RefCell;
-    use std::rc::Rc;
 
-    fn recording(fail: bool) -> (Upgrade, Rc<RefCell<Vec<Vec<String>>>>) {
-        let calls = Rc::new(RefCell::new(Vec::new()));
-        let seen = Rc::clone(&calls);
+    type Calls = Arc<Mutex<Vec<Vec<String>>>>;
+
+    fn recording(fail: bool) -> (Upgrade, Calls) {
+        let calls = Calls::default();
+        let seen = Arc::clone(&calls);
         let upgrade = Upgrade::with_sender(
             "mp4",
             Some(PathBuf::from("/home/u/.local/state/nixpp/upgrade.log")),
-            None,
             Box::new(move |args| {
-                seen.borrow_mut().push(args.to_vec());
+                seen.lock().unwrap().push(args.to_vec());
                 if fail {
                     Err("no permission".to_owned())
                 } else {
@@ -389,7 +554,7 @@ mod tests {
         upgrade.stage(Stage::Prepare);
         upgrade.stage(Stage::ThoroughCheck);
         upgrade.finish(Ok(Path::new("/nix/store/abc-termuxpp-system-mp4")));
-        let calls = calls.borrow();
+        let calls = calls.lock().unwrap();
         assert_eq!(calls.len(), 4);
         for call in calls.iter() {
             assert_eq!(value(call, "--id").as_deref(), Some(ID));
@@ -403,12 +568,12 @@ mod tests {
                 )
             );
         }
-        assert!(calls[0].iter().any(|arg| arg == "--progress-indeterminate"));
+        assert_eq!(value(&calls[0], "--progress").as_deref(), Some("0/100"));
         assert_eq!(
             value(&calls[0], "--subtitle").as_deref(),
             Some("building the system")
         );
-        assert_eq!(value(&calls[1], "--progress").as_deref(), Some("2/4"));
+        assert_eq!(value(&calls[1], "--progress").as_deref(), Some("90/100"));
         assert!(calls[2].iter().any(|arg| arg == "--ongoing"));
         let last = &calls[3];
         assert!(!last.iter().any(|arg| arg == "--ongoing"));
@@ -426,14 +591,14 @@ mod tests {
         upgrade.verifying();
         upgrade.stage(Stage::Switch);
         upgrade.finish(Err("build failed\nmore"));
-        assert_eq!(calls.borrow().len(), 1);
+        assert_eq!(calls.lock().unwrap().len(), 1);
     }
 
     #[test]
     fn failures_show_the_first_line_of_the_error() {
         let (upgrade, calls) = recording(false);
         upgrade.finish(Err("the build worker command failed\ndetails"));
-        let calls = calls.borrow();
+        let calls = calls.lock().unwrap();
         assert_eq!(
             value(&calls[0], "--content").as_deref(),
             Some("the build worker command failed")
@@ -446,8 +611,8 @@ mod tests {
 
     #[test]
     fn without_a_log_there_is_no_log_button() {
-        let mut upgrade = Upgrade::with_sender("p11", None, None, Box::new(|_| Ok(())));
-        let args = upgrade.common("t", "s", "c", "done");
+        let mut upgrade = Upgrade::with_sender("p11", None, Box::new(|_| Ok(())));
+        let args = lock(&upgrade.notifier).common("t", "s", "c", "done");
         assert!(!args.iter().any(|arg| arg == "--button1"));
         upgrade.verifying();
     }
@@ -498,6 +663,73 @@ mod tests {
         )
         .unwrap();
         assert_eq!(out, b"done\n");
+    }
+
+    #[test]
+    fn steps_and_nix_progress_move_one_bar_forward() {
+        let (mut upgrade, calls) = recording(false);
+        upgrade.stage(Stage::Build);
+        {
+            let mut notifier = lock(&upgrade.notifier);
+            notifier.event(&Event::Step(Step::Evaluate("gha-1".to_owned())));
+            let mut nix = NixProgress {
+                built: 0,
+                to_build: 2,
+                copied: 0,
+                to_copy: 2,
+                building: Some("a".to_owned()),
+            };
+            notifier.event(&Event::Nix(nix.clone()));
+            notifier.tick();
+            assert_eq!(calls.lock().unwrap().len(), 2, "too soon");
+            nix.built = 1;
+            nix.copied = 1;
+            notifier.event(&Event::Nix(nix));
+            notifier.posted -= DETAIL_INTERVAL;
+            notifier.tick();
+            // A step back (releasing after copying) keeps the bar.
+            notifier.event(&Event::Step(Step::Copy));
+            notifier.event(&Event::Step(Step::Release("gha-1".to_owned())));
+            notifier.event(&Event::Step(Step::Upload));
+        }
+        let calls = calls.lock().unwrap();
+        let progress: Vec<_> = calls
+            .iter()
+            .map(|call| value(call, "--progress").unwrap())
+            .collect();
+        assert_eq!(
+            progress,
+            ["0/100", "10/100", "47/100", "82/100", "88/100", "88/100"]
+        );
+        assert_eq!(
+            value(&calls[1], "--subtitle").as_deref(),
+            Some("evaluating on gha-1")
+        );
+        assert_eq!(
+            value(&calls[2], "--subtitle").as_deref(),
+            Some("building a (1/2)")
+        );
+        assert_eq!(
+            value(&calls[2], "--content").as_deref(),
+            Some("1/2 built, 1/2 fetched")
+        );
+        assert_eq!(
+            value(&calls[5], "--subtitle").as_deref(),
+            Some("uploading to the signed cache")
+        );
+    }
+
+    #[test]
+    fn nothing_is_shown_after_the_outcome() {
+        let (upgrade, calls) = recording(false);
+        let notifier = Arc::clone(&upgrade.notifier);
+        upgrade.finish(Ok(Path::new("/nix/store/abc-system")));
+        let mut notifier = lock(&notifier);
+        notifier.event(&Event::Step(Step::Copy));
+        notifier.changed = true;
+        notifier.posted -= DETAIL_INTERVAL;
+        notifier.tick();
+        assert_eq!(calls.lock().unwrap().len(), 1);
     }
 
     #[test]

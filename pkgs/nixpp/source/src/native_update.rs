@@ -60,7 +60,7 @@ pub(crate) fn adopt_candidate_launcher(runtime: &Path, name: &str) {
         return;
     }
     match install_launcher(runtime, &source) {
-        Ok(()) => eprintln!("nixpp: installed the candidate's launcher before switching"),
+        Ok(()) => eprintln!("nixpp: installed the new generation's launcher before switching"),
         Err(error) => eprintln!("nixpp: kept the current launcher for the switch: {error:#}"),
     }
 }

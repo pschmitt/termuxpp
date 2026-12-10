@@ -576,8 +576,8 @@ fn require(value: Option<PathBuf>, message: &str) -> Result<PathBuf> {
 fn report_stage(ui: &Ui, stage: Stage) {
     ui.step(match stage {
         Stage::Build => "building the system",
-        Stage::Prepare => "preparing the candidate",
-        Stage::Switch => "switching to the candidate",
+        Stage::Prepare => "preparing the new generation",
+        Stage::Switch => "switching to the new generation",
         Stage::ThoroughCheck => {
             "running the thorough runtime checks (an offline nixpkgs evaluation each, \
              minutes on slow storage; nixpp.lifecycle.thorough = false turns them off)"
