@@ -1060,6 +1060,9 @@ pub enum Stage {
     Build,
     Prepare,
     Switch,
+    /// The switch runs the thorough runtime checks (the candidate's manifest
+    /// does not turn them off), which can take minutes on slow storage.
+    ThoroughCheck,
 }
 
 /// Build, prepare (unless already retained) and switch to a system.
@@ -1147,6 +1150,14 @@ pub fn activate_system(
         prepare(runtime, generation)?;
     }
     on_stage(Stage::Switch);
+    // The controller runs the checks and its output stays on the native side:
+    // say here that the slow ones are coming. An unreadable manifest is the
+    // controller's to report.
+    if crate::controller::candidate_manifest(runtime, &name)
+        .is_ok_and(|candidate| candidate.thorough_check)
+    {
+        on_stage(Stage::ThoroughCheck);
+    }
     match manage_with_backup(socket, "switch", Some(&name), backup) {
         Ok(_) => Ok(()),
         // The controller restarts when the generation ships a new native
@@ -2323,9 +2334,34 @@ mod tests {
         )
         .unwrap();
         assert_eq!(built, PathBuf::from(format!("/nix/store/{name}")));
-        assert_eq!(stages, [Stage::Build, Stage::Switch]);
+        assert_eq!(stages, [Stage::Build, Stage::Switch, Stage::ThoroughCheck]);
         let request: Value = serde_json::from_slice(&server.join().unwrap()).unwrap();
         assert_eq!(request, json!({"command": "switch", "candidate": name}));
+    }
+
+    #[test]
+    fn rebuild_reports_no_thorough_check_when_the_manifest_turns_it_off() {
+        let mut fixture = crate::testutil::Fixture::new();
+        fixture.manifest["thoroughCheck"] = json!(false);
+        fixture.save();
+        let (_dir, path) = socket_path();
+        let server = controller(&path, b"{\"status\":0}\n".to_vec());
+        let name = fixture.name.clone();
+        let mut builder = Scripted::new(&format!("/nix/store/{name}\n"));
+        let mut stages = Vec::new();
+        rebuild(
+            &fixture.runtime,
+            &path,
+            "source",
+            "host",
+            Worker::Builders,
+            None,
+            &mut builder,
+            &mut |stage| stages.push(stage),
+        )
+        .unwrap();
+        server.join().unwrap();
+        assert_eq!(stages, [Stage::Build, Stage::Switch]);
     }
 
     #[test]

@@ -572,6 +572,10 @@ fn report_stage(ui: &Ui, stage: Stage) {
         Stage::Build => "building the system",
         Stage::Prepare => "preparing the candidate",
         Stage::Switch => "switching to the candidate",
+        Stage::ThoroughCheck => {
+            "running the thorough runtime checks (an offline nixpkgs evaluation each, \
+             minutes on slow storage; nixpp.lifecycle.thorough = false turns them off)"
+        }
     });
 }
 
