@@ -362,18 +362,42 @@ fn open_pty(size: Window) -> Result<(OwnedFd, File)> {
     let raw = cvt(unsafe { libc::posix_openpt(libc::O_RDWR | libc::O_NOCTTY | libc::O_CLOEXEC) })?;
     // SAFETY: raw is the newly allocated master and is owned by this function.
     let master = unsafe { OwnedFd::from_raw_fd(raw) };
-    // SAFETY: raw still refers to the open master. The peer ioctl returns a new fd.
-    let slave = unsafe {
+    // SAFETY: raw still refers to the open master.
+    unsafe {
         cvt(libc::grantpt(raw))?;
         cvt(libc::unlockpt(raw))?;
-        File::from_raw_fd(cvt(libc::ioctl(
-            raw,
-            TIOCGPTPEER,
-            libc::O_RDWR | libc::O_NOCTTY | libc::O_CLOEXEC,
-        ))?)
-    };
+    }
+    let slave = open_pty_peer(raw)?;
     size.apply(raw)?;
     Ok((master, slave))
+}
+
+/// Opens the slave of the PTY master `master`: TIOCGPTPEER, or the slave's
+/// path on kernels before 4.13, which answer the ioctl with ENOTTY.
+fn open_pty_peer(master: RawFd) -> Result<File> {
+    let flags = libc::O_RDWR | libc::O_NOCTTY | libc::O_CLOEXEC;
+    // SAFETY: master is an open PTY master; the peer ioctl returns a new fd.
+    let peer = unsafe { libc::ioctl(master, TIOCGPTPEER, flags) };
+    if peer >= 0 {
+        // SAFETY: peer is a fresh fd owned by nobody else.
+        return Ok(unsafe { File::from_raw_fd(peer) });
+    }
+    let error = io::Error::last_os_error();
+    if !matches!(error.raw_os_error(), Some(libc::ENOTTY | libc::EINVAL)) {
+        return Err(error.into());
+    }
+    let mut name = [0 as libc::c_char; 128];
+    // SAFETY: ptsname_r writes a NUL-terminated path of at most name.len() bytes.
+    let result = unsafe { libc::ptsname_r(master, name.as_mut_ptr(), name.len()) };
+    if result != 0 {
+        return Err(io::Error::from_raw_os_error(result).into());
+    }
+    // SAFETY: ptsname_r succeeded, so name holds a NUL-terminated string.
+    let path = unsafe { std::ffi::CStr::from_ptr(name.as_ptr()) };
+    // SAFETY: path is a valid C string; open returns a fresh fd on success.
+    let peer = cvt(unsafe { libc::open(path.as_ptr(), flags) })?;
+    // SAFETY: peer is a fresh fd owned by nobody else.
+    Ok(unsafe { File::from_raw_fd(peer) })
 }
 
 struct RawTerminal(libc::termios);
