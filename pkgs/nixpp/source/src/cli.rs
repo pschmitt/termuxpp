@@ -593,21 +593,35 @@ fn rebuild_system(
         Some(build.flake.clone()),
         Some(build.host.clone()),
     )?;
-    let generation = guest::rebuild_target(
+    let mut progress = crate::notify::Upgrade::start(&target.host);
+    let result = guest::rebuild_target(
         &runtime,
         socket,
         &target,
         guest::Worker::new(build.rworker, build.remote_eval),
         backup.as_deref(),
         &mut ProcessBuilder,
-        &mut |stage| report_stage(ui, stage),
-    )?;
+        &mut |stage| {
+            report_stage(ui, stage);
+            progress.stage(stage);
+        },
+    );
+    let generation = finish_progress(progress, result)?;
     ui.ok("system switched");
     ui.print(&path_output(ui, &generation));
     Ok(())
 }
 
 const UPGRADE_CONFIG: &str = "/etc/nixpp/upgrade.json";
+
+/// Show the outcome of an upgrade in its notification and stop its log.
+fn finish_progress(progress: crate::notify::Upgrade, result: Result<PathBuf>) -> Result<PathBuf> {
+    match &result {
+        Ok(generation) => progress.finish(Ok(generation)),
+        Err(error) => progress.finish(Err(&error.to_string())),
+    }
+    result
+}
 
 /// The backup extension for this activation: `--backup`, else the system
 /// configuration's default, unless `--no-backup`.
@@ -655,21 +669,38 @@ fn upgrade_system(
                 "upgrade requires NIXPP_RUNTIME or --runtime",
             )?)
         };
+        let mut progress = runtime
+            .as_ref()
+            .map(|_| crate::notify::Upgrade::start(&target.host));
         ui.step(&format!("verifying the cache pin for {}", target.host));
-        let generation =
-            guest::cached_upgrade(&target, args.dry_run, &mut ProcessBuilder, |path| {
-                ui.step(&format!("verified cache pin selects {}", path.display()));
-            })?;
-        if let Some(runtime) = runtime {
-            guest::activate_system(
-                &runtime,
-                socket,
-                &generation,
-                backup.as_deref(),
-                &mut |stage| {
-                    report_stage(ui, stage);
-                },
-            )?;
+        if let Some(progress) = progress.as_mut() {
+            progress.verifying();
+        }
+        let result = guest::cached_upgrade(&target, args.dry_run, &mut ProcessBuilder, |path| {
+            ui.step(&format!("verified cache pin selects {}", path.display()));
+        })
+        .and_then(|generation| {
+            if let Some(runtime) = &runtime {
+                guest::activate_system(
+                    runtime,
+                    socket,
+                    &generation,
+                    backup.as_deref(),
+                    &mut |stage| {
+                        report_stage(ui, stage);
+                        if let Some(progress) = progress.as_mut() {
+                            progress.stage(stage);
+                        }
+                    },
+                )?;
+            }
+            Ok(generation)
+        });
+        let generation = match progress {
+            Some(progress) => finish_progress(progress, result)?,
+            None => result?,
+        };
+        if runtime.is_some() {
             ui.ok("system switched");
         }
         ui.print(&path_output(ui, &generation));
@@ -677,21 +708,28 @@ fn upgrade_system(
         guest::plan_upgrade(&target, &mut ProcessBuilder)?;
     } else {
         let runtime = require(runtime, "upgrade requires NIXPP_RUNTIME or --runtime")?;
+        let mut progress = crate::notify::Upgrade::start(&target.host);
         report_stage(ui, Stage::Build);
-        let generation = guest::build_upgrade(
+        progress.stage(Stage::Build);
+        let result = guest::build_upgrade(
             &target,
             guest::Worker::new(args.rworker, args.remote_eval),
             &mut ProcessBuilder,
-        )?;
-        guest::activate_system(
-            &runtime,
-            socket,
-            &generation,
-            backup.as_deref(),
-            &mut |stage| {
-                report_stage(ui, stage);
-            },
-        )?;
+        )
+        .and_then(|generation| {
+            guest::activate_system(
+                &runtime,
+                socket,
+                &generation,
+                backup.as_deref(),
+                &mut |stage| {
+                    report_stage(ui, stage);
+                    progress.stage(stage);
+                },
+            )?;
+            Ok(generation)
+        });
+        let generation = finish_progress(progress, result)?;
         ui.ok("system switched");
         ui.print(&path_output(ui, &generation));
     }

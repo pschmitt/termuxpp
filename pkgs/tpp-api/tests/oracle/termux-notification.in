@@ -43,7 +43,10 @@ show_usage () {
 	echo "                           (--on-delete is the same)"
 	echo "  --ongoing                pin the notification"
 	echo "  --priority prio          notification priority (high/low/max/min/default)"
+	echo "  --progress n[/max]       show a progress bar at n of max (default max: 100)"
+	echo "  --progress-indeterminate show a progress bar without a known end"
 	echo "  --sound                  play a sound with the notification"
+	echo "  --subtitle text          short text shown next to the app name"
 	echo "  -t/--title title         notification title to show"
 	echo "  --vibrate pattern        vibrate pattern, comma separated as in 500,1000,200"
 	echo "  --type type              notification style to use (default/media)"
@@ -113,7 +116,10 @@ OPT_MEDIA_PREVIOUS=""
 OPT_ONGOING=""
 OPT_ON_DELETE_ACTION=""
 OPT_PRIORITY=""
+OPT_PROGRESS=""
+OPT_PROGRESS_INDETERMINATE=""
 OPT_SOUND=""
+OPT_SUBTITLE=""
 OPT_TITLE=""
 OPT_TYPE=""
 OPT_VIBRATE=""
@@ -130,8 +136,8 @@ id:,icon:,image-path:,\
 led-color:,led-on:,led-off:,\
 media-previous:,media-next:,media-play:,media-pause:,\
 on-delete:,on-dismiss:,ongoing,\
-priority:,\
-sound,title:,type:,vibrate: \
+priority:,progress:,progress-indeterminate,\
+sound,subtitle:,title:,type:,vibrate: \
 	-s bash \
 	-- "$@"`
 eval set -- "$TEMP"
@@ -169,7 +175,14 @@ while true; do
 		--on-delete | --on-dismiss) OPT_ON_DELETE_ACTION="$2"; shift 2;;
 		--ongoing) OPT_ONGOING="true"; shift 1;;
 		--priority) OPT_PRIORITY="$2"; shift 2;;
+		--progress)
+			if [ -n "$2" ] && ! [[ "$2" =~ ^[0-9]{1,9}(/[1-9][0-9]{0,8})?$ ]]; then
+				echo "$SCRIPTNAME: --progress takes n or n/max" >&2; exit 1
+			fi
+			OPT_PROGRESS="$2"; shift 2;;
+		--progress-indeterminate) OPT_PROGRESS_INDETERMINATE="true"; shift 1;;
 		--sound) OPT_SOUND="true"; shift 1;;
+		--subtitle) OPT_SUBTITLE="$2"; shift 2;;
 		-t | --title) OPT_TITLE="$2"; shift 2;;
 		--type) OPT_TYPE="$2"; shift 2;;
 		--vibrate) OPT_VIBRATE="$2"; shift 2;;
@@ -211,7 +224,14 @@ if [ -n "$OPT_MEDIA_PREVIOUS" ]; then set -- "$@" --es media-previous "$OPT_MEDI
 if [ -n "$OPT_ONGOING" ]; then set -- "$@" --ez ongoing "$OPT_ONGOING"; fi
 if [ -n "$OPT_ON_DELETE_ACTION" ]; then set -- "$@" --es on_delete_action "$OPT_ON_DELETE_ACTION"; fi
 if [ -n "$OPT_PRIORITY" ]; then set -- "$@" --es priority "$OPT_PRIORITY"; fi
+if [ -n "$OPT_PROGRESS" ]; then
+	PROGRESS_MAX=100
+	if [[ "$OPT_PROGRESS" == */* ]]; then PROGRESS_MAX="${OPT_PROGRESS#*/}"; fi
+	set -- "$@" --ei progress "$((10#${OPT_PROGRESS%%/*}))" --ei progress-max "$((10#$PROGRESS_MAX))"
+fi
+if [ -n "$OPT_PROGRESS_INDETERMINATE" ]; then set -- "$@" --ez progress-indeterminate "$OPT_PROGRESS_INDETERMINATE"; fi
 if [ -n "$OPT_SOUND" ]; then set -- "$@" --ez sound "$OPT_SOUND"; fi
+if [ -n "$OPT_SUBTITLE" ]; then set -- "$@" --es subtitle "$OPT_SUBTITLE"; fi
 if [ -n "$OPT_TITLE" ]; then set -- "$@" --es title "$OPT_TITLE"; fi
 if [ -n "$OPT_TYPE" ]; then set -- "$@" --es type "$OPT_TYPE"; fi
 if [ -n "$OPT_VIBRATE" ]; then set -- "$@" --ela vibrate "$OPT_VIBRATE"; fi

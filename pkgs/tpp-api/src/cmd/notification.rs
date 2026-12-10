@@ -43,7 +43,10 @@ const LONG: &[&str] = &[
     "on-dismiss:",
     "ongoing",
     "priority:",
+    "progress:",
+    "progress-indeterminate",
     "sound",
+    "subtitle:",
     "title:",
     "type:",
     "vibrate:",
@@ -79,6 +82,16 @@ will call the action:
 Be careful to escape shell commands correctly for single or double quotes, e.g.
   --button1-action 'something $REPLY' or --button1-action "something \$REPLY"
 "##;
+
+/// `--progress n[/max]`: up to nine digits each, max above zero (default 100).
+fn parse_progress(value: &str) -> Option<(u32, u32)> {
+    let digits = |s: &str| !s.is_empty() && s.len() <= 9 && s.bytes().all(|c| c.is_ascii_digit());
+    let (current, max) = value.split_once('/').unwrap_or((value, "100"));
+    if !digits(current) || !digits(max) || max.starts_with('0') {
+        return None;
+    }
+    Some((current.parse().ok()?, max.parse().ok()?))
+}
 
 /// bash's `echo` takes `-n`, `-e` and `-E` (and clusters of them) as options.
 fn is_echo_option(s: &[u8]) -> bool {
@@ -142,7 +155,10 @@ pub fn run(args: &[String], io: &mut Io) -> i32 {
     let mut ongoing = String::new();
     let mut on_delete = String::new();
     let mut priority = String::new();
+    let mut progress: Option<(u32, u32)> = None;
+    let mut progress_indeterminate = String::new();
     let mut sound = String::new();
+    let mut subtitle = String::new();
     let mut title = String::new();
     let mut kind = String::new();
     let mut vibrate = String::new();
@@ -190,7 +206,22 @@ pub fn run(args: &[String], io: &mut Io) -> i32 {
             "--on-delete" | "--on-dismiss" => on_delete = v,
             "--ongoing" => ongoing = "true".to_string(),
             "--priority" => priority = v,
+            "--progress" => {
+                if v.is_empty() {
+                    progress = None;
+                    continue;
+                }
+                match parse_progress(&v) {
+                    Some(value) => progress = Some(value),
+                    None => {
+                        io.err(&format!("{NAME}: --progress takes n or n/max\n"));
+                        return 1;
+                    }
+                }
+            }
+            "--progress-indeterminate" => progress_indeterminate = "true".to_string(),
             "--sound" => sound = "true".to_string(),
+            "--subtitle" => subtitle = v,
             "-t" | "--title" => title = v,
             "--type" => kind = v,
             "--vibrate" => vibrate = v,
@@ -254,9 +285,18 @@ pub fn run(args: &[String], io: &mut Io) -> i32 {
     }
     call = es(call, "on_delete_action", &on_delete);
     call = es(call, "priority", &priority);
+    if let Some((current, max)) = progress {
+        call = call
+            .ei("progress", current.to_string())
+            .ei("progress-max", max.to_string());
+    }
+    if !progress_indeterminate.is_empty() {
+        call = call.ez("progress-indeterminate", &progress_indeterminate);
+    }
     if !sound.is_empty() {
         call = call.ez("sound", &sound);
     }
+    call = es(call, "subtitle", &subtitle);
     call = es(call, "title", &title);
     call = es(call, "type", &kind);
     if !vibrate.is_empty() {

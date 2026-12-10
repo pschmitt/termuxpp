@@ -44,6 +44,9 @@ public class NotificationAPI {
     private static final String CHANNEL_ID = "termux-notification";
     private static final String DESKTOP_CHANNEL_PREFIX = "termux-notify-send-";
     private static final String SERVICE_CHANNEL_PREFIX = "nixpp-service-";
+    /** nixpp's system upgrade progress, created on first use. */
+    private static final String UPGRADE_CHANNEL_ID = "nixpp-upgrade";
+    private static final String UPGRADE_CHANNEL_NAME = "Nix system upgrades";
     private static final String CHANNEL_TITLE = "Termux API notification channel";
     private static final String KEY_TEXT_REPLY = "TERMUX_TEXT_REPLY";
 
@@ -102,7 +105,10 @@ public class NotificationAPI {
             name = "Shell notifications (" + desktopChannel.substring(DESKTOP_CHANNEL_PREFIX.length()) + ")";
         } else {
             String requestedChannel = intent.getStringExtra("channel");
-            if (requestedChannel != null && requestedChannel.startsWith(SERVICE_CHANNEL_PREFIX)
+            if (UPGRADE_CHANNEL_ID.equals(requestedChannel)) {
+                channelId = UPGRADE_CHANNEL_ID;
+                name = UPGRADE_CHANNEL_NAME;
+            } else if (requestedChannel != null && requestedChannel.startsWith(SERVICE_CHANNEL_PREFIX)
                 && requestedChannel.length() > SERVICE_CHANNEL_PREFIX.length()) {
                 channelId = requestedChannel;
                 name = "Service: " + requestedChannel.substring(SERVICE_CHANNEL_PREFIX.length());
@@ -235,7 +241,17 @@ public class NotificationAPI {
         notification.setSmallIcon(R.drawable.ic_event_note_black_24dp);
         notification.setColor(0xFF000000);
         notification.setContentTitle(title);
-        notification.setSubText(intent.getStringExtra("app-name"));
+        String subtitle = intent.getStringExtra("subtitle");
+        notification.setSubText(subtitle != null ? subtitle : intent.getStringExtra("app-name"));
+        if (intent.getBooleanExtra("progress-indeterminate", false)) {
+            notification.setProgress(0, 0, true);
+        } else {
+            int progressMax = intent.getIntExtra("progress-max", 0);
+            if (progressMax > 0) {
+                int progress = Math.max(0, Math.min(intent.getIntExtra("progress", 0), progressMax));
+                notification.setProgress(progressMax, progress, false);
+            }
+        }
         notification.setCategory(intent.getStringExtra("category"));
         notification.setPriority(priority);
         if (intent.getBooleanExtra("silent", false)) notification.setSilent(true);

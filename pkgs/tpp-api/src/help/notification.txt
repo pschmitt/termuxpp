@@ -38,7 +38,10 @@ Please read --help-actions for help with action arguments.
                            (--on-delete is the same)
   --ongoing                pin the notification
   --priority prio          notification priority (high/low/max/min/default)
+  --progress n[/max]       show a progress bar at n of max (default max: 100)
+  --progress-indeterminate show a progress bar without a known end
   --sound                  play a sound with the notification
+  --subtitle text          short text shown next to the app name
   -t/--title title         notification title to show
   --vibrate pattern        vibrate pattern, comma separated as in 500,1000,200
   --type type              notification style to use (default/media)

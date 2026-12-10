@@ -20,6 +20,7 @@ mod gc;
 pub mod guest;
 mod lease;
 pub(crate) mod native_update;
+pub mod notify;
 mod outer;
 mod outer_remote;
 pub(crate) mod prefix_update;

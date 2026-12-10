@@ -252,6 +252,13 @@ fn notification_every_option() {
         ("--media-previous", "prev"),
         ("--on-delete", "cleared"),
         ("--priority", "high"),
+        ("--progress", "3"),
+        ("--progress", "007/012"),
+        ("--progress", "2/4"),
+        ("--progress", "5/0"),
+        ("--progress", "x"),
+        ("--progress", "1/"),
+        ("--subtitle", "a subtitle"),
         ("-t", "A title"),
         ("--title", "A title"),
         ("--type", "media"),
@@ -279,7 +286,7 @@ fn notification_every_option() {
             Case::new("notification", &[opt, value]).stdin(b"stdin text\n"),
         );
     }
-    for flag in ["--alert-once", "--sound"] {
+    for flag in ["--alert-once", "--sound", "--progress-indeterminate"] {
         n(&h, &[flag]);
         n(&h, &[flag, "-t", "x"]);
         let bad = format!("{flag}=yes");
