@@ -92,6 +92,9 @@ pub struct Candidate {
     pub home_manager: String,
     pub system_secrets: Option<String>,
     pub activation_supported: bool,
+    /// Whether the switch's runtime check runs with `--thorough`. Absent in
+    /// older manifests, which keep the thorough check.
+    pub thorough_check: bool,
 }
 
 fn resolve(runtime: &Path) -> Result<PathBuf> {
@@ -179,6 +182,7 @@ pub fn candidate_manifest(runtime: &Path, name: &str) -> Result<Candidate> {
         home_manager,
         system_secrets,
         activation_supported: data.get("activationSupported") == Some(&Value::Bool(true)),
+        thorough_check: data.get("thoroughCheck") != Some(&Value::Bool(false)),
     })
 }
 
@@ -447,7 +451,7 @@ pub fn switch_with_backup(
     if old.current.as_deref() == Some(name) {
         return Ok(0);
     }
-    let status = check(&runtime, name, true, runner)?;
+    let status = check(&runtime, name, data.thorough_check, runner)?;
     if status != 0 {
         return Ok(status);
     }
@@ -457,7 +461,7 @@ pub fn switch_with_backup(
         previous: old.current.clone(),
         previous_home_manager: old.home_manager.clone(),
     };
-    activate_selection(&runtime, name, &old, &new, backup, runner)
+    activate_selection(&runtime, name, &old, &new, backup, data.thorough_check, runner)
 }
 
 /// Activate the installed generation again while preserving selection history.
@@ -484,11 +488,19 @@ pub fn reapply(runtime: &Path, backup: Option<&str>, runner: &mut dyn Runner) ->
     {
         return Err(Error::invalid("active generation cannot be reapplied"));
     }
-    let status = check(&runtime, name, true, runner)?;
+    let status = check(&runtime, name, data.thorough_check, runner)?;
     if status != 0 {
         return Ok(status);
     }
-    activate_selection(&runtime, name, &state, &state, backup, runner)
+    activate_selection(
+        &runtime,
+        name,
+        &state,
+        &state,
+        backup,
+        data.thorough_check,
+        runner,
+    )
 }
 
 fn activate_selection(
@@ -497,6 +509,7 @@ fn activate_selection(
     old: &State,
     new: &State,
     backup: Option<&str>,
+    thorough: bool,
     runner: &mut dyn Runner,
 ) -> Result<i32> {
     let journal = |phase| Journal {
@@ -512,7 +525,7 @@ fn activate_selection(
         backup,
         runner,
     )?;
-    let status = check(runtime, name, true, runner)?;
+    let status = check(runtime, name, thorough, runner)?;
     if status != 0 {
         return Err(Error::invalid(format!(
             "post-activation check failed with status {status}; recovery is required"
@@ -1514,6 +1527,23 @@ mod tests {
         );
         assert_eq!(fixture.read("current-system"), "\n");
         assert!(!fixture.exists("system-pending.json"));
+    }
+
+    #[test]
+    fn manifest_can_turn_off_thorough_switch_checks() {
+        let mut fixture = Fixture::new();
+        fixture.manifest["thoroughCheck"] = json!(false);
+        fixture.save();
+        let mut runner = MockRunner::returning(0);
+        assert_eq!(do_switch(&fixture, &mut runner).unwrap(), 0);
+        assert!(
+            runner.calls.len() >= 3,
+            "check, activation and check expected: {:?}",
+            runner.calls
+        );
+        for (command, _) in &runner.calls {
+            assert!(!command.iter().any(|arg| arg == "--thorough"), "{command:?}");
+        }
     }
 
     #[test]
