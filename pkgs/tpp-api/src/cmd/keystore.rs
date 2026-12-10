@@ -321,6 +321,13 @@ mod tests {
             let _ = writer.join();
             Some((out.stdout, out.status.success()))
         };
+        // Older coreutils (Ubuntu 24.04's 9.4) accept non-zero trailing bits;
+        // current ones, Termux's included, reject them like this decoder
+        // (pinned in rejects_what_gnu_rejects_after_the_decoded_prefix).
+        if run(b"QR==").is_some_and(|(_, ok)| ok) {
+            eprintln!("skipped: this base64 accepts non-canonical trailing bits");
+            return;
+        }
         let mut inputs: Vec<Vec<u8>> = vec![
             b"QUJD\n\nRA==\n".to_vec(),
             b"QUJD RA==".to_vec(),
