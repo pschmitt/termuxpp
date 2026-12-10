@@ -44,6 +44,7 @@ tpp battery
 tpp clipboard get > shot.png               # Text, or the image bytes
 tpp clipboard get --text                   # Text only
 echo hello | tpp clipboard set
+curl -s URL | tpp clipboard set --image     # An image, byte for byte
 tpp notification send -t Build -c "Finished"
 tpp location get
 tpp torch on
@@ -199,8 +200,10 @@ over plugins with the same name.
 
 - Commands are grouped as `tpp GROUP ACTION` instead of `termux-GROUP-ACTION`
   scripts, and they address `dev.pschmitt.termux`, not `com.termux`.
-- `clipboard get` also returns images. See
-  [Reading clipboard images](termuxpp-differences.md#reading-clipboard-images-with-tpp).
+- `clipboard get` also returns images, and `clipboard set --image` puts one
+  on the clipboard. See
+  [Reading clipboard images](termuxpp-differences.md#reading-clipboard-images-with-tpp)
+  and [Setting clipboard images](termuxpp-differences.md#setting-clipboard-images-with-tpp).
 - Missing permissions return `API_ERROR`, and `notification list` fails
   instead of hanging when notification access is missing. See
   [Upstream and TermuxPP differences](termuxpp-differences.md).

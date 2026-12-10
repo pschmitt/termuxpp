@@ -16,6 +16,7 @@ import dev.pschmitt.termux.shared.termux.clipboard.ClipboardImage;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.OutputStreamWriter;
 import java.io.PrintWriter;
@@ -32,6 +33,10 @@ public class ClipboardAPI {
         final ClipData clipData = clipboard.getPrimaryClip();
 
         String version = intent.getStringExtra("api_version");
+        if ("5".equals(version)) {
+            setImage(apiReceiver, context, intent, clipboard);
+            return;
+        }
         boolean automatic = "4".equals(version);
         if (automatic || "3".equals(version)) {
             returnTypedClip(apiReceiver, context, intent, clipData, automatic);
@@ -66,6 +71,38 @@ public class ClipboardAPI {
             ResultReturner.returnData(apiReceiver, intent, out -> {
                 if (newClipText == null) writeText(context, clipData, out, false);
             });
+        }
+    }
+
+    /** The first line of the answer to an image set, followed by {@code ok} or {@code error} and a message. */
+    static final String SET_MAGIC = "\0TPPSET1\n";
+
+    /**
+     * Put the image on standard input on the clipboard ({@code tpp clipboard set --image}). The
+     * optional {@code mime_type} extra gives its type; without it the leading bytes decide.
+     */
+    private static void setImage(TermuxApiReceiver apiReceiver, Context context, Intent intent,
+                                 ClipboardManager clipboard) {
+        final String requestedType = intent.getStringExtra("mime_type");
+        ResultReturner.returnData(apiReceiver, intent, new ResultReturner.WithInput() {
+            @Override
+            public void writeResult(PrintWriter out) {
+                out.print(SET_MAGIC + setImage(context, clipboard, in, requestedType));
+            }
+        });
+    }
+
+    /** Store the image and put it on the clipboard: {@code ok\n}, or {@code error\nMESSAGE\n}. */
+    static String setImage(Context context, ClipboardManager clipboard, InputStream in, String requestedType) {
+        try {
+            ClipboardImageProvider.Stored image = ClipboardImageProvider.store(context, in, requestedType);
+            clipboard.setPrimaryClip(new ClipData("image", new String[]{image.mimeType}, new Item(image.uri)));
+            return "ok\n";
+        } catch (IOException | RuntimeException e) {
+            Logger.logStackTraceWithMessage(LOG_TAG, "Could not set the clipboard image", e);
+            String message = e.getMessage();
+            if (message == null || message.isEmpty()) message = e.toString();
+            return "error\n" + message.replace('\n', ' ') + "\n";
         }
     }
 

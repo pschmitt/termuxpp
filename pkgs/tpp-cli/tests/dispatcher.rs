@@ -501,6 +501,43 @@ fn clipboard_images_use_raw_output_through_the_dispatcher() {
 }
 
 #[test]
+fn clipboard_image_sets_forward_the_bytes_and_report_the_apps_answer() {
+    let fx = Fixture::new("clipboard-set-image");
+    let image = fx.dir.join("shot.png");
+    let png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\xff\n";
+    fs::write(&image, png).unwrap();
+    let stdin = |command: &mut Command| {
+        command.stdin(Stdio::from(fs::File::open(&image).unwrap()));
+    };
+
+    let (output, call) = fx.app_with(&["clipboard", "set", "--image"], b"\0TPPSET1\nok\n", stdin);
+    assert_eq!(code(&output), 0, "{}", err(&output));
+    assert_eq!(out(&output), "Request sent\n");
+    assert_eq!(call.method(), "Clipboard");
+    assert_eq!(call.extra("api_version"), Some("5"));
+    assert_eq!(call.extra("mime_type"), None);
+    assert_eq!(call.stdin, png);
+
+    let (output, call) = fx.app_with(
+        &["--json", "clipboard", "set", "--type=image/png"],
+        b"\0TPPSET1\nok\n",
+        stdin,
+    );
+    assert_eq!(code(&output), 0, "{}", err(&output));
+    assert_eq!(call.extra("mime_type"), Some("image/png"));
+    assert!(out(&output).contains("\"status\""), "{}", out(&output));
+
+    let (output, _) = fx.app_with(
+        &["clipboard", "set", "--image"],
+        b"\0TPPSET1\nerror\nthe data is image/png, not image/gif\n",
+        stdin,
+    );
+    assert_eq!(code(&output), 1);
+    assert!(out(&output).is_empty());
+    assert!(err(&output).contains("the data is image/png, not image/gif"));
+}
+
+#[test]
 fn binary_output_is_not_altered_and_refused_for_json() {
     let fx = Fixture::new("binary");
     let (o, _) = fx.app(&["toast", "hi"], b"ab\0cd");

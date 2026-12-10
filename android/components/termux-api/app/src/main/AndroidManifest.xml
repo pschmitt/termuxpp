@@ -152,6 +152,14 @@
             android:grantUriPermissions="true"
             android:exported="true" />
 
+        <!-- The image that "tpp clipboard set" puts on the clipboard. Not exported: apps that
+             paste it read it through the clipboard's URI grant. -->
+        <provider
+            android:name=".apis.ClipboardImageProvider"
+            android:authorities="${TERMUX_PACKAGE_NAME}.api.clipboard"
+            android:grantUriPermissions="true"
+            android:exported="false" />
+
 
 
         <receiver android:name=".TermuxApiReceiver"

@@ -504,7 +504,9 @@ TermuxPP then sends Ctrl+V to the session. A host without `wl-copy` gets the
 file copied to `~/.cache/termuxpp-paste/` instead, and its path is pasted.
 Without the Nix guest the handover file's path is pasted. The
 `termuxpp-clipboard` guest package also provides `wl-copy` and `wl-paste` on
-the Android clipboard for text. Sources:
+the Android clipboard for text; `wl-copy --type image/...` also puts the image
+on the Android clipboard (see
+[Setting clipboard images](#setting-clipboard-images-with-tpp)). Sources:
 [keyboard input](../../terminal-view/src/main/java/com/termux/view/TerminalView.java),
 [delivery](../../app/src/main/java/com/termux/app/terminal/TerminalImagePaste.java)
 and [guest tools](../../pkgs/nixpp/clipboard.nix).
@@ -588,6 +590,34 @@ is unavailable, marked sensitive, or larger than 32 MiB.
 Sources:
 [Android clipboard API](../../android/components/termux-api/app/src/main/java/dev/pschmitt/termux/api/apis/ClipboardAPI.java)
 and [CLI](../../pkgs/tpp-api/src/cmd/clipboard_get.rs).
+
+### Setting clipboard images with tpp
+
+Upstream `termux-clipboard-set` sets text only. `tpp clipboard set --image`
+reads an image from standard input and puts it on the Android clipboard
+unchanged, so another app pastes it as an image:
+
+```sh
+curl -s https://example.org/plot.png | tpp clipboard set --image
+tpp clipboard set --type image/svg+xml < logo.svg
+```
+
+The type comes from the leading bytes (PNG, JPEG, WebP, GIF and BMP) or from
+`--type` (also HEIC, HEIF, AVIF, SVG and TIFF; `--type` implies `--image`).
+Data that is empty, larger than 32 MiB, of an unknown format or not of the
+given type is refused, and the clipboard keeps what it had. The app keeps the
+one current image in its private storage (`files/clipboard-image/`) and
+serves it under a new `content://dev.pschmitt.termux.api.clipboard/image/...`
+URI for every set. That provider is not exported: an app reads the image only
+through the read grant Android's clipboard gives the app that pastes it.
+Setting an image does not need input focus, unlike reading one.
+
+Upstream's script rejected `-i` and `-t` as illegal options; text sets are
+unchanged. An app without image support answers with an error instead of
+setting anything. Sources:
+[Android clipboard API](../../android/components/termux-api/app/src/main/java/dev/pschmitt/termux/api/apis/ClipboardAPI.java),
+[image provider](../../android/components/termux-api/app/src/main/java/dev/pschmitt/termux/api/apis/ClipboardImageProvider.java)
+and [CLI](../../pkgs/tpp-api/src/cmd/clipboard_set.rs).
 
 ## Multi-finger terminal swipes
 

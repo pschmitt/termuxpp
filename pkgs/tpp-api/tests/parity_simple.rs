@@ -104,7 +104,8 @@ fn clipboard_set() {
         &h,
         Case::new("clipboard-set", &["hello", "world"]).stdin(b"ignored"),
     );
-    parity(&h, Case::new("clipboard-set", &["-h"]));
+    // TermuxPP's help also describes the image options (-i, -t), and those
+    // two are no longer illegal options; see the module's Deviations.
     parity(&h, Case::new("clipboard-set", &["-q"]));
     parity(&h, Case::new("clipboard-set", &["--", "-x", "y"]));
     parity(&h, Case::new("clipboard-set", &["a b", "c"]));

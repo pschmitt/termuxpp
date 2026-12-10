@@ -48,7 +48,7 @@ fn help_and_illegal_option_match_the_scripts() {
             continue;
         }
         for args in [&["-h"][..], &["-Z"], &["--help"]] {
-            if *imp == "clipboard-get" && args == ["-h"] {
+            if matches!(*imp, "clipboard-get" | "clipboard-set") && args == ["-h"] {
                 // The public help documents the integrated app's image modes.
                 let (outcome, calls) = h.rust(imp, args, b"", &[]);
                 assert_eq!(outcome.status, 0);
@@ -94,6 +94,10 @@ fn usage_text_is_the_captured_help() {
             let usage = tpp_api::usage(imp).unwrap();
             assert!(usage.contains("-i  Write the original clipboard image bytes"));
             assert!(usage.contains("-m  Write the image MIME type"));
+        } else if *imp == "clipboard-set" {
+            let usage = tpp_api::usage(imp).unwrap();
+            assert!(usage.starts_with(&o.stdout_str().lines().next().unwrap().to_string()));
+            assert!(usage.contains("-i  Put the image read from stdin"));
         } else if o.status == 0 {
             assert_eq!(
                 tpp_api::usage(imp).unwrap(),

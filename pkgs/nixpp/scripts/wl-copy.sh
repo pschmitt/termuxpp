@@ -1,7 +1,8 @@
 # shellcheck shell=bash
 # wl-copy for the TermuxPP guest, which has no Wayland compositor. Text goes
-# to the Android clipboard (tpp clipboard set); an image is kept in the
-# handover directory, where the guest's wl-paste serves it.
+# to the Android clipboard (tpp clipboard set). An image goes there too
+# (tpp clipboard set --type) and is also kept in the handover directory, where
+# the guest's wl-paste serves it.
 #
 # TERMUXPP_CLIPBOARD_DIR is set by the Nix wrapper.
 
@@ -12,7 +13,8 @@ usage() {
 Usage: $(basename "$0") [options] [text...]
 
 Copy text (the arguments, or stdin without arguments) to the Android
-clipboard. Images (--type image/...) are kept for the guest's wl-paste.
+clipboard. Images (--type image/...) go to the Android clipboard and are
+kept for the guest's wl-paste.
 
 Options:
   -t, --type mime/type   The type of the content.
@@ -33,7 +35,14 @@ store_image() {
   tmp="$(mktemp "${handover_dir}/.image.XXXXXX")" || return 1
   cat > "$tmp" || return 1
   mv -f "$tmp" "${handover_dir}/image" || return 1
-  printf '%s\n' "$type" > "${handover_dir}/type"
+  printf '%s\n' "$type" > "${handover_dir}/type" || return 1
+
+  # The guest's wl-paste has the image either way; an app too old for images,
+  # or a type Android's clipboard is not given, only costs the Android copy.
+  if ! tpp clipboard set --type "$type" < "${handover_dir}/image" >/dev/null
+  then
+    echo "wl-copy: the image is only available to the guest's wl-paste" >&2
+  fi
 }
 
 copy_text() {

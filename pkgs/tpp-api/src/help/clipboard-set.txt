@@ -1,2 +1,10 @@
 Usage: tpp clipboard set [text]
+       tpp clipboard set -i [-t MIME]
 Set the system clipboard text. The text to set is either supplied as arguments or read from stdin if no arguments are given.
+
+Options:
+  -i  Put the image read from stdin on the clipboard, byte for byte.
+  -t MIME  The image type (implies -i). PNG, JPEG, WebP, GIF and BMP are
+      detected without it; HEIC, HEIF, AVIF, SVG and TIFF need it.
+
+Images may be up to 32 MiB.
