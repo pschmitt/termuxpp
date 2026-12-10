@@ -34,6 +34,7 @@ mod render;
 mod shortcuts;
 mod storage;
 mod table;
+mod timers;
 mod tmux;
 mod ui;
 mod version;

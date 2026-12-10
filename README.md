@@ -53,6 +53,7 @@ settings, updates, and the optional Nix guest.
 | [Terminal settings](docs/en/terminal-settings.md) | Properties, fonts, colors, touch gestures, extra keys, and links. |
 | [tmux plugin](docs/en/tmux-plugin.md) | Show remote tmux windows in the session sidebar. |
 | [Built-in integrations](docs/en/integrations.md) | Use API, Tasker, Boot, Styling, and Widget. Migrate standalone installations. |
+| [Timers](docs/en/timers.md) | Run commands on a schedule (cron, intervals, calendar times). |
 | [Self-update over Shizuku](docs/en/self-update.md) | Configure and use the in-app APK updater. |
 | [Custom AArch64 bootstrap](docs/en/aarch64-bootstrap.md) | Build a verified bootstrap. |
 | [Upstream and TermuxPP differences](docs/en/termuxpp-differences.md) | App identity, compatibility, the Nix guest, services, and ADB access. |

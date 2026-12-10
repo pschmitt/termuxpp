@@ -93,6 +93,7 @@ actions and options.
 | --- | --- | --- |
 | `session` | `new`, `list`, `focus`, `rename`, `move`, `close`, `kill`, `switcher`, ... | [Session commands](terminal-settings.md#session-commands) |
 | `shortcuts` | `list`, `run` (`--foreground`, `--background`, `--session`), `cat` | [Shortcuts](terminal-settings.md#shortcuts) |
+| `timers` | `list`, `run`, `reload`, `log` (`--lines`) | [Timers](timers.md) |
 | `action` | `NAME`, `list` | Run a bindable action of the app, like `next-tmux-window` or `minimize-extra-keys`. [Running actions from the shell](terminal-settings.md#running-actions-from-the-shell) |
 | `ui` | `clear`, `more`, `palette`, `picker`, `session-switcher`, `settings`, `shortcuts`, `sidebar`, `tmux-switcher` (pickers take `--fullscreen`) | [Opening the app interface](terminal-settings.md#opening-the-app-interface) |
 | `settings` | `reload` | Reload `config.yaml`, fonts, and colors. |

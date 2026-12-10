@@ -1362,6 +1362,87 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
         throw new IllegalArgumentException("Invalid shortcuts command arguments");
     }
 
+    /**
+     * {@code tpp timers}: {@code ["timers", "list"]}, {@code ["timers", "run", NAME]}, {@code ["timers", "reload"]}
+     * or {@code ["timers", "log", NAME, MAX_BYTES]} (the newest output of its runs).
+     */
+    /** Epoch millis as local {@code yyyy-MM-dd HH:mm:ss}, {@code null} for 0. */
+    private static Object localTime(long millis) {
+        if (millis == 0) return JSONObject.NULL;
+        return java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", java.util.Locale.ROOT)
+            .format(java.time.Instant.ofEpochMilli(millis).atZone(java.time.ZoneId.systemDefault()));
+    }
+
+    private Object timersCommand(JSONArray args) throws JSONException {
+        String operation = args.length() > 1 ? args.getString(1) : "";
+        if ("list".equals(operation) && args.length() == 2) {
+            JSONArray result = new JSONArray();
+            long now = System.currentTimeMillis();
+            java.util.Map<String, com.termux.app.timers.TimerState.Item> items =
+                com.termux.app.timers.TimerState.items();
+            for (com.termux.app.timers.Timers.Entry entry : com.termux.app.timers.Timers.scan().values()) {
+                JSONObject json = new JSONObject()
+                    .put("name", entry.name)
+                    .put("guest", entry.guest)
+                    .put("home_path", entry.homePath)
+                    .put("path", entry.file.getAbsolutePath())
+                    .put("valid", entry.timer != null)
+                    .put("error", entry.error == null ? JSONObject.NULL : entry.error);
+                com.termux.app.timers.TimerFile timer = entry.timer;
+                if (timer != null) {
+                    json.put("enabled", timer.enabled)
+                        .put("description", timer.description == null ? JSONObject.NULL : timer.description)
+                        .put("schedule", timer.schedule.text)
+                        .put("kind", timer.schedule.kind.name().toLowerCase(java.util.Locale.ROOT))
+                        .put("persistent", timer.persistent)
+                        .put("exact", timer.exact)
+                        .put("conditions", timer.hasConditions())
+                        .put("command", timer.command)
+                        .put("timeout", timer.timeout.getSeconds());
+                }
+                com.termux.app.timers.TimerState.Item item;
+                synchronized (com.termux.app.timers.TimerState.class) {
+                    item = items.get(entry.name);
+                }
+                if (item != null) {
+                    json.put("next", item.next == 0 ? JSONObject.NULL : item.next)
+                        .put("next_local", localTime(item.next))
+                        .put("last_start_local", localTime(item.lastStart))
+                        .put("last_start", item.lastStart == 0 ? JSONObject.NULL : item.lastStart)
+                        .put("last_end", item.lastEnd == 0 ? JSONObject.NULL : item.lastEnd)
+                        .put("last_exit", item.lastExit == null ? JSONObject.NULL : item.lastExit)
+                        .put("last_trigger", item.lastTrigger == null ? JSONObject.NULL : item.lastTrigger)
+                        .put("running", item.isRunning(now));
+                }
+                result.put(json);
+            }
+            return result;
+        }
+        if ("run".equals(operation) && args.length() == 3) {
+            String name = args.getString(2);
+            com.termux.app.timers.TimerRunner.Outcome outcome = com.termux.app.timers.TimerRunner.fire(this, name,
+                System.currentTimeMillis(), com.termux.app.timers.Timers.Trigger.MANUAL);
+            switch (outcome) {
+                case NOT_FOUND: throw new IllegalArgumentException("No valid timer named " + name);
+                case SKIPPED_RUNNING: throw new IllegalArgumentException(name + " is still running (Overlap=skip)");
+                case FAILED: throw new IllegalArgumentException("Could not start " + name + "; see tpp timers log " + name);
+                default: return new JSONObject().put("name", name).put("started", true);
+            }
+        }
+        if ("reload".equals(operation) && args.length() == 2) {
+            com.termux.app.timers.TimerScheduler.Summary summary =
+                com.termux.app.timers.TimerScheduler.rescheduleAll(this, "tpp timers reload");
+            return new JSONObject().put("timers", summary.timers).put("armed", summary.armed)
+                .put("invalid", summary.invalid).put("ran", summary.ran);
+        }
+        if ("log".equals(operation) && args.length() == 4) {
+            // The reply is a line of at most 1 MiB.
+            int max = Math.max(1, Math.min(args.getInt(3), 512 * 1024));
+            return com.termux.app.timers.TimerState.readLog(args.getString(2), max);
+        }
+        throw new IllegalArgumentException("Invalid timers command arguments");
+    }
+
     Object runSessionCommand(JSONArray args) throws JSONException, ErrnoException {
         String command = args.getString(0);
         if ("tmux-windows".equals(command) && (args.length() == 3 || args.length() == 4)) {
@@ -1387,6 +1468,7 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
             return JSONObject.NULL;
         }
         if ("shortcuts".equals(command)) return shortcutsCommand(args);
+        if ("timers".equals(command)) return timersCommand(args);
         if ("ime".equals(command)) return imeCommand(args);
         if ("voice".equals(command)) return voiceCommand(args);
         if ("action".equals(command)) return actionCommand(args);

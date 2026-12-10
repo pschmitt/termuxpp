@@ -26,6 +26,10 @@ pub const GROUPS: &[(&str, &str)] = &[
         "shortcuts",
         "List and run the scripts of ~/.config/termuxpp/shortcuts",
     ),
+    (
+        "timers",
+        "List, run and reload the timers of ~/.config/termuxpp/timers",
+    ),
     ("tmux", "Attach to remote tmux from the shell"),
     ("ui", "Show, hide or toggle the TermuxPP interface"),
     (
@@ -90,6 +94,9 @@ pub fn run(name: &str, args: &[OsString], lead_json: bool) -> i32 {
     }
     if name == "shortcuts" {
         return crate::shortcuts::run(&strings(args), lead_json);
+    }
+    if name == "timers" {
+        return crate::timers::run(&strings(args), lead_json);
     }
     if name == "settings" {
         let mut words = strings(args);
@@ -174,6 +181,9 @@ pub fn complete(name: &str, words: &[String]) -> Vec<String> {
     }
     if name == "shortcuts" {
         return crate::shortcuts::complete(words);
+    }
+    if name == "timers" {
+        return crate::timers::complete(words);
     }
     if name == "settings" {
         return match words {

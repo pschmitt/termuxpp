@@ -125,6 +125,8 @@ public class TermuxApplication extends Application {
 
         if (isTermuxFilesDirectoryAccessible) {
             TermuxShellEnvironment.writeEnvironmentToFile(this);
+            // Arm ~/.config/termuxpp/timers and run the ones missed while the app was not running.
+            com.termux.app.timers.TimerDirWatcher.start(this);
         }
     }
 

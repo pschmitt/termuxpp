@@ -1800,6 +1800,94 @@ fn shortcuts_list_and_run_ask_the_app() {
 }
 
 #[test]
+fn timers_list_run_reload_and_log_ask_the_app() {
+    let fx = Fixture::new("timers");
+    let name = format!("tpp-timers-test-{}", std::process::id());
+    let listener =
+        UnixListener::bind_addr(&SocketAddr::from_abstract_name(&name).unwrap()).unwrap();
+    listener.set_nonblocking(true).unwrap();
+
+    let list_reply = r#"{"result":[{"name":"gc","guest":true,"home_path":".config/termuxpp/timers/gc.timer","path":"/x","valid":true,"error":null,"enabled":true,"schedule":"@daily","kind":"cron","next":32503680000000,"next_local":"3000-01-01 00:00:00","last_start":1000,"last_start_local":"1970-01-01 00:00:01","last_exit":0,"running":false},{"name":"bad","guest":false,"home_path":".config/termuxpp/cron/bad.timer","path":"/y","valid":false,"error":"line 2: unknown key"}]}"#;
+    for (args, expected, reply, output) in [
+        (
+            &["timers"][..],
+            r#"["timers", "list"]"#,
+            list_reply,
+            "3000-01-01 00:00:00 (in ",
+        ),
+        (
+            &["timers", "list"][..],
+            r#"["timers", "list"]"#,
+            list_reply,
+            "line 2: unknown key",
+        ),
+        (
+            &["timers", "run", "gc"][..],
+            r#"["timers", "run", "gc"]"#,
+            r#"{"result":{"name":"gc","started":true}}"#,
+            "",
+        ),
+        (
+            &["timers", "reload"][..],
+            r#"["timers", "reload"]"#,
+            r#"{"result":{"timers":2,"armed":1,"invalid":1,"ran":0}}"#,
+            "2 timers, 1 armed, 1 invalid",
+        ),
+        (
+            &["timers", "log", "gc", "-n", "1"][..],
+            r#"["timers", "log", "gc", 524288]"#,
+            r#"{"result":"--- first\nold\n--- second\nnew\n"}"#,
+            "new",
+        ),
+    ] {
+        let child = fx
+            .command(args)
+            .env("TPP_SESSION_SOCKET", &name)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let stream = loop {
+            match listener.accept() {
+                Ok((stream, _)) => break stream,
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                    assert!(Instant::now() < deadline, "no request for {args:?}");
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Err(error) => panic!("could not accept request: {error}"),
+            }
+        };
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut stream = BufReader::new(stream);
+        let mut request = String::new();
+        stream.read_line(&mut request).unwrap();
+        assert_eq!(request.trim_end(), expected);
+        stream
+            .get_mut()
+            .write_all(format!("{reply}\n").as_bytes())
+            .unwrap();
+        let output_result = child.wait_with_output().unwrap();
+        assert_eq!(code(&output_result), 0, "{}", err(&output_result));
+        assert!(
+            out(&output_result).contains(output),
+            "{}",
+            out(&output_result)
+        );
+        if args.contains(&"log") {
+            assert!(!out(&output_result).contains("old"));
+        }
+    }
+
+    assert_eq!(code(&fx.run(&["timers", "run"])), 2);
+    assert_eq!(code(&fx.run(&["timers", "log"])), 2);
+    assert_eq!(code(&fx.run(&["timers", "frobnicate"])), 2);
+    assert!(out(&fx.run(&["timers", "--help"])).contains("OnCalendar"));
+}
+
+#[test]
 fn version_shows_the_guest_and_the_app() {
     let fx = Fixture::new("version");
     let share = fx.dir.join("usr/share/tpp");

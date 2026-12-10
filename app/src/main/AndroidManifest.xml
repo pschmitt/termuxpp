@@ -250,6 +250,27 @@
             </intent-filter>
         </receiver>
 
+        <!-- Timers (~/.config/termuxpp/timers): their alarms, and the events that move every due time. -->
+        <receiver
+            android:name=".app.timers.TimerAlarmReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".app.timers.TimerResultReceiver"
+            android:exported="false" />
+
+        <service
+            android:name=".app.timers.TimerJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
         <receiver
             android:name=".app.event.SystemEventReceiver"
             android:exported="false">
