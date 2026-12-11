@@ -182,13 +182,17 @@ pub fn enroll_with(
     }
     activate_result?;
 
-    fs::remove_dir_all(
+    // An archive install writes no worker or cache settings: nothing to remove.
+    match fs::remove_dir_all(
         staged
             .join("root/home")
             .join(user)
             .join(".config/nixpp-enrollment"),
-    )
-    .context("failed to remove initial worker SSH settings")?;
+    ) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error).context("failed to remove initial worker SSH settings"),
+    }
     fsutil::atomic_write(&staged.join("system.enabled"), "")?;
     fsutil::atomic_write(&staged.join("enrolled-host"), host)?;
     fsutil::atomic_write(&staged.join("enrolled-user"), user)?;

@@ -204,7 +204,9 @@ must be for the same `--host` and user. Then:
 
 A plaintext archive's secrets and dotfiles are refused unless
 `--insecure-plaintext` is given. With secrets and a bundle in the archive,
-the whole setup works without network.
+`setup` itself needs no network (the app's first start still downloads its
+bootstrap packages). Step by step:
+[install a phone from an archive](../../../docs/en/nixpp-cli.md#install-a-phone-from-an-archive).
 
 #### Leasing a worker
 

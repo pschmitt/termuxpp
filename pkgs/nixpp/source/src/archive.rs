@@ -703,6 +703,29 @@ pub fn export(args: &ExportArgs) -> Result<()> {
     let cache = content.join(CACHE);
     let cache_url = format!("file://{}?compression=zstd", cache.display());
 
+    // The bootstrap package list first: it is quick, the copies are not.
+    // `--refresh`: a branch URI must not resolve to an hour-old revision.
+    let bootstrap: Vec<String> = if args.no_bootstrap {
+        Vec::new()
+    } else {
+        let listed = run(
+            Command::new("nix").args([
+                "eval",
+                "--refresh",
+                "--json",
+                &format!("{}#lib.nixppSessionPackages", args.termuxpp_flake),
+            ]),
+            "nix eval (bootstrap packages)",
+        )?;
+        let packages: Vec<String> =
+            serde_json::from_str(&listed).context("invalid bootstrap package list")?;
+        ensure!(
+            packages.iter().all(|path| store::is_store_root(path)),
+            "invalid bootstrap package path"
+        );
+        packages
+    };
+
     let needs_cache = args.flake.is_none();
     let vault = setup::Rbw::locate();
     let login = if secrets || dotfiles.is_some() || (needs_cache && settings.store.is_some()) {
@@ -825,26 +848,12 @@ pub fn export(args: &ExportArgs) -> Result<()> {
     };
 
     // The bootstrap packages: from cache.nixos.org, with its signatures.
-    if !args.no_bootstrap {
-        let listed = run(
-            Command::new("nix").args([
-                "eval",
-                "--json",
-                &format!("{}#lib.nixppSessionPackages", args.termuxpp_flake),
-            ]),
-            "nix eval (bootstrap packages)",
-        )?;
-        let packages: Vec<String> =
-            serde_json::from_str(&listed).context("invalid bootstrap package list")?;
-        ensure!(
-            packages.iter().all(|path| store::is_store_root(path)),
-            "invalid bootstrap package path"
-        );
+    if !bootstrap.is_empty() {
         eprintln!(
             "Copying {} bootstrap packages into the archive…",
-            packages.len()
+            bootstrap.len()
         );
-        for package in &packages {
+        for package in &bootstrap {
             let copied = Command::new("nix")
                 .args([
                     "copy",
