@@ -2396,8 +2396,23 @@ public final class TerminalEmulator {
         }
     }
 
+    /** The name and version {@link #doCsiBiggerThan(int)} reports for XTVERSION, check {@link #setXtVersion(String)}. */
+    private static volatile String sXtVersion = "TermuxPP";
+
+    /**
+     * Set the name and version reported for XTVERSION (`CSI > q`), like `TermuxPP(0.119.0)`. tmux
+     * shows it as `client_termtype`, and programs inside tmux use that to tell what the terminal
+     * outside can do, for example kitty graphics with Unicode placeholders.
+     */
+    public static void setXtVersion(String xtVersion) {
+        if (xtVersion != null && !xtVersion.isEmpty()) sXtVersion = xtVersion;
+    }
+
     private void doCsiBiggerThan(int b) {
         switch (b) {
+            case 'q': // "${CSI}>q" or "${CSI}>0q". XTVERSION: report the terminal's name and version.
+                if (getArg0(0) == 0) mSession.write("\033P>|" + sXtVersion + "\033\\");
+                break;
             case 'c': // "${CSI}>c" or "${CSI}>c". Secondary Device Attributes (DA2).
                 // Originally this was used for the terminal to respond with "identification code, firmware version level,
                 // and hardware options" (http://vt100.net/docs/vt510-rm/DA2), with the first "41" meaning the VT420

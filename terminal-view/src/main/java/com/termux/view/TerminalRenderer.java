@@ -19,9 +19,7 @@ import com.termux.terminal.WcWidth;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 
 /**
  * Renderer of a {@link TerminalEmulator} into a {@link Canvas}.
@@ -86,47 +84,7 @@ public final class TerminalRenderer {
         return mTypefaceByStyle[style.ordinal()];
     }
 
-    private static final int KITTY_UNICODE_PLACEHOLDER = 0x10EEEE;
-
-    private static final int[] KITTY_DIACRITICS = {
-        0x0305, 0x030D, 0x030E, 0x0310, 0x0312, 0x033D, 0x033E, 0x033F, 0x0346, 0x034A,
-        0x034B, 0x034C, 0x0350, 0x0351, 0x0352, 0x0357, 0x035B, 0x0363, 0x0364, 0x0365,
-        0x0366, 0x0367, 0x0368, 0x0369, 0x036A, 0x036B, 0x036C, 0x036D, 0x036E, 0x036F,
-        0x0483, 0x0484, 0x0485, 0x0486, 0x0487, 0x0592, 0x0593, 0x0594, 0x0595, 0x0597,
-        0x0598, 0x0599, 0x059C, 0x059D, 0x059E, 0x059F, 0x05A0, 0x05A1, 0x05A8, 0x05A9,
-        0x05AB, 0x05AC, 0x05AF, 0x05C4, 0x0610, 0x0611, 0x0612, 0x0613, 0x0614, 0x0615,
-        0x0616, 0x0617, 0x0657, 0x0658, 0x0659, 0x065A, 0x065B, 0x065D, 0x065E, 0x06D6,
-        0x06D7, 0x06D8, 0x06D9, 0x06DA, 0x06DB, 0x06DC, 0x06DF, 0x06E0, 0x06E1, 0x06E2,
-        0x06E4, 0x06E7, 0x06E8, 0x06EB, 0x06EC, 0x0730, 0x0732, 0x0733, 0x0735, 0x0736,
-        0x073A, 0x073D, 0x073F, 0x0740, 0x0741, 0x0743, 0x0745, 0x0747, 0x0749, 0x074A,
-        0x07EB, 0x07EC, 0x07ED, 0x07EE, 0x07EF, 0x07F0, 0x07F1, 0x07F3, 0x0816, 0x0817,
-        0x0818, 0x0819, 0x081B, 0x081C, 0x081D, 0x081E, 0x081F, 0x0820, 0x0821, 0x0822,
-        0x0823, 0x0825, 0x0826, 0x0827, 0x0829, 0x082A, 0x082B, 0x082C, 0x082D, 0x0951,
-        0x0953, 0x0954, 0x0F82, 0x0F83, 0x0F86, 0x0F87, 0x135D, 0x135E, 0x135F, 0x17DD,
-        0x193A, 0x1A17, 0x1A75, 0x1A76, 0x1A77, 0x1A78, 0x1A79, 0x1A7A, 0x1A7B, 0x1A7C,
-        0x1B6B, 0x1B6D, 0x1B6E, 0x1B6F, 0x1B70, 0x1B71, 0x1B72, 0x1B73, 0x1CD0, 0x1CD1,
-        0x1CD2, 0x1CDA, 0x1CDB, 0x1CE0, 0x1DC0, 0x1DC1, 0x1DC3, 0x1DC4, 0x1DC5, 0x1DC6,
-        0x1DC7, 0x1DC8, 0x1DC9, 0x1DCB, 0x1DCC, 0x1DD1, 0x1DD2, 0x1DD3, 0x1DD4, 0x1DD5,
-        0x1DD6, 0x1DD7, 0x1DD8, 0x1DD9, 0x1DDA, 0x1DDB, 0x1DDC, 0x1DDD, 0x1DDE, 0x1DDF,
-        0x1DE0, 0x1DE1, 0x1DE2, 0x1DE3, 0x1DE4, 0x1DE5, 0x1DE6, 0x1DFE, 0x20D0, 0x20D1,
-        0x20D4, 0x20D5, 0x20D6, 0x20D7, 0x20DB, 0x20DC, 0x20E1, 0x20E7, 0x20E9, 0x20F0,
-        0x2CEF, 0x2CF0, 0x2CF1, 0x2DE0, 0x2DE1, 0x2DE2, 0x2DE3, 0x2DE4, 0x2DE5, 0x2DE6,
-        0x2DE7, 0x2DE8, 0x2DE9, 0x2DEA, 0x2DEB, 0x2DEC, 0x2DED, 0x2DEE, 0x2DEF, 0x2DF0,
-        0x2DF1, 0x2DF2, 0x2DF3, 0x2DF4, 0x2DF5, 0x2DF6, 0x2DF7, 0x2DF8, 0x2DF9, 0x2DFA,
-        0x2DFB, 0x2DFC, 0x2DFD, 0x2DFE, 0x2DFF, 0xA66F, 0xA67C, 0xA67D, 0xA6F0, 0xA6F1,
-        0xA8E0, 0xA8E1, 0xA8E2, 0xA8E3, 0xA8E4, 0xA8E5, 0xA8E6, 0xA8E7, 0xA8E8, 0xA8E9,
-        0xA8EA, 0xA8EB, 0xA8EC, 0xA8ED, 0xA8EE, 0xA8EF, 0xA8F0, 0xA8F1, 0xAAB0, 0xAAB2,
-        0xAAB3, 0xAAB7, 0xAAB8, 0xAABE, 0xAABF, 0xAAC1, 0xFE20, 0xFE21, 0xFE22, 0xFE23,
-        0xFE24, 0xFE25, 0xFE26, 0x10A0F, 0x10A38, 0x1D185, 0x1D186, 0x1D187, 0x1D188,
-        0x1D189, 0x1D1AA, 0x1D1AB, 0x1D1AC, 0x1D1AD, 0x1D242, 0x1D243, 0x1D244
-    };
-
-    private static final Map<Integer, Integer> KITTY_DIACRITIC_TO_INDEX = new HashMap<>();
-    static {
-        for (int i = 0; i < KITTY_DIACRITICS.length; i++) {
-            KITTY_DIACRITIC_TO_INDEX.put(KITTY_DIACRITICS[i], i);
-        }
-    }
+    private static final int KITTY_UNICODE_PLACEHOLDER = KittyPlaceholder.CODE_POINT;
 
     private static final class BitmapDrawOp {
         final Bitmap mBitmap;
@@ -144,51 +102,30 @@ public final class TerminalRenderer {
 
     private static final Comparator<BitmapDrawOp> BITMAP_Z_ORDER = (a, b) -> Integer.compare(a.mZIndex, b.mZIndex);
 
-    private BitmapDrawOp buildVirtualPlaceholderDrawOp(TerminalEmulator emulator, long style,
-                                                       char[] line, int startCharIndex, int charsUsedInLine,
+    /** The part of a kitty image a Unicode placeholder cell shows, or null if it shows none. */
+    private BitmapDrawOp buildVirtualPlaceholderDrawOp(TerminalEmulator emulator, KittyPlaceholder.Cell cell,
                                                        float left, float top) {
-        int idx = startCharIndex + 2; // Skip U+10EEEE (2 UTF-16 chars).
-        int d1 = -1, d2 = -1, d3 = -1;
-        for (int n = 0; n < 3 && idx < charsUsedInLine; n++) {
-            int cp = Character.codePointAt(line, idx);
-            if (WcWidth.width(cp) > 0) break;
-            Integer dIdx = KITTY_DIACRITIC_TO_INDEX.get(cp);
-            if (dIdx != null) {
-                if (n == 0) d1 = dIdx;
-                else if (n == 1) d2 = dIdx;
-                else d3 = dIdx;
-            }
-            idx += Character.charCount(cp);
-        }
-        int decodedFg = TextStyle.decodeForeColor(style);
-        long low24 = ((decodedFg & 0xff000000) == 0xff000000) ? (decodedFg & 0x00ffffffL) : (decodedFg & 0xffL);
-        long imageId = (d3 >= 0) ? (((long) d3 << 24) | low24) : low24;
-        if (imageId <= 0) return null;
-
-        TerminalEmulator.KittyVirtualPlacement vp = emulator.getKittyVirtualPlacement(imageId, 0);
+        if (cell.imageId <= 0) return null;
+        TerminalEmulator.KittyVirtualPlacement vp = emulator.getKittyVirtualPlacement(cell.imageId, 0);
         if (vp == null) return null;
-        Bitmap bmp = emulator.getKittyImageBitmap(imageId);
+        Bitmap bmp = emulator.getKittyImageBitmap(cell.imageId);
         if (bmp == null) return null;
-
-        int vpRow = (d1 >= 0) ? d1 : 0;
-        int vpCol = (d2 >= 0) ? d2 : 0;
-        int cols = Math.max(1, vp.mCols);
-        int rows = Math.max(1, vp.mRows);
-        if (vpRow >= rows || vpCol >= cols) return null;
 
         int imgSx = Math.max(0, vp.mSourceX);
         int imgSy = Math.max(0, vp.mSourceY);
         int imgSw = vp.mSourceWidth > 0 ? Math.min(vp.mSourceWidth, bmp.getWidth() - imgSx) : (bmp.getWidth() - imgSx);
         int imgSh = vp.mSourceHeight > 0 ? Math.min(vp.mSourceHeight, bmp.getHeight() - imgSy) : (bmp.getHeight() - imgSy);
-        if (imgSw <= 0 || imgSh <= 0) return null;
-
-        int cellSx = imgSx + (imgSw * vpCol) / cols;
-        int cellSy = imgSy + (imgSh * vpRow) / rows;
-        int cellEx = imgSx + (imgSw * (vpCol + 1)) / cols;
-        int cellEy = imgSy + (imgSh * (vpRow + 1)) / rows;
-        Rect srcRect = new Rect(cellSx, cellSy, Math.max(cellSx + 1, cellEx), Math.max(cellSy + 1, cellEy));
-        RectF destRect = new RectF(left + vp.mOffsetX, top + vp.mOffsetY,
-            left + vp.mOffsetX + mFontWidth, top + vp.mOffsetY + mFontLineSpacing);
+        float[] src = new float[4];
+        float[] dest = new float[4];
+        if (!KittyPlaceholder.cellArea(imgSx, imgSy, imgSw, imgSh, vp.mCols, vp.mRows,
+                mFontWidth, mFontLineSpacing, cell.row, cell.col, src, dest)) {
+            return null;
+        }
+        Rect srcRect = new Rect((int) Math.floor(src[0]), (int) Math.floor(src[1]),
+            (int) Math.ceil(src[2]), (int) Math.ceil(src[3]));
+        float x = left + vp.mOffsetX;
+        float y = top + vp.mOffsetY;
+        RectF destRect = new RectF(x + dest[0], y + dest[1], x + dest[2], y + dest[3]);
         return new BitmapDrawOp(bmp, srcRect, destRect, vp.mZIndex);
     }
 
@@ -233,6 +170,8 @@ public final class TerminalRenderer {
             final char[] line = lineObject.mText;
             final int charsUsedInLine = lineObject.getSpaceUsed();
             int currentCharIndex = 0;
+            // The placeholder cell to the left, whose row, column and image id a cell may inherit.
+            KittyPlaceholder.Cell leftPlaceholder = null;
             for (int column = 0; column < columns; ) {
                 final char charAtIndex = line[currentCharIndex];
                 final boolean charIsHighsurrogate = Character.isHighSurrogate(charAtIndex);
@@ -240,6 +179,7 @@ public final class TerminalRenderer {
                 final int codePoint = charIsHighsurrogate ? Character.toCodePoint(charAtIndex, line[currentCharIndex + 1]) : charAtIndex;
                 final long style = lineObject.getStyle(column);
                 if (TextStyle.isTerminalBitmap(style)) {
+                    leftPlaceholder = null;
                     Bitmap bitmap = screen.getSixelBitmap(style);
                     if (bitmap != null) {
                         TerminalBitmap tb = screen.getTerminalBitmap(style);
@@ -265,7 +205,10 @@ public final class TerminalRenderer {
                 } else if (codePoint == KITTY_UNICODE_PLACEHOLDER) {
                     float left = column * mFontWidth;
                     float top = heightOffset - mFontLineSpacing;
-                    BitmapDrawOp op = buildVirtualPlaceholderDrawOp(mEmulator, style, line, currentCharIndex, charsUsedInLine, left, top);
+                    KittyPlaceholder.Cell cell = KittyPlaceholder.decode(line, currentCharIndex, charsUsedInLine,
+                        TextStyle.decodeForeColor(style), leftPlaceholder);
+                    leftPlaceholder = cell;
+                    BitmapDrawOp op = buildVirtualPlaceholderDrawOp(mEmulator, cell, left, top);
                     if (op != null) {
                         if (op.mZIndex < 0) {
                             if (backgroundBitmaps == null) backgroundBitmaps = new ArrayList<>();
@@ -282,6 +225,7 @@ public final class TerminalRenderer {
                     }
                     continue;
                 }
+                leftPlaceholder = null;
                 column += Math.max(1, WcWidth.width(codePoint));
                 currentCharIndex += charsForCodePoint;
                 while (currentCharIndex < charsUsedInLine && WcWidth.width(line, currentCharIndex) <= 0) {

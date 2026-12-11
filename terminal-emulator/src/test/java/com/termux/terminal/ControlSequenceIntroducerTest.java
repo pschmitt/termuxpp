@@ -5,6 +5,13 @@ import java.util.List;
 /** "\033[" is the Control Sequence Introducer char sequence (CSI). */
 public class ControlSequenceIntroducerTest extends TerminalTestCase {
 
+	/** CSI > q: XTVERSION, the terminal's name and version. */
+	public void testXtVersion() {
+		withTerminalSized(3, 3);
+		assertEnteringStringGivesResponse("\033[>q", "\033P>|TermuxPP\033\\");
+		assertEnteringStringGivesResponse("\033[>0q", "\033P>|TermuxPP\033\\");
+	}
+
 	/** CSI Ps P Scroll down Ps lines (default = 1) (SD). */
 	public void testCsiT() {
 		withTerminalSized(4, 6).enterString("1\r\n2\r\n3\r\nhi\033[2Tyo\r\nA\r\nB").assertLinesAre("    ", "    ", "1   ", "2 yo", "A   ",

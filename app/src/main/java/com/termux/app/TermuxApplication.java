@@ -10,6 +10,7 @@ import android.app.Application;
 import android.content.Context;
 
 import com.termux.BuildConfig;
+import com.termux.terminal.TerminalEmulator;
 import com.termux.widget.TermuxWidgetApplication;
 import dev.pschmitt.termux.api.TermuxAPIApplication;
 import dev.pschmitt.termux.tasker.TermuxTaskerApplication;
@@ -42,6 +43,9 @@ public class TermuxApplication extends Application {
 
         // Set log config for the app
         setLogConfig(context);
+
+        // Name this terminal to XTVERSION queries, from tmux among others.
+        TerminalEmulator.setXtVersion("TermuxPP(" + BuildConfig.VERSION_NAME + ")");
 
         // The app accent also for the plugin screens (widget, API, Tasker), which cannot apply it
         // themselves. The app's own activities apply it again; that is harmless.
