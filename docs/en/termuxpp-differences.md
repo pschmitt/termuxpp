@@ -56,6 +56,12 @@ established guest SSH session keep its generation and logger while the new
 listener accepts connections. The guest service configuration coordinates
 release of the listeners. [Native service manager](../../pkgs/nixpp/source/src/services.rs)
 
+## Nix guest system configuration
+
+The guest's Nix side is configured declaratively through `lib.nixppSystem`,
+with termuxpp's Home Manager modules and overlay; see
+[Nix guest system](nix-system.md). Upstream Termux has no counterpart.
+
 ## Termux APT packages in the Nix guest
 
 On aarch64, the TermuxPP flake exposes package names from a pinned snapshot of

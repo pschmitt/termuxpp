@@ -17,6 +17,15 @@
     };
     # Sources (MIT) of the nixpp launcher, bootstrap seed and Android API
     # bridge (pkgs/nixpp/bootstrap-seed.nix); no droid-nix binary is used.
+    # The guest system's Home Manager integration and sops (nix/system).
+    home-manager = {
+      url = "github:nix-community/home-manager";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+    sops-nix = {
+      url = "github:Mic92/sops-nix";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
     droid-nix-src = {
       url = "github:lassulus/droid-nix/bb08d50117568e9994b6d87c918c4c2d7b5de9b1";
       flake = false;
@@ -27,6 +36,12 @@
     { self, nixpkgs, ... }@inputs:
     let
       nixppFor = pkgs: import ./pkgs/nixpp/packages.nix { inherit inputs pkgs; };
+      # The guest system's modules see this flake's inputs (and `self`) as
+      # `nixppInputs`; a configuration's own `inputs` stay its own.
+      nixppInputs = inputs // {
+        inherit self;
+      };
+      nixppSystem = import ./nix/lib.nix { inherit nixppInputs; };
       termuxPackages = nixpkgs.legacyPackages.aarch64-linux.callPackage ./pkgs/termux-packages { };
       armPackages =
         removeAttrs (nixppFor nixpkgs.legacyPackages.aarch64-linux) [
@@ -191,6 +206,12 @@
     in
     {
       lib = {
+        # A TermuxPP guest system, as nixpkgs.lib.nixosSystem builds a NixOS
+        # one: `nixppSystem { pkgs; modules; specialArgs; }` returns
+        # `{ config; options; pkgs; system; }`. nixpp upgrades build a flake's
+        # `termuxppConfigurations.<host>.system`.
+        inherit nixppSystem;
+
         # nixpp built with a caller's Nixpkgs, e.g. nixos-config's guest pkgs.
         nixpp = {
           packagesFor = nixppFor;
@@ -208,12 +229,37 @@
         zellij.packagesFor = zellijPluginFor;
       };
 
+      # Optional guest system modules (lib.nixppSystem has the rest): the
+      # guest's sshd and an ADB reverse tunnel to it.
+      nixppModules = {
+        sshd = ./nix/system/sshd.nix;
+        adb-reverse-tunnel = ./nix/system/adb-reverse-tunnel.nix;
+      };
+      # TermuxPP's Home Manager modules; guest systems import them for their user.
+      homeManagerModules.default = ./nix/home-manager;
+      # Nixpkgs fixes for the guest runtime (neovim without LuaJIT's JIT,
+      # comma on the flake registry, iputils without capabilities).
+      overlays.default = import ./nix/overlay;
+
+      checks = nixpkgs.lib.genAttrs [ "x86_64-linux" "aarch64-linux" ] (target: {
+        nixpp-system = import ./nix/system/tests.nix {
+          pkgs = nixpkgs.legacyPackages.${target};
+          inherit nixppInputs;
+        };
+        nixpp-sops = import ./nix/system/sops-tests.nix {
+          pkgs = nixpkgs.legacyPackages.${target};
+          inherit nixppInputs;
+        };
+      });
+
       circus.consumerBuilds.nixos-config = {
         repository = "pschmitt/nixos-config";
         ref = "main";
         input = "termuxpp";
         follows = [
+          "home-manager"
           "nixpkgs"
+          "sops-nix"
         ];
         packages.aarch64-linux = [
           "nixpp"
