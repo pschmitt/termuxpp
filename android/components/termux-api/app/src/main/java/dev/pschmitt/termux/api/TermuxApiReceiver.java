@@ -30,6 +30,7 @@ import dev.pschmitt.termux.api.apis.NotificationAPI;
 import dev.pschmitt.termux.api.apis.NotificationListAPI;
 import dev.pschmitt.termux.api.apis.SAFAPI;
 import dev.pschmitt.termux.api.apis.SensorAPI;
+import dev.pschmitt.termux.api.apis.IntentAPI;
 import dev.pschmitt.termux.api.apis.ShareAPI;
 import dev.pschmitt.termux.api.apis.SmsInboxAPI;
 import dev.pschmitt.termux.api.apis.SmsSendAPI;
@@ -186,6 +187,9 @@ public class TermuxApiReceiver extends BroadcastReceiver {
                 break;
             case "NotificationRemove":
                 NotificationAPI.onReceiveRemoveNotification(this, context, intent);
+                break;
+            case "Intent":
+                IntentAPI.onReceive(this, context, intent);
                 break;
             case "NotificationReply":
                 NotificationAPI.onReceiveReplyToNotification(this, context, intent);

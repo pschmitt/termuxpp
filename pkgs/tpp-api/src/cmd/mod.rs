@@ -97,6 +97,7 @@ pub mod download;
 pub mod fingerprint;
 pub mod infrared_frequencies;
 pub mod infrared_transmit;
+pub mod intent;
 pub mod job_scheduler;
 pub mod keystore;
 pub mod location;
@@ -157,6 +158,7 @@ pub const ALL: &[&str] = &[
     "fingerprint",
     "infrared-frequencies",
     "infrared-transmit",
+    "intent",
     "job-scheduler",
     "keystore",
     "location",
@@ -223,6 +225,7 @@ pub fn lookup_any(imp: &str) -> Option<Handler> {
         "fingerprint" => fingerprint::run,
         "infrared-frequencies" => infrared_frequencies::run,
         "infrared-transmit" => infrared_transmit::run,
+        "intent" => intent::run,
         "job-scheduler" => job_scheduler::run,
         "keystore" => keystore::run,
         "location" => location::run,
@@ -297,6 +300,7 @@ pub fn usage(imp: &str) -> Option<&'static str> {
         "fingerprint" => fingerprint::USAGE,
         "infrared-frequencies" => infrared_frequencies::USAGE,
         "infrared-transmit" => infrared_transmit::USAGE,
+        "intent" => intent::USAGE,
         "job-scheduler" => job_scheduler::USAGE,
         "keystore" => keystore::USAGE,
         "location" => location::USAGE,
@@ -356,6 +360,6 @@ mod tests {
         for imp in IMPLS {
             assert!(ALL.contains(imp), "{imp} is not an implementation");
         }
-        assert_eq!(ALL.len(), 58);
+        assert_eq!(ALL.len(), 59);
     }
 }

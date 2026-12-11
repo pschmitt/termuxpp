@@ -5,8 +5,23 @@ mod common;
 use common::{parity, Case, Harness};
 
 /// Commands without a termux-api script to compare with: the wake lock was a
-/// termux-tools script, not part of termux-api.
-const NO_SCRIPT: &[&str] = &["wake-lock", "wake-unlock"];
+/// termux-tools script, not part of termux-api, and `intent` is a TermuxPP
+/// addition.
+const NO_SCRIPT: &[&str] = &["wake-lock", "wake-unlock", "intent"];
+
+#[test]
+fn intent_help_needs_no_app() {
+    let Some(h) = Harness::new("intent-help") else {
+        eprintln!("skipped: no sh/bash");
+        return;
+    };
+    for args in [&["--help"][..], &["start", "-h"], &["service", "--help"]] {
+        let (o, calls) = h.rust("intent", args, b"", &[]);
+        assert_eq!(o.status, 0, "{args:?}");
+        assert!(calls.is_empty(), "{args:?}");
+        assert_eq!(o.stdout_str(), tpp_api::usage("intent").unwrap());
+    }
+}
 
 #[test]
 fn wake_lock_asks_the_termuxpp_service() {

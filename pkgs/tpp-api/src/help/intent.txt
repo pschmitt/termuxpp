@@ -1,0 +1,43 @@
+Usage: tpp intent start|broadcast|service [options]
+Start an activity, send a broadcast or start a service from the TermuxPP app,
+without going through the am socket.
+
+  start      start an activity (FLAG_ACTIVITY_NEW_TASK is always added)
+  broadcast  send a broadcast
+  service    start a service
+
+Intent options:
+  -a, --action ACTION      intent action, e.g. android.intent.action.VIEW
+  -d, --data URI           data URI
+  -t, --type MIME          MIME type
+  -c, --category CATEGORY  category (may be repeated)
+  -n, --component COMP     component, PACKAGE/.Class or PACKAGE/package.Class
+  -p, --package PACKAGE    restrict the intent to a package
+  -f, --flags FLAGS        flags: a number (0x10000000) or names such as
+                             NEW_TASK, CLEAR_TOP, SINGLE_TOP, CLEAR_TASK,
+                             GRANT_READ_URI_PERMISSION, INCLUDE_STOPPED_PACKAGES,
+                             separated by commas (may be repeated)
+
+Extras (KEY and VALUE are separate arguments):
+  --es KEY VALUE           string
+  --ez KEY true|false      boolean
+  --ei KEY VALUE           integer
+  --el KEY VALUE           long
+  --ef KEY VALUE           float
+  --eu KEY URI             URI
+  --esa KEY V1,V2,...      string array (comma separated)
+
+Command options:
+  --ordered                broadcast: send an ordered broadcast and print its
+                             result code and data
+  --foreground             service: start it with startForegroundService
+
+Starting an activity from the background needs the "Display over other apps"
+permission for TermuxPP (Android 10 and later); without it the command fails
+with an error. The command prints a JSON object with --json.
+
+Examples:
+  tpp intent start -a android.intent.action.VIEW -d https://example.org
+  tpp intent start -n com.android.settings/.Settings
+  tpp intent broadcast -a my.app.ACTION --es key value
+  tpp intent service -n com.example/.SyncService --foreground

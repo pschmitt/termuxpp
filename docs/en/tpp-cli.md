@@ -109,6 +109,7 @@ actions and options.
 | --- | --- |
 | Device | `battery`, `brightness`, `torch`, `vibrate`, `volume`, `wake-lock`, `wallpaper`, `sensor`, `fingerprint`, `keystore`, `infrared`, `usb`, `nfc` |
 | Clipboard and sharing | `clipboard`, `share`, `download`, `storage`, `saf` |
+| Intents | `intent start`, `intent broadcast`, `intent service` (`am`-style options, see `tpp intent --help`) |
 | Notifications and UI | `notification`, `toast`, `dialog`, `job-scheduler` |
 | Media | `audio`, `camera`, `media`, `tts`, `speech-to-text` |
 | Phone | `telephony`, `sms`, `call-log`, `contacts` |
