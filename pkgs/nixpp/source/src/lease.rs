@@ -1121,13 +1121,15 @@ then
   render=$!
   sink="$job/events"
 fi
-{{ {command} 2>&1 1>&3 3>&-; printf '%s\n' "$?" > "$job/exit"; }} | tee -a "$sink" >&2
+# The script runs under set -e: a failed build must not end the group before
+# its status is recorded.
+{{ {command} 2>&1 1>&3 3>&- && status=0 || status=$?; printf '%s\n' "$status" > "$job/exit"; }} | tee -a "$sink" >&2
 if [ -n "$render" ]
 then
   wait "$render"
   rm -f "$job/events"
 fi
-exit "$(cat "$job/exit")"
+exit "$(cat "$job/exit" 2>/dev/null || echo 1)"
 "#,
         topic = shell_quote(&topic),
         render = shell_quote(JQ_NIX_LOG),
@@ -1846,9 +1848,14 @@ mod tests {
         // The script prefers a writable /var/lib/rworker/jobs, which every
         // rworker has; point it elsewhere so the test does not depend on the
         // machine it runs on.
-        let script = rworker_job(
-            "nixpp upgrade p11\nx",
-            "sh -c 'echo /nix/store/out; echo building >&2; exit 3'",
+        // Under set -eu, like the worker build script: the failed build's
+        // status still reaches the job's exit file and the caller.
+        let script = format!(
+            "set -eu\n{}",
+            rworker_job(
+                "nixpp upgrade p11\nx",
+                "sh -c 'echo /nix/store/out; echo building >&2; exit 3'",
+            )
         )
         .replace("/var/lib/rworker/jobs", "/nonexistent/rworker/jobs");
         let output = Command::new("sh")
