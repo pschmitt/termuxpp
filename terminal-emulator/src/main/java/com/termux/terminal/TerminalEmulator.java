@@ -11,6 +11,7 @@ import android.util.Base64;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Arrays;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -227,6 +228,16 @@ public final class TerminalEmulator {
     private static final int DECSET_BIT_RECTANGULAR_CHANGEATTRIBUTE = 1 << 12;
     /** DECSET 2026 - Synchronized Output (?2026 h/l). */
     private static final int DECSET_BIT_SYNCHRONIZED_OUTPUT = 1 << 13;
+    /**
+     * DECSET 80 - Sixel Display Mode (DECSDM). Set: sixel scrolling is disabled, images are drawn
+     * at the top left of the screen, clipped at its bottom, and the cursor does not move, as xterm
+     * does.
+     */
+    private static final int DECSET_BIT_SIXEL_DISPLAY_MODE = 1 << 14;
+    /** DECSET 1070 - Each sixel image gets its own color registers. Set by default, as in xterm. */
+    private static final int DECSET_BIT_SIXEL_PRIVATE_COLOR_REGISTERS = 1 << 15;
+    /** DECSET 8452 - Sixel scrolling leaves the cursor to the right of the image, on its last row. */
+    private static final int DECSET_BIT_SIXEL_CURSOR_RIGHT = 1 << 16;
 
 
     private String mTitle;
@@ -361,6 +372,12 @@ public final class TerminalEmulator {
     /** Whether to check if sixel command is being received when processing a DCS command. */
     private boolean ESC_DCS__CHECK_IF_SIXEL = true;
 
+    /**
+     * The sixel color registers that images share while {@link #DECSET_BIT_SIXEL_PRIVATE_COLOR_REGISTERS}
+     * is reset, so that colors one image defines are used by the next.
+     */
+    private final int[] mSixelSharedColorMap = TerminalSixel.newColorMap();
+
     /** The command part number in case a long sixel command was broken into parts for processing. */
     private int mSixelCommandPartNum;
 
@@ -459,10 +476,17 @@ public final class TerminalEmulator {
 
         /** Extra animation frames (index 0 = frame 2, index 1 = frame 3, ...). */
         final List<KittyAnimationFrame> mFrames = new ArrayList<>();
+        /**
+         * The gap of the first frame in milliseconds. A gap of `0` makes a frame gapless: it is
+         * skipped when the animation plays. The first frame has no gap until `a=a` sets one, as
+         * in kitty.
+         */
         int mBaseFrameGapMs = 0;
-        int mAnimState = 1; // 1 = stopped, 2 = wait/loading, 3 = running
+        int mAnimState = ANIMATION_STATE__STOPPED;
         int mCurrentFrameIndex = 0; // 0 = base frame, 1+ = mFrames.get(idx - 1)
-        long mLoopCount = 1; // 0 = stop, 1 = infinite, N > 1 = N - 1 loops
+        /** The `v` key of `a=a`: `1` loops forever, `N > 1` plays the animation `N - 1` times. */
+        long mLoopCount = 1;
+        /** How many more times the animation plays before it stops, if {@link #mLoopCount} > 1. */
         long mLoopsRemaining = 0;
         long mLastFrameTimeMs = 0;
 
@@ -498,15 +522,39 @@ public final class TerminalEmulator {
             return 0;
         }
 
+        /** Set the gap of a frame from a `z` key: a negative gap makes the frame gapless. */
         synchronized void setFrameGapMs(int oneBasedFrame, int gapMs) {
+            int gap = Math.max(0, gapMs);
             if (oneBasedFrame <= 1) {
-                mBaseFrameGapMs = Math.max(0, gapMs);
+                mBaseFrameGapMs = gap;
             } else {
                 int idx = oneBasedFrame - 2;
                 if (idx >= 0 && idx < mFrames.size()) {
-                    mFrames.get(idx).mGapMs = Math.max(0, gapMs);
+                    mFrames.get(idx).mGapMs = gap;
                 }
             }
+        }
+
+        /** Start counting the plays of {@link #mLoopCount} again, as stopping the animation does. */
+        synchronized void resetLoops() {
+            mLoopsRemaining = mLoopCount > 1 ? mLoopCount - 1 : 0;
+        }
+
+        private boolean isPlayingLocked() {
+            return (mAnimState == ANIMATION_STATE__LOADING || mAnimState == ANIMATION_STATE__RUNNING) &&
+                getTotalFrames() > 1 && hasFrameWithGapLocked();
+        }
+
+        private boolean hasFrameWithGapLocked() {
+            for (int i = 0; i < getTotalFrames(); i++) {
+                if (getFrameGapMs(i) > 0) return true;
+            }
+            return false;
+        }
+
+        /** Whether a loading animation waits on its last frame for more frames. */
+        private boolean isWaitingForFramesLocked() {
+            return mAnimState == ANIMATION_STATE__LOADING && mCurrentFrameIndex >= getTotalFrames() - 1;
         }
 
         synchronized int getTotalFrames() {
@@ -514,33 +562,41 @@ public final class TerminalEmulator {
         }
 
         private void advanceAnimationLocked() {
-            int total = getTotalFrames();
-            if (mAnimState != 3 || total <= 1) return;
+            if (!isPlayingLocked()) return;
             long now = System.currentTimeMillis();
             if (mLastFrameTimeMs == 0) {
                 mLastFrameTimeMs = now;
                 return;
             }
-            int gap = getFrameGapMs(mCurrentFrameIndex);
-            if (gap <= 0) gap = 40;
-            while (now - mLastFrameTimeMs >= gap) {
-                mLastFrameTimeMs += gap;
+            int total = getTotalFrames();
+            // Gapless frames are skipped over, so at most every frame is passed once per step
+            // without time passing, which also ends the loop if all frames are gapless.
+            int gaplessSteps = 0;
+            while (true) {
+                int gap = getFrameGapMs(mCurrentFrameIndex);
+                if (gap > 0) {
+                    if (now - mLastFrameTimeMs < gap) return;
+                    mLastFrameTimeMs += gap;
+                    gaplessSteps = 0;
+                } else if (++gaplessSteps > total) {
+                    return;
+                }
+
                 int next = mCurrentFrameIndex + 1;
                 if (next >= total) {
-                    if (mLoopCount == 1) {
-                        next = 0;
-                    } else if (mLoopsRemaining > 1) {
-                        mLoopsRemaining--;
-                        next = 0;
-                    } else {
-                        mAnimState = 1;
-                        mCurrentFrameIndex = total - 1;
+                    if (mAnimState == ANIMATION_STATE__LOADING) {
+                        // Wait on the last frame until more frames arrive.
+                        mLastFrameTimeMs = now;
                         return;
                     }
+                    if (mLoopCount > 1 && --mLoopsRemaining <= 0) {
+                        mAnimState = ANIMATION_STATE__STOPPED;
+                        resetLoops();
+                        return;
+                    }
+                    next = 0;
                 }
                 mCurrentFrameIndex = next;
-                gap = getFrameGapMs(mCurrentFrameIndex);
-                if (gap <= 0) gap = 40;
             }
         }
 
@@ -607,13 +663,22 @@ public final class TerminalEmulator {
 
         @Override
         public synchronized int getNextFrameDelayMs() {
-            if (mAnimState != 3 || getTotalFrames() <= 1) return -1;
+            if (!isPlayingLocked() || isWaitingForFramesLocked()) return -1;
             int gap = getFrameGapMs(mCurrentFrameIndex);
-            if (gap <= 0) gap = 40;
+            if (gap <= 0) return 1;
             long elapsed = Math.max(0, System.currentTimeMillis() - mLastFrameTimeMs);
             return (int) Math.max(1, gap - elapsed);
         }
     }
+
+    /** The `s` key of `a=a`: the animation is stopped. */
+    private static final int ANIMATION_STATE__STOPPED = 1;
+    /** The `s` key of `a=a`: the animation plays, and waits on its last frame for more frames. */
+    private static final int ANIMATION_STATE__LOADING = 2;
+    /** The `s` key of `a=a`: the animation plays and loops. */
+    private static final int ANIMATION_STATE__RUNNING = 3;
+    /** The gap of a frame that `a=f` creates without a `z` key, in milliseconds. */
+    private static final int ANIMATION_FRAME_GAP__DEFAULT_MS = 40;
 
     private static final class KittyAnimationFrame {
         Bitmap mBitmap;
@@ -703,6 +768,16 @@ public final class TerminalEmulator {
     private final LinkedHashMap<Long, KittyStoredImage> mKittyImages = new LinkedHashMap<>();
     private final LinkedHashMap<String, KittyVirtualPlacement> mKittyVirtualPlacements = new LinkedHashMap<>();
     private long mNextKittyImageId = 1;
+
+    /**
+     * The commands of the relative placements (`P`, `Q`, `H` and `V` keys), oldest first, so that
+     * they can be placed again next to their parent when it is replaced by a placement with the
+     * same image and placement id. Entries whose placement is gone are pruned then.
+     */
+    private final List<KittyImage> mKittyRelativePlacements = new ArrayList<>();
+
+    /** The longest chain of parents a relative placement may have; the protocol requires at least 8. */
+    private static final int KITTY_RELATIVE_PLACEMENT__MAX_DEPTH = 16;
 
     /** The combined size in bytes of all the image data stored in {@link #mKittyImages}. */
     private int mKittyImagesTotalSize;
@@ -854,6 +929,12 @@ public final class TerminalEmulator {
                 return DECSET_BIT_BRACKETED_PASTE_MODE;
             case 2026:
                 return DECSET_BIT_SYNCHRONIZED_OUTPUT;
+            case 80:
+                return DECSET_BIT_SIXEL_DISPLAY_MODE;
+            case 1070:
+                return DECSET_BIT_SIXEL_PRIVATE_COLOR_REGISTERS;
+            case 8452:
+                return DECSET_BIT_SIXEL_CURSOR_RIGHT;
             default:
                 return -1;
             // throw new IllegalArgumentException("Unsupported decset: " + decsetBit);
@@ -1779,10 +1860,7 @@ public final class TerminalEmulator {
                     }
 
                     if (ESC_DCS__ESC && b == '\\') {
-                        int n = mScreen.sixelEnd(mCursorCol, mCursorRow, mCellWidthPixels, mCellHeightPixels);
-                        for(; n > 0; n--) {
-                            doLinefeed();
-                        }
+                        doSixelEnd();
 
                         // Clear DCS args buffer and variables and finish sequence.
                     } else {
@@ -1848,6 +1926,31 @@ public final class TerminalEmulator {
 
 
 
+    /**
+     * Display the sixel image that has been received.
+     *
+     * With sixel scrolling (DECSDM reset, the default) the image is drawn at the cursor, scrolls
+     * the screen if it extends below it, and the cursor moves to the row below the image, or with
+     * DECSET 8452 to the column right of it on its last row. With DECSDM set, the image is drawn at
+     * the top left of the screen, is clipped at its bottom, and the cursor does not move.
+     */
+    private void doSixelEnd() {
+        boolean displayMode = isDecsetInternalBitSet(DECSET_BIT_SIXEL_DISPLAY_MODE);
+        int[] size = displayMode ?
+            mScreen.sixelEnd(0, 0, mCellWidthPixels, mCellHeightPixels, false) :
+            mScreen.sixelEnd(mCursorCol, mCursorRow, mCellWidthPixels, mCellHeightPixels, true);
+        if (displayMode || size == null) return;
+
+        int scrollLines = size[0];
+        if (isDecsetInternalBitSet(DECSET_BIT_SIXEL_CURSOR_RIGHT)) {
+            int column = mCursorCol + size[1];
+            for (int n = scrollLines - 1; n > 0; n--) doLinefeed();
+            setCursorCol(Math.min(column, mColumns - 1));
+        } else {
+            for (int n = scrollLines; n > 0; n--) doLinefeed();
+        }
+    }
+
     private void startIfSixelDcs() {
         int[] sixelDcsSetupArgs = getSixelDcsSetupArgs(mTerminalControlArgs.toString(), 0);
         if (sixelDcsSetupArgs != null) {
@@ -1861,8 +1964,12 @@ public final class TerminalEmulator {
             // command with image width and height to calculate expected capacity.
             mSixelArgsCapacity = SIXEL_ARGS__INITIAL_CAPACITY;
 
-            // The `P1; P2; P3;` arguements in `sixelDcsSetupArgs` are ignored as they are not supported currently (if ever).
-            mScreen.sixelStart(100, 100);
+            // `P2` selects whether the pixels the image does not set are transparent. The pixel
+            // aspect ratio `P1` is ignored like most terminals do, since the `Raster Attributes`
+            // command that every encoder sends sets it, and `P3` is ignored as by xterm.
+            mScreen.sixelStart(100, 100,
+                isDecsetInternalBitSet(DECSET_BIT_SIXEL_PRIVATE_COLOR_REGISTERS) ? null : mSixelSharedColorMap,
+                sixelDcsSetupArgs[1]);
             clearTerminalControlArgs();
         }
     }
@@ -2035,12 +2142,10 @@ public final class TerminalEmulator {
                     }
 
                     if (isValidDcs && arg == 3) { // If complete spec is received and is valid.
-                        if (args[0] == 2) { // Only RGB is supported.
+                        if (args[0] == 2) {
                             mScreen.sixelSetRGBColor(color, args[1], args[2], args[3]);
-                        } else if (args[0] == 1) { // HLS is not supported.
-                            Logger.logError(mClient, LOG_TAG, "The sixel non-basic color command Pu value " + args[0] + " is not supported at index " + index + " of sixel input: " + dcs);
-                            mScreen.sixelIgnore();
-                            break;
+                        } else if (args[0] == 1) {
+                            mScreen.sixelSetHLSColor(color, args[1], args[2], args[3]);
                         }
                     } else {
                         if (isValidDcs)
@@ -2114,8 +2219,9 @@ public final class TerminalEmulator {
                     index++;
                 }
 
-                if (isValidDcs && arg == 3) { // If complete spec is received and is valid.
-                    // Raster pixel aspect ratio is not supported currently.
+                if (isValidDcs && arg >= 1) { // If at least `Pan; Pad` is received and is valid.
+                    mScreen.sixelSetRasterAttributes(args[0], args[1], args[2], args[3]);
+
                     // Raster "rough" horizontal and vertical size of image may be sent at start of
                     // sixel data string, like done by `img2sixel`, so increase sixel commands args
                     // buffer capacity (`mTerminalControlArgs`) and resize sixel bitmap in
@@ -2140,7 +2246,7 @@ public final class TerminalEmulator {
                     }
                 } else {
                     if (isValidDcs)
-                        Logger.logError(mClient, LOG_TAG, "The sixel raster command expected 4 arguments at index " + index + " of sixel input: " + dcs);
+                        Logger.logError(mClient, LOG_TAG, "The sixel raster command expected 2 to 4 arguments at index " + index + " of sixel input: " + dcs);
                     isValidDcs = false;
                     break;
                 }
@@ -2294,7 +2400,11 @@ public final class TerminalEmulator {
 
         if (item == 1 && (action == 1 || action == 4)) {
             value = Integer.toString(TerminalSixel.SIXEL__COLOR_MAP_SIZE);
-        } else if (item == 1 && (action == 2 || action == 3)) {
+        } else if (item == 1 && action == 2) {
+            // Reset the color registers that images share to their initial colors.
+            TerminalSixel.resetColorMap(mSixelSharedColorMap);
+            value = Integer.toString(TerminalSixel.SIXEL__COLOR_MAP_SIZE);
+        } else if (item == 1 && action == 3) {
             status = 3;
             value = "0";
         } else if (item == 2 && action == 1) {
@@ -2416,6 +2526,10 @@ public final class TerminalEmulator {
             }
             case 2004:
                 // Bracketed paste mode - setting bit is enough.
+                break;
+            case 80: // Sixel display mode (DECSDM) - setting bit is enough.
+            case 1070: // Private sixel color registers - setting bit is enough.
+            case 8452: // Sixel cursor to the right of the image - setting bit is enough.
                 break;
             case 2026:
                 if (!setting) {
@@ -3291,10 +3405,13 @@ public final class TerminalEmulator {
         if (kittyImage.isFeatureQuery()) return kittyImage;
 
         // As per the protocol, a continuation chunk of an image being received with multiple
-        // commands only passes the `m` and `q` keys, so a command that passes the `a` key is always
-        // a new command, even if the previous image was not received completely.
+        // commands only passes the `m` and `q` keys, so a command that passes the `a` key is a new
+        // command, even if the previous image was not received completely. The exception is
+        // `a=f`, whose continuation chunks must pass `a=f` again.
         if (mKittyImage != null) {
-            if (kittyImage.hasAction()) {
+            boolean frameContinuation = kittyImage.getAction() == KittyImage.ACTION__FRAME &&
+                mKittyImage.getAction() == KittyImage.ACTION__FRAME;
+            if (kittyImage.hasAction() && !frameContinuation) {
                 Logger.logWarn(mClient, LOG_TAG, "A new kitty graphics command received while an image was still being received");
                 mKittyImage = null;
             } else {
@@ -3367,45 +3484,36 @@ public final class TerminalEmulator {
     /**
      * Do a kitty graphics protocol `APC _ G <control data> [; <payload>] ST` command.
      *
-     * Only a minimal subset of the protocol is supported.
-     *
      * The following is supported:
-     * - `a=t` (transmit), `a=T` (transmit and display), `a=p` (display an image that was already
-     *   transmitted), `a=q` (query) and `a=d` (delete) actions.
-     * - `t=d` (direct) transmission medium, where the image data is sent in the command payload.
-     * - `f=100` (`PNG`), `f=24` (raw `RGB`) and `f=32` (raw `RGBA`) image formats, with the pixel
-     *   dimensions of the raw formats passed with the `s` and `v` keys.
-     * - `m=1`/`m=0` chunked transmission of the image data with multiple commands.
-     * - `i=<image id>` and `p=<placement id>`, and the `d=a`, `d=A`, `d=i` and `d=I` delete modes.
-     * - `c=<columns>`/`r=<rows>` for the number of cells to display the image in.
-     * - `x=`, `y=`, `w=` and `h=` for displaying only a source rectangle of the transmitted image,
-     *   which is cropped out of the image before it is scaled to the cells it is displayed in.
-     * - `C=1` for not moving the cursor after displaying an image.
-     * - `q=<quiet level>` for suppressing success and error responses.
+     * - The `a=t` (transmit), `a=T` (transmit and display), `a=p` (put), `a=q` (query, also feature
+     *   queries with the `e` key), `a=d` (delete), `a=f` (animation frame), `a=a` (animation
+     *   control) and `a=c` (compose frames) actions.
+     * - The `t=d` (direct) transmission medium, `o=z` (`zlib`) compressed data, and the `f=100`
+     *   (`PNG`), `f=24` (`RGB`) and `f=32` (`RGBA`) formats.
+     * - `m=1`/`m=0` chunked transmission, `q=` quiet levels, `i=` image ids, `I=` image numbers
+     *   (commands act on the newest image with a number) and `p=` placement ids: a placement with
+     *   the image id and placement id of an existing one replaces it.
+     * - `c=`/`r=` cells, the `x`, `y`, `w`, `h` source rectangle, the `X`, `Y` pixel offset in the
+     *   first cell, `z=` z-index and `C=1` to leave the cursor where it is.
+     * - Virtual placements for Unicode placeholders (`U=1`), with the placement id in the
+     *   underline color of the placeholder cells.
+     * - Relative placements (`P`, `Q`, `H`, `V`), also relative to a virtual placement. They are
+     *   placed again next to their parent when it is replaced, and deleted with it.
+     * - All the delete modes of the `d` key, where the uppercase ones free the image data once
+     *   nothing references it any more.
      *
-     * The following is **not** supported and will result in an `ENOTSUP` error response:
-     * - `t=f`, `t=t` and `t=s` transmission mediums, where the image data is read from a file or
-     *   shared memory. Reading arbitrary files that the terminal has access to on behalf of a
-     *   client is a security concern, so this is intentionally not implemented.
-     * - `o=z` (`zlib`) compressed image data.
-     * - The `a=f` (animation frame), `a=a` (animate) and `a=c` (compose) actions.
+     * The `t=f`, `t=t` and `t=s` transmission mediums, which read the image data from a file or
+     * shared memory, are not supported and result in an `ENOTSUP` error response: reading
+     * arbitrary files that the terminal has access to on behalf of a client is a security concern.
+     *
+     * Placements are drawn into the cells of the screen when they are created, so a relative
+     * placement of a virtual placement is placed where its placeholders are at that time, and does
+     * not follow them when they move later.
      *
      * The image data of a command is decoded as it is received by {@link KittyImage#readImageChar(char)}
      * instead of being collected in {@link #mTerminalControlArgs} first, so a client may send an
      * entire image with a single command instead of splitting it into the chunks of at most `4096`
-     * bytes the protocol recommends.
-     *
-     * The keys for unsupported features are read but ignored instead of resulting in an error
-     * response, since a client is expected to be able to send them for images this terminal can
-     * display. Every key other than the `a`, `d`, `t`, `o`, `f`, `i`, `p`, `m`, `q`, `c`, `r`, `s`,
-     * `v`, `C`, `x`, `y`, `w` and `h` keys listed above is ignored, and its value is not validated
-     * since it is not used. These are the `I` (image number), `z` (z-index), `X` and `Y` (pixel
-     * offset of the image inside its first cell) and `U` (unicode placeholder) keys, the `S`, `O`,
-     * `P` and `Q` keys for the transmission mediums and placement features that are not supported,
-     * and any key that is not part of the protocol at all. Note that not honouring `X` and `Y` means
-     * an image is aligned to the cell grid instead of being offset by up to one cell width and
-     * height, and that not honouring `I` means a client must pass an image id with the `i` key for
-     * an image it wants to display again with an `a=p` command.
+     * bytes the protocol recommends. Unknown keys are ignored.
      *
      * - https://sw.kovidgoyal.net/kitty/graphics-protocol/
      */
@@ -3529,14 +3637,10 @@ public final class TerminalEmulator {
         if (imageId != KittyImage.IMAGE_ID__NONE) {
             storedImage = mKittyImages.get(imageId);
         } else if (imageNumber != KittyImage.IMAGE_NUMBER__NONE) {
-            long matchedId = KittyImage.IMAGE_ID__NONE;
-            for (Map.Entry<Long, KittyStoredImage> entry : mKittyImages.entrySet()) {
-                if (entry.getValue().mImageNumber == imageNumber) {
-                    matchedId = entry.getKey();
-                    storedImage = entry.getValue();
-                }
-            }
+            // A command that refers to an image by its number acts on the newest image with it.
+            long matchedId = findNewestKittyImageIdByNumber(imageNumber);
             if (matchedId != KittyImage.IMAGE_ID__NONE) {
+                storedImage = mKittyImages.get(matchedId);
                 kittyImage.setImageId(matchedId);
             }
         } else {
@@ -3552,7 +3656,15 @@ public final class TerminalEmulator {
         placeKittyImage(kittyImage, storedImage);
     }
 
-    /** Display a kitty graphics image at the cursor position as a placement of its image id. */
+    /**
+     * Display a kitty graphics image at the cursor position as a placement of its image id.
+     *
+     * A placement with the image id and a placement id of a placement that exists replaces it, and
+     * the relative placements that descend from it are placed again next to its new position. A
+     * relative placement (`P`, `Q`, `H` and `V` keys) is placed relative to the top left cell of
+     * its parent, which may be a virtual placement shown by Unicode placeholders, and never moves
+     * the cursor.
+     */
     private void placeKittyImage(KittyImage kittyImage, KittyStoredImage storedImage) {
         // The source rectangle is validated against the dimensions the image was transmitted with if
         // they are known, so that a client gets an error response instead of the wrong part of the
@@ -3561,14 +3673,20 @@ public final class TerminalEmulator {
             return;
         }
 
+        long imageId = kittyImage.getImageId();
+        long placementId = kittyImage.getPlacementId();
+        long parentImageId = kittyImage.getParentImageId();
+        long parentPlacementId = kittyImage.getParentPlacementId();
+
         if (kittyImage.isUnicodePlaceholder()) {
-            long imageId = kittyImage.getImageId();
             if (imageId == KittyImage.IMAGE_ID__NONE) {
                 kittyImage.setStateFailed(KittyImage.ERROR__EINVAL, "virtual placement requires image id");
                 return;
             }
-            long placementId = kittyImage.getPlacementId();
-            if (placementId == KittyImage.PLACEMENT_ID__NONE) placementId = 0;
+            if (parentImageId != KittyImage.IMAGE_ID__NONE) {
+                kittyImage.setStateFailed(KittyImage.ERROR__EINVAL, "virtual placement cannot be a relative placement");
+                return;
+            }
             String key = imageId + ":" + placementId;
             mKittyVirtualPlacements.put(key, new KittyVirtualPlacement(
                 imageId, placementId, storedImage.mImageNumber,
@@ -3582,21 +3700,34 @@ public final class TerminalEmulator {
             return;
         }
 
-        long parentImageId = kittyImage.getParentImageId();
-        long parentPlacementId = kittyImage.getParentPlacementId();
         int placeCol = mCursorCol;
         int placeRow = mCursorRow;
         if (parentImageId != KittyImage.IMAGE_ID__NONE) {
+            if (!checkKittyParentChain(kittyImage)) return;
             int[] parentOrigin = mScreen.findKittyPlacementOrigin(parentImageId, parentPlacementId);
+            if (parentOrigin == null && getKittyVirtualPlacement(parentImageId, parentPlacementId) != null) {
+                parentOrigin = mScreen.findKittyPlaceholderOrigin(parentImageId, parentPlacementId);
+            }
             if (parentOrigin == null) {
                 kittyImage.setStateFailed(KittyImage.ERROR__ENOPARENT, "parent placement not found");
                 return;
             }
             placeRow = parentOrigin[0] + kittyImage.getParentOffsetRows();
             placeCol = parentOrigin[1] + kittyImage.getParentOffsetCols();
-            if (placeCol < 0 || placeCol >= mColumns || placeRow < 0 || placeRow >= mRows) {
-                return;
-            }
+        }
+
+        // A placement with the same image id and placement id replaces the existing one, and its
+        // relative placements follow it to its new position.
+        List<KittyImage> descendants = null;
+        if (imageId != KittyImage.IMAGE_ID__NONE && placementId != KittyImage.PLACEMENT_ID__NONE) {
+            descendants = collectKittyRelativeDescendants(imageId, placementId);
+            deleteKittyImagePlacementsEverywhere(imageId, placementId);
+        }
+
+        if (parentImageId != KittyImage.IMAGE_ID__NONE &&
+            (placeCol < 0 || placeCol >= mColumns || placeRow < 0 || placeRow >= mRows)) {
+            // The placement is outside of the screen, so there is nothing to display.
+            return;
         }
 
         int[] cursorDelta = mScreen.addTerminalBitmapForKittyImage(storedImage.mFormat, storedImage.mImage,
@@ -3606,7 +3737,7 @@ public final class TerminalEmulator {
             placeCol, placeRow, mCellWidthPixels, mCellHeightPixels,
             kittyImage.getWidthPixels(mCellWidthPixels), kittyImage.getHeightPixels(mCellHeightPixels),
             kittyImage.shouldPreserveAspectRatio(),
-            kittyImage.getImageId(), storedImage.mImageNumber, kittyImage.getPlacementId(),
+            imageId, storedImage.mImageNumber, placementId,
             kittyImage.getZIndex(), (int) kittyImage.getOffsetX(), (int) kittyImage.getOffsetY(),
             parentImageId, parentPlacementId, storedImage);
 
@@ -3616,14 +3747,100 @@ public final class TerminalEmulator {
             return;
         }
 
+        if (parentImageId != KittyImage.IMAGE_ID__NONE) {
+            mKittyRelativePlacements.add(kittyImage);
+        }
+
+        if (descendants != null) {
+            for (KittyImage descendant : descendants) {
+                KittyStoredImage descendantImage = mKittyImages.get(descendant.getImageId());
+                if (descendantImage != null) placeKittyImage(descendant, descendantImage);
+            }
+        }
+
         // The `C=1` key requires the cursor to be left where it was, which clients that position the
-        // cursor themselves before displaying an image rely on. Relative placements also do not move cursor.
+        // cursor themselves before displaying an image rely on. Relative placements never move it.
         if (kittyImage.shouldMoveCursor() && parentImageId == KittyImage.IMAGE_ID__NONE) {
             moveCursorAfterTerminalBitmap(cursorDelta);
         }
     }
 
-    /** Do a kitty graphics `a=f` command to transmit or edit an animation frame. */
+    /**
+     * Check that the chain of parents of a relative placement is not a cycle and not longer than
+     * {@link #KITTY_RELATIVE_PLACEMENT__MAX_DEPTH}, and fail the command with `ECYCLE` or
+     * `ETOODEEP` otherwise.
+     */
+    private boolean checkKittyParentChain(KittyImage kittyImage) {
+        long imageId = kittyImage.getImageId();
+        long placementId = kittyImage.getPlacementId();
+        long parentImageId = kittyImage.getParentImageId();
+        long parentPlacementId = kittyImage.getParentPlacementId();
+        for (int depth = 1; parentImageId != KittyImage.IMAGE_ID__NONE; depth++) {
+            if (parentImageId == imageId && parentPlacementId == placementId) {
+                kittyImage.setStateFailed(KittyImage.ERROR__ECYCLE, "relative placement would form a cycle");
+                return false;
+            }
+            if (depth > KITTY_RELATIVE_PLACEMENT__MAX_DEPTH) {
+                kittyImage.setStateFailed(KittyImage.ERROR__ETOODEEP, "too many parents of relative placement");
+                return false;
+            }
+            TerminalBitmap parent = mScreen.findKittyPlacement(parentImageId, parentPlacementId);
+            if (parent == null) break;
+            parentImageId = parent.getKittyParentImageId();
+            parentPlacementId = parent.getKittyParentPlacementId();
+        }
+        return true;
+    }
+
+    /**
+     * Get the commands of the relative placements that descend from the placement
+     * {@code (imageId, placementId)} and are still on the screen, parents before their children,
+     * and prune the commands whose placement is gone.
+     */
+    private List<KittyImage> collectKittyRelativeDescendants(long imageId, long placementId) {
+        Iterator<KittyImage> it = mKittyRelativePlacements.iterator();
+        while (it.hasNext()) {
+            KittyImage relative = it.next();
+            if (!hasKittyRelativePlacement(relative)) it.remove();
+        }
+
+        List<KittyImage> descendants = new ArrayList<>();
+        List<long[]> parents = new ArrayList<>();
+        parents.add(new long[] {imageId, placementId});
+        for (int i = 0; i < parents.size(); i++) {
+            long[] parent = parents.get(i);
+            for (KittyImage relative : mKittyRelativePlacements) {
+                if (relative.getParentImageId() == parent[0] && relative.getParentPlacementId() == parent[1] &&
+                    !descendants.contains(relative)) {
+                    descendants.add(relative);
+                    if (relative.getPlacementId() != KittyImage.PLACEMENT_ID__NONE) {
+                        parents.add(new long[] {relative.getImageId(), relative.getPlacementId()});
+                    }
+                }
+            }
+        }
+        mKittyRelativePlacements.removeAll(descendants);
+        return descendants;
+    }
+
+    /** Whether the relative placement a command created is still on the screen. */
+    private boolean hasKittyRelativePlacement(KittyImage relative) {
+        TerminalBitmap bitmap = mScreen.findKittyPlacement(relative.getImageId(), relative.getPlacementId());
+        return bitmap != null && bitmap.getKittyPlacementId() == relative.getPlacementId() &&
+            bitmap.getKittyParentImageId() == relative.getParentImageId() &&
+            bitmap.getKittyParentPlacementId() == relative.getParentPlacementId();
+    }
+
+    /**
+     * Do a kitty graphics `a=f` command to transmit or edit an animation frame.
+     *
+     * The frame data is drawn at the `x`,`y` pixel position of the frame canvas: a copy of the
+     * frame passed with the `c` key, else of the frame `r` that is edited, else a canvas of the
+     * `Y` background color (32-bit RGBA, transparent by default). `X=1` replaces the pixels
+     * instead of alpha blending them. The `z` key sets the gap of the frame: a new frame gets
+     * {@link #ANIMATION_FRAME_GAP__DEFAULT_MS} without it, `0` is ignored and a negative gap
+     * makes the frame gapless.
+     */
     private void doKittyGraphicsFrame(KittyImage kittyImage) {
         KittyStoredImage storedImage = resolveKittyStoredImage(kittyImage);
         if (storedImage == null) return;
@@ -3644,26 +3861,29 @@ public final class TerminalEmulator {
         }
 
         int targetFrame = kittyImage.getRows(); // r= (1-based; 0 = append new frame)
-        int sourceFrame = kittyImage.getColumns(); // c= (1-based; 0 = none/blank)
-        int gapMs = kittyImage.hasZIndex() ? kittyImage.getZIndex() : 0;
-        int destX = (int) kittyImage.getOffsetX(); // X= in frame? Wait: in a=f, x=/y= is dest offset on canvas, X= is composition mode (0=alpha blend, 1=overwrite)
-        // Per kitty spec for a=f: x= and y= are left/top pixel offset on canvas; X= is composition mode (0=blend, 1=overwrite); Y= is background color.
+        int sourceFrame = kittyImage.getColumns(); // c= (1-based; 0 = none)
         int canvasX = kittyImage.getSourceX();
         int canvasY = kittyImage.getSourceY();
         boolean overwrite = kittyImage.getOffsetX() == 1;
-        int bgColor = (int) kittyImage.getOffsetY();
+        int backgroundColor = rgbaToArgb(kittyImage.getOffsetY());
+        boolean hasGap = kittyImage.hasZIndex() && kittyImage.getZIndex() != 0;
+        int gapMs = kittyImage.getZIndex();
 
         synchronized (storedImage) {
+            int totalFrames = storedImage.getTotalFrames();
+            boolean editFrame = targetFrame >= 1 && targetFrame <= totalFrames;
+            if (sourceFrame > totalFrames) {
+                kittyImage.setStateFailed(KittyImage.ERROR__ENOENT, "base frame not found");
+                return;
+            }
+
             Bitmap canvasBitmap;
-            if (sourceFrame > 0) {
-                Bitmap src = storedImage.getFrameBitmap(sourceFrame);
-                canvasBitmap = (src != null) ? src.copy(Bitmap.Config.ARGB_8888, true)
-                    : Bitmap.createBitmap(baseBitmap.getWidth(), baseBitmap.getHeight(), Bitmap.Config.ARGB_8888);
+            int baseFrame = sourceFrame > 0 ? sourceFrame : (editFrame ? targetFrame : 0);
+            if (baseFrame > 0) {
+                canvasBitmap = storedImage.getFrameBitmap(baseFrame).copy(Bitmap.Config.ARGB_8888, true);
             } else {
                 canvasBitmap = Bitmap.createBitmap(baseBitmap.getWidth(), baseBitmap.getHeight(), Bitmap.Config.ARGB_8888);
-                if (bgColor != 0) {
-                    canvasBitmap.eraseColor(bgColor);
-                }
+                if (backgroundColor != 0) canvasBitmap.eraseColor(backgroundColor);
             }
 
             Canvas canvas = new Canvas(canvasBitmap);
@@ -3673,39 +3893,59 @@ public final class TerminalEmulator {
             }
             canvas.drawBitmap(frameData, canvasX, canvasY, paint);
 
-            if (targetFrame <= 0 || targetFrame > storedImage.getTotalFrames()) {
-                storedImage.mFrames.add(new KittyAnimationFrame(canvasBitmap, gapMs));
-            } else if (targetFrame == 1) {
-                storedImage.mDecodedBitmap = canvasBitmap;
-                if (kittyImage.hasZIndex()) storedImage.mBaseFrameGapMs = Math.max(0, gapMs);
+            if (!editFrame) {
+                // A loading animation that waits on its last frame continues with the new one.
+                if (storedImage.mAnimState == ANIMATION_STATE__LOADING &&
+                    storedImage.mCurrentFrameIndex >= totalFrames - 1) {
+                    storedImage.mLastFrameTimeMs = System.currentTimeMillis();
+                }
+                storedImage.mFrames.add(new KittyAnimationFrame(canvasBitmap,
+                    hasGap ? gapMs : ANIMATION_FRAME_GAP__DEFAULT_MS));
             } else {
-                KittyAnimationFrame existing = storedImage.mFrames.get(targetFrame - 2);
-                existing.mBitmap = canvasBitmap;
-                if (kittyImage.hasZIndex()) existing.mGapMs = Math.max(0, gapMs);
+                if (targetFrame == 1) {
+                    storedImage.mDecodedBitmap = canvasBitmap;
+                } else {
+                    storedImage.mFrames.get(targetFrame - 2).mBitmap = canvasBitmap;
+                }
+                if (hasGap) storedImage.setFrameGapMs(targetFrame, gapMs);
             }
             storedImage.mFrameVersion++;
             storedImage.mCachedScaledBitmap = null;
         }
     }
 
-    /** Do a kitty graphics `a=a` command to control animation playback. */
+    /** Convert a 32-bit RGBA color of the kitty graphics protocol to an Android ARGB color. */
+    static int rgbaToArgb(long rgba) {
+        int color = (int) rgba;
+        return (color >>> 8) | (color << 24);
+    }
+
+    /**
+     * Do a kitty graphics `a=a` command to control animation playback: `s` stops (`1`), plays in
+     * loading mode that waits for more frames on the last one (`2`) or plays (`3`) the animation,
+     * `v` sets how often it loops, `c` the current frame, and `r` with `z` the gap of a frame.
+     */
     private void doKittyGraphicsAnimate(KittyImage kittyImage) {
         KittyStoredImage storedImage = resolveKittyStoredImage(kittyImage);
         if (storedImage == null) return;
 
         synchronized (storedImage) {
-            int state = kittyImage.getPixelWidth(); // s= (1=stop, 2=loading/wait, 3=loop/run)
-            if (state >= 1 && state <= 3) {
-                storedImage.mAnimState = state;
-                if (state == 3) {
-                    storedImage.mLastFrameTimeMs = System.currentTimeMillis();
-                }
-            }
-
-            int loopCount = kittyImage.getPixelHeight(); // v= (0=stop, 1=infinite, N=N-1 loops)
+            int loopCount = kittyImage.getPixelHeight(); // v= (0 = ignored, 1 = infinite, N = N - 1 plays)
             if (loopCount > 0) {
                 storedImage.mLoopCount = loopCount;
-                storedImage.mLoopsRemaining = loopCount;
+                storedImage.resetLoops();
+            }
+
+            int state = kittyImage.getPixelWidth(); // s=
+            if (state == ANIMATION_STATE__STOPPED) {
+                storedImage.mAnimState = state;
+                // Stopping resets the loop counter.
+                storedImage.resetLoops();
+            } else if (state == ANIMATION_STATE__LOADING || state == ANIMATION_STATE__RUNNING) {
+                if (storedImage.mAnimState == ANIMATION_STATE__STOPPED) {
+                    storedImage.mLastFrameTimeMs = System.currentTimeMillis();
+                }
+                storedImage.mAnimState = state;
             }
 
             int currentFrame = kittyImage.getColumns(); // c= (1-based)
@@ -3715,13 +3955,17 @@ public final class TerminalEmulator {
             }
 
             int targetFrame = kittyImage.getRows(); // r= (1-based)
-            if (targetFrame >= 1 && kittyImage.hasZIndex()) {
+            if (targetFrame >= 1 && kittyImage.hasZIndex() && kittyImage.getZIndex() != 0) {
                 storedImage.setFrameGapMs(targetFrame, kittyImage.getZIndex());
             }
         }
     }
 
-    /** Do a kitty graphics `a=c` command to compose pixels from one animation frame onto another. */
+    /**
+     * Do a kitty graphics `a=c` command to compose a rectangle of frame `r` onto frame `c`. The
+     * rectangle is `w` by `h` pixels (the whole frame by default) at `X`,`Y` in the source frame
+     * and at `x`,`y` in the destination frame. `C=1` replaces the pixels instead of alpha blending.
+     */
     private void doKittyGraphicsCompose(KittyImage kittyImage) {
         KittyStoredImage storedImage = resolveKittyStoredImage(kittyImage);
         if (storedImage == null) return;
@@ -3740,25 +3984,37 @@ public final class TerminalEmulator {
                 kittyImage.setStateFailed(KittyImage.ERROR__ENOENT, "animation frame not found");
                 return;
             }
+
+            int sx = (int) Math.min(kittyImage.getOffsetX(), Integer.MAX_VALUE);
+            int sy = (int) Math.min(kittyImage.getOffsetY(), Integer.MAX_VALUE);
+            int dx = kittyImage.getSourceX();
+            int dy = kittyImage.getSourceY();
+            int w = kittyImage.getSourceWidth() > 0 ? kittyImage.getSourceWidth() : src.getWidth();
+            int h = kittyImage.getSourceHeight() > 0 ? kittyImage.getSourceHeight() : src.getHeight();
+            if ((long) sx + w > src.getWidth() || (long) sy + h > src.getHeight() ||
+                (long) dx + w > dst.getWidth() || (long) dy + h > dst.getHeight()) {
+                kittyImage.setStateFailed(KittyImage.ERROR__EINVAL, "rectangle out of bounds");
+                return;
+            }
+            if (srcFrame == dstFrame && sx < dx + w && dx < sx + w && sy < dy + h && dy < sy + h) {
+                kittyImage.setStateFailed(KittyImage.ERROR__EINVAL, "source and destination rectangles overlap");
+                return;
+            }
+
+            // The source is copied first, since it may be the destination bitmap.
+            Bitmap part = Bitmap.createBitmap(src, sx, sy, w, h);
             if (!dst.isMutable()) {
                 dst = dst.copy(Bitmap.Config.ARGB_8888, true);
                 if (dstFrame == 1) storedImage.mDecodedBitmap = dst;
                 else storedImage.mFrames.get(dstFrame - 2).mBitmap = dst;
             }
 
-            int sx = kittyImage.getSourceX();
-            int sy = kittyImage.getSourceY();
-            int sw = kittyImage.getSourceWidth();
-            int sh = kittyImage.getSourceHeight();
-            if (sw <= 0) sw = src.getWidth() - sx;
-            if (sh <= 0) sh = src.getHeight() - sy;
-            int dx = (int) kittyImage.getOffsetX();
-            int dy = (int) kittyImage.getOffsetY();
-
-            Canvas canvas = new Canvas(dst);
-            Rect srcRect = new Rect(sx, sy, sx + sw, sy + sh);
-            Rect dstRect = new Rect(dx, dy, dx + sw, dy + sh);
-            canvas.drawBitmap(src, srcRect, dstRect, null);
+            Paint paint = null;
+            if (!kittyImage.shouldMoveCursor()) { // C=1
+                paint = new Paint();
+                paint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.SRC));
+            }
+            new Canvas(dst).drawBitmap(part, dx, dy, paint);
             storedImage.mFrameVersion++;
             storedImage.mCachedScaledBitmap = null;
         }
@@ -3775,14 +4031,10 @@ public final class TerminalEmulator {
         if (imageId != KittyImage.IMAGE_ID__NONE) {
             storedImage = mKittyImages.get(imageId);
         } else if (imageNumber != KittyImage.IMAGE_NUMBER__NONE) {
-            long matchedId = KittyImage.IMAGE_ID__NONE;
-            for (Map.Entry<Long, KittyStoredImage> entry : mKittyImages.entrySet()) {
-                if (entry.getValue().mImageNumber == imageNumber) {
-                    matchedId = entry.getKey();
-                    storedImage = entry.getValue();
-                }
-            }
+            // A command that refers to an image by its number acts on the newest image with it.
+            long matchedId = findNewestKittyImageIdByNumber(imageNumber);
             if (matchedId != KittyImage.IMAGE_ID__NONE) {
+                storedImage = mKittyImages.get(matchedId);
                 kittyImage.setImageId(matchedId);
             }
         } else {
@@ -3796,7 +4048,14 @@ public final class TerminalEmulator {
         return storedImage;
     }
 
-    /** Do a kitty graphics `a=d` command. */
+    /**
+     * Do a kitty graphics `a=d` command.
+     *
+     * The lowercase delete modes only delete placements. The uppercase ones also free the data of
+     * the images whose placements they deleted, but only once nothing references an image any more:
+     * no placement on either screen or in the scrollback, and no virtual placement. Virtual
+     * placements are only deleted by the `i`, `I`, `n`, `N`, `r` and `R` modes.
+     */
     private void doKittyGraphicsDelete(KittyImage kittyImage) {
         char deleteMode = kittyImage.getDeleteMode();
         boolean freeData = Character.isUpperCase(deleteMode);
@@ -3807,16 +4066,7 @@ public final class TerminalEmulator {
                 // `d=a`/`d=A` deletes all placements visible on screen.
                 mScreen.deleteAllKittyImagePlacements();
                 if (freeData) {
-                    Iterator<Map.Entry<Long, KittyStoredImage>> it = mKittyImages.entrySet().iterator();
-                    while (it.hasNext()) {
-                        Map.Entry<Long, KittyStoredImage> entry = it.next();
-                        if (!mMainBuffer.hasAnyKittyPlacementForImage(entry.getKey()) &&
-                            !mAltBuffer.hasAnyKittyPlacementForImage(entry.getKey()) &&
-                            !hasKittyVirtualPlacement(entry.getKey())) {
-                            mKittyImagesTotalSize -= entry.getValue().mImage.length;
-                            it.remove();
-                        }
-                    }
+                    freeKittyImagesIfUnreferenced(new ArrayList<>(mKittyImages.keySet()));
                 }
                 break;
             case KittyImage.DELETE_MODE__ID:
@@ -3829,11 +4079,7 @@ public final class TerminalEmulator {
 
                 // Deleting an image that does not exist is not an error as per the protocol. Only
                 // the placement passed with the `p` key is deleted if it is passed.
-                deleteKittyImagePlacementsEverywhere(imageId, kittyImage.getPlacementId());
-                removeKittyVirtualPlacementsById(imageId, kittyImage.getPlacementId());
-                if (freeData) {
-                    removeKittyImage(imageId);
-                }
+                deleteKittyImagePlacementsById(imageId, kittyImage.getPlacementId(), freeData);
                 break;
             }
             case KittyImage.DELETE_MODE__IMAGE_NUMBER:
@@ -3843,33 +4089,39 @@ public final class TerminalEmulator {
                     kittyImage.setStateFailed(KittyImage.ERROR__EINVAL, "missing image number");
                     return;
                 }
-                mScreen.deleteKittyImagePlacementsByImageNumber(imageNumber, kittyImage.getPlacementId());
-                removeKittyVirtualPlacementsByNumber(imageNumber, kittyImage.getPlacementId());
-                if (freeData) {
-                    removeKittyImagesByNumber(imageNumber);
+                // Only the newest image with the number is deleted, like every other command that
+                // refers to an image by its number.
+                long imageId = findNewestKittyImageIdByNumber(imageNumber);
+                if (imageId != KittyImage.IMAGE_ID__NONE) {
+                    kittyImage.setImageId(imageId);
+                    deleteKittyImagePlacementsById(imageId, kittyImage.getPlacementId(), freeData);
+                } else {
+                    // The image data is gone, but placements of it may still be on the screen.
+                    mScreen.deleteKittyImagePlacementsByImageNumber(imageNumber, kittyImage.getPlacementId());
+                    removeKittyVirtualPlacementsByNumber(imageNumber, kittyImage.getPlacementId());
                 }
                 break;
             }
             case KittyImage.DELETE_MODE__CURSOR:
             case KittyImage.DELETE_MODE__CURSOR_AND_FREE_DATA: {
                 Set<Long> deletedIds = mScreen.deleteKittyImagePlacementsAt(mCursorCol, mCursorRow);
-                if (freeData) {
-                    for (Long id : deletedIds) removeKittyImage(id);
-                }
+                if (freeData) freeKittyImagesIfUnreferenced(deletedIds);
                 break;
             }
             case KittyImage.DELETE_MODE__CELL:
-            case KittyImage.DELETE_MODE__CELL_AND_FREE_DATA: {
+            case KittyImage.DELETE_MODE__CELL_AND_FREE_DATA:
+            case KittyImage.DELETE_MODE__CELL_Z_INDEX:
+            case KittyImage.DELETE_MODE__CELL_Z_INDEX_AND_FREE_DATA: {
                 int col = kittyImage.hasSourceX() ? (int) Math.min(kittyImage.getRawX(), Integer.MAX_VALUE) - 1 : 0;
                 int row = kittyImage.hasSourceY() ? (int) Math.min(kittyImage.getRawY(), Integer.MAX_VALUE) - 1 : 0;
                 if (col < 0 || row < 0) {
                     kittyImage.setStateFailed(KittyImage.ERROR__EINVAL, "invalid cell coordinates");
                     return;
                 }
-                Set<Long> deletedIds = mScreen.deleteKittyImagePlacementsAt(col, row);
-                if (freeData) {
-                    for (Long id : deletedIds) removeKittyImage(id);
-                }
+                boolean withZIndex = Character.toLowerCase(deleteMode) == KittyImage.DELETE_MODE__CELL_Z_INDEX;
+                Set<Long> deletedIds = mScreen.deleteKittyImagePlacementsAt(col, row,
+                    withZIndex ? Integer.valueOf(kittyImage.getZIndex()) : null);
+                if (freeData) freeKittyImagesIfUnreferenced(deletedIds);
                 break;
             }
             case KittyImage.DELETE_MODE__COLUMN:
@@ -3880,9 +4132,7 @@ public final class TerminalEmulator {
                     return;
                 }
                 Set<Long> deletedIds = mScreen.deleteKittyImagePlacementsAt(col, -1);
-                if (freeData) {
-                    for (Long id : deletedIds) removeKittyImage(id);
-                }
+                if (freeData) freeKittyImagesIfUnreferenced(deletedIds);
                 break;
             }
             case KittyImage.DELETE_MODE__ROW:
@@ -3893,9 +4143,7 @@ public final class TerminalEmulator {
                     return;
                 }
                 Set<Long> deletedIds = mScreen.deleteKittyImagePlacementsAt(-1, row);
-                if (freeData) {
-                    for (Long id : deletedIds) removeKittyImage(id);
-                }
+                if (freeData) freeKittyImagesIfUnreferenced(deletedIds);
                 break;
             }
             case KittyImage.DELETE_MODE__RANGE:
@@ -3910,27 +4158,107 @@ public final class TerminalEmulator {
                     kittyImage.setStateFailed(KittyImage.ERROR__EINVAL, "invalid id range");
                     return;
                 }
-                mScreen.deleteKittyImagePlacementsByIdRange(startId, endId);
+                mMainBuffer.deleteKittyImagePlacementsByIdRange(startId, endId);
+                mAltBuffer.deleteKittyImagePlacementsByIdRange(startId, endId);
                 removeKittyVirtualPlacementsByIdRange(startId, endId);
                 if (freeData) {
-                    removeKittyImagesByIdRange(startId, endId);
+                    List<Long> idsInRange = new ArrayList<>();
+                    for (Long id : mKittyImages.keySet()) {
+                        if (id >= startId && id <= endId) idsInRange.add(id);
+                    }
+                    freeKittyImagesIfUnreferenced(idsInRange);
                 }
                 break;
             }
             case KittyImage.DELETE_MODE__Z_INDEX:
             case KittyImage.DELETE_MODE__Z_INDEX_AND_FREE_DATA: {
-                int zIndex = kittyImage.getZIndex();
-                Set<Long> deletedIds = mScreen.deleteKittyImagePlacementsByZIndex(zIndex);
-                removeKittyVirtualPlacementsByZIndex(zIndex, deletedIds);
-                if (freeData) {
-                    for (Long id : deletedIds) removeKittyImage(id);
-                }
+                Set<Long> deletedIds = mScreen.deleteKittyImagePlacementsByZIndex(kittyImage.getZIndex());
+                if (freeData) freeKittyImagesIfUnreferenced(deletedIds);
                 break;
             }
+            case KittyImage.DELETE_MODE__FRAME:
+            case KittyImage.DELETE_MODE__FRAME_AND_FREE_DATA:
+                doKittyGraphicsDeleteFrame(kittyImage, freeData);
+                break;
             default:
                 kittyImage.setStateFailed(KittyImage.ERROR__ENOTSUP, "unsupported delete mode");
                 break;
         }
+    }
+
+    /**
+     * Delete the placements of an image, or only the placement {@code placementId}, on both screens
+     * and in the scrollback, and its virtual placements, then free its data if {@code freeData} and
+     * nothing references it any more.
+     */
+    private void deleteKittyImagePlacementsById(long imageId, long placementId, boolean freeData) {
+        deleteKittyImagePlacementsEverywhere(imageId, placementId);
+        removeKittyVirtualPlacementsById(imageId, placementId);
+        if (freeData) freeKittyImageIfUnreferenced(imageId);
+    }
+
+    /**
+     * Do a kitty graphics `a=d,d=f` or `d=F` command: delete the animation frame passed with the
+     * `r` key, or the first frame, of the image passed with the `i` or `I` key. The frame after a
+     * deleted first frame becomes the first frame. An image with a single frame keeps it, but
+     * `d=F` frees its data if nothing references it.
+     */
+    private void doKittyGraphicsDeleteFrame(KittyImage kittyImage, boolean freeData) {
+        KittyStoredImage storedImage = resolveKittyStoredImage(kittyImage);
+        if (storedImage == null) return;
+
+        synchronized (storedImage) {
+            int totalFrames = storedImage.getTotalFrames();
+            if (totalFrames <= 1) {
+                if (freeData) freeKittyImageIfUnreferenced(kittyImage.getImageId());
+                return;
+            }
+
+            int frame = Math.min(Math.max(1, kittyImage.getRows()), totalFrames); // r= (1-based)
+            if (frame == 1) {
+                KittyAnimationFrame next = storedImage.mFrames.remove(0);
+                storedImage.mDecodedBitmap = next.mBitmap;
+                storedImage.mBaseFrameGapMs = next.mGapMs;
+            } else {
+                storedImage.mFrames.remove(frame - 2);
+            }
+
+            int removedIndex = frame - 1;
+            if (storedImage.mCurrentFrameIndex > removedIndex ||
+                storedImage.mCurrentFrameIndex >= storedImage.getTotalFrames()) {
+                storedImage.mCurrentFrameIndex = Math.max(0, storedImage.mCurrentFrameIndex - 1);
+            }
+            storedImage.mFrameVersion++;
+            storedImage.mCachedScaledBitmap = null;
+        }
+    }
+
+    /** Free the data of each of {@code imageIds} that nothing references any more. */
+    private void freeKittyImagesIfUnreferenced(Collection<Long> imageIds) {
+        for (Long imageId : imageIds) freeKittyImageIfUnreferenced(imageId);
+    }
+
+    /**
+     * Free the data of an image if no placement on either screen or in the scrollback and no
+     * virtual placement references it any more, as the uppercase delete modes require.
+     */
+    private void freeKittyImageIfUnreferenced(long imageId) {
+        if (mMainBuffer.hasAnyKittyPlacementForImage(imageId) ||
+            mAltBuffer.hasAnyKittyPlacementForImage(imageId) ||
+            hasKittyVirtualPlacement(imageId)) {
+            return;
+        }
+        removeKittyImage(imageId);
+    }
+
+    /** The id of the newest image with the image number {@code imageNumber}, or {@link KittyImage#IMAGE_ID__NONE}. */
+    private long findNewestKittyImageIdByNumber(long imageNumber) {
+        // The map is in insertion order, so the last match is the newest image.
+        long newestId = KittyImage.IMAGE_ID__NONE;
+        for (Map.Entry<Long, KittyStoredImage> entry : mKittyImages.entrySet()) {
+            if (entry.getValue().mImageNumber == imageNumber) newestId = entry.getKey();
+        }
+        return newestId;
     }
 
     private void removeKittyVirtualPlacementsById(long imageId, long placementId) {
@@ -3970,17 +4298,6 @@ public final class TerminalEmulator {
         while (it.hasNext()) {
             KittyVirtualPlacement vp = it.next().getValue();
             if (vp.mImageId >= startId && vp.mImageId <= endId) {
-                it.remove();
-            }
-        }
-    }
-
-    private void removeKittyVirtualPlacementsByZIndex(int zIndex, Set<Long> deletedIds) {
-        Iterator<Map.Entry<String, KittyVirtualPlacement>> it = mKittyVirtualPlacements.entrySet().iterator();
-        while (it.hasNext()) {
-            KittyVirtualPlacement vp = it.next().getValue();
-            if (vp.mZIndex == zIndex) {
-                deletedIds.add(vp.mImageId);
                 it.remove();
             }
         }
@@ -4054,29 +4371,6 @@ public final class TerminalEmulator {
         return id;
     }
 
-    private void removeKittyImagesByNumber(long imageNumber) {
-        Iterator<Map.Entry<Long, KittyStoredImage>> iterator = mKittyImages.entrySet().iterator();
-        while (iterator.hasNext()) {
-            Map.Entry<Long, KittyStoredImage> entry = iterator.next();
-            if (entry.getValue().mImageNumber == imageNumber) {
-                mKittyImagesTotalSize -= entry.getValue().mImage.length;
-                iterator.remove();
-            }
-        }
-    }
-
-    private void removeKittyImagesByIdRange(long startId, long endId) {
-        Iterator<Map.Entry<Long, KittyStoredImage>> iterator = mKittyImages.entrySet().iterator();
-        while (iterator.hasNext()) {
-            Map.Entry<Long, KittyStoredImage> entry = iterator.next();
-            long id = entry.getKey();
-            if (id >= startId && id <= endId) {
-                mKittyImagesTotalSize -= entry.getValue().mImage.length;
-                iterator.remove();
-            }
-        }
-    }
-
     /**
      * Store the image transmitted for a kitty graphics image id so that it can be displayed again
      * with an `a=p` command and freed with an `a=d,d=I` command.
@@ -4116,10 +4410,12 @@ public final class TerminalEmulator {
         }
     }
 
-    /** Remove the image data stored for all the kitty graphics image ids. */
+    /** Remove the image data stored for all the kitty graphics image ids, and their virtual and relative placements. */
     private void clearKittyImages() {
         mKittyImages.clear();
         mKittyImagesTotalSize = 0;
+        mKittyVirtualPlacements.clear();
+        mKittyRelativePlacements.clear();
     }
 
     /**
@@ -5087,6 +5383,8 @@ public final class TerminalEmulator {
         // Initial wrap-around is not accurate but makes terminal more useful, especially on a small screen:
         setDecsetinternalBit(DECSET_BIT_AUTOWRAP, true);
         setDecsetinternalBit(DECSET_BIT_CURSOR_ENABLED, true);
+        setDecsetinternalBit(DECSET_BIT_SIXEL_PRIVATE_COLOR_REGISTERS, true);
+        TerminalSixel.resetColorMap(mSixelSharedColorMap);
         mSavedDecSetFlags = mSavedStateMain.mSavedDecFlags = mSavedStateAlt.mSavedDecFlags = mCurrentDecSetFlags;
 
         // XXX: Should we set terminal driver back to IUTF8 with termios?

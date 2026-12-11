@@ -206,6 +206,17 @@ public class TerminalBitmap {
     /** Build a {@link TerminalBitmap} from a {@link TerminalSixel}. */
     public static TerminalBitmap build(TerminalBuffer terminalBuffer, int bitmapNum, TerminalSixel terminalSixel,
                                        int x, int y, int cellWidth, int cellHeight) {
+        return build(terminalBuffer, bitmapNum, terminalSixel, x, y, cellWidth, cellHeight, true);
+    }
+
+    /**
+     * Build a {@link TerminalBitmap} from a {@link TerminalSixel}.
+     *
+     * @param scroll Whether the screen scrolls if the image extends below it, otherwise the image
+     *               is clipped at the bottom of the screen.
+     */
+    public static TerminalBitmap build(TerminalBuffer terminalBuffer, int bitmapNum, TerminalSixel terminalSixel,
+                                       int x, int y, int cellWidth, int cellHeight, boolean scroll) {
         try {
             Bitmap bitmap = terminalSixel.getBitmap();
             bitmap = resizeBitmapConstrained(LOG_TAG, "sixel", terminalBuffer.getClient(), bitmap,
@@ -215,6 +226,12 @@ public class TerminalBitmap {
                 Logger.logError(terminalBuffer.getClient(), LOG_TAG,
                     "Create terminal bitmap " + bitmapNum + " from terminal sixel failed");
                 return null;
+            }
+
+            int maxHeight = (terminalBuffer.mScreenRows - y) * cellHeight;
+            if (!scroll && bitmap.getHeight() > maxHeight) {
+                if (maxHeight <= 0) return null;
+                bitmap = Bitmap.createBitmap(bitmap, 0, 0, bitmap.getWidth(), maxHeight);
             }
 
             return buildOrThrow(terminalBuffer, bitmapNum, bitmap,

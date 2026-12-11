@@ -1,4 +1,4 @@
-package com.termux.view;
+package com.termux.terminal;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;

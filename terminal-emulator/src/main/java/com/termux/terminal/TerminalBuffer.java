@@ -870,27 +870,55 @@ public final class TerminalBuffer {
 
 
     public synchronized void sixelStart(int width, int height) {
-        mTerminalSixel = TerminalSixel.build(getClient(), width, height);
+        sixelStart(width, height, null, 0);
+    }
+
+    /**
+     * Start receiving a sixel image.
+     *
+     * @param colorMap The color registers the image uses and changes, or `null` for its own.
+     * @param backgroundSelect The `P2` parameter of the `DCS P1;P2;P3 q` introducer.
+     */
+    public synchronized void sixelStart(int width, int height, int[] colorMap, int backgroundSelect) {
+        mTerminalSixel = TerminalSixel.build(getClient(), width, height, colorMap);
+        if (mTerminalSixel != null) mTerminalSixel.setBackgroundSelect(backgroundSelect);
     }
 
     public synchronized int sixelEnd(int x, int y, int cellW, int cellH) {
-        if (mTerminalSixel == null) return 0;
+        int[] size = sixelEnd(x, y, cellW, cellH, true);
+        return size != null ? size[0] : 0;
+    }
+
+    /**
+     * Display the sixel image that has been received at column {@code x} and row {@code y}.
+     *
+     * @param scroll Whether the screen scrolls if the image extends below it, otherwise the image
+     *               is clipped at the bottom of the screen.
+     * @return Returns the number of rows the cursor has to move down to be below the image and the
+     * number of columns the image covers, or `null` if it could not be displayed.
+     */
+    public synchronized int[] sixelEnd(int x, int y, int cellW, int cellH, boolean scroll) {
+        if (mTerminalSixel == null) return null;
+
+        TerminalSixel terminalSixel = mTerminalSixel;
+        mTerminalSixel = null;
+        if (!terminalSixel.finish()) return null;
 
         int bitmapNum = getFreeTerminalBitmapNum();
         if (bitmapNum < TERMINAL_BITMAP__NUM_START) {
             Logger.logError(mClient, LOG_TAG, "Cannot create more than " + TERMINAL_BITMAP__NUM_END + " bitmaps");
-            return 0;
+            return null;
         }
 
-        TerminalBitmap terminalBitmap = TerminalBitmap.build(this, bitmapNum, mTerminalSixel, x, y, cellW, cellH);
-        mTerminalSixel = null;
+        TerminalBitmap terminalBitmap = TerminalBitmap.build(this, bitmapNum, terminalSixel, x, y, cellW, cellH, scroll);
         if (terminalBitmap == null || terminalBitmap.getBitmap() == null) {
-            return 0;
+            return null;
         }
         addTerminalBitmap(terminalBitmap);
 
         doTerminalBitmapsGC(30000);
-        return terminalBitmap.mScrollLines;
+        int columns = Math.min(mColumns - x, (terminalBitmap.getBitmap().getWidth() + cellW - 1) / cellW);
+        return new int[] {terminalBitmap.mScrollLines, columns};
     }
 
     /** Clears the {@link #mTerminalSixel} by setting it to `null`. */
@@ -940,6 +968,16 @@ public final class TerminalBuffer {
     public synchronized void sixelSetRGBColor(int color, int r, int g, int b) {
         if (mTerminalSixel != null)
             mTerminalSixel.setRGBColor(color, r, g, b);
+    }
+
+    public synchronized void sixelSetHLSColor(int color, int h, int l, int s) {
+        if (mTerminalSixel != null)
+            mTerminalSixel.setHLSColor(color, h, l, s);
+    }
+
+    public synchronized void sixelSetRasterAttributes(int aspectNumerator, int aspectDenominator, int width, int height) {
+        if (mTerminalSixel != null)
+            mTerminalSixel.setRasterAttributes(aspectNumerator, aspectDenominator, width, height);
     }
 
 
@@ -1139,6 +1177,14 @@ public final class TerminalBuffer {
      * @return Returns the set of deleted kitty image ids.
      */
     public synchronized Set<Long> deleteKittyImagePlacementsAt(int col, int row) {
+        return deleteKittyImagePlacementsAt(col, row, null);
+    }
+
+    /**
+     * Like {@link #deleteKittyImagePlacementsAt(int, int)}, but only delete the placements with the
+     * z-index {@code zIndex} if it is not {@code null}, for `d=q`.
+     */
+    public synchronized Set<Long> deleteKittyImagePlacementsAt(int col, int row, Integer zIndex) {
         Set<Long> deletedImageIds = new HashSet<>();
         if (mTerminalBitmaps.isEmpty()) return deletedImageIds;
 
@@ -1155,7 +1201,8 @@ public final class TerminalBuffer {
                 int bitmapNum = TextStyle.getTerminalBitmapNum(line.getStyle(c));
                 if (bitmapNum < TERMINAL_BITMAP__NUM_START) continue;
                 TerminalBitmap bitmap = mTerminalBitmaps.get(bitmapNum);
-                if (bitmap != null && bitmap.isKittyImage()) {
+                if (bitmap != null && bitmap.isKittyImage() &&
+                    (zIndex == null || bitmap.getKittyZIndex() == zIndex)) {
                     bitmapsToRemove.add(bitmapNum);
                     if (bitmap.getKittyImageId() != KittyImage.IMAGE_ID__NONE) {
                         deletedImageIds.add(bitmap.getKittyImageId());
@@ -1186,6 +1233,65 @@ public final class TerminalBuffer {
 
         removeKittyBitmapsFromLines(bitmapsToRemove);
         return deletedImageIds;
+    }
+
+    /**
+     * Find the bitmap of the kitty placement {@code (imageId, placementId)}, or {@code null}. A
+     * {@code placementId} of {@link KittyImage#PLACEMENT_ID__NONE} matches any placement of the image.
+     */
+    public synchronized TerminalBitmap findKittyPlacement(long imageId, long placementId) {
+        for (TerminalBitmap bitmap : mTerminalBitmaps.values()) {
+            if (bitmap.isKittyImage() && bitmap.getKittyImageId() == imageId &&
+                (placementId == KittyImage.PLACEMENT_ID__NONE || bitmap.getKittyPlacementId() == placementId)) {
+                return bitmap;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Find the 0-based {@code (screenRow, col)} of a kitty virtual placement from the Unicode
+     * placeholder cells on the screen that show it, or {@code null} if none does. As the protocol
+     * defines it for a virtual placement that is the parent of a relative placement, the row and
+     * the column are the minimum of the positions of the image the placeholder cells show, each
+     * cell giving that position as its own position less its row and column in the image.
+     *
+     * @param placementId The placement id, or {@link KittyImage#PLACEMENT_ID__NONE} for any.
+     */
+    public synchronized int[] findKittyPlaceholderOrigin(long imageId, long placementId) {
+        int minRow = Integer.MAX_VALUE;
+        int minCol = Integer.MAX_VALUE;
+        for (int row = 0; row < mScreenRows; row++) {
+            TerminalRow line = mLines[externalToInternalRow(row)];
+            if (line == null) continue;
+            char[] text = line.mText;
+            int charsUsed = line.getSpaceUsed();
+            KittyPlaceholder.Cell left = null;
+            int column = 0;
+            for (int i = 0; i < charsUsed && column < mColumns; ) {
+                int codePoint = Character.codePointAt(text, i);
+                if (codePoint == KittyPlaceholder.CODE_POINT) {
+                    KittyPlaceholder.Cell cell = KittyPlaceholder.decode(text, i, charsUsed,
+                        TextStyle.decodeForeColor(line.getStyle(column)), line.getUnderlineColor(column), left);
+                    left = cell;
+                    if (cell.imageId == imageId &&
+                        (placementId == KittyImage.PLACEMENT_ID__NONE || cell.placementId == placementId)) {
+                        minRow = Math.min(minRow, row - cell.row);
+                        minCol = Math.min(minCol, column - cell.col);
+                    }
+                    column += 1;
+                } else {
+                    left = null;
+                    column += Math.max(1, WcWidth.width(codePoint));
+                }
+                i += Character.charCount(codePoint);
+                // Skip the combining characters of the cell, which are part of the placeholder.
+                while (i < charsUsed && WcWidth.width(text, i) <= 0) {
+                    i += Character.charCount(Character.codePointAt(text, i));
+                }
+            }
+        }
+        return minRow == Integer.MAX_VALUE ? null : new int[] { minRow, minCol };
     }
 
     /** Find the top-left 0-based {@code (screenRow, col)} of a kitty placement, or {@code null}. */

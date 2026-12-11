@@ -1,4 +1,4 @@
-package com.termux.view;
+package com.termux.terminal;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -10,12 +10,12 @@ import java.util.Map;
  *
  * - https://sw.kovidgoyal.net/kitty/graphics-protocol/#unicode-placeholders
  */
-final class KittyPlaceholder {
+public final class KittyPlaceholder {
 
-    static final int CODE_POINT = 0x10EEEE;
+    public static final int CODE_POINT = 0x10EEEE;
 
     /** The combining characters that encode the numbers `0`, `1`, ... for the row, column and image id. */
-    static final int[] DIACRITICS = {
+    public static final int[] DIACRITICS = {
         0x0305, 0x030D, 0x030E, 0x0310, 0x0312, 0x033D, 0x033E, 0x033F, 0x0346, 0x034A,
         0x034B, 0x034C, 0x0350, 0x0351, 0x0352, 0x0357, 0x035B, 0x0363, 0x0364, 0x0365,
         0x0366, 0x0367, 0x0368, 0x0369, 0x036A, 0x036B, 0x036C, 0x036D, 0x036E, 0x036F,
@@ -56,19 +56,19 @@ final class KittyPlaceholder {
     }
 
     /** A decoded placeholder cell. */
-    static final class Cell {
+    public static final class Cell {
         /** The image id, from the foreground colour and the third diacritic. */
-        final long imageId;
+        public final long imageId;
         /** The row and column of the image this cell shows. */
-        final int row;
-        final int col;
+        public final int row;
+        public final int col;
         /** The foreground colour and the most significant byte of the image id, for the next cell. */
-        final int foreColor;
-        final int idMsb;
+        public final int foreColor;
+        public final int idMsb;
         /** The Kitty placement id, encoded in the cell's underline color. */
-        final long placementId;
+        public final long placementId;
         /** The underline color used to validate inheritance from the cell to the left. */
-        final int underlineColor;
+        public final int underlineColor;
 
         Cell(long imageId, int row, int col, int foreColor, int idMsb, long placementId, int underlineColor) {
             this.imageId = imageId;
@@ -97,7 +97,7 @@ final class KittyPlaceholder {
      * @param underlineColor The cell's underline color.
      * @param left The placeholder cell to the left, or null if that cell is not one.
      */
-    static Cell decode(char[] line, int start, int charsUsed, int foreColor, int underlineColor, Cell left) {
+    public static Cell decode(char[] line, int start, int charsUsed, int foreColor, int underlineColor, Cell left) {
         int[] numbers = {-1, -1, -1};
         int index = start + Character.charCount(Character.codePointAt(line, start));
         for (int n = 0; n < numbers.length && index < charsUsed; n++) {
@@ -144,7 +144,7 @@ final class KittyPlaceholder {
      * @param dest Set to where that part goes, relative to the cell's top left corner.
      * @return Whether the cell shows any of the image.
      */
-    static boolean cellArea(int sx, int sy, int sw, int sh, int cols, int rows,
+    public static boolean cellArea(int sx, int sy, int sw, int sh, int cols, int rows,
                             float cellWidth, float cellHeight, int row, int col,
                             float[] src, float[] dest) {
         if (sw <= 0 || sh <= 0 || cellWidth <= 0 || cellHeight <= 0) return false;

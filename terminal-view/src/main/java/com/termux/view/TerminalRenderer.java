@@ -9,6 +9,7 @@ import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.os.Build;
 
+import com.termux.terminal.KittyPlaceholder;
 import com.termux.terminal.TerminalBitmap;
 import com.termux.terminal.TerminalBuffer;
 import com.termux.terminal.TerminalEmulator;
@@ -19,6 +20,7 @@ import com.termux.terminal.WcWidth;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.Iterator;
 import java.util.List;
 
 /**
@@ -101,6 +103,31 @@ public final class TerminalRenderer {
     }
 
     private static final Comparator<BitmapDrawOp> BITMAP_Z_ORDER = (a, b) -> Integer.compare(a.mZIndex, b.mZIndex);
+
+    /**
+     * Kitty images with a z-index below this are drawn under the cells with a non-default
+     * background color too; images with a negative z-index from it up are drawn over the
+     * background colors but under the text.
+     */
+    private static final int KITTY_Z_INDEX__BELOW_BACKGROUNDS = Integer.MIN_VALUE / 2;
+
+    /** {@link #drawTextRun} draws the backgrounds, the cursor and the text of a run. */
+    private static final int DRAW_PASS__ALL = 0;
+    /** {@link #drawTextRun} draws only the non-default backgrounds of a run. */
+    private static final int DRAW_PASS__BACKGROUNDS = 1;
+    /** {@link #drawTextRun} draws only the cursor and the text of a run. */
+    private static final int DRAW_PASS__TEXT = 2;
+
+    /** The current pass of drawing the text rows, one of the `DRAW_PASS__*` values. */
+    private int mDrawPass = DRAW_PASS__ALL;
+
+    private static void drawBitmapOps(Canvas canvas, List<BitmapDrawOp> ops) {
+        if (ops == null) return;
+        if (ops.size() > 1) Collections.sort(ops, BITMAP_Z_ORDER);
+        for (BitmapDrawOp op : ops) {
+            canvas.drawBitmap(op.mBitmap, op.mSrcRect, op.mDestRect, null);
+        }
+    }
 
     /** The part of a kitty image a Unicode placeholder cell shows, or null if it shows none. */
     private BitmapDrawOp buildVirtualPlaceholderDrawOp(TerminalEmulator emulator, KittyPlaceholder.Cell cell,
@@ -234,136 +261,147 @@ public final class TerminalRenderer {
             }
         }
 
+        // Images with a negative z-index go under the text: those far below zero also under the
+        // non-default background colors of the cells, the others over them. The rows are drawn
+        // in two passes, backgrounds and then text, only if there are images between them.
+        List<BitmapDrawOp> belowTextBitmaps = null;
         if (backgroundBitmaps != null) {
-            if (backgroundBitmaps.size() > 1) Collections.sort(backgroundBitmaps, BITMAP_Z_ORDER);
-            for (BitmapDrawOp op : backgroundBitmaps) {
-                canvas.drawBitmap(op.mBitmap, op.mSrcRect, op.mDestRect, null);
+            for (Iterator<BitmapDrawOp> it = backgroundBitmaps.iterator(); it.hasNext(); ) {
+                BitmapDrawOp op = it.next();
+                if (op.mZIndex >= KITTY_Z_INDEX__BELOW_BACKGROUNDS) {
+                    if (belowTextBitmaps == null) belowTextBitmaps = new ArrayList<>();
+                    belowTextBitmaps.add(op);
+                    it.remove();
+                }
             }
         }
+        drawBitmapOps(canvas, backgroundBitmaps);
 
-        heightOffset = mFontLineSpacingAndAscent;
-        for (int row = topRow; row < endRow; row++) {
-            heightOffset += mFontLineSpacing;
+        final int[] drawPasses = belowTextBitmaps == null ?
+            new int[] {DRAW_PASS__ALL} : new int[] {DRAW_PASS__BACKGROUNDS, DRAW_PASS__TEXT};
+        for (int drawPass : drawPasses) {
+            mDrawPass = drawPass;
+            if (drawPass == DRAW_PASS__TEXT) drawBitmapOps(canvas, belowTextBitmaps);
+            heightOffset = mFontLineSpacingAndAscent;
+            for (int row = topRow; row < endRow; row++) {
+                heightOffset += mFontLineSpacing;
 
-            final int cursorX = (row == cursorRow && cursorVisible) ? cursorCol : -1;
-            int selx1 = -1, selx2 = -1;
-            if (row >= selectionY1 && row <= selectionY2) {
-                if (row == selectionY1) selx1 = selectionX1;
-                selx2 = (row == selectionY2) ? selectionX2 : mEmulator.mColumns;
-            }
+                final int cursorX = (row == cursorRow && cursorVisible) ? cursorCol : -1;
+                int selx1 = -1, selx2 = -1;
+                if (row >= selectionY1 && row <= selectionY2) {
+                    if (row == selectionY1) selx1 = selectionX1;
+                    selx2 = (row == selectionY2) ? selectionX2 : mEmulator.mColumns;
+                }
 
-            TerminalRow lineObject = screen.allocateFullLineIfNecessary(screen.externalToInternalRow(row));
-            final char[] line = lineObject.mText;
-            final int charsUsedInLine = lineObject.getSpaceUsed();
+                TerminalRow lineObject = screen.allocateFullLineIfNecessary(screen.externalToInternalRow(row));
+                final char[] line = lineObject.mText;
+                final int charsUsedInLine = lineObject.getSpaceUsed();
 
-            long lastRunStyle = 0;
-            boolean lastRunInsideCursor = false;
-            boolean lastRunInsideSelection = false;
-            int lastRunStartColumn = -1;
-            int lastRunStartIndex = 0;
-            boolean lastRunFontWidthMismatch = false;
-            int currentCharIndex = 0;
-            float measuredWidthForRun = 0.f;
+                long lastRunStyle = 0;
+                boolean lastRunInsideCursor = false;
+                boolean lastRunInsideSelection = false;
+                int lastRunStartColumn = -1;
+                int lastRunStartIndex = 0;
+                boolean lastRunFontWidthMismatch = false;
+                int currentCharIndex = 0;
+                float measuredWidthForRun = 0.f;
 
-            for (int column = 0; column < columns; ) {
-                final char charAtIndex = line[currentCharIndex];
-                final boolean charIsHighsurrogate = Character.isHighSurrogate(charAtIndex);
-                final int charsForCodePoint = charIsHighsurrogate ? 2 : 1;
-                final int codePoint = charIsHighsurrogate ? Character.toCodePoint(charAtIndex, line[currentCharIndex + 1]) : charAtIndex;
-                final long style = lineObject.getStyle(column);
-                if (TextStyle.isTerminalBitmap(style) || codePoint == KITTY_UNICODE_PLACEHOLDER) {
-                    // The text run that is pending must be drawn before skipping the bitmap/placeholder cell.
-                    if (lastRunStartColumn >= 0 && column > lastRunStartColumn) {
-                        final int columnWidthSinceLastRun = column - lastRunStartColumn;
-                        final int charsSinceLastRun = currentCharIndex - lastRunStartIndex;
-                        int cursorColor = lastRunInsideCursor ? mEmulator.mColors.mCurrentColors[TextStyle.COLOR_INDEX_CURSOR] : 0;
-                        boolean invertCursorTextColor = lastRunInsideCursor && cursorShape == TerminalEmulator.TERMINAL_CURSOR_STYLE_BLOCK;
-                        drawTextRun(canvas, line, palette, heightOffset, lastRunStartColumn, columnWidthSinceLastRun,
-                            lastRunStartIndex, charsSinceLastRun, measuredWidthForRun,
-                            cursorColor, cursorShape, lastRunStyle, reverseVideo || invertCursorTextColor || lastRunInsideSelection);
+                for (int column = 0; column < columns; ) {
+                    final char charAtIndex = line[currentCharIndex];
+                    final boolean charIsHighsurrogate = Character.isHighSurrogate(charAtIndex);
+                    final int charsForCodePoint = charIsHighsurrogate ? 2 : 1;
+                    final int codePoint = charIsHighsurrogate ? Character.toCodePoint(charAtIndex, line[currentCharIndex + 1]) : charAtIndex;
+                    final long style = lineObject.getStyle(column);
+                    if (TextStyle.isTerminalBitmap(style) || codePoint == KITTY_UNICODE_PLACEHOLDER) {
+                        // The text run that is pending must be drawn before skipping the bitmap/placeholder cell.
+                        if (lastRunStartColumn >= 0 && column > lastRunStartColumn) {
+                            final int columnWidthSinceLastRun = column - lastRunStartColumn;
+                            final int charsSinceLastRun = currentCharIndex - lastRunStartIndex;
+                            int cursorColor = lastRunInsideCursor ? mEmulator.mColors.mCurrentColors[TextStyle.COLOR_INDEX_CURSOR] : 0;
+                            boolean invertCursorTextColor = lastRunInsideCursor && cursorShape == TerminalEmulator.TERMINAL_CURSOR_STYLE_BLOCK;
+                            drawTextRun(canvas, line, palette, heightOffset, lastRunStartColumn, columnWidthSinceLastRun,
+                                lastRunStartIndex, charsSinceLastRun, measuredWidthForRun,
+                                cursorColor, cursorShape, lastRunStyle, reverseVideo || invertCursorTextColor || lastRunInsideSelection);
+                        }
+
+                        column += 1;
+                        currentCharIndex += charsForCodePoint;
+                        if (codePoint == KITTY_UNICODE_PLACEHOLDER) {
+                            while (currentCharIndex < charsUsedInLine && WcWidth.width(line, currentCharIndex) <= 0) {
+                                currentCharIndex += Character.isHighSurrogate(line[currentCharIndex]) ? 2 : 1;
+                            }
+                        }
+                        // The next text run starts after the cell of the bitmap, both in columns and in
+                        // the characters of the line.
+                        measuredWidthForRun = 0.f;
+                        lastRunStyle = 0;
+                        lastRunInsideCursor = false;
+                        lastRunStartColumn = column;
+                        lastRunStartIndex = currentCharIndex;
+                        lastRunFontWidthMismatch = false;
+                        continue;
                     }
+                    final int codePointWcWidth = WcWidth.width(codePoint);
+                    final boolean insideCursor = (cursorX == column || (codePointWcWidth == 2 && cursorX == column + 1));
+                    final boolean insideSelection = column >= selx1 && column <= selx2;
 
-                    column += 1;
+                    // Check if the measured text width for this code point is not the same as that expected by wcwidth().
+                    // This could happen for some fonts which are not truly monospace, or for more exotic characters such as
+                    // smileys which android font renders as wide.
+                    // If this is detected, we draw this code point scaled to match what wcwidth() expects.
+                    final float measuredCodePointWidth = (codePoint < asciiMeasures.length) ? asciiMeasures[codePoint] : mTextPaint.measureText(line,
+                        currentCharIndex, charsForCodePoint);
+                    final boolean fontWidthMismatch = Math.abs(measuredCodePointWidth / mFontWidth - codePointWcWidth) > 0.01;
+
+                    if (style != lastRunStyle || insideCursor != lastRunInsideCursor || insideSelection != lastRunInsideSelection || fontWidthMismatch || lastRunFontWidthMismatch) {
+                        if (column == 0 || column == lastRunStartColumn) {
+                            // Skip first column as there is nothing to draw, just record the current style.
+                        } else {
+                            final int columnWidthSinceLastRun = column - lastRunStartColumn;
+                            final int charsSinceLastRun = currentCharIndex - lastRunStartIndex;
+                            int cursorColor = lastRunInsideCursor ? mEmulator.mColors.mCurrentColors[TextStyle.COLOR_INDEX_CURSOR] : 0;
+                            boolean invertCursorTextColor = false;
+                            if (lastRunInsideCursor && cursorShape == TerminalEmulator.TERMINAL_CURSOR_STYLE_BLOCK) {
+                                invertCursorTextColor = true;
+                            }
+                            drawTextRun(canvas, line, palette, heightOffset, lastRunStartColumn, columnWidthSinceLastRun,
+                                lastRunStartIndex, charsSinceLastRun, measuredWidthForRun,
+                                cursorColor, cursorShape, lastRunStyle, reverseVideo || invertCursorTextColor || lastRunInsideSelection);
+                        }
+                        measuredWidthForRun = 0.f;
+                        lastRunStyle = style;
+                        lastRunInsideCursor = insideCursor;
+                        lastRunInsideSelection = insideSelection;
+                        lastRunStartColumn = column;
+                        lastRunStartIndex = currentCharIndex;
+                        lastRunFontWidthMismatch = fontWidthMismatch;
+                    }
+                    measuredWidthForRun += measuredCodePointWidth;
+                    column += codePointWcWidth;
                     currentCharIndex += charsForCodePoint;
-                    if (codePoint == KITTY_UNICODE_PLACEHOLDER) {
-                        while (currentCharIndex < charsUsedInLine && WcWidth.width(line, currentCharIndex) <= 0) {
-                            currentCharIndex += Character.isHighSurrogate(line[currentCharIndex]) ? 2 : 1;
-                        }
+                    while (currentCharIndex < charsUsedInLine && WcWidth.width(line, currentCharIndex) <= 0) {
+                        // Eat combining chars so that they are treated as part of the last non-combining code point,
+                        // instead of e.g. being considered inside the cursor in the next run.
+                        currentCharIndex += Character.isHighSurrogate(line[currentCharIndex]) ? 2 : 1;
                     }
-                    // The next text run starts after the cell of the bitmap, both in columns and in
-                    // the characters of the line.
-                    measuredWidthForRun = 0.f;
-                    lastRunStyle = 0;
-                    lastRunInsideCursor = false;
-                    lastRunStartColumn = column;
-                    lastRunStartIndex = currentCharIndex;
-                    lastRunFontWidthMismatch = false;
-                    continue;
                 }
-                final int codePointWcWidth = WcWidth.width(codePoint);
-                final boolean insideCursor = (cursorX == column || (codePointWcWidth == 2 && cursorX == column + 1));
-                final boolean insideSelection = column >= selx1 && column <= selx2;
 
-                // Check if the measured text width for this code point is not the same as that expected by wcwidth().
-                // This could happen for some fonts which are not truly monospace, or for more exotic characters such as
-                // smileys which android font renders as wide.
-                // If this is detected, we draw this code point scaled to match what wcwidth() expects.
-                final float measuredCodePointWidth = (codePoint < asciiMeasures.length) ? asciiMeasures[codePoint] : mTextPaint.measureText(line,
-                    currentCharIndex, charsForCodePoint);
-                final boolean fontWidthMismatch = Math.abs(measuredCodePointWidth / mFontWidth - codePointWcWidth) > 0.01;
-
-                if (style != lastRunStyle || insideCursor != lastRunInsideCursor || insideSelection != lastRunInsideSelection || fontWidthMismatch || lastRunFontWidthMismatch) {
-                    if (column == 0 || column == lastRunStartColumn) {
-                        // Skip first column as there is nothing to draw, just record the current style.
-                    } else {
-                        final int columnWidthSinceLastRun = column - lastRunStartColumn;
-                        final int charsSinceLastRun = currentCharIndex - lastRunStartIndex;
-                        int cursorColor = lastRunInsideCursor ? mEmulator.mColors.mCurrentColors[TextStyle.COLOR_INDEX_CURSOR] : 0;
-                        boolean invertCursorTextColor = false;
-                        if (lastRunInsideCursor && cursorShape == TerminalEmulator.TERMINAL_CURSOR_STYLE_BLOCK) {
-                            invertCursorTextColor = true;
-                        }
-                        drawTextRun(canvas, line, palette, heightOffset, lastRunStartColumn, columnWidthSinceLastRun,
-                            lastRunStartIndex, charsSinceLastRun, measuredWidthForRun,
-                            cursorColor, cursorShape, lastRunStyle, reverseVideo || invertCursorTextColor || lastRunInsideSelection);
-                    }
-                    measuredWidthForRun = 0.f;
-                    lastRunStyle = style;
-                    lastRunInsideCursor = insideCursor;
-                    lastRunInsideSelection = insideSelection;
-                    lastRunStartColumn = column;
-                    lastRunStartIndex = currentCharIndex;
-                    lastRunFontWidthMismatch = fontWidthMismatch;
+                final int columnWidthSinceLastRun = columns - lastRunStartColumn;
+                final int charsSinceLastRun = currentCharIndex - lastRunStartIndex;
+                int cursorColor = lastRunInsideCursor ? mEmulator.mColors.mCurrentColors[TextStyle.COLOR_INDEX_CURSOR] : 0;
+                boolean invertCursorTextColor = false;
+                if (lastRunInsideCursor && cursorShape == TerminalEmulator.TERMINAL_CURSOR_STYLE_BLOCK) {
+                    invertCursorTextColor = true;
                 }
-                measuredWidthForRun += measuredCodePointWidth;
-                column += codePointWcWidth;
-                currentCharIndex += charsForCodePoint;
-                while (currentCharIndex < charsUsedInLine && WcWidth.width(line, currentCharIndex) <= 0) {
-                    // Eat combining chars so that they are treated as part of the last non-combining code point,
-                    // instead of e.g. being considered inside the cursor in the next run.
-                    currentCharIndex += Character.isHighSurrogate(line[currentCharIndex]) ? 2 : 1;
+                if (columnWidthSinceLastRun > 0) {
+                    drawTextRun(canvas, line, palette, heightOffset, lastRunStartColumn, columnWidthSinceLastRun, lastRunStartIndex, charsSinceLastRun,
+                        measuredWidthForRun, cursorColor, cursorShape, lastRunStyle, reverseVideo || invertCursorTextColor || lastRunInsideSelection);
                 }
-            }
-
-            final int columnWidthSinceLastRun = columns - lastRunStartColumn;
-            final int charsSinceLastRun = currentCharIndex - lastRunStartIndex;
-            int cursorColor = lastRunInsideCursor ? mEmulator.mColors.mCurrentColors[TextStyle.COLOR_INDEX_CURSOR] : 0;
-            boolean invertCursorTextColor = false;
-            if (lastRunInsideCursor && cursorShape == TerminalEmulator.TERMINAL_CURSOR_STYLE_BLOCK) {
-                invertCursorTextColor = true;
-            }
-            if (columnWidthSinceLastRun > 0) {
-                drawTextRun(canvas, line, palette, heightOffset, lastRunStartColumn, columnWidthSinceLastRun, lastRunStartIndex, charsSinceLastRun,
-                    measuredWidthForRun, cursorColor, cursorShape, lastRunStyle, reverseVideo || invertCursorTextColor || lastRunInsideSelection);
             }
         }
+        mDrawPass = DRAW_PASS__ALL;
 
-        if (foregroundBitmaps != null) {
-            if (foregroundBitmaps.size() > 1) Collections.sort(foregroundBitmaps, BITMAP_Z_ORDER);
-            for (BitmapDrawOp op : foregroundBitmaps) {
-                canvas.drawBitmap(op.mBitmap, op.mSrcRect, op.mDestRect, null);
-            }
-        }
+        drawBitmapOps(canvas, foregroundBitmaps);
     }
 
     private void drawTextRun(Canvas canvas, char[] text, int[] palette, float y, int startColumn, int runWidthColumns,
@@ -409,10 +447,15 @@ public final class TerminalRenderer {
             savedMatrix = true;
         }
 
-        if (backColor != palette[TextStyle.COLOR_INDEX_BACKGROUND]) {
+        if (backColor != palette[TextStyle.COLOR_INDEX_BACKGROUND] && mDrawPass != DRAW_PASS__TEXT) {
             // Only draw non-default background.
             mTextPaint.setColor(backColor);
             canvas.drawRect(left, y - mFontLineSpacingAndAscent + mFontAscent, right, y, mTextPaint);
+        }
+
+        if (mDrawPass == DRAW_PASS__BACKGROUNDS) {
+            if (savedMatrix) canvas.restore();
+            return;
         }
 
         if (cursor != 0) {

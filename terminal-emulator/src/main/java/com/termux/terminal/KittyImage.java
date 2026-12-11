@@ -109,7 +109,7 @@ public class KittyImage {
      */
     public static final char DELETE_MODE__ID = 'i';
     public static final char DELETE_MODE__ID_AND_FREE_DATA = 'I';
-    /** `d=n` / `d=N` - Delete placements by image number passed with the `I` key. */
+    /** `d=n` / `d=N` - Delete placements of the newest image with the number passed with the `I` key. */
     public static final char DELETE_MODE__IMAGE_NUMBER = 'n';
     public static final char DELETE_MODE__IMAGE_NUMBER_AND_FREE_DATA = 'N';
     /** `d=c` / `d=C` - Delete placements intersecting the current cursor position. */
@@ -130,6 +130,16 @@ public class KittyImage {
     /** `d=z` / `d=Z` - Delete placements with z-index matching `z`. */
     public static final char DELETE_MODE__Z_INDEX = 'z';
     public static final char DELETE_MODE__Z_INDEX_AND_FREE_DATA = 'Z';
+    /**
+     * `d=f` / `d=F` - Delete an animation frame of the image passed with the `i` or `I` key: the
+     * frame passed with the `r` key, or the first frame. The uppercase `d=F` also frees the image
+     * data if it has a single frame left and no placements.
+     */
+    public static final char DELETE_MODE__FRAME = 'f';
+    public static final char DELETE_MODE__FRAME_AND_FREE_DATA = 'F';
+    /** `d=q` / `d=Q` - Delete placements intersecting cell `(x, y)` (1-based) with the z-index `z`. */
+    public static final char DELETE_MODE__CELL_Z_INDEX = 'q';
+    public static final char DELETE_MODE__CELL_Z_INDEX_AND_FREE_DATA = 'Q';
 
 
     /* The compression types for the `o` key. */
@@ -194,6 +204,10 @@ public class KittyImage {
     public static final String ERROR__ENOPARENT = "ENOPARENT";
     /** An I/O error occurred while reading a file or shared memory object. */
     public static final String ERROR__EIO = "EIO";
+    /** A relative placement would make the chain of its parents a cycle. */
+    public static final String ERROR__ECYCLE = "ECYCLE";
+    /** The chain of parents of a relative placement is longer than this terminal supports. */
+    public static final String ERROR__ETOODEEP = "ETOODEEP";
 
 
     /** The image id value for the `i` key if it was not passed. Image id `0` is not valid. */

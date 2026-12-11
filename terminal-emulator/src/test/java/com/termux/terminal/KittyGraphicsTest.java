@@ -1,5 +1,7 @@
 package com.termux.terminal;
 
+import static org.junit.Assert.assertArrayEquals;
+
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.HashSet;
@@ -1336,9 +1338,11 @@ public class KittyGraphicsTest extends TerminalTestCase {
         assertNotNull(mTerminal.getKittyVirtualPlacement(61, 1));
         assertNotNull(mTerminal.getKittyVirtualPlacement(62, 1));
 
+        // As per the protocol, only the `i`, `I`, `n`, `N`, `r` and `R` delete modes delete virtual
+        // placements, so `d=Z` keeps them and the image data they reference.
         assertEnteringStringGivesResponse("\033_Ga=d,d=Z,z=-5,i=61\033\\", "\033_Gi=61;OK\033\\");
-        assertNull(mTerminal.getKittyVirtualPlacement(61, 1));
-        assertEquals(-1, mTerminal.getKittyImageDataLength(61));
+        assertNotNull(mTerminal.getKittyVirtualPlacement(61, 1));
+        assertEquals(3, mTerminal.getKittyImageDataLength(61));
         assertNotNull(mTerminal.getKittyVirtualPlacement(62, 1));
         assertEquals(3, mTerminal.getKittyImageDataLength(62));
     }
@@ -1435,7 +1439,7 @@ public class KittyGraphicsTest extends TerminalTestCase {
 
         // Delete by image number (d=N) frees stored image data.
         assertEnteringStringGivesResponse("\033_Ga=d,d=N,I=77\033\\",
-            "\033_Gi=0,I=77;OK\033\\");
+            "\033_Gi=1,I=77;OK\033\\");
         assertEquals(-1, mTerminal.getKittyImageDataLength(1));
         assertEquals(3, mTerminal.getKittyImageDataLength(2));
 
@@ -1456,6 +1460,167 @@ public class KittyGraphicsTest extends TerminalTestCase {
             "\033_Gi=50;EINVAL:invalid cell coordinates\033\\");
     }
 
+
+    /** Create a kitty placement like {@link #addPlacement}, with a z-index and a parent placement. */
+    private void addPlacement(int bitmapNum, long imageId, long placementId, int row, int column,
+                              int zIndex, long parentImageId, long parentPlacementId) {
+        addPlacement(bitmapNum, true, imageId, placementId, row, column, 1);
+        mTerminal.getScreen().getTerminalBitmap(TextStyle.encodeTerminalBitmap(bitmapNum, 0, 0))
+            .setKittyPlacementMeta(zIndex, 0, 0, parentImageId, parentPlacementId);
+    }
+
+    public void testDeleteByNumberActsOnTheNewestImageOnly() {
+        withTerminalSized(20, 4);
+        assertEnteringStringGivesResponse("\033_Ga=t,f=24,s=1,v=1,t=d,I=5;" + RGB_BASE64_1X1 + "\033\\",
+            "\033_Gi=1,I=5;OK\033\\");
+        assertEnteringStringGivesResponse("\033_Ga=t,f=24,s=1,v=1,t=d,I=5;" + RGB_BASE64_1X1 + "\033\\",
+            "\033_Gi=2,I=5;OK\033\\");
+
+        assertEnteringStringGivesResponse("\033_Ga=d,d=N,I=5\033\\", "\033_Gi=2,I=5;OK\033\\");
+        assertEquals(3, mTerminal.getKittyImageDataLength(1));
+        assertEquals(-1, mTerminal.getKittyImageDataLength(2));
+
+        // The older image is the newest one with the number now.
+        assertEnteringStringGivesResponse("\033_Ga=d,d=N,I=5\033\\", "\033_Gi=1,I=5;OK\033\\");
+        assertEquals(-1, mTerminal.getKittyImageDataLength(1));
+    }
+
+    public void testUppercaseDeleteKeepsImageDataThatIsStillReferenced() {
+        withTerminalSized(20, 4);
+        enterString("\033_Ga=t,f=24,s=1,v=1,t=d,i=70,q=2;" + RGB_BASE64_1X1 + "\033\\");
+        enterString("\033_Ga=p,i=70,p=1,U=1,c=1,r=1,q=2\033\\");
+        enterString("\033_Ga=p,i=70,p=2,U=1,c=1,r=1,q=2\033\\");
+
+        // The second virtual placement still references the image.
+        assertEnteringStringGivesResponse("\033_Ga=d,d=I,i=70,p=1\033\\", "\033_Gi=70,p=1;OK\033\\");
+        assertNull(mTerminal.getKittyVirtualPlacement(70, 1));
+        assertEquals(3, mTerminal.getKittyImageDataLength(70));
+
+        assertEnteringStringGivesResponse("\033_Ga=d,d=I,i=70,p=2\033\\", "\033_Gi=70,p=2;OK\033\\");
+        assertEquals(-1, mTerminal.getKittyImageDataLength(70));
+
+        // A placement in the cells keeps the data of its image from being freed by `d=C` too, if the
+        // image has another placement that was not deleted.
+        enterString("\033_Ga=t,f=24,s=1,v=1,t=d,i=71,q=2;" + RGB_BASE64_1X1 + "\033\\");
+        addPlacement(0, 71, 1, 0, 0, 0, KittyImage.IMAGE_ID__NONE, KittyImage.PLACEMENT_ID__NONE);
+        addPlacement(1, 71, 2, 2, 5, 0, KittyImage.IMAGE_ID__NONE, KittyImage.PLACEMENT_ID__NONE);
+        enterString("\033[1;1H");
+        assertEnteringStringGivesResponse("\033_Ga=d,d=C,i=71\033\\", "\033_Gi=71;OK\033\\");
+        assertFalse(hasBitmap(0));
+        assertTrue(hasBitmap(1));
+        assertEquals(3, mTerminal.getKittyImageDataLength(71));
+    }
+
+    public void testDeleteByCellAndZIndex() {
+        withTerminalSized(20, 4);
+        addPlacement(0, 81, 1, 1, 2, 4, KittyImage.IMAGE_ID__NONE, KittyImage.PLACEMENT_ID__NONE);
+        // A placement that intersects the cell is only deleted if it has the z-index.
+        assertEnteringStringGivesResponse("\033_Ga=d,d=q,x=3,y=2,z=-3,i=81\033\\", "\033_Gi=81;OK\033\\");
+        assertTrue(hasBitmap(0));
+        assertEnteringStringGivesResponse("\033_Ga=d,d=q,x=3,y=2,z=4,i=81\033\\", "\033_Gi=81;OK\033\\");
+        assertFalse(hasBitmap(0));
+        assertEnteringStringGivesResponse("\033_Ga=d,d=q,x=0,y=2,z=4,i=81\033\\",
+            "\033_Gi=81;EINVAL:invalid cell coordinates\033\\");
+    }
+
+    public void testDeleteFrameOfImageWithSingleFrame() {
+        withTerminalSized(20, 4);
+        enterString("\033_Ga=t,f=24,s=1,v=1,t=d,i=120,q=2;" + RGB_BASE64_1X1 + "\033\\");
+        // An image keeps its only frame, `d=F` frees it once nothing references it.
+        assertEnteringStringGivesResponse("\033_Ga=d,d=f,i=120\033\\", "\033_Gi=120;OK\033\\");
+        assertEquals(3, mTerminal.getKittyImageDataLength(120));
+        assertEnteringStringGivesResponse("\033_Ga=d,d=F,i=120\033\\", "\033_Gi=120;OK\033\\");
+        assertEquals(-1, mTerminal.getKittyImageDataLength(120));
+        assertEnteringStringGivesResponse("\033_Ga=d,d=f,i=120\033\\",
+            "\033_Gi=120;ENOENT:no image transmitted for image id\033\\");
+    }
+
+    public void testVirtualPlacementCannotBeRelative() {
+        withTerminalSized(20, 4);
+        enterString("\033_Ga=t,f=24,s=1,v=1,t=d,i=92,q=2;" + RGB_BASE64_1X1 + "\033\\");
+        assertEnteringStringGivesResponse("\033_Ga=p,i=92,p=2,U=1,P=92,Q=1\033\\",
+            "\033_Gi=92,p=2;EINVAL:virtual placement cannot be a relative placement\033\\");
+        assertNull(mTerminal.getKittyVirtualPlacement(92, 2));
+    }
+
+    public void testRelativePlacementCycleAndDepth() {
+        withTerminalSized(20, 4);
+        enterString("\033_Ga=t,f=24,s=1,v=1,t=d,i=95,q=2;" + RGB_BASE64_1X1 + "\033\\");
+        enterString("\033_Ga=t,f=24,s=1,v=1,t=d,i=96,q=2;" + RGB_BASE64_1X1 + "\033\\");
+
+        // A placement cannot be its own parent.
+        assertEnteringStringGivesResponse("\033_Ga=p,i=95,p=1,P=95,Q=1\033\\",
+            "\033_Gi=95,p=1;ECYCLE:relative placement would form a cycle\033\\");
+
+        // Placement 95:1 is a child of 96:1, which therefore cannot become a child of 95:1.
+        addPlacement(0, 96, 1, 0, 0, 0, KittyImage.IMAGE_ID__NONE, KittyImage.PLACEMENT_ID__NONE);
+        addPlacement(1, 95, 1, 0, 2, 0, 96, 1);
+        assertEnteringStringGivesResponse("\033_Ga=p,i=96,p=1,P=95,Q=1\033\\",
+            "\033_Gi=96,p=1;ECYCLE:relative placement would form a cycle\033\\");
+
+        // A chain of 17 parents is longer than the 16 that are supported.
+        withTerminalSized(20, 4);
+        enterString("\033_Ga=t,f=24,s=1,v=1,t=d,i=95,q=2;" + RGB_BASE64_1X1 + "\033\\");
+        addPlacement(0, 97, 1, 0, 0, 0, KittyImage.IMAGE_ID__NONE, KittyImage.PLACEMENT_ID__NONE);
+        for (int i = 2; i <= 17; i++) {
+            addPlacement(i - 1, 97, i, 0, i - 1, 0, 97, i - 1);
+        }
+        assertEnteringStringGivesResponse("\033_Ga=p,i=95,p=1,P=97,Q=17\033\\",
+            "\033_Gi=95,p=1;ETOODEEP:too many parents of relative placement\033\\");
+        // A chain of 16 is fine, the placement only fails as bitmaps cannot be created in unit tests.
+        assertEnteringStringGivesResponse("\033_Ga=p,i=95,p=1,P=97,Q=16\033\\",
+            "\033_Gi=95,p=1;EBADPNG:displaying image failed\033\\");
+    }
+
+    public void testRelativePlacementOfVirtualPlacement() {
+        withTerminalSized(20, 4);
+        enterString("\033_Ga=t,f=24,s=1,v=1,t=d,i=93,q=2;" + RGB_BASE64_1X1 + "\033\\");
+        enterString("\033_Ga=t,f=24,s=1,v=1,t=d,i=94,q=2;" + RGB_BASE64_1X1 + "\033\\");
+        enterString("\033_Ga=p,i=93,p=4,U=1,c=2,r=1,q=2\033\\");
+
+        // Without placeholder cells on the screen, the virtual placement has no position.
+        assertEnteringStringGivesResponse("\033_Ga=p,i=94,p=1,P=93,Q=4\033\\",
+            "\033_Gi=94,p=1;ENOPARENT:parent placement not found\033\\");
+
+        // Placeholder cells of image 93 (256-color foreground) and placement 4 (underline color).
+        String placeholder = new String(Character.toChars(KittyPlaceholder.CODE_POINT));
+        String row0 = new String(Character.toChars(KittyPlaceholder.DIACRITICS[0]));
+        String col1 = new String(Character.toChars(KittyPlaceholder.DIACRITICS[1]));
+        enterString("\033[2;4H\033[38;5;93;58;5;4m" + placeholder + row0 + placeholder + row0 + col1 + "\033[0m");
+        assertArrayEquals(new int[] {1, 3}, mTerminal.getScreen().findKittyPlaceholderOrigin(93, 4));
+        assertNull(mTerminal.getScreen().findKittyPlaceholderOrigin(93, 5));
+
+        // The parent is found, the placement only fails as bitmaps cannot be created in unit tests.
+        assertEnteringStringGivesResponse("\033_Ga=p,i=94,p=1,P=93,Q=4,H=1,V=1\033\\",
+            "\033_Gi=94,p=1;EBADPNG:displaying image failed\033\\");
+    }
+
+    public void testFrameChunksRepeatTheFrameAction() {
+        withTerminalSized(20, 4);
+        enterString("\033_Ga=t,f=24,s=1,v=1,t=d,i=130,q=2;" + RGB_BASE64_1X1 + "\033\\");
+        // The continuation chunks of `a=f` pass `a=f` again, which must continue the frame instead
+        // of starting a new command without an image id, which would get no response at all.
+        assertEnteringStringGivesResponse("\033_Ga=f,i=130,f=24,s=2,v=2,m=1;" +
+            RGB_BASE64_2X2.substring(0, 8) + "\033\\", "");
+        assertEnteringStringGivesResponse("\033_Ga=f,m=0;" + RGB_BASE64_2X2.substring(8) + "\033\\",
+            "\033_Gi=130;EBADPNG:invalid frame image data\033\\");
+    }
+
+    public void testRgbaToArgb() {
+        assertEquals(0xffff0000, TerminalEmulator.rgbaToArgb(4278190335L));
+        assertEquals(0x8800ff00, TerminalEmulator.rgbaToArgb(0x00ff0088L));
+        assertEquals(0, TerminalEmulator.rgbaToArgb(0));
+    }
+
+    public void testResetClearsVirtualPlacements() {
+        withTerminalSized(20, 4);
+        enterString("\033_Ga=t,f=24,s=1,v=1,t=d,i=140,q=2;" + RGB_BASE64_1X1 + "\033\\");
+        enterString("\033_Ga=p,i=140,p=1,U=1,q=2\033\\");
+        assertNotNull(mTerminal.getKittyVirtualPlacement(140, 1));
+        enterString("\033c");
+        assertNull(mTerminal.getKittyVirtualPlacement(140, 1));
+        assertEquals(-1, mTerminal.getKittyImageDataLength(140));
+    }
 
     /* The command sequences of actual clients. */
 
