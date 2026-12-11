@@ -25,15 +25,18 @@ the compatibility guarantee.
 
 ## Signal stacks
 
-The launcher's SIGSYS handler runs on the alternate signal stack and needs
-more space than the default. Real-device probes found crashes in several
-packages (`eza`, `ripgrep`, `fd`, `bat`, `rbw`, `zoxide` and others) that
-disappear with enlarged alternate stacks; this implicates the runtime's SIGSYS
-translation, but is not a complete symbolic root-cause trace. Version probes
-(`rg --version`) pass even when actual searches crash, and for threaded
-programs such as `eza` enlarging only the main thread is insufficient. The
-[runtime gate](nix-activation.md#runtime-gate) therefore runs real listings,
-searches and renders of these programs.
+The launcher's SIGSYS handler needs 17-25 KiB for its path buffers, more than
+a goroutine stack or Rust's ~16 KiB alternate signal stacks hold; threaded
+programs such as `eza`, `ripgrep`, `fd`, `bat`, `rbw` and `zoxide` crashed on
+it. The launcher therefore installs the handler with `SA_ONSTACK`, so the
+kernel's signal frame lands on the thread's alternate stack, and does the
+handler's own work on a stack of its own
+([`launcher-sigsys-onstack.patch`](../../pkgs/nixpp/launcher-sigsys-onstack.patch),
+[`launcher-handler-stack.patch`](../../pkgs/nixpp/launcher-handler-stack.patch)).
+Programs need no preload or wrapper for it. Version probes (`rg --version`)
+passed even when real use crashed, so the
+[runtime gate](nix-activation.md#runtime-gate) runs real listings, searches
+and renders of these programs.
 
 The glibc `nixpp` executable reserves its own main-thread alternate signal
 stack at startup (`pkgs/nixpp/source/src/signal_stack.rs`): 128 KiB plus the
