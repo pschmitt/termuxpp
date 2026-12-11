@@ -26,6 +26,35 @@ pub fn is_symlink(path: &Path) -> bool {
         .unwrap_or(false)
 }
 
+/// Remove a directory tree that may hold read-only directories, such as a
+/// retired guest's Nix store. A missing path is not an error. Symlinks are
+/// removed, never followed.
+pub fn remove_tree(path: &Path) -> io::Result<()> {
+    fn make_writable(directory: &Path) -> io::Result<()> {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = fs::symlink_metadata(directory)?.permissions().mode();
+        if mode & 0o700 != 0o700 {
+            fs::set_permissions(directory, fs::Permissions::from_mode(mode | 0o700))?;
+        }
+        for entry in fs::read_dir(directory)? {
+            let entry = entry?;
+            if entry.file_type()?.is_dir() {
+                make_writable(&entry.path())?;
+            }
+        }
+        Ok(())
+    }
+    match fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.is_dir() => {
+            make_writable(path)?;
+            fs::remove_dir_all(path)
+        }
+        Ok(_) => fs::remove_file(path),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error),
+    }
+}
+
 /// Size of a regular, non-symlink file, or `None` for anything else.
 pub fn regular_file_size(path: &Path) -> Option<u64> {
     let metadata = fs::symlink_metadata(path).ok()?;
@@ -231,6 +260,30 @@ mod tests {
     use super::*;
     use serde_json::json;
     use std::os::unix::fs::{PermissionsExt, symlink};
+
+    #[test]
+    fn remove_tree_handles_read_only_directories() {
+        let dir = tempfile::tempdir().unwrap();
+        let tree = dir.path().join("guest");
+        let store = tree.join("root/nix/store/abc-pkg/bin");
+        fs::create_dir_all(&store).unwrap();
+        fs::write(store.join("tool"), "x").unwrap();
+        let outside = dir.path().join("outside");
+        fs::create_dir(&outside).unwrap();
+        fs::write(outside.join("keep"), "x").unwrap();
+        symlink(&outside, tree.join("link")).unwrap();
+        for read_only in [
+            store.as_path(),
+            store.parent().unwrap(),
+            &tree.join("root/nix/store"),
+        ] {
+            fs::set_permissions(read_only, fs::Permissions::from_mode(0o555)).unwrap();
+        }
+        remove_tree(&tree).unwrap();
+        assert!(!tree.exists());
+        assert!(outside.join("keep").is_file());
+        remove_tree(&tree).unwrap();
+    }
 
     #[test]
     fn dropping_a_lock_releases_an_inherited_file_description() {

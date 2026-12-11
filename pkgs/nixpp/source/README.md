@@ -333,9 +333,11 @@ private home.
 Enrollment sets up the requested user beside the current guest. It builds
 the selected system with Nix and phone compilation disabled, activates the
 initial Home Manager generation, then switches through the native controller.
-The previous guest is retained at the runtime path with a `.before-enrollment`
-suffix. Open a new TermuxPP session after enrollment to enter the managed
-guest. Retry the same command to continue an interrupted enrollment.
+Enrollment keeps the previous guest at the runtime path with a
+`.before-enrollment` suffix, so a failed switch can restore it. `nixpp setup`
+deletes it once the whole setup has succeeded. Open a new TermuxPP session
+after enrollment to enter the managed guest: a session still running in the
+previous guest loses its programs. Retry the same command to continue an interrupted enrollment.
 
 The launcher carries
 [`launcher-foreign-trap.patch`](../launcher-foreign-trap.patch). Android 15's

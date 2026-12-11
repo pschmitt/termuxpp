@@ -94,7 +94,7 @@ pub fn enroll_with(
         .context("runtime requires a parent directory")?;
     fs::create_dir_all(parent)?;
     let staged = sibling(runtime, ".enrollment")?;
-    let previous = sibling(runtime, ".before-enrollment")?;
+    let previous = previous_guest(runtime)?;
     let _lock = fsutil::FileLock::acquire(&sibling(runtime, ".enrollment.lock")?)?;
 
     if runtime.join("system-state.json").is_file() {
@@ -208,6 +208,12 @@ pub fn enroll_with(
     }
     println!("Enrollment complete. Open a new TermuxPP session.");
     Ok(())
+}
+
+/// Where enrollment keeps the guest it replaced (the seed guest of the first
+/// start). `nixpp setup` removes it once the whole setup has succeeded.
+pub fn previous_guest(runtime: &Path) -> Result<PathBuf> {
+    sibling(runtime, ".before-enrollment")
 }
 
 fn sibling(path: &Path, suffix: &str) -> Result<PathBuf> {

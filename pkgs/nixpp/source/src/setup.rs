@@ -1073,6 +1073,15 @@ pub fn run(runtime: &Path, args: &Args) -> Result<()> {
             directory.display()
         );
     }
+    // The guest enrollment replaced (the seed) is no longer needed.
+    if let Ok(previous) = enroll::previous_guest(runtime)
+        && let Err(error) = crate::fsutil::remove_tree(&previous)
+    {
+        eprintln!(
+            "nixpp: cannot remove the previous guest {}: {error}",
+            previous.display()
+        );
+    }
     crate::progress::system("done", None);
     if !crate::progress::json() {
         println!("Setup complete.");
