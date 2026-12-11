@@ -231,6 +231,12 @@ fn bootstrap_busybox(runtime: &Path) -> Option<PathBuf> {
 ///   SIGSYS, as it would on every exec of a running guest.
 ///
 /// `scratch_parent` holds the scratch copy; it must allow exec.
+///
+/// The copies are written by busybox in a child process, never through a
+/// descriptor of this process: a child that another thread forks keeps every
+/// descriptor of ours until its own exec, and an exec of a file that someone
+/// still holds open for writing fails with ETXTBSY (as "cannot execute"),
+/// which would pass for a broken candidate.
 fn smoke_test(
     current: &Path,
     candidate: &Path,
@@ -251,7 +257,7 @@ fn smoke_test(
 
     let scratch = Scratch::new(scratch_parent)?;
     let probe = scratch.0.join("launcher");
-    copy_executable(current, &probe)?;
+    copy_executable(busybox, current, &probe)?;
     let mut shell = spawn(
         Command::new(&probe)
             .arg(busybox)
@@ -282,7 +288,7 @@ fn smoke_test(
         anyhow::bail!("the current launcher did not start the probe shell");
     }
     let staged = scratch.0.join("launcher.new");
-    let swapped = copy_executable(candidate, &staged)
+    let swapped = copy_executable(busybox, candidate, &staged)
         .and_then(|()| fs::rename(&staged, &probe).context("cannot swap in the new launcher"));
     // Release the shell either way, so it never outlives the check.
     let released = shell
@@ -331,17 +337,27 @@ fn wait_ok(mut child: std::process::Child) -> Result<()> {
     }
 }
 
-fn copy_executable(source: &Path, target: &Path) -> Result<()> {
-    use std::os::unix::fs::OpenOptionsExt;
-    let mut output = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o700)
-        .open(target)
-        .with_context(|| format!("cannot create {}", target.display()))?;
-    std::io::copy(&mut fs::File::open(source)?, &mut output)?;
-    output.sync_all()?;
-    Ok(())
+/// Copy `source` to the new file `target` (mode 0700) with `busybox cp`, in a
+/// child process: see [`smoke_test`] for why this process must never hold
+/// such a file open for writing.
+fn copy_executable(busybox: &Path, source: &Path, target: &Path) -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    anyhow::ensure!(!target.exists(), "{} already exists", target.display());
+    let copy = spawn(
+        Command::new(busybox)
+            .arg("cp")
+            .arg(source)
+            .arg(target)
+            .env_clear()
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null()),
+    )
+    .with_context(|| format!("cannot run {}", busybox.display()))?;
+    wait_ok(copy)
+        .with_context(|| format!("cannot copy {} to {}", source.display(), target.display()))?;
+    fs::set_permissions(target, fs::Permissions::from_mode(0o700))
+        .with_context(|| format!("cannot make {} executable", target.display()))
 }
 
 /// A private scratch directory, removed on drop.
@@ -469,7 +485,7 @@ mod tests {
     fn launcher_fixture(launcher: &str, current: &str) -> (tempfile::TempDir, PathBuf) {
         use std::os::unix::fs::PermissionsExt;
         let executable = |path: &Path, content: &str| {
-            fs::write(path, content).unwrap();
+            write_script(path, content);
             fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
         };
         let (directory, runtime, name) = fixture(b"nixpp");
@@ -485,17 +501,29 @@ mod tests {
         executable(&runtime.join("launcher"), current);
         let busybox = format!("{}-busybox-static-1.36", "d".repeat(32));
         fs::create_dir_all(store.join(&busybox).join("bin")).unwrap();
-        executable(&store.join(&busybox).join("bin/busybox"), BUSYBOX);
+        executable(&store.join(&busybox).join("bin/busybox"), &busybox_script());
         let roots = runtime.join("root/nix/var/nix/gcroots/termuxpp-bootstrap");
         fs::create_dir_all(&roots).unwrap();
         symlink(format!("/nix/store/{busybox}"), roots.join(&busybox)).unwrap();
         (directory, runtime)
     }
 
-    const BUSYBOX: &str = "#!/bin/sh\ncase \"$1\" in\n\
-        sh) shift; exec /bin/sh \"$@\" ;;\n\
-        true) [ -n \"$LAUNCHER\" ] && exec \"$LAUNCHER\" --reexec; exit 0 ;;\n\
-        esac\nexit 2\n";
+    /// The fake busybox. nixpp starts it with an empty environment, so its
+    /// `cp` applet runs the absolute path of the host's `cp`.
+    fn busybox_script() -> String {
+        let cp = std::env::split_paths(&std::env::var_os("PATH").unwrap())
+            .map(|dir| dir.join("cp"))
+            .find(|cp| cp.is_file())
+            .expect("cp in PATH");
+        format!(
+            "#!/bin/sh\ncase \"$1\" in\n\
+            sh) shift; exec /bin/sh \"$@\" ;;\n\
+            cp) shift; exec {} \"$@\" ;;\n\
+            true) [ -n \"$LAUNCHER\" ] && exec \"$LAUNCHER\" --reexec; exit 0 ;;\n\
+            esac\nexit 2\n",
+            cp.display()
+        )
+    }
     // TARGET ARGV0 ARGS, recording its own path for busybox's re-exec.
     const CURRENT: &str = "#!/bin/sh\n[ \"$1\" = --reexec ] && exit 0\nt=$1; shift 2; LAUNCHER=$0 exec \"$t\" \"$@\"\n";
     const GOOD: &str =
@@ -503,6 +531,80 @@ mod tests {
     // Works on its own, dies like a moved syscall stub when re-exec'd.
     const MOVED: &str =
         "#!/bin/sh\n[ \"$1\" = --reexec ] && kill -SYS $$\nt=$1; shift 2; exec \"$t\" \"$@\"\n";
+
+    /// Other threads fork all the time (parallel tests here, the server's
+    /// workers on a phone); a child between fork and exec holds every
+    /// descriptor its parent had open, write descriptors of just-written
+    /// executables included, and an exec of such a file fails with ETXTBSY.
+    /// The check must not mistake that for a broken launcher.
+    /// Write a script that a test will run, through a child process: no
+    /// write descriptor of it may sit in this (multithreaded) process, or a
+    /// child forked by another test can hold it until its exec and make the
+    /// exec of the script fail with ETXTBSY.
+    fn write_script(path: &Path, content: &str) {
+        use std::io::Write;
+        let mut writer = Command::new("sh")
+            .args(["-c", "cat > \"$0\""])
+            .arg(path)
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        writer
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(content.as_bytes())
+            .unwrap();
+        assert!(writer.wait().unwrap().success());
+    }
+
+    /// Run on its own (`cargo test -- --ignored concurrent_forks`): its forking
+    /// threads would make other tests in this process flaky.
+    #[test]
+    #[ignore = "stress test: forks for 20 s, run it alone with --ignored"]
+    fn concurrent_forks_do_not_fail_a_working_launcher() {
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let forkers: Vec<_> = (0..4)
+            .map(|_| {
+                let stop = stop.clone();
+                std::thread::spawn(move || {
+                    use std::os::unix::process::CommandExt;
+                    while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                        let mut command = Command::new("true");
+                        // A slow child, as under load: it keeps every
+                        // inherited descriptor for a while before its exec.
+                        // SAFETY: usleep is async-signal-safe.
+                        unsafe {
+                            command.pre_exec(|| {
+                                libc::usleep(2000);
+                                Ok(())
+                            });
+                        }
+                        let _ = command.status();
+                    }
+                })
+            })
+            .collect();
+        let (_directory, runtime) = launcher_fixture(GOOD, CURRENT);
+        let busybox = bootstrap_busybox(&runtime).unwrap();
+        let source = launcher_pending(&runtime, &mut None).unwrap();
+        let failures: Vec<_> = (0..150)
+            .filter_map(|_| {
+                smoke_test(&runtime.join("launcher"), &source, &busybox, &runtime).err()
+            })
+            .map(|error| format!("{error:#}"))
+            .collect();
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        for forker in forkers {
+            forker.join().unwrap();
+        }
+        assert!(
+            failures.is_empty(),
+            "{} of 150 checks failed: {:?}",
+            failures.len(),
+            failures.first()
+        );
+    }
 
     #[test]
     fn a_working_launcher_replaces_the_runtime_launcher_once() {
@@ -578,7 +680,7 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         let executable = |path: &Path, content: &str| {
             fs::create_dir_all(path.parent().unwrap()).unwrap();
-            fs::write(path, content).unwrap();
+            write_script(path, content);
             fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
         };
         let (directory, runtime, name) = fixture(b"nixpp");
@@ -594,7 +696,10 @@ mod tests {
             nix: store('h', "nix-static-2.35"),
         };
         for path in [&old_busybox, &tools.busybox] {
-            executable(&root.join(&path[1..]).join("bin/busybox"), BUSYBOX);
+            executable(
+                &root.join(&path[1..]).join("bin/busybox"),
+                &busybox_script(),
+            );
         }
         executable(
             &root.join(&old_nix[1..]).join("bin/nix"),
