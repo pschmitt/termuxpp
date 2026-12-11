@@ -92,8 +92,8 @@ pub struct Candidate {
     pub home_manager: String,
     pub system_secrets: Option<String>,
     pub activation_supported: bool,
-    /// Whether the switch's runtime check runs with `--thorough`. Absent in
-    /// older manifests, which keep the thorough check.
+    /// Whether the switch's runtime check runs with `--thorough`: only when
+    /// the manifest asks for it (`system.thoroughCheck`, off by default).
     pub thorough_check: bool,
 }
 
@@ -182,7 +182,7 @@ pub fn candidate_manifest(runtime: &Path, name: &str) -> Result<Candidate> {
         home_manager,
         system_secrets,
         activation_supported: data.get("activationSupported") == Some(&Value::Bool(true)),
-        thorough_check: data.get("thoroughCheck") != Some(&Value::Bool(false)),
+        thorough_check: data.get("thoroughCheck") == Some(&Value::Bool(true)),
     })
 }
 
@@ -1538,9 +1538,13 @@ mod tests {
     }
 
     #[test]
-    fn manifest_can_turn_off_thorough_switch_checks() {
+    fn manifest_without_thorough_check_skips_thorough_switch_checks() {
         let mut fixture = Fixture::new();
-        fixture.manifest["thoroughCheck"] = json!(false);
+        fixture
+            .manifest
+            .as_object_mut()
+            .unwrap()
+            .remove("thoroughCheck");
         fixture.save();
         let mut runner = MockRunner::returning(0);
         assert_eq!(do_switch(&fixture, &mut runner).unwrap(), 0);

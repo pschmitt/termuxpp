@@ -211,6 +211,10 @@
         # `{ config; options; pkgs; system; }`. nixpp upgrades build a flake's
         # `termuxppConfigurations.<host>.system`.
         inherit nixppSystem;
+        # etc/nixpp/setup.conf from `nixpp.setup` settings, for a bootstrap
+        # built outside a guest system (scripts/build-aarch64-bootstrap.py
+        # --nixpp-setup-config).
+        nixppSetupConfig = pkgs: import ./nix/setup-config.nix { inherit (pkgs) lib writeText; };
 
         # nixpp built with a caller's Nixpkgs, e.g. nixos-config's guest pkgs.
         nixpp = {
@@ -247,6 +251,10 @@
           inherit nixppInputs;
         };
         nixpp-sops = import ./nix/system/sops-tests.nix {
+          pkgs = nixpkgs.legacyPackages.${target};
+          inherit nixppInputs;
+        };
+        nixpp-guest = import ./nix/tests/guest.nix {
           pkgs = nixpkgs.legacyPackages.${target};
           inherit nixppInputs;
         };

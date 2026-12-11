@@ -133,6 +133,7 @@ impl Fixture {
                 "runtime": "droid-nix",
                 "homeManager": home,
                 "activationSupported": true,
+                "thoroughCheck": true,
             }),
             home,
             baseline,

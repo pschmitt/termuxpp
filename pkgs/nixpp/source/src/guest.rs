@@ -1114,7 +1114,7 @@ pub enum Stage {
     Prepare,
     Switch,
     /// The switch runs the thorough runtime checks (the candidate's manifest
-    /// does not turn them off), which can take minutes on slow storage.
+    /// asks for them), which can take minutes on slow storage.
     ThoroughCheck,
 }
 

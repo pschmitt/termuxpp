@@ -12,6 +12,7 @@
 let
   inherit (lib) mkOption types;
   cfg = config.nixpp.upgrade;
+  inherit (config.nixpp) setup;
   home =
     if config.home-manager.configuration == null then
       null
@@ -54,13 +55,115 @@ in
       '';
     };
     lease = mkOption {
-      type = types.nullOr (types.attrsOf types.anything);
-      default = null;
+      type = types.nullOr (
+        types.submodule {
+          options = {
+            controller = mkOption {
+              type = types.str;
+              default = setup.controller;
+              defaultText = lib.literalExpression "config.nixpp.setup.controller";
+              description = "SSH destination of the rworker controller.";
+            };
+            controller_host_key = mkOption {
+              type = types.str;
+              default = setup.controllerHostKey;
+              defaultText = lib.literalExpression "config.nixpp.setup.controllerHostKey";
+              description = "The controller's pinned SSH host key line.";
+            };
+            owner = mkOption {
+              type = types.str;
+              default = "${setup.user}@${config.networking.hostName}";
+              defaultText = lib.literalExpression ''"''${config.nixpp.setup.user}@''${config.networking.hostName}"'';
+              description = "Owner the leased workers are recorded under.";
+            };
+            key = mkOption {
+              type = types.str;
+              default = "${config.user.home}/.ssh/id_ed25519";
+              defaultText = lib.literalExpression ''"''${config.user.home}/.ssh/id_ed25519"'';
+              description = "The phone's SSH key for the controller.";
+            };
+            profiles = mkOption {
+              type = types.listOf types.str;
+              default = setup.workerProfiles;
+              defaultText = lib.literalExpression "config.nixpp.setup.workerProfiles";
+              description = "Worker profiles to lease, in order of preference.";
+            };
+            ssh_inputs = mkOption {
+              type = types.listOf types.str;
+              default = setup.sshInputs;
+              defaultText = lib.literalExpression "config.nixpp.setup.sshInputs";
+              description = "Flake inputs only reachable over SSH, which the phone uploads.";
+            };
+          };
+        }
+      );
+      default = if setup == null then null else { };
+      defaultText = lib.literalExpression "derived from config.nixpp.setup when set";
       description = "Settings of `nixpp upgrade --rworker`, which leases a build worker.";
     };
   };
 
+  options.nixpp.setup = mkOption {
+    type = types.nullOr (
+      types.submodule {
+        options = {
+          user = mkOption {
+            type = types.str;
+            description = "Default user name of `nixpp setup`.";
+          };
+          email = mkOption {
+            type = types.nullOr types.str;
+            default = null;
+          };
+          controller = mkOption {
+            type = types.str;
+            description = "SSH destination of the rworker controller.";
+          };
+          controllerHostKey = mkOption {
+            type = types.str;
+            description = "The controller's pinned SSH host key line.";
+          };
+          sshInputs = mkOption {
+            type = types.listOf types.str;
+            default = [ ];
+          };
+          workerProfiles = mkOption {
+            type = types.listOf types.str;
+            default = [ ];
+          };
+          dotfilesRepo = mkOption {
+            type = types.nullOr types.str;
+            default = null;
+          };
+          cacheStore = mkOption {
+            type = types.str;
+            description = "Binary cache store URL a new install substitutes from.";
+          };
+          cachePublicKeys = mkOption {
+            type = types.listOf types.str;
+            description = "Keys the guest trusts; also the user's `nixpp.cachePublicKeys`.";
+          };
+          cachePinUrl = mkOption {
+            type = types.str;
+            description = "URL of the host's pin in the cache.";
+          };
+        };
+      }
+    );
+    default = null;
+    description = ''
+      The defaults of `nixpp setup` on a new install, shipped as the native
+      prefix's etc/nixpp/setup.conf (../setup-config.nix). They usually hold
+      private values. Also the defaults of `nixpp.upgrade.lease`.
+    '';
+  };
+
   config = {
+    # The keys a new install trusts are the user's Nix's too.
+    home-manager.sharedModules = lib.optional (setup != null) {
+      nixpp.cachePublicKeys = lib.mkDefault setup.cachePublicKeys;
+    };
+
     system = {
       stateVersion = lib.mkDefault "1";
       nativeNixpp = lib.mkDefault android.nixpp-runtime-termux;
@@ -107,7 +210,12 @@ in
           source = "${pkgs.writeText "nixpp-setup" "#!/system/bin/sh\nexec nixpp setup \"$@\"\n"}";
           mode = "0700";
         }
-      ];
+      ]
+      ++ lib.optional (setup != null) {
+        path = "etc/nixpp/setup.conf";
+        source = "${import ../setup-config.nix { inherit (pkgs) lib writeText; } setup}";
+        mode = "0600";
+      };
       # The seed's static tools, so their fixes reach installed runtimes.
       bootstrapTools = lib.mkDefault {
         inherit (android.nixpp-runtime-termux-seed) busybox nix;

@@ -24,6 +24,11 @@ in
       default = { };
       description = "Home Manager configuration of the guest user, keyed by `user.name`.";
     };
+    sharedModules = lib.mkOption {
+      type = lib.types.listOf lib.types.deferredModule;
+      default = [ ];
+      description = "Home Manager modules imported for the guest user besides `users.<name>`.";
+    };
     extraSpecialArgs = lib.mkOption {
       type = lib.types.attrs;
       default = { };
@@ -56,7 +61,8 @@ in
           );
         }
         cfg.users.${config.user.name}
-      ];
+      ]
+      ++ cfg.sharedModules;
     };
   };
 }

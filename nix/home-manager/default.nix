@@ -9,6 +9,7 @@
     ./adb-tcp.nix
     ./bridge.nix
     ./cache.nix
+    ./gesture-command.nix
     ./lifecycle.nix
     ./native-files.nix
     ./native-services.nix
@@ -16,6 +17,7 @@
     ./package-set.nix
     ./permissions.nix
     ./properties.nix
+    ./rworker.nix
     ./self-update.nix
     ./sops.nix
     ./su.nix
