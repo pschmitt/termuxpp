@@ -85,9 +85,14 @@ public final class ApiDirectServer {
             c.setSoTimeout(READ_TIMEOUT_MS);
             List<String> argv = readRequest(new DataInputStream(c.getInputStream()));
             byte[] answer = run(context, argv);
-            OutputStream out = c.getOutputStream();
-            out.write(answer);
-            out.flush();
+            try {
+                OutputStream out = c.getOutputStream();
+                out.write(answer);
+                out.flush();
+            } catch (IOException e) {
+                // The client has what it needs once the app contacts it, and may be gone by now.
+                Logger.logDebug(LOG_TAG, "Client left before the answer: " + e.getMessage());
+            }
         } catch (Exception e) {
             Logger.logStackTraceWithMessage(LOG_TAG, "Error handling a call", e);
         }
