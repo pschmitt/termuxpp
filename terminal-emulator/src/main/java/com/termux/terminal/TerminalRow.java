@@ -58,6 +58,8 @@ public final class TerminalRow {
      * text by {@link #copyInterval(TerminalRow, int, int, int)}.
      */
     private int[] mLinkIds;
+    /** Underline colors for Kitty placeholder cells, allocated only when a placeholder uses one. */
+    private int[] mUnderlineColors;
 
     /** Construct a blank row (containing only whitespace, ' ') with a specified style. */
     public TerminalRow(int columns, long style) {
@@ -75,6 +77,7 @@ public final class TerminalRow {
         boolean startingFromSecondHalfOfWideChar = (sourceX1 > 0 && line.wideDisplayCharacterStartingAt(sourceX1 - 1));
         final char[] sourceChars = (this == line) ? Arrays.copyOf(line.mText, line.mText.length) : line.mText;
         final int[] sourceLinkIds = (this == line && line.mLinkIds != null) ? line.mLinkIds.clone() : line.mLinkIds;
+        final int[] sourceUnderlineColors = (this == line && line.mUnderlineColors != null) ? line.mUnderlineColors.clone() : line.mUnderlineColors;
         int latestNonCombiningWidth = 0;
         for (int i = x1; i < x2; i++) {
             char sourceChar = sourceChars[i];
@@ -91,6 +94,9 @@ public final class TerminalRow {
                 latestNonCombiningWidth = w;
             }
             setChar(destinationX, codePoint, line.getStyle(sourceX1));
+            if (sourceUnderlineColors != null && w > 0) {
+                setUnderlineColor(destinationX, sourceUnderlineColors[sourceX1]);
+            }
             if (sourceLinkIds != null && w > 0) {
                 // setChar() has dropped the link of the destination, carry the one of the source.
                 int linkId = (sourceX1 >= 0 && sourceX1 < sourceLinkIds.length) ? sourceLinkIds[sourceX1] : 0;
@@ -115,6 +121,22 @@ public final class TerminalRow {
             mLinkIds = new int[mColumns];
         }
         mLinkIds[column] = linkId;
+    }
+
+    /** Get a cell's underline color, or the default foreground color if none is stored. */
+    int getUnderlineColor(int column) {
+        return mUnderlineColors == null ? TextStyle.COLOR_INDEX_FOREGROUND : mUnderlineColors[column];
+    }
+
+    /** Store the underline color for a Kitty placeholder cell. */
+    void setUnderlineColor(int column, int color) {
+        if (column < 0 || column >= mColumns) return;
+        if (mUnderlineColors == null) {
+            if (color == TextStyle.COLOR_INDEX_FOREGROUND) return;
+            mUnderlineColors = new int[mColumns];
+            Arrays.fill(mUnderlineColors, TextStyle.COLOR_INDEX_FOREGROUND);
+        }
+        mUnderlineColors[column] = color;
     }
 
     /** Check if any cell of the row might have a hyperlink, used to skip rows quickly. */
@@ -201,6 +223,7 @@ public final class TerminalRow {
         mHasNonOneWidthOrSurrogateChars = false;
         mHasTerminalBitmap = false;
         mLinkIds = null;
+        mUnderlineColors = null;
     }
 
     // https://github.com/steven676/Android-Terminal-Emulator/commit/9a47042620bec87617f0b4f5d50568535668fe26
@@ -215,6 +238,10 @@ public final class TerminalRow {
         }
 
         final int newCodePointDisplayWidth = WcWidth.width(codePoint);
+        if (newCodePointDisplayWidth > 0 && mUnderlineColors != null) {
+            setUnderlineColor(columnToSet, TextStyle.COLOR_INDEX_FOREGROUND);
+            if (newCodePointDisplayWidth == 2) setUnderlineColor(columnToSet + 1, TextStyle.COLOR_INDEX_FOREGROUND);
+        }
 
         // A cell that gets new (non combining) content no longer belongs to the hyperlink it had.
         // A wide character covers the next cell as well.

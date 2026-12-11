@@ -891,6 +891,12 @@ Termux uses its own Java emulator.
 Scrolling up in a libghostty session keeps older output visible while new
 output arrives. Scroll to the bottom to follow live output again.
 
+The default TermuxPP engine extends upstream Termux's Sixel support with
+XTSMGRAPHICS queries for the available color registers and drawing geometry.
+It also implements Kitty graphics, including feature queries and Unicode
+placeholders. A placeholder can use its underline color to select a virtual
+placement when the same image is displayed in more than one layout.
+
 On the ZF10, fzf 0.75.0 in the Nix guest can segfault in the Go runtime
 under either terminal engine. Running `GOMAXPROCS=1 fzf` avoids the crash
 in the tested workload.

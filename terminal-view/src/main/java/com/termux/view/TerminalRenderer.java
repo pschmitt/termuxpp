@@ -106,7 +106,7 @@ public final class TerminalRenderer {
     private BitmapDrawOp buildVirtualPlaceholderDrawOp(TerminalEmulator emulator, KittyPlaceholder.Cell cell,
                                                        float left, float top) {
         if (cell.imageId <= 0) return null;
-        TerminalEmulator.KittyVirtualPlacement vp = emulator.getKittyVirtualPlacement(cell.imageId, 0);
+        TerminalEmulator.KittyVirtualPlacement vp = emulator.getKittyVirtualPlacement(cell.imageId, cell.placementId);
         if (vp == null) return null;
         Bitmap bmp = emulator.getKittyImageBitmap(cell.imageId);
         if (bmp == null) return null;
@@ -206,7 +206,7 @@ public final class TerminalRenderer {
                     float left = column * mFontWidth;
                     float top = heightOffset - mFontLineSpacing;
                     KittyPlaceholder.Cell cell = KittyPlaceholder.decode(line, currentCharIndex, charsUsedInLine,
-                        TextStyle.decodeForeColor(style), leftPlaceholder);
+                        TextStyle.decodeForeColor(style), screen.getUnderlineColorAt(row, column), leftPlaceholder);
                     leftPlaceholder = cell;
                     BitmapDrawOp op = buildVirtualPlaceholderDrawOp(mEmulator, cell, left, top);
                     if (op != null) {

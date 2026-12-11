@@ -65,13 +65,19 @@ final class KittyPlaceholder {
         /** The foreground colour and the most significant byte of the image id, for the next cell. */
         final int foreColor;
         final int idMsb;
+        /** The Kitty placement id, encoded in the cell's underline color. */
+        final long placementId;
+        /** The underline color used to validate inheritance from the cell to the left. */
+        final int underlineColor;
 
-        Cell(long imageId, int row, int col, int foreColor, int idMsb) {
+        Cell(long imageId, int row, int col, int foreColor, int idMsb, long placementId, int underlineColor) {
             this.imageId = imageId;
             this.row = row;
             this.col = col;
             this.foreColor = foreColor;
             this.idMsb = idMsb;
+            this.placementId = placementId;
+            this.underlineColor = underlineColor;
         }
     }
 
@@ -83,13 +89,15 @@ final class KittyPlaceholder {
      * id (24 bits, or 8 bits for a 256-colour index).
      *
      * A missing diacritic is inherited from the placeholder cell directly to the left with the same
-     * foreground colour: a cell without any continues that row in the next column, which is how
-     * programs write a whole row with diacritics on its first cell only. Otherwise it is `0`.
+     * foreground and underline colors: a cell without any continues that row in the next column,
+     * which is how programs write a whole row with diacritics on its first cell only. Otherwise it
+     * is `0`.
      *
-     * @param foreColor The cell's foreground colour as {@code TextStyle.decodeForeColor()} gives it.
+     * @param foreColor The cell's foreground color as {@code TextStyle.decodeForeColor()} gives it.
+     * @param underlineColor The cell's underline color.
      * @param left The placeholder cell to the left, or null if that cell is not one.
      */
-    static Cell decode(char[] line, int start, int charsUsed, int foreColor, Cell left) {
+    static Cell decode(char[] line, int start, int charsUsed, int foreColor, int underlineColor, Cell left) {
         int[] numbers = {-1, -1, -1};
         int index = start + Character.charCount(Character.codePointAt(line, start));
         for (int n = 0; n < numbers.length && index < charsUsed; n++) {
@@ -102,7 +110,7 @@ final class KittyPlaceholder {
         int row = numbers[0];
         int col = numbers[1];
         int idMsb = numbers[2];
-        if (left != null && left.foreColor == foreColor) {
+        if (left != null && left.foreColor == foreColor && left.underlineColor == underlineColor) {
             if (row < 0) {
                 row = left.row;
                 col = left.col + 1;
@@ -120,7 +128,10 @@ final class KittyPlaceholder {
         col = Math.max(0, col);
         idMsb = Math.max(0, idMsb);
         long low = ((foreColor & 0xff000000) == 0xff000000) ? (foreColor & 0x00ffffffL) : (foreColor & 0xffL);
-        return new Cell(((long) idMsb << 24) | low, row, col, foreColor, idMsb);
+        long placementId = (underlineColor & 0xff000000) == 0xff000000
+            ? underlineColor & 0x00ffffffL
+            : underlineColor < 256 ? underlineColor : 0;
+        return new Cell(((long) idMsb << 24) | low, row, col, foreColor, idMsb, placementId, underlineColor);
     }
 
     /**

@@ -62,4 +62,23 @@ public class ScreenBufferTest extends TerminalTestCase {
 		assertEquals("", mTerminal.getScreen().getWordAtLocation(1, 2));
 		assertEquals("", mTerminal.getScreen().getWordAtLocation(2, 2));
 	}
+
+	public void testResizePreservesKittyPlaceholderUnderlineColor() {
+		String placeholder = new String(Character.toChars(0x10EEEE));
+		withTerminalSized(4, 3).enterString("\033[58;2;0;0;42mA" + placeholder + "BC");
+		resize(3, 3);
+		assertEquals(0xff00002a, mTerminal.getScreen().getUnderlineColorAt(0, 1));
+	}
+
+	public void testSgrResetRestoresDefaultUnderlineColor() {
+		String placeholder = new String(Character.toChars(0x10EEEE));
+		withTerminalSized(3, 1).enterString("\033[58;5;17m\033[0m" + placeholder);
+		assertEquals(TextStyle.COLOR_INDEX_FOREGROUND, mTerminal.getScreen().getUnderlineColorAt(0, 0));
+	}
+
+	public void testSavedCursorRestoresUnderlineColor() {
+		String placeholder = new String(Character.toChars(0x10EEEE));
+		withTerminalSized(3, 1).enterString("\033[58;5;17m\0337\033[58;5;42m\0338" + placeholder);
+		assertEquals(17, mTerminal.getScreen().getUnderlineColorAt(0, 0));
+	}
 }

@@ -20,11 +20,15 @@ public class KittyPlaceholderTest {
 
     /** Decode a row the way the renderer walks it, cell by cell. */
     private static KittyPlaceholder.Cell[] decodeRow(String text, int foreColor) {
+        return decodeRow(text, foreColor, 256);
+    }
+
+    private static KittyPlaceholder.Cell[] decodeRow(String text, int foreColor, int underlineColor) {
         char[] line = text.toCharArray();
         java.util.List<KittyPlaceholder.Cell> cells = new java.util.ArrayList<>();
         KittyPlaceholder.Cell left = null;
         for (int i = 0; i < line.length; ) {
-            left = KittyPlaceholder.decode(line, i, line.length, foreColor, left);
+            left = KittyPlaceholder.decode(line, i, line.length, foreColor, underlineColor, left);
             cells.add(left);
             i += 2;
             while (i < line.length && Character.getType(Character.codePointAt(line, i)) == Character.NON_SPACING_MARK) {
@@ -55,8 +59,35 @@ public class KittyPlaceholderTest {
     @Test
     public void nothingIsInheritedAcrossColours() {
         char[] line = (placeholder(3, 7) + placeholder()).toCharArray();
-        KittyPlaceholder.Cell first = KittyPlaceholder.decode(line, 0, line.length, ID_COLOR, null);
-        KittyPlaceholder.Cell second = KittyPlaceholder.decode(line, line.length - 2, line.length, 0xff00ff00, first);
+        KittyPlaceholder.Cell first = KittyPlaceholder.decode(line, 0, line.length, ID_COLOR, 256, null);
+        KittyPlaceholder.Cell second = KittyPlaceholder.decode(line, line.length - 2, line.length, 0xff00ff00, 256, first);
+        assertEquals(0, second.row);
+        assertEquals(0, second.col);
+    }
+
+    @Test
+    public void underlineColorSelectsThePlacementId() {
+        KittyPlaceholder.Cell[] cells = decodeRow(placeholder(0, 0, 1), ID_COLOR, 0xff00002a);
+        assertEquals(42, cells[0].placementId);
+    }
+
+    @Test
+    public void placeholderInheritanceStopsWhenUnderlineColorChanges() {
+        char[] line = (placeholder(3, 7) + placeholder()).toCharArray();
+        KittyPlaceholder.Cell first = KittyPlaceholder.decode(line, 0, line.length, ID_COLOR, 0xff000001, null);
+        KittyPlaceholder.Cell second = KittyPlaceholder.decode(line, line.length - 2, line.length,
+            ID_COLOR, 0xff000002, first);
+        assertEquals(0, second.row);
+        assertEquals(0, second.col);
+        assertEquals(2, second.placementId);
+    }
+
+    @Test
+    public void explicitPlacementZeroDiffersFromAnOmittedUnderlineColorForInheritance() {
+        char[] line = (placeholder(3, 7) + placeholder()).toCharArray();
+        KittyPlaceholder.Cell first = KittyPlaceholder.decode(line, 0, line.length, ID_COLOR, 256, null);
+        KittyPlaceholder.Cell second = KittyPlaceholder.decode(line, line.length - 2, line.length,
+            ID_COLOR, 0, first);
         assertEquals(0, second.row);
         assertEquals(0, second.col);
     }
@@ -64,7 +95,7 @@ public class KittyPlaceholderTest {
     @Test
     public void aPaletteColourGivesAnEightBitId() {
         char[] line = placeholder(0, 0).toCharArray();
-        assertEquals(42, KittyPlaceholder.decode(line, 0, line.length, 42, null).imageId);
+        assertEquals(42, KittyPlaceholder.decode(line, 0, line.length, 42, 256, null).imageId);
     }
 
     @Test

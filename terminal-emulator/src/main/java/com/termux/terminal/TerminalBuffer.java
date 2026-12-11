@@ -433,10 +433,13 @@ public final class TerminalBuffer {
                     int outputColumn = currentOutputExternalColumn - offsetDueToCombiningChar;
                     setChar(outputColumn, currentOutputExternalRow, codePoint, styleAtCol);
                     if (displayWidth > 0) {
+                        TerminalRow newLine = mLines[externalToInternalRow(currentOutputExternalRow)];
+                        if (codePoint == 0x10EEEE) {
+                            newLine.setUnderlineColor(outputColumn, oldLine.getUnderlineColor(currentOldCol));
+                        }
                         // The ids are of this buffer so they are valid for the new rows as well.
                         int linkId = oldLine.getLinkId(currentOldCol);
                         if (linkId != 0) {
-                            TerminalRow newLine = mLines[externalToInternalRow(currentOutputExternalRow)];
                             newLine.setLinkId(outputColumn, linkId);
                             if (displayWidth == 2) newLine.setLinkId(outputColumn + 1, linkId);
                         }
@@ -596,6 +599,17 @@ public final class TerminalBuffer {
 
     public long getStyleAt(int externalRow, int column) {
         return allocateFullLineIfNecessary(externalToInternalRow(externalRow)).getStyle(column);
+    }
+
+    /** Get the underline color stored for a cell, or default foreground when absent. */
+    public int getUnderlineColorAt(int externalRow, int column) {
+        return allocateFullLineIfNecessary(externalToInternalRow(externalRow)).getUnderlineColor(column);
+    }
+
+    /** Store the underline color for a cell that contains a Kitty Unicode placeholder. */
+    public void setUnderlineColorAt(int column, int row, int color) {
+        if (row < 0 || row >= mScreenRows || column < 0 || column >= mColumns) return;
+        allocateFullLineIfNecessary(externalToInternalRow(row)).setUnderlineColor(column, color);
     }
 
     /** Support for http://vt100.net/docs/vt510-rm/DECCARA and http://vt100.net/docs/vt510-rm/DECCARA */

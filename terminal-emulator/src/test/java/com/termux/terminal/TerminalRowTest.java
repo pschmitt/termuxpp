@@ -85,6 +85,13 @@ public class TerminalRowTest extends TestCase {
 		assertEquals(0, row.findStartOfColumn(0));
 	}
 
+	public void testCopyIntervalPreservesUnderlineColor() {
+		row.setUnderlineColor(3, 42);
+		TerminalRow copy = new TerminalRow(COLUMNS, TextStyle.NORMAL);
+		copy.copyInterval(row, 0, COLUMNS, 0);
+		assertEquals(42, copy.getUnderlineColor(3));
+	}
+
 	public void testAscii() {
 		assertEquals(0, row.findStartOfColumn(0));
 		row.setChar(0, 'a', 0);

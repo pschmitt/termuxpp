@@ -27,6 +27,9 @@ public class TerminalSixel {
      */
     public static final int SIXEL__LINE_LEN = 6;
 
+    /** Maximum number of addressable Sixel color registers. */
+    public static final int SIXEL__COLOR_MAP_SIZE = 256;
+
     /**
      * The amount of extra dimension added when resizing a sixel when receiving more image data.
      */
@@ -71,7 +74,7 @@ public class TerminalSixel {
         mCurX = 0;
         mCurY = 0;
 
-        mColorMap = new int[256];
+        mColorMap = new int[SIXEL__COLOR_MAP_SIZE];
         System.arraycopy(SIXEL__INITIAL_COLOR_MAP, 0, mColorMap, 0, 16);
         mColor = mColorMap[0];
     }

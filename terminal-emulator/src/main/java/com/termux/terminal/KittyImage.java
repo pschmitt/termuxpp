@@ -267,6 +267,9 @@ public class KittyImage {
     /** Whether the `a` key was passed. A continuation chunk of an image does not pass it. */
     protected boolean mHasAction = false;
 
+    /** The action whose feature support is queried with the `e` key. */
+    protected char mFeatureQueryAction;
+
     /** The delete mode passed with the `d` key. */
     protected char mDeleteMode = DELETE_MODE__NONE;
 
@@ -406,6 +409,56 @@ public class KittyImage {
 
     public boolean hasAction() {
         return mHasAction;
+    }
+
+    public boolean isFeatureQuery() {
+        return mFeatureQueryAction != 0;
+    }
+
+    /** Return the supported non-default feature keys for a feature query. */
+    public String getFeatureQueryResponse() {
+        StringBuilder response = new StringBuilder();
+        switch (mFeatureQueryAction) {
+            case ACTION__TRANSMIT:
+            case ACTION__TRANSMIT_AND_DISPLAY:
+            case ACTION__PUT:
+            case ACTION__DELETE:
+            case ACTION__FRAME:
+            case ACTION__ANIMATE:
+            case ACTION__COMPOSE:
+                response.append(",e=").append(mFeatureQueryAction);
+                break;
+            default:
+                return "";
+        }
+
+        if ((mFeatureQueryAction == ACTION__TRANSMIT_AND_DISPLAY || mFeatureQueryAction == ACTION__PUT) && mDoNotMoveCursor) {
+            response.append(",C=1");
+        }
+        if ((mFeatureQueryAction == ACTION__TRANSMIT_AND_DISPLAY || mFeatureQueryAction == ACTION__PUT) && mUnicodePlaceholder) {
+            response.append(",U=1");
+        }
+        if (mFeatureQueryAction == ACTION__FRAME && mRows > 0) response.append(",r=").append(mRows);
+        if (mFeatureQueryAction == ACTION__FRAME && mColumns > 0) response.append(",c=").append(mColumns);
+        if (mFeatureQueryAction == ACTION__FRAME && mHasOffsetX && mOffsetX == 1) response.append(",X=1");
+        if (mFeatureQueryAction == ACTION__ANIMATE) {
+            if (mPixelWidth > 0) response.append(",s=").append(mPixelWidth);
+            if (mPixelHeight > 0) response.append(",v=").append(mPixelHeight);
+            if (mColumns > 0) response.append(",c=").append(mColumns);
+            if (mRows > 0) response.append(",r=").append(mRows);
+            if (mHasZIndex) response.append(",z=").append(mZIndex);
+        }
+        if (mFeatureQueryAction == ACTION__COMPOSE) {
+            if (mRows > 0) response.append(",r=").append(mRows);
+            if (mColumns > 0) response.append(",c=").append(mColumns);
+            if (mHasSourceX) response.append(",x=").append(mRawX);
+            if (mHasSourceY) response.append(",y=").append(mRawY);
+            if (mSourceWidth > 0) response.append(",w=").append(mSourceWidth);
+            if (mSourceHeight > 0) response.append(",h=").append(mSourceHeight);
+            if (mHasOffsetX) response.append(",X=").append(mOffsetX);
+            if (mHasOffsetY) response.append(",Y=").append(mOffsetY);
+        }
+        return response.toString();
     }
 
 
@@ -786,6 +839,14 @@ public class KittyImage {
             }
         }
 
+        if (!isFailed() && isFeatureQuery()) {
+            if (mAction != ACTION__QUERY) {
+                setStateFailed(ERROR__EINVAL, "feature query requires query action");
+            } else if (mImageId == IMAGE_ID__NONE) {
+                setStateFailed(ERROR__EINVAL, "feature query requires image id");
+            }
+        }
+
         if (isFailed()) {
             return -1;
         }
@@ -815,6 +876,10 @@ public class KittyImage {
                     default:
                         return setStateFailed(ERROR__ENOTSUP, "unsupported action");
                 }
+                break;
+            case 'e': // Action whose feature support is queried.
+                if (argValue.length() != 1) return setStateFailed(ERROR__EINVAL, "invalid feature query action");
+                mFeatureQueryAction = argValue.charAt(0);
                 break;
             case 'd': // The delete mode.
                 if (argValue.length() != 1) return setStateFailed(ERROR__EINVAL, "invalid delete mode");
@@ -1077,6 +1142,11 @@ public class KittyImage {
             return false;
         }
 
+        if (isFeatureQuery()) {
+            setState(ImageState.IMAGE_READING);
+            return true;
+        }
+
         // The exact length of the image data is known in advance for uncompressed raw formats, so
         // the limit can be checked before all of it has been received, and the buffer for it can be
         // allocated exactly once with the required size instead of being grown as more chunks are
@@ -1114,6 +1184,7 @@ public class KittyImage {
     public synchronized boolean readImageChar(char ch) {
         // The rest of the payload is discarded once the command has failed.
         if (isFailed()) return false;
+        if (isFeatureQuery()) return true;
 
         if (ch == '=') {
             // The padding is only valid at the very end of the `base64` data, so it can only be
@@ -1203,6 +1274,11 @@ public class KittyImage {
     public synchronized boolean finishImage() {
         if (!ensureState(ImageState.IMAGE_READING, "KittyImage.finishImage()")) {
             return setStateFailed(ERROR__EBADDATA, "incomplete image data");
+        }
+
+        if (isFeatureQuery()) {
+            setState(ImageState.IMAGE_READ);
+            return true;
         }
 
         setState(ImageState.IMAGE_READ);

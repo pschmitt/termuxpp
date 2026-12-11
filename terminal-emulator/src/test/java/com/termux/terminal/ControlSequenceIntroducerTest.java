@@ -91,6 +91,23 @@ public class ControlSequenceIntroducerTest extends TerminalTestCase {
         assertEnteringStringGivesResponse("\033[16t", "\033[6;" + cellHeight + ";" + cellWidth + "t");
     }
 
+    public void testXtsmgraphicsSixelQueries() {
+        int columns = 23;
+        int rows = 33;
+        int cellWidth = TerminalTest.INITIAL_CELL_WIDTH_PIXELS;
+        int cellHeight = TerminalTest.INITIAL_CELL_HEIGHT_PIXELS;
+        withTerminalSized(columns, rows);
+
+        assertEnteringStringGivesResponse("\033[?1;1;0S", "\033[?1;0;256S");
+        assertEnteringStringGivesResponse("\033[?1;4S", "\033[?1;0;256S");
+        assertEnteringStringGivesResponse("\033[?2;1;0S",
+            "\033[?2;0;" + (columns * cellWidth) + ";" + (rows * cellHeight) + "S");
+        assertEnteringStringGivesResponse("\033[?2;4;0S", "\033[?2;0;0;0S");
+        assertEnteringStringGivesResponse("\033[?3;1;0S", "\033[?3;1;0S");
+        assertEnteringStringGivesResponse("\033[?2;5;0S", "\033[?2;2;0;0S");
+        assertEnteringStringGivesResponse("\033[?2;3;100;100S", "\033[?2;3;0;0S");
+    }
+
     /**
      * See <a href="https://sw.kovidgoyal.net/kitty/underlines/">Colored and styled underlines</a>:
      *

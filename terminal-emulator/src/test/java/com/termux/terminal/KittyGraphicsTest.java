@@ -106,6 +106,32 @@ public class KittyGraphicsTest extends TerminalTestCase {
         assertEquals(-1, mTerminal.getKittyImageDataLength(31));
     }
 
+    public void testFeatureQueryReportsSupportedTransmitAndDisplayKeysAndIgnoresPayload() {
+        withTerminalSized(10, 5);
+        assertEnteringStringGivesResponse("\033_Ga=q,i=31,e=T,U=1,C=1;this is ignored\033\\",
+            "\033_Gi=31,e=T,C=1,U=1;OK\033\\");
+        assertEquals(-1, mTerminal.getKittyImageDataLength(31));
+        assertLinesAre("          ", "          ", "          ", "          ", "          ");
+    }
+
+    public void testFeatureQueryReportsImplementedAnimationFrameKeys() {
+        withTerminalSized(10, 5);
+        assertEnteringStringGivesResponse("\033_Ga=q,i=32,e=f,r=1,X=1\033\\",
+            "\033_Gi=32,e=f,r=1,X=1;OK\033\\");
+        assertEnteringStringGivesResponse("\033_Ga=q,i=32,e=f,r=1,X=2\033\\",
+            "\033_Gi=32,e=f,r=1;OK\033\\");
+    }
+
+    public void testFeatureQueryDoesNotInterruptChunkedImageUpload() {
+        withTerminalSized(10, 5);
+        assertEnteringStringGivesResponse(
+            "\033_Ga=t,f=100,t=d,i=33,m=1,q=2;" + PNG_BASE64_CHUNK_0 + "\033\\", "");
+        assertEnteringStringGivesResponse("\033_Ga=q,i=34,e=T,U=1\033\\",
+            "\033_Gi=34,e=T,U=1;OK\033\\");
+        assertEnteringStringGivesResponse("\033_Gm=0,q=2;" + PNG_BASE64_CHUNK_1 + "\033\\", "");
+        assertEquals(PNG_LENGTH, mTerminal.getKittyImageDataLength(33));
+    }
+
 
     /* Quiet levels (`q=`). */
 
@@ -655,7 +681,7 @@ public class KittyGraphicsTest extends TerminalTestCase {
         // The image data is not sent again, so a failure to display it can only come from the stored
         // image being looked up and used. Creating the bitmap always fails in unit tests.
         assertEnteringStringGivesResponse("\033_Ga=p,i=200,p=1,c=4,r=2,z=0,C=1\033\\",
-            "\033_Gi=200;EBADPNG:displaying image failed\033\\");
+            "\033_Gi=200,p=1;EBADPNG:displaying image failed\033\\");
 
         // The stored image is kept so that it can be displayed again.
         assertEquals(PNG_LENGTH, mTerminal.getKittyImageDataLength(200));
@@ -664,13 +690,13 @@ public class KittyGraphicsTest extends TerminalTestCase {
     public void testPutForUnknownImageIdRespondsError() {
         withTerminalSized(20, 4);
         assertEnteringStringGivesResponse("\033_Ga=p,i=201,p=1,c=4,r=2,C=1\033\\",
-            "\033_Gi=201;ENOENT:no image transmitted for image id\033\\");
+            "\033_Gi=201,p=1;ENOENT:no image transmitted for image id\033\\");
 
         // The image data is freed by a `d=I` delete, after which it cannot be displayed again.
         enterString("\033_Ga=t,f=100,t=d,i=201,m=0,q=2;" + PNG_BASE64 + "\033\\");
         enterString("\033_Ga=d,d=I,i=201,q=2\033\\");
         assertEnteringStringGivesResponse("\033_Ga=p,i=201,p=1,C=1\033\\",
-            "\033_Gi=201;ENOENT:no image transmitted for image id\033\\");
+            "\033_Gi=201,p=1;ENOENT:no image transmitted for image id\033\\");
     }
 
     public void testPutWithoutImageIdIsIgnored() {
@@ -690,17 +716,17 @@ public class KittyGraphicsTest extends TerminalTestCase {
         // Creating the bitmap always fails in unit tests, so reaching `EBADPNG` means the source
         // rectangle passed validation and the placement was attempted.
         assertEnteringStringGivesResponse("\033_Ga=p,i=300,p=1,x=0,y=0,w=1,h=1,c=1,r=1,C=1\033\\",
-            "\033_Gi=300;EBADPNG:displaying image failed\033\\");
+            "\033_Gi=300,p=1;EBADPNG:displaying image failed\033\\");
         assertEnteringStringGivesResponse("\033_Ga=p,i=300,p=1,x=1,y=1,w=1,h=1,c=1,r=1,C=1\033\\",
-            "\033_Gi=300;EBADPNG:displaying image failed\033\\");
+            "\033_Gi=300,p=1;EBADPNG:displaying image failed\033\\");
         assertEnteringStringGivesResponse("\033_Ga=p,i=300,p=1,x=0,y=0,w=2,h=2,c=2,r=2,C=1\033\\",
-            "\033_Gi=300;EBADPNG:displaying image failed\033\\");
+            "\033_Gi=300,p=1;EBADPNG:displaying image failed\033\\");
 
         // The `w` and `h` keys default to the rest of the image after the `x` and `y` offset.
         assertEnteringStringGivesResponse("\033_Ga=p,i=300,p=1,x=1,y=1,c=1,r=1,C=1\033\\",
-            "\033_Gi=300;EBADPNG:displaying image failed\033\\");
+            "\033_Gi=300,p=1;EBADPNG:displaying image failed\033\\");
         assertEnteringStringGivesResponse("\033_Ga=p,i=300,p=1,x=1,c=1,r=2,C=1\033\\",
-            "\033_Gi=300;EBADPNG:displaying image failed\033\\");
+            "\033_Gi=300,p=1;EBADPNG:displaying image failed\033\\");
     }
 
     public void testSourceRectangleOutsideTheImageIsRejected() {
@@ -709,21 +735,21 @@ public class KittyGraphicsTest extends TerminalTestCase {
 
         // The width extends past the right edge of the image.
         assertEnteringStringGivesResponse("\033_Ga=p,i=301,p=1,x=1,y=0,w=2,h=1,c=1,r=1,C=1\033\\",
-            "\033_Gi=301;EINVAL:source rectangle x 1 and width 2 exceed image width 2\033\\");
+            "\033_Gi=301,p=1;EINVAL:source rectangle x 1 and width 2 exceed image width 2\033\\");
 
         // The height extends past the bottom edge of the image.
         assertEnteringStringGivesResponse("\033_Ga=p,i=301,p=1,x=0,y=1,w=1,h=2,c=1,r=1,C=1\033\\",
-            "\033_Gi=301;EINVAL:source rectangle y 1 and height 2 exceed image height 2\033\\");
+            "\033_Gi=301,p=1;EINVAL:source rectangle y 1 and height 2 exceed image height 2\033\\");
 
         // The offset itself is outside the image.
         assertEnteringStringGivesResponse("\033_Ga=p,i=301,p=1,x=2,y=0,c=1,r=1,C=1\033\\",
-            "\033_Gi=301;EINVAL:source rectangle x 2 is outside image width 2\033\\");
+            "\033_Gi=301,p=1;EINVAL:source rectangle x 2 is outside image width 2\033\\");
         assertEnteringStringGivesResponse("\033_Ga=p,i=301,p=1,x=0,y=2,c=1,r=1,C=1\033\\",
-            "\033_Gi=301;EINVAL:source rectangle y 2 is outside image height 2\033\\");
+            "\033_Gi=301,p=1;EINVAL:source rectangle y 2 is outside image height 2\033\\");
 
         // A source rectangle far larger than the image.
         assertEnteringStringGivesResponse("\033_Ga=p,i=301,p=1,x=0,y=0,w=100,h=100,c=4,r=4,C=1\033\\",
-            "\033_Gi=301;EINVAL:source rectangle x 0 and width 100 exceed image width 2\033\\");
+            "\033_Gi=301,p=1;EINVAL:source rectangle x 0 and width 100 exceed image width 2\033\\");
 
         // The image is not deleted by a rejected placement.
         assertEquals(16, mTerminal.getKittyImageDataLength(301));
@@ -763,9 +789,9 @@ public class KittyGraphicsTest extends TerminalTestCase {
         withTerminalSized(20, 4);
         enterString("\033_Ga=t,f=100,t=d,i=304,m=0,q=2;" + PNG_BASE64 + "\033\\");
         assertEnteringStringGivesResponse("\033_Ga=p,i=304,p=1,x=0,y=0,w=100,h=100,c=4,r=4,C=1\033\\",
-            "\033_Gi=304;EINVAL:source rectangle x 0 and width 100 exceed image width 1\033\\");
+            "\033_Gi=304,p=1;EINVAL:source rectangle x 0 and width 100 exceed image width 1\033\\");
         assertEnteringStringGivesResponse("\033_Ga=p,i=304,p=1,x=0,y=0,w=1,h=1,c=4,r=4,C=1\033\\",
-            "\033_Gi=304;EBADPNG:displaying image failed\033\\");
+            "\033_Gi=304,p=1;EBADPNG:displaying image failed\033\\");
     }
 
     public void testParsePngDimensions() {
@@ -1249,6 +1275,31 @@ public class KittyGraphicsTest extends TerminalTestCase {
         assertEquals(-1, mTerminal.getKittyImageDataLength(20));
     }
 
+    public void testRetransmitReplacesOldPlacements() {
+        withTerminalSized(6, 2);
+        enterString("\033_Ga=t,f=100,t=d,i=45,m=0,q=2;" + PNG_BASE64 + "\033\\");
+        addPlacement(0, true, 45, 1, 0, 0, 2);
+        assertLinesAre("++    ", "      ");
+
+        enterString("\033_Ga=t,f=100,t=d,i=45,m=0,q=2;" + PNG_BASE64 + "\033\\");
+        assertLinesAre("      ", "      ");
+        assertFalse(hasBitmap(0));
+        assertEquals(PNG_LENGTH, mTerminal.getKittyImageDataLength(45));
+    }
+
+    public void testDeleteAllVisiblePlacementsKeepsVirtualPlacements() {
+        withTerminalSized(6, 2);
+        enterString("\033_Ga=T,f=100,t=d,i=46,U=1,q=2;" + PNG_BASE64 + "\033\\");
+        assertNotNull(mTerminal.getKittyVirtualPlacement(46, 0));
+
+        enterString("\033_Ga=d,d=a,i=46,q=2\033\\");
+        assertNotNull(mTerminal.getKittyVirtualPlacement(46, 0));
+        assertEquals(PNG_LENGTH, mTerminal.getKittyImageDataLength(46));
+
+        enterString("\033_Ga=d,d=i,i=46,q=2\033\\");
+        assertNull(mTerminal.getKittyVirtualPlacement(46, 0));
+    }
+
     public void testDeleteOfUnknownImageIdRespondsOk() {
         withTerminalSized(20, 4);
 
@@ -1322,7 +1373,7 @@ public class KittyGraphicsTest extends TerminalTestCase {
 
         // U=1 virtual placement does not move cursor or write bitmap cells.
         assertEnteringStringGivesResponse("\033_Ga=p,i=81,p=3,U=1,c=4,r=2,z=-2,X=2,Y=3\033\\",
-            "\033_Gi=81;OK\033\\");
+            "\033_Gi=81,p=3;OK\033\\");
         assertCursorAt(1, 2);
         TerminalEmulator.KittyVirtualPlacement vp = mTerminal.getKittyVirtualPlacement(81, 3);
         assertNotNull(vp);
@@ -1337,7 +1388,7 @@ public class KittyGraphicsTest extends TerminalTestCase {
         withTerminalSized(20, 4);
         enterString("\033_Ga=t,f=24,s=1,v=1,t=d,i=91,q=2;" + RGB_BASE64_1X1 + "\033\\");
         assertEnteringStringGivesResponse("\033_Ga=p,i=91,p=1,P=999,Q=1,H=1,V=1\033\\",
-            "\033_Gi=91;ENOPARENT:parent placement not found\033\\");
+            "\033_Gi=91,p=1;ENOPARENT:parent placement not found\033\\");
     }
 
     public void testAnimationActions() {

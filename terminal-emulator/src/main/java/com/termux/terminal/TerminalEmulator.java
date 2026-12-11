@@ -2257,6 +2257,9 @@ public final class TerminalEmulator {
                         return;
                 }
                 break;
+            case 'S': // XTSMGRAPHICS: query Sixel graphics attributes.
+                doCsiXtsmGraphics();
+                break;
             case 'r':
             case 's':
                 if (mArgIndex >= mArgs.length) mArgIndex = mArgs.length - 1;
@@ -2280,6 +2283,37 @@ public final class TerminalEmulator {
             default:
                 parseArg(b);
         }
+    }
+
+    /** Respond to XTSMGRAPHICS queries for the Sixel support exposed by this emulator. */
+    private void doCsiXtsmGraphics() {
+        int item = getArg(0, -1, false);
+        int action = getArg(1, -1, false);
+        int status = 0;
+        String value;
+
+        if (item == 1 && (action == 1 || action == 4)) {
+            value = Integer.toString(TerminalSixel.SIXEL__COLOR_MAP_SIZE);
+        } else if (item == 1 && (action == 2 || action == 3)) {
+            status = 3;
+            value = "0";
+        } else if (item == 2 && action == 1) {
+            value = ((long) mColumns * mCellWidthPixels) + ";" + ((long) mRows * mCellHeightPixels);
+        } else if (item == 2 && action == 4) {
+            // This emulator has no separately configured maximum graphics geometry.
+            value = "0;0";
+        } else if (item == 2 && (action == 2 || action == 3)) {
+            status = 3;
+            value = "0;0";
+        } else if (item != 1 && item != 2) {
+            status = 1;
+            value = "0";
+        } else {
+            status = 2;
+            value = item == 1 ? "0" : "0;0";
+        }
+
+        mSession.write("\033[?" + Math.max(item, 0) + ";" + status + ";" + value + "S");
     }
 
     public void doDecSetOrReset(boolean setting, int externalBit) {
@@ -2637,6 +2671,7 @@ public final class TerminalEmulator {
         state.mSavedEffect = mEffect;
         state.mSavedForeColor = mForeColor;
         state.mSavedBackColor = mBackColor;
+        state.mSavedUnderlineColor = mUnderlineColor;
         state.mSavedDecFlags = mCurrentDecSetFlags;
         state.mUseLineDrawingG0 = mUseLineDrawingG0;
         state.mUseLineDrawingG1 = mUseLineDrawingG1;
@@ -2650,6 +2685,7 @@ public final class TerminalEmulator {
         mEffect = state.mSavedEffect;
         mForeColor = state.mSavedForeColor;
         mBackColor = state.mSavedBackColor;
+        mUnderlineColor = state.mSavedUnderlineColor;
         int mask = (DECSET_BIT_AUTOWRAP | DECSET_BIT_ORIGIN_MODE);
         mCurrentDecSetFlags = (mCurrentDecSetFlags & ~mask) | (state.mSavedDecFlags & mask);
         mUseLineDrawingG0 = state.mUseLineDrawingG0;
@@ -3004,6 +3040,7 @@ public final class TerminalEmulator {
             if (code == 0) { // reset
                 mForeColor = TextStyle.COLOR_INDEX_FOREGROUND;
                 mBackColor = TextStyle.COLOR_INDEX_BACKGROUND;
+                mUnderlineColor = TextStyle.COLOR_INDEX_FOREGROUND;
                 mEffect = 0;
             } else if (code == 1) {
                 mEffect |= TextStyle.CHARACTER_ATTRIBUTE_BOLD;
@@ -3250,6 +3287,9 @@ public final class TerminalEmulator {
             return kittyImage;
         }
 
+        // Feature queries are observational and must not interrupt a chunked image upload.
+        if (kittyImage.isFeatureQuery()) return kittyImage;
+
         // As per the protocol, a continuation chunk of an image being received with multiple
         // commands only passes the `m` and `q` keys, so a command that passes the `a` key is always
         // a new command, even if the previous image was not received completely.
@@ -3371,19 +3411,19 @@ public final class TerminalEmulator {
      */
     private void doApcKittyGraphics(KittyImage kittyImage) {
         if (kittyImage.isFailed()) {
-            mKittyImage = null;
+            if (!kittyImage.isFeatureQuery()) mKittyImage = null;
             respondToKittyGraphicsCommand(kittyImage);
             return;
         }
 
         // Wait for the remaining chunks of the image before processing the command. No response is
         // sent until the final chunk has been received.
-        if (kittyImage.hasMoreChunks()) {
+        if (kittyImage.hasMoreChunks() && !kittyImage.isFeatureQuery()) {
             mKittyImage = kittyImage;
             return;
         }
 
-        mKittyImage = null;
+        if (!kittyImage.isFeatureQuery()) mKittyImage = null;
 
         switch (kittyImage.getAction()) {
             case KittyImage.ACTION__QUERY:
@@ -3423,6 +3463,10 @@ public final class TerminalEmulator {
      * image data passed with it must be validated but must not be stored or displayed.
      */
     private void doKittyGraphicsQuery(KittyImage kittyImage) {
+        if (kittyImage.isFeatureQuery()) {
+            kittyImage.finishImage();
+            return;
+        }
         // The transmission medium, image format and compression have already been validated while
         // reading the control data, so only the image data itself is left to validate. The image
         // data of the `f=100` (`PNG`) format is not decoded into a bitmap for a query, since that
@@ -3762,12 +3806,13 @@ public final class TerminalEmulator {
             case KittyImage.DELETE_MODE__ALL_AND_FREE_DATA:
                 // `d=a`/`d=A` deletes all placements visible on screen.
                 mScreen.deleteAllKittyImagePlacements();
-                mKittyVirtualPlacements.clear();
                 if (freeData) {
                     Iterator<Map.Entry<Long, KittyStoredImage>> it = mKittyImages.entrySet().iterator();
                     while (it.hasNext()) {
                         Map.Entry<Long, KittyStoredImage> entry = it.next();
-                        if (!mScreen.hasAnyKittyPlacementForImage(entry.getKey())) {
+                        if (!mMainBuffer.hasAnyKittyPlacementForImage(entry.getKey()) &&
+                            !mAltBuffer.hasAnyKittyPlacementForImage(entry.getKey()) &&
+                            !hasKittyVirtualPlacement(entry.getKey())) {
                             mKittyImagesTotalSize -= entry.getValue().mImage.length;
                             it.remove();
                         }
@@ -3784,7 +3829,7 @@ public final class TerminalEmulator {
 
                 // Deleting an image that does not exist is not an error as per the protocol. Only
                 // the placement passed with the `p` key is deleted if it is passed.
-                mScreen.deleteKittyImagePlacements(imageId, kittyImage.getPlacementId());
+                deleteKittyImagePlacementsEverywhere(imageId, kittyImage.getPlacementId());
                 removeKittyVirtualPlacementsById(imageId, kittyImage.getPlacementId());
                 if (freeData) {
                     removeKittyImage(imageId);
@@ -3898,6 +3943,18 @@ public final class TerminalEmulator {
         }
     }
 
+    private void deleteKittyImagePlacementsEverywhere(long imageId, long placementId) {
+        mMainBuffer.deleteKittyImagePlacements(imageId, placementId);
+        mAltBuffer.deleteKittyImagePlacements(imageId, placementId);
+    }
+
+    private boolean hasKittyVirtualPlacement(long imageId) {
+        for (KittyVirtualPlacement placement : mKittyVirtualPlacements.values()) {
+            if (placement.mImageId == imageId) return true;
+        }
+        return false;
+    }
+
     private void removeKittyVirtualPlacementsByNumber(long imageNumber, long placementId) {
         Iterator<Map.Entry<String, KittyVirtualPlacement>> it = mKittyVirtualPlacements.entrySet().iterator();
         while (it.hasNext()) {
@@ -3970,7 +4027,9 @@ public final class TerminalEmulator {
         if (imageId == KittyImage.IMAGE_ID__NONE && imageNumber == KittyImage.IMAGE_NUMBER__NONE) return;
 
         int quiet = kittyImage.getQuiet();
-        String idPart = "i=" + imageId + (imageNumber != KittyImage.IMAGE_NUMBER__NONE ? ",I=" + imageNumber : "");
+        String idPart = "i=" + imageId + (imageNumber != KittyImage.IMAGE_NUMBER__NONE ? ",I=" + imageNumber : "") +
+            (kittyImage.getPlacementId() != KittyImage.PLACEMENT_ID__NONE ? ",p=" + kittyImage.getPlacementId() : "") +
+            (!kittyImage.isFailed() ? kittyImage.getFeatureQueryResponse() : "");
 
         if (!kittyImage.isFailed()) {
             if (quiet >= KittyImage.QUIET__SUCCESS) return;
@@ -4023,6 +4082,10 @@ public final class TerminalEmulator {
      * with an `a=p` command and freed with an `a=d,d=I` command.
      */
     private void storeKittyImage(long imageId, KittyStoredImage storedImage) {
+        // Reusing an image id replaces its data and all placements, including references in
+        // scrollback, as required by the protocol.
+        deleteKittyImagePlacementsEverywhere(imageId, KittyImage.PLACEMENT_ID__NONE);
+        removeKittyVirtualPlacementsById(imageId, KittyImage.PLACEMENT_ID__NONE);
         removeKittyImage(imageId);
 
         if (storedImage.mImage.length > KITTY_IMAGES__MAX_TOTAL_SIZE) {
@@ -4929,6 +4992,9 @@ public final class TerminalEmulator {
         // TODO: Check if there are thread synchronization issues with mCursorCol and mCursorRow, possibly causing others bugs too.
         if (column < 0) column = 0;
         mScreen.setChar(column, mCursorRow, codePoint, getStyle());
+        if (codePoint == 0x10EEEE) {
+            mScreen.setUnderlineColorAt(column, mCursorRow, mUnderlineColor);
+        }
         if (mCurrentHyperlink != null && displayWidth > 0)
             mScreen.setHyperlink(column, mCursorRow, displayWidth, mCurrentHyperlink);
 
@@ -5009,6 +5075,7 @@ public final class TerminalEmulator {
         mAboutToAutoWrap = false;
         mForeColor = mSavedStateMain.mSavedForeColor = mSavedStateAlt.mSavedForeColor = TextStyle.COLOR_INDEX_FOREGROUND;
         mBackColor = mSavedStateMain.mSavedBackColor = mSavedStateAlt.mSavedBackColor = TextStyle.COLOR_INDEX_BACKGROUND;
+        mUnderlineColor = mSavedStateMain.mSavedUnderlineColor = mSavedStateAlt.mSavedUnderlineColor = TextStyle.COLOR_INDEX_FOREGROUND;
         setDefaultTabStops();
 
         mUseLineDrawingG0 = mUseLineDrawingG1 = false;
@@ -5078,7 +5145,7 @@ public final class TerminalEmulator {
     static final class SavedScreenState {
         /** Saved state of the cursor position, Used to implement the save/restore cursor position escape sequences. */
         int mSavedCursorRow, mSavedCursorCol;
-        int mSavedEffect, mSavedForeColor, mSavedBackColor;
+        int mSavedEffect, mSavedForeColor, mSavedBackColor, mSavedUnderlineColor;
         int mSavedDecFlags;
         boolean mUseLineDrawingG0, mUseLineDrawingG1, mUseLineDrawingUsesG0 = true;
     }
