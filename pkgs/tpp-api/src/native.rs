@@ -38,6 +38,13 @@ use std::sync::Arc;
 pub const PLUGIN_PACKAGE: &str = "dev.pschmitt.termux";
 pub const RECEIVER: &str = "dev.pschmitt.termux/dev.pschmitt.termux.api.TermuxApiReceiver";
 pub const LISTEN_SOCKET: &str = "dev.pschmitt.termux.api://listen";
+/// The abstract socket of the app's direct API server (main process only): it
+/// takes the `am` command line as an argument vector and runs it in the app, so
+/// a call reaches the app without TermuxAm's socket and client. Overridden by
+/// `TPP_API_DIRECT_SOCKET`; `TPP_API_DIRECT=0` switches the path off and
+/// `TPP_API_DIRECT_TIMEOUT_MS` (default 3000) bounds the wait for its answer.
+pub const DIRECT_SOCKET: &str = "dev.pschmitt.termux.api://direct";
+const DIRECT_TIMEOUT_MS: u64 = 3000;
 pub const DEFAULT_PREFIX: &str = "/data/data/dev.pschmitt.termux/files/usr";
 /// What `termux-api --version` prints.
 pub const API_VERSION: &str = "0.60.0";
@@ -219,6 +226,47 @@ fn contact_listen_socket(_args: &[u8]) -> io::Result<bool> {
     Ok(false)
 }
 
+/// Hand the `am` command line to the app's direct server. Ok(true) when the
+/// app took the call; Ok(false) or Err when the server is absent (older app),
+/// belongs to another uid, refused the call or did not answer in time: the
+/// caller then goes on with the next way of reaching the app.
+///
+/// The request is a big-endian u32 length followed by the arguments, each
+/// terminated by NUL. The answer is a status byte (0: the command ran without
+/// output on its standard error) and the text of its standard error.
+fn contact_direct(argv: &[String], env: &Env) -> io::Result<bool> {
+    if env.get("TPP_API_DIRECT") == Some("0") || argv.iter().any(|a| a.contains('\0')) {
+        return Ok(false);
+    }
+    let name = env
+        .get("TPP_API_DIRECT_SOCKET")
+        .filter(|n| !n.is_empty())
+        .unwrap_or(DIRECT_SOCKET);
+    let timeout = std::time::Duration::from_millis(
+        env.get("TPP_API_DIRECT_TIMEOUT_MS")
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(DIRECT_TIMEOUT_MS),
+    );
+    let addr = SocketAddr::from_abstract_name(name)?;
+    let mut s = UnixStream::connect_addr(&addr)?;
+    if sys::peer_uid(s.as_raw_fd())? != sys::uid() {
+        return Ok(false);
+    }
+    s.set_read_timeout(Some(timeout))?;
+    s.set_write_timeout(Some(timeout))?;
+    let mut body = Vec::new();
+    for a in argv {
+        body.extend_from_slice(a.as_bytes());
+        body.push(0);
+    }
+    let len = u32::try_from(body.len()).map_err(|_| io::ErrorKind::InvalidInput)?;
+    s.write_all(&len.to_be_bytes())?;
+    s.write_all(&body)?;
+    let mut status = [0u8; 1];
+    s.read_exact(&mut status)?;
+    Ok(status[0] == 0)
+}
+
 fn contact_plugin(
     call: &Call,
     env: &Env,
@@ -228,6 +276,14 @@ fn contact_plugin(
     uid: i64,
     starttime: i64,
 ) -> io::Result<()> {
+    // First the app's direct server: no TermuxAm socket and client in between.
+    // Anything but a clean acknowledgement (an older app, a frozen or busy one)
+    // goes on with the older ways below; the app drops a repeated call by its
+    // socket names, so a late answer cannot run it twice.
+    let argv = am_arguments(call, input_name, output_name, pid, uid, starttime);
+    if let Ok(true) = contact_direct(&argv, env) {
+        return Ok(());
+    }
     // On Android 14 and later a frozen app process still accepts connections on
     // the listen socket but never answers, so only older versions use it.
     if sys::android_api_level() != 0 && sys::android_api_level() < 34 {
@@ -238,17 +294,7 @@ fn contact_plugin(
     }
     let am = am_path(env);
     let mut command = Command::new(&am);
-    command
-        .args(am_arguments(
-            call,
-            input_name,
-            output_name,
-            pid,
-            uid,
-            starttime,
-        ))
-        .env_clear()
-        .envs(env.iter());
+    command.args(&argv).env_clear().envs(env.iter());
     // TermuxAm's client quotes the arguments with bash's `printf %q`, which
     // writes `$'\303\244'` for non-ASCII text outside a UTF-8 locale, and the
     // app does not read that quoting back: "ä" arrived as "$\303\244".

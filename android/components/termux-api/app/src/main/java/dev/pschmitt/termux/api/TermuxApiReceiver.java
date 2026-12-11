@@ -57,8 +57,34 @@ public class TermuxApiReceiver extends BroadcastReceiver {
 
     private static final String LOG_TAG = "TermuxApiReceiver";
 
+    /**
+     * The sockets of the latest calls. tpp tries the direct socket first and then TermuxAm; when
+     * a frozen process answers the first only after the second went through, the call would run
+     * twice. Each call has its own random socket names.
+     */
+    private static final java.util.Set<String> RECENT_CALLS = java.util.Collections.newSetFromMap(
+        new java.util.LinkedHashMap<String, Boolean>() {
+            @Override
+            protected boolean removeEldestEntry(java.util.Map.Entry<String, Boolean> eldest) {
+                return size() > 64;
+            }
+        });
+
+    /** True the second time a call (by its output socket name) is seen. */
+    static boolean isRepeatedCall(Intent intent) {
+        String id = intent.getStringExtra("socket_output");
+        if (id == null) return false;
+        synchronized (RECENT_CALLS) {
+            return !RECENT_CALLS.add(id);
+        }
+    }
+
     @Override
     public void onReceive(Context context, Intent intent) {
+        if (isRepeatedCall(intent)) {
+            Logger.logInfo(LOG_TAG, "Dropping a repeated call: " + intent.getStringExtra("api_method"));
+            return;
+        }
         TermuxAPIApplication.setLogConfig(context, false);
         Logger.logDebug(LOG_TAG, "Intent Received:\n" + IntentUtils.getIntentString(intent));
 

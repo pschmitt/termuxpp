@@ -76,6 +76,10 @@ public class TermuxApplication extends Application {
             return;
         }
 
+        // The direct API socket of tpp (the call reaches the app without the TermuxAm hop). Main
+        // process only, for the same reason as the am socket: a frozen owner never answers.
+        dev.pschmitt.termux.api.ApiDirectServer.start(context);
+
         // Bring back an ADB shell listener that was already enabled (process restarted, app updated).
         // Never enables access or creates a token.
         AdbShellRecovery.recover(context, "application start");
