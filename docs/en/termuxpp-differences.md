@@ -901,9 +901,8 @@ every delete mode and Unicode placeholders. A placeholder can use its underline
 color to select a virtual placement when the same image is displayed in more
 than one layout. Images with a negative z-index are drawn under the text, and
 over the cell background colors unless the z-index is below -1,073,741,824.
-Kitty placements are drawn into the screen cells when they are created, so a
-relative placement whose parent is a virtual placement does not follow the
-placeholders when they move later.
+A relative placement whose parent is a virtual placement is positioned by the
+placeholders each time the screen is drawn, so it follows them when they move.
 
 On the ZF10, fzf 0.75.0 in the Nix guest can segfault in the Go runtime
 under either terminal engine. Running `GOMAXPROCS=1 fzf` avoids the crash

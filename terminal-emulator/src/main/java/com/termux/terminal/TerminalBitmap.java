@@ -678,7 +678,7 @@ public class TerminalBitmap {
      * @return Returns an array with the new width as the first value and the new height as the
      * second value.
      */
-    private static int[] getScaledImageSize(int imageWidth, int imageHeight,
+    public static int[] getScaledImageSize(int imageWidth, int imageHeight,
                                             int width, int height, boolean shouldPreserveAspectRatio) {
         int newWidth = width;
         int newHeight = height;

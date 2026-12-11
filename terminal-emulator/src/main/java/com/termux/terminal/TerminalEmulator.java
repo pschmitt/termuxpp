@@ -13,6 +13,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -730,6 +731,68 @@ public final class TerminalEmulator {
         }
     }
 
+    /**
+     * A relative placement whose chain of parents ends at a virtual placement. It is not drawn
+     * into the screen cells like other placements, since the Unicode placeholders that position its
+     * parent can move, but positioned relative to them each time the screen is drawn.
+     */
+    public static final class KittyFloatingPlacement {
+        public final long mImageId;
+        public final long mPlacementId;
+        public final long mImageNumber;
+        public final long mParentImageId;
+        public final long mParentPlacementId;
+        public final int mParentOffsetCols;
+        public final int mParentOffsetRows;
+        public final int mSourceX;
+        public final int mSourceY;
+        public final int mSourceWidth;
+        public final int mSourceHeight;
+        public final int mWidthPixels;
+        public final int mHeightPixels;
+        public final boolean mPreserveAspectRatio;
+        public final int mZIndex;
+        public final int mOffsetX;
+        public final int mOffsetY;
+        /** The command that created the placement, to place it again if its parent is replaced. */
+        final KittyImage mCommand;
+
+        KittyFloatingPlacement(KittyImage kittyImage, long imageNumber, int cellWidthPixels, int cellHeightPixels) {
+            mCommand = kittyImage;
+            mImageId = kittyImage.getImageId();
+            mPlacementId = kittyImage.getPlacementId();
+            mImageNumber = imageNumber;
+            mParentImageId = kittyImage.getParentImageId();
+            mParentPlacementId = kittyImage.getParentPlacementId();
+            mParentOffsetCols = kittyImage.getParentOffsetCols();
+            mParentOffsetRows = kittyImage.getParentOffsetRows();
+            mSourceX = kittyImage.getSourceX();
+            mSourceY = kittyImage.getSourceY();
+            mSourceWidth = kittyImage.getSourceWidth();
+            mSourceHeight = kittyImage.getSourceHeight();
+            mWidthPixels = kittyImage.getWidthPixels(cellWidthPixels);
+            mHeightPixels = kittyImage.getHeightPixels(cellHeightPixels);
+            mPreserveAspectRatio = kittyImage.shouldPreserveAspectRatio();
+            mZIndex = kittyImage.getZIndex();
+            mOffsetX = (int) kittyImage.getOffsetX();
+            mOffsetY = (int) kittyImage.getOffsetY();
+        }
+    }
+
+    /**
+     * The top left cell of the Unicode placeholders of the virtual placements, as the screen shows
+     * them when a {@link KittyFloatingPlacement} is positioned.
+     */
+    public interface KittyPlaceholderOrigins {
+        /**
+         * The 0-based {@code (row, column)} of the top left cell of the virtual placement
+         * {@code (imageId, placementId)}, or of any virtual placement of the image if
+         * {@code placementId} is {@link KittyImage#PLACEMENT_ID__NONE}, or null if no placeholder of
+         * it is shown.
+         */
+        int[] get(long imageId, long placementId);
+    }
+
     private static Bitmap decodeKittyBitmap(int format, byte[] image, int pixelWidth, int pixelHeight) {
         if (image == null || image.length == 0) return null;
         if (format == KittyImage.FORMAT__PNG) {
@@ -775,6 +838,13 @@ public final class TerminalEmulator {
      * same image and placement id. Entries whose placement is gone are pruned then.
      */
     private final List<KittyImage> mKittyRelativePlacements = new ArrayList<>();
+
+    /**
+     * The {@link KittyFloatingPlacement}s, keyed by `imageId:placementId`, or by a unique key for
+     * the placements without a placement id, of which an image may have several.
+     */
+    private final LinkedHashMap<String, KittyFloatingPlacement> mKittyFloatingPlacements = new LinkedHashMap<>();
+    private long mNextKittyFloatingPlacementKey = 1;
 
     /** The longest chain of parents a relative placement may have; the protocol requires at least 8. */
     private static final int KITTY_RELATIVE_PLACEMENT__MAX_DEPTH = 16;
@@ -3506,9 +3576,10 @@ public final class TerminalEmulator {
      * shared memory, are not supported and result in an `ENOTSUP` error response: reading
      * arbitrary files that the terminal has access to on behalf of a client is a security concern.
      *
-     * Placements are drawn into the cells of the screen when they are created, so a relative
-     * placement of a virtual placement is placed where its placeholders are at that time, and does
-     * not follow them when they move later.
+     * Placements are drawn into the cells of the screen when they are created, except the
+     * relative placements that descend from a virtual placement: those are {@link
+     * KittyFloatingPlacement}s, which the renderer positions next to the placeholders each time it
+     * draws the screen, so that they follow the placeholders when they move.
      *
      * The image data of a command is decoded as it is received by {@link KittyImage#readImageChar(char)}
      * instead of being collected in {@link #mTerminalControlArgs} first, so a client may send an
@@ -3702,18 +3773,23 @@ public final class TerminalEmulator {
 
         int placeCol = mCursorCol;
         int placeRow = mCursorRow;
+        boolean floating = false;
         if (parentImageId != KittyImage.IMAGE_ID__NONE) {
             if (!checkKittyParentChain(kittyImage)) return;
             int[] parentOrigin = mScreen.findKittyPlacementOrigin(parentImageId, parentPlacementId);
-            if (parentOrigin == null && getKittyVirtualPlacement(parentImageId, parentPlacementId) != null) {
-                parentOrigin = mScreen.findKittyPlaceholderOrigin(parentImageId, parentPlacementId);
-            }
             if (parentOrigin == null) {
-                kittyImage.setStateFailed(KittyImage.ERROR__ENOPARENT, "parent placement not found");
-                return;
+                // The parent is a virtual placement, or descends from one, so the placement is
+                // positioned by the Unicode placeholders whenever the screen is drawn.
+                floating = getKittyVirtualPlacement(parentImageId, parentPlacementId) != null ||
+                    findKittyFloatingPlacement(parentImageId, parentPlacementId) != null;
+                if (!floating) {
+                    kittyImage.setStateFailed(KittyImage.ERROR__ENOPARENT, "parent placement not found");
+                    return;
+                }
+            } else {
+                placeRow = parentOrigin[0] + kittyImage.getParentOffsetRows();
+                placeCol = parentOrigin[1] + kittyImage.getParentOffsetCols();
             }
-            placeRow = parentOrigin[0] + kittyImage.getParentOffsetRows();
-            placeCol = parentOrigin[1] + kittyImage.getParentOffsetCols();
         }
 
         // A placement with the same image id and placement id replaces the existing one, and its
@@ -3722,6 +3798,22 @@ public final class TerminalEmulator {
         if (imageId != KittyImage.IMAGE_ID__NONE && placementId != KittyImage.PLACEMENT_ID__NONE) {
             descendants = collectKittyRelativeDescendants(imageId, placementId);
             deleteKittyImagePlacementsEverywhere(imageId, placementId);
+            removeKittyFloatingPlacements(imageId, placementId);
+        }
+
+        if (floating) {
+            String key = placementId != KittyImage.PLACEMENT_ID__NONE ? imageId + ":" + placementId :
+                imageId + ":0#" + mNextKittyFloatingPlacementKey++;
+            mKittyFloatingPlacements.put(key, new KittyFloatingPlacement(kittyImage, storedImage.mImageNumber,
+                mCellWidthPixels, mCellHeightPixels));
+            // The relative placements of a placement that this one replaced follow it too.
+            if (descendants != null) {
+                for (KittyImage descendant : descendants) {
+                    KittyStoredImage descendantImage = mKittyImages.get(descendant.getImageId());
+                    if (descendantImage != null) placeKittyImage(descendant, descendantImage);
+                }
+            }
+            return;
         }
 
         if (parentImageId != KittyImage.IMAGE_ID__NONE &&
@@ -3785,9 +3877,15 @@ public final class TerminalEmulator {
                 return false;
             }
             TerminalBitmap parent = mScreen.findKittyPlacement(parentImageId, parentPlacementId);
-            if (parent == null) break;
-            parentImageId = parent.getKittyParentImageId();
-            parentPlacementId = parent.getKittyParentPlacementId();
+            if (parent != null) {
+                parentImageId = parent.getKittyParentImageId();
+                parentPlacementId = parent.getKittyParentPlacementId();
+                continue;
+            }
+            KittyFloatingPlacement floatingParent = findKittyFloatingPlacement(parentImageId, parentPlacementId);
+            if (floatingParent == null) break;
+            parentImageId = floatingParent.mParentImageId;
+            parentPlacementId = floatingParent.mParentPlacementId;
         }
         return true;
     }
@@ -3815,6 +3913,19 @@ public final class TerminalEmulator {
                     descendants.add(relative);
                     if (relative.getPlacementId() != KittyImage.PLACEMENT_ID__NONE) {
                         parents.add(new long[] {relative.getImageId(), relative.getPlacementId()});
+                    }
+                }
+            }
+            // The floating placements are placed again too, since the parent may no longer be a
+            // virtual placement, or be one now.
+            Iterator<KittyFloatingPlacement> floatingIt = mKittyFloatingPlacements.values().iterator();
+            while (floatingIt.hasNext()) {
+                KittyFloatingPlacement floating = floatingIt.next();
+                if (floating.mParentImageId == parent[0] && floating.mParentPlacementId == parent[1]) {
+                    floatingIt.remove();
+                    descendants.add(floating.mCommand);
+                    if (floating.mPlacementId != KittyImage.PLACEMENT_ID__NONE) {
+                        parents.add(new long[] {floating.mImageId, floating.mPlacementId});
                     }
                 }
             }
@@ -4065,6 +4176,7 @@ public final class TerminalEmulator {
             case KittyImage.DELETE_MODE__ALL_AND_FREE_DATA:
                 // `d=a`/`d=A` deletes all placements visible on screen.
                 mScreen.deleteAllKittyImagePlacements();
+                mKittyFloatingPlacements.clear();
                 if (freeData) {
                     freeKittyImagesIfUnreferenced(new ArrayList<>(mKittyImages.keySet()));
                 }
@@ -4099,12 +4211,15 @@ public final class TerminalEmulator {
                     // The image data is gone, but placements of it may still be on the screen.
                     mScreen.deleteKittyImagePlacementsByImageNumber(imageNumber, kittyImage.getPlacementId());
                     removeKittyVirtualPlacementsByNumber(imageNumber, kittyImage.getPlacementId());
+                    removeKittyFloatingPlacementsByNumber(imageNumber, kittyImage.getPlacementId());
+                    pruneOrphanKittyFloatingPlacements();
                 }
                 break;
             }
             case KittyImage.DELETE_MODE__CURSOR:
             case KittyImage.DELETE_MODE__CURSOR_AND_FREE_DATA: {
                 Set<Long> deletedIds = mScreen.deleteKittyImagePlacementsAt(mCursorCol, mCursorRow);
+                deletedIds.addAll(deleteKittyFloatingPlacementsAt(mCursorCol, mCursorRow, null));
                 if (freeData) freeKittyImagesIfUnreferenced(deletedIds);
                 break;
             }
@@ -4119,8 +4234,9 @@ public final class TerminalEmulator {
                     return;
                 }
                 boolean withZIndex = Character.toLowerCase(deleteMode) == KittyImage.DELETE_MODE__CELL_Z_INDEX;
-                Set<Long> deletedIds = mScreen.deleteKittyImagePlacementsAt(col, row,
-                    withZIndex ? Integer.valueOf(kittyImage.getZIndex()) : null);
+                Integer zIndex = withZIndex ? Integer.valueOf(kittyImage.getZIndex()) : null;
+                Set<Long> deletedIds = mScreen.deleteKittyImagePlacementsAt(col, row, zIndex);
+                deletedIds.addAll(deleteKittyFloatingPlacementsAt(col, row, zIndex));
                 if (freeData) freeKittyImagesIfUnreferenced(deletedIds);
                 break;
             }
@@ -4132,6 +4248,7 @@ public final class TerminalEmulator {
                     return;
                 }
                 Set<Long> deletedIds = mScreen.deleteKittyImagePlacementsAt(col, -1);
+                deletedIds.addAll(deleteKittyFloatingPlacementsAt(col, -1, null));
                 if (freeData) freeKittyImagesIfUnreferenced(deletedIds);
                 break;
             }
@@ -4143,6 +4260,7 @@ public final class TerminalEmulator {
                     return;
                 }
                 Set<Long> deletedIds = mScreen.deleteKittyImagePlacementsAt(-1, row);
+                deletedIds.addAll(deleteKittyFloatingPlacementsAt(-1, row, null));
                 if (freeData) freeKittyImagesIfUnreferenced(deletedIds);
                 break;
             }
@@ -4161,6 +4279,12 @@ public final class TerminalEmulator {
                 mMainBuffer.deleteKittyImagePlacementsByIdRange(startId, endId);
                 mAltBuffer.deleteKittyImagePlacementsByIdRange(startId, endId);
                 removeKittyVirtualPlacementsByIdRange(startId, endId);
+                Iterator<KittyFloatingPlacement> floatingIt = mKittyFloatingPlacements.values().iterator();
+                while (floatingIt.hasNext()) {
+                    long id = floatingIt.next().mImageId;
+                    if (id >= startId && id <= endId) floatingIt.remove();
+                }
+                pruneOrphanKittyFloatingPlacements();
                 if (freeData) {
                     List<Long> idsInRange = new ArrayList<>();
                     for (Long id : mKittyImages.keySet()) {
@@ -4173,6 +4297,15 @@ public final class TerminalEmulator {
             case KittyImage.DELETE_MODE__Z_INDEX:
             case KittyImage.DELETE_MODE__Z_INDEX_AND_FREE_DATA: {
                 Set<Long> deletedIds = mScreen.deleteKittyImagePlacementsByZIndex(kittyImage.getZIndex());
+                Iterator<KittyFloatingPlacement> floatingIt = mKittyFloatingPlacements.values().iterator();
+                while (floatingIt.hasNext()) {
+                    KittyFloatingPlacement placement = floatingIt.next();
+                    if (placement.mZIndex == kittyImage.getZIndex()) {
+                        deletedIds.add(placement.mImageId);
+                        floatingIt.remove();
+                    }
+                }
+                pruneOrphanKittyFloatingPlacements();
                 if (freeData) freeKittyImagesIfUnreferenced(deletedIds);
                 break;
             }
@@ -4194,6 +4327,8 @@ public final class TerminalEmulator {
     private void deleteKittyImagePlacementsById(long imageId, long placementId, boolean freeData) {
         deleteKittyImagePlacementsEverywhere(imageId, placementId);
         removeKittyVirtualPlacementsById(imageId, placementId);
+        removeKittyFloatingPlacements(imageId, placementId);
+        pruneOrphanKittyFloatingPlacements();
         if (freeData) freeKittyImageIfUnreferenced(imageId);
     }
 
@@ -4245,7 +4380,7 @@ public final class TerminalEmulator {
     private void freeKittyImageIfUnreferenced(long imageId) {
         if (mMainBuffer.hasAnyKittyPlacementForImage(imageId) ||
             mAltBuffer.hasAnyKittyPlacementForImage(imageId) ||
-            hasKittyVirtualPlacement(imageId)) {
+            hasKittyVirtualPlacement(imageId) || hasKittyFloatingPlacement(imageId)) {
             return;
         }
         removeKittyImage(imageId);
@@ -4312,6 +4447,144 @@ public final class TerminalEmulator {
             }
         }
         return null;
+    }
+
+    /** The floating placement {@code (imageId, placementId)}, or any of the image if {@code placementId} is none. */
+    private KittyFloatingPlacement findKittyFloatingPlacement(long imageId, long placementId) {
+        for (KittyFloatingPlacement placement : mKittyFloatingPlacements.values()) {
+            if (placement.mImageId == imageId &&
+                (placementId == KittyImage.PLACEMENT_ID__NONE || placement.mPlacementId == placementId)) {
+                return placement;
+            }
+        }
+        return null;
+    }
+
+    private boolean hasKittyFloatingPlacement(long imageId) {
+        return findKittyFloatingPlacement(imageId, KittyImage.PLACEMENT_ID__NONE) != null;
+    }
+
+    private void removeKittyFloatingPlacements(long imageId, long placementId) {
+        Iterator<KittyFloatingPlacement> it = mKittyFloatingPlacements.values().iterator();
+        while (it.hasNext()) {
+            KittyFloatingPlacement placement = it.next();
+            if (placement.mImageId == imageId &&
+                (placementId == KittyImage.PLACEMENT_ID__NONE || placement.mPlacementId == placementId)) {
+                it.remove();
+            }
+        }
+    }
+
+    private void removeKittyFloatingPlacementsByNumber(long imageNumber, long placementId) {
+        Iterator<KittyFloatingPlacement> it = mKittyFloatingPlacements.values().iterator();
+        while (it.hasNext()) {
+            KittyFloatingPlacement placement = it.next();
+            if (placement.mImageNumber == imageNumber &&
+                (placementId == KittyImage.PLACEMENT_ID__NONE || placement.mPlacementId == placementId)) {
+                it.remove();
+            }
+        }
+    }
+
+    /**
+     * Delete the floating placements whose parent is gone, which could never be positioned again,
+     * as kitty deletes the relative placements of a deleted placement.
+     */
+    private void pruneOrphanKittyFloatingPlacements() {
+        boolean removed;
+        do {
+            removed = false;
+            Iterator<KittyFloatingPlacement> it = mKittyFloatingPlacements.values().iterator();
+            while (it.hasNext()) {
+                KittyFloatingPlacement placement = it.next();
+                if (getKittyVirtualPlacement(placement.mParentImageId, placement.mParentPlacementId) == null &&
+                    findKittyFloatingPlacement(placement.mParentImageId, placement.mParentPlacementId) == null) {
+                    it.remove();
+                    removed = true;
+                }
+            }
+        } while (removed);
+    }
+
+    /**
+     * Delete the floating placements that intersect the cell {@code (col, row)} of the screen, where
+     * a negative {@code col} or {@code row} matches every column or row, and only those with the
+     * z-index {@code zIndex} if it is not null.
+     *
+     * @return The ids of the images of the deleted placements.
+     */
+    private Set<Long> deleteKittyFloatingPlacementsAt(int col, int row, Integer zIndex) {
+        Set<Long> deletedIds = new HashSet<>();
+        if (mKittyFloatingPlacements.isEmpty()) return deletedIds;
+        KittyPlaceholderOrigins origins = mScreen::findKittyPlaceholderOrigin;
+        Iterator<KittyFloatingPlacement> it = mKittyFloatingPlacements.values().iterator();
+        while (it.hasNext()) {
+            KittyFloatingPlacement placement = it.next();
+            if (zIndex != null && placement.mZIndex != zIndex) continue;
+            int[] origin = resolveKittyFloatingOrigin(placement, origins);
+            int[] geometry = getKittyFloatingPlacementGeometry(placement);
+            if (origin == null || geometry == null) continue;
+            int cols = Math.max(1, (geometry[4] + placement.mOffsetX + mCellWidthPixels - 1) / mCellWidthPixels);
+            int rows = Math.max(1, (geometry[5] + placement.mOffsetY + mCellHeightPixels - 1) / mCellHeightPixels);
+            boolean inColumn = col < 0 || (col >= origin[1] && col < origin[1] + cols);
+            boolean inRow = row < 0 || (row >= origin[0] && row < origin[0] + rows);
+            if (inColumn && inRow) {
+                deletedIds.add(placement.mImageId);
+                it.remove();
+            }
+        }
+        if (!deletedIds.isEmpty()) pruneOrphanKittyFloatingPlacements();
+        return deletedIds;
+    }
+
+    /** Whether there are any {@link KittyFloatingPlacement}s to draw. */
+    public boolean hasKittyFloatingPlacements() {
+        return !mKittyFloatingPlacements.isEmpty();
+    }
+
+    /** The {@link KittyFloatingPlacement}s, oldest first. */
+    public List<KittyFloatingPlacement> getKittyFloatingPlacements() {
+        return new ArrayList<>(mKittyFloatingPlacements.values());
+    }
+
+    /**
+     * The 0-based {@code (row, column)} of the top left cell of a floating placement: its offset
+     * from its parent, which is a virtual placement positioned by {@code origins} or another
+     * floating placement, or null if its parent is not shown.
+     */
+    public int[] resolveKittyFloatingOrigin(KittyFloatingPlacement placement, KittyPlaceholderOrigins origins) {
+        int row = 0;
+        int col = 0;
+        for (int depth = 0; depth <= KITTY_RELATIVE_PLACEMENT__MAX_DEPTH; depth++) {
+            row += placement.mParentOffsetRows;
+            col += placement.mParentOffsetCols;
+            if (getKittyVirtualPlacement(placement.mParentImageId, placement.mParentPlacementId) != null) {
+                int[] origin = origins.get(placement.mParentImageId, placement.mParentPlacementId);
+                return origin == null ? null : new int[] {origin[0] + row, origin[1] + col};
+            }
+            placement = findKittyFloatingPlacement(placement.mParentImageId, placement.mParentPlacementId);
+            if (placement == null) return null;
+        }
+        return null;
+    }
+
+    /**
+     * The part of its image a floating placement shows and the size it is drawn at, as
+     * {@code {sourceX, sourceY, sourceWidth, sourceHeight, width, height}} in pixels, or null if the
+     * image has no data or the part is empty.
+     */
+    public int[] getKittyFloatingPlacementGeometry(KittyFloatingPlacement placement) {
+        Bitmap bitmap = getKittyImageBitmap(placement.mImageId);
+        if (bitmap == null) return null;
+        int sx = Math.max(0, placement.mSourceX);
+        int sy = Math.max(0, placement.mSourceY);
+        int sw = placement.mSourceWidth > 0 ? Math.min(placement.mSourceWidth, bitmap.getWidth() - sx) : bitmap.getWidth() - sx;
+        int sh = placement.mSourceHeight > 0 ? Math.min(placement.mSourceHeight, bitmap.getHeight() - sy) : bitmap.getHeight() - sy;
+        if (sw < 1 || sh < 1) return null;
+        int[] size = TerminalBitmap.getScaledImageSize(sw, sh, placement.mWidthPixels, placement.mHeightPixels,
+            placement.mPreserveAspectRatio);
+        if (size[0] < 1 || size[1] < 1) return null;
+        return new int[] {sx, sy, sw, sh, size[0], size[1]};
     }
 
     public Bitmap getKittyImageBitmap(long imageId) {
@@ -4416,6 +4689,7 @@ public final class TerminalEmulator {
         mKittyImagesTotalSize = 0;
         mKittyVirtualPlacements.clear();
         mKittyRelativePlacements.clear();
+        mKittyFloatingPlacements.clear();
     }
 
     /**

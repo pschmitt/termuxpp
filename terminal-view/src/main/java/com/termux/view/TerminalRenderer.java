@@ -20,8 +20,10 @@ import com.termux.terminal.WcWidth;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Renderer of a {@link TerminalEmulator} into a {@link Canvas}.
@@ -156,6 +158,37 @@ public final class TerminalRenderer {
         return new BitmapDrawOp(bmp, srcRect, destRect, vp.mZIndex);
     }
 
+    /** Keep the top left of {@code origin} and the origin stored for {@code key}. */
+    private static void mergePlaceholderOrigin(Map<String, int[]> origins, String key, int[] origin) {
+        int[] existing = origins.get(key);
+        if (existing == null) {
+            origins.put(key, origin.clone());
+        } else {
+            existing[0] = Math.min(existing[0], origin[0]);
+            existing[1] = Math.min(existing[1], origin[1]);
+        }
+    }
+
+    /**
+     * Draw a floating kitty placement relative to the placeholders of the virtual placement it
+     * descends from, or nothing if they are not on the screen.
+     */
+    private BitmapDrawOp buildFloatingPlacementDrawOp(TerminalEmulator emulator,
+                                                      TerminalEmulator.KittyFloatingPlacement placement,
+                                                      TerminalEmulator.KittyPlaceholderOrigins origins) {
+        int[] origin = emulator.resolveKittyFloatingOrigin(placement, origins);
+        if (origin == null) return null;
+        int[] geometry = emulator.getKittyFloatingPlacementGeometry(placement);
+        if (geometry == null) return null;
+        Bitmap bitmap = emulator.getKittyImageBitmap(placement.mImageId);
+        if (bitmap == null) return null;
+        Rect srcRect = new Rect(geometry[0], geometry[1], geometry[0] + geometry[2], geometry[1] + geometry[3]);
+        float left = origin[1] * mFontWidth + placement.mOffsetX;
+        float top = mFontLineSpacingAndAscent + origin[0] * mFontLineSpacing + placement.mOffsetY;
+        return new BitmapDrawOp(bitmap, srcRect, new RectF(left, top, left + geometry[4], top + geometry[5]),
+            placement.mZIndex);
+    }
+
     /** Render the terminal to a canvas with at a specified row scroll, and an optional rectangular selection. */
     public final void render(TerminalEmulator mEmulator, Canvas canvas, int topRow,
                              int selectionY1, int selectionY2, int selectionX1, int selectionX2) {
@@ -175,6 +208,9 @@ public final class TerminalRenderer {
 
         List<BitmapDrawOp> backgroundBitmaps = null;
         List<BitmapDrawOp> foregroundBitmaps = null;
+        // The top left cells of the placeholders of the virtual placements on the screen, which
+        // position the floating placements, keyed by `imageId:placementId` and `imageId:*`.
+        final Map<String, int[]> placeholderOrigins = mEmulator.hasKittyFloatingPlacements() ? new HashMap<>() : null;
 
         for (TerminalEmulator.ImagePlacement image : placements) {
             float left = image.column * mFontWidth + image.offsetX;
@@ -235,6 +271,11 @@ public final class TerminalRenderer {
                     KittyPlaceholder.Cell cell = KittyPlaceholder.decode(line, currentCharIndex, charsUsedInLine,
                         TextStyle.decodeForeColor(style), screen.getUnderlineColorAt(row, column), leftPlaceholder);
                     leftPlaceholder = cell;
+                    if (placeholderOrigins != null && cell.imageId > 0) {
+                        int[] origin = new int[] {row - topRow - cell.row, column - cell.col};
+                        mergePlaceholderOrigin(placeholderOrigins, cell.imageId + ":" + cell.placementId, origin);
+                        mergePlaceholderOrigin(placeholderOrigins, cell.imageId + ":*", origin);
+                    }
                     BitmapDrawOp op = buildVirtualPlaceholderDrawOp(mEmulator, cell, left, top);
                     if (op != null) {
                         if (op.mZIndex < 0) {
@@ -257,6 +298,22 @@ public final class TerminalRenderer {
                 currentCharIndex += charsForCodePoint;
                 while (currentCharIndex < charsUsedInLine && WcWidth.width(line, currentCharIndex) <= 0) {
                     currentCharIndex += Character.isHighSurrogate(line[currentCharIndex]) ? 2 : 1;
+                }
+            }
+        }
+
+        if (placeholderOrigins != null && !placeholderOrigins.isEmpty()) {
+            TerminalEmulator.KittyPlaceholderOrigins origins = (imageId, placementId) ->
+                placeholderOrigins.get(imageId + ":" + (placementId == 0 ? "*" : placementId));
+            for (TerminalEmulator.KittyFloatingPlacement placement : mEmulator.getKittyFloatingPlacements()) {
+                BitmapDrawOp op = buildFloatingPlacementDrawOp(mEmulator, placement, origins);
+                if (op == null) continue;
+                if (op.mZIndex < 0) {
+                    if (backgroundBitmaps == null) backgroundBitmaps = new ArrayList<>();
+                    backgroundBitmaps.add(op);
+                } else {
+                    if (foregroundBitmaps == null) foregroundBitmaps = new ArrayList<>();
+                    foregroundBitmaps.add(op);
                 }
             }
         }

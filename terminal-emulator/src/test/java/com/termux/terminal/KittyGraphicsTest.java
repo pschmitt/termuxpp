@@ -1578,9 +1578,12 @@ public class KittyGraphicsTest extends TerminalTestCase {
         enterString("\033_Ga=t,f=24,s=1,v=1,t=d,i=94,q=2;" + RGB_BASE64_1X1 + "\033\\");
         enterString("\033_Ga=p,i=93,p=4,U=1,c=2,r=1,q=2\033\\");
 
-        // Without placeholder cells on the screen, the virtual placement has no position.
-        assertEnteringStringGivesResponse("\033_Ga=p,i=94,p=1,P=93,Q=4\033\\",
-            "\033_Gi=94,p=1;ENOPARENT:parent placement not found\033\\");
+        // A placement relative to a virtual placement is positioned by its placeholders whenever
+        // the screen is drawn, so it needs none on the screen yet, and no bitmap of its own.
+        assertEnteringStringGivesResponse("\033_Ga=p,i=94,p=1,P=93,Q=4,H=1,V=1\033\\",
+            "\033_Gi=94,p=1;OK\033\\");
+        assertEquals(1, mTerminal.getKittyFloatingPlacements().size());
+        assertEquals(3, mTerminal.getKittyImageDataLength(94));
 
         // Placeholder cells of image 93 (256-color foreground) and placement 4 (underline color).
         String placeholder = new String(Character.toChars(KittyPlaceholder.CODE_POINT));
@@ -1589,10 +1592,20 @@ public class KittyGraphicsTest extends TerminalTestCase {
         enterString("\033[2;4H\033[38;5;93;58;5;4m" + placeholder + row0 + placeholder + row0 + col1 + "\033[0m");
         assertArrayEquals(new int[] {1, 3}, mTerminal.getScreen().findKittyPlaceholderOrigin(93, 4));
         assertNull(mTerminal.getScreen().findKittyPlaceholderOrigin(93, 5));
+        assertArrayEquals(new int[] {2, 4}, mTerminal.resolveKittyFloatingOrigin(
+            mTerminal.getKittyFloatingPlacements().get(0), mTerminal.getScreen()::findKittyPlaceholderOrigin));
 
-        // The parent is found, the placement only fails as bitmaps cannot be created in unit tests.
-        assertEnteringStringGivesResponse("\033_Ga=p,i=94,p=1,P=93,Q=4,H=1,V=1\033\\",
-            "\033_Gi=94,p=1;EBADPNG:displaying image failed\033\\");
+        // Placing it again replaces it, and a placement relative to an unknown one has no parent.
+        enterString("\033_Ga=p,i=94,p=1,P=93,Q=4,H=2,q=2\033\\");
+        assertEquals(1, mTerminal.getKittyFloatingPlacements().size());
+        assertEnteringStringGivesResponse("\033_Ga=p,i=94,p=2,P=93,Q=9\033\\",
+            "\033_Gi=94,p=2;ENOPARENT:parent placement not found\033\\");
+
+        // Deleting the image of the virtual parent deletes the relative placement too.
+        assertEnteringStringGivesResponse("\033_Ga=d,d=I,i=93\033\\", "\033_Gi=93;OK\033\\");
+        assertEquals(0, mTerminal.getKittyFloatingPlacements().size());
+        assertEquals(-1, mTerminal.getKittyImageDataLength(93));
+        assertEquals(3, mTerminal.getKittyImageDataLength(94));
     }
 
     public void testFrameChunksRepeatTheFrameAction() {
