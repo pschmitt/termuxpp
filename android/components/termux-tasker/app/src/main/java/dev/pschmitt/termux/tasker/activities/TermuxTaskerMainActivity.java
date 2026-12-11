@@ -52,8 +52,6 @@ public class TermuxTaskerMainActivity extends AppCompatActivity {
         TermuxTaskerApplication.setLogConfig(this, false);
 
         Logger.logVerbose(LOG_TAG, "onResume");
-
-        setChangeLauncherActivityStateViews();
     }
 
 
@@ -70,10 +68,4 @@ public class TermuxTaskerMainActivity extends AppCompatActivity {
         });
         ViewCompat.requestApplyInsets(root);
     }
-
-    private void setChangeLauncherActivityStateViews() {
-        PluginScreen.bindLauncherSwitch(this, findViewById(R.id.switch_launcher_icon),
-            TermuxConstants.TERMUX_TASKER_APP.TERMUX_TASKER_LAUNCHER_ACTIVITY_NAME, TermuxConstants.TERMUX_TASKER_APP_NAME);
-    }
-
 }

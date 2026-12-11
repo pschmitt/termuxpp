@@ -68,17 +68,6 @@
             android:exported="true"
             android:theme="@style/Theme.BaseActivity.DayNight.NoActionBar">
         </activity>
-
-        <activity-alias
-            android:name=".activities.TermuxAPILauncherActivity"
-            android:exported="true"
-            android:targetActivity=".activities.TermuxAPIMainActivity">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN"/>
-                <category android:name="android.intent.category.LAUNCHER"/>
-            </intent-filter>
-        </activity-alias>
-
         <activity
             android:name=".settings.activities.TermuxAPISettingsActivity"
             android:exported="true"

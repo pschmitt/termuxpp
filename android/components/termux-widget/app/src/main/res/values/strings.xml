@@ -20,8 +20,6 @@
     <!-- TermuxWidgetMainActivity -->
     <string name="title_dynamic_shortcuts">App shortcuts</string>
     <string name="title_widgets">Home screen widgets</string>
-    <string name="title_launcher_icon">Launcher icon</string>
-    <string name="widget_launcher_icon_info">Show &TERMUX_WIDGET_APP_NAME; in the app drawer. Widgets and shortcuts work without it; this screen also opens from the &TERMUX_APP_NAME; settings.</string>
 
     <string name="msg_max_shortcuts_limit_info">Your launcher shows up to %1$d app shortcuts.</string>
 

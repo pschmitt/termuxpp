@@ -13,8 +13,6 @@
     <string name="api_main_intro">The tpp API commands reach Android through &TERMUX_API_APP_NAME;: location, SMS, clipboard, notifications and more. These settings keep them working.</string>
     <string name="api_title_battery">Run in the background</string>
     <string name="api_title_overlay">Display over other apps</string>
-    <string name="api_title_launcher_icon">Launcher icon</string>
-    <string name="api_launcher_icon_info">Show &TERMUX_API_APP_NAME; in the app drawer. The API works without it; this screen also opens from the &TERMUX_APP_NAME; settings.</string>
     <string name="api_status_allowed">Allowed</string>
     <string name="api_status_needed">Not allowed</string>
     <string name="share_file_chooser_title">Share with</string>

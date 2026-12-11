@@ -104,8 +104,6 @@ public class TermuxWidgetMainActivity extends AppCompatActivity {
         TermuxWidgetApplication.setLogConfig(this, false);
 
         Logger.logVerbose(LOG_TAG, "onResume");
-
-        setChangeLauncherActivityStateViews();
         setMaxShortcutsLimitView();
     }
 
@@ -121,15 +119,6 @@ public class TermuxWidgetMainActivity extends AppCompatActivity {
                         shortcutManager.getMaxShortcutCountPerActivity()));
             }
         }
-    }
-
-    private void setChangeLauncherActivityStateViews() {
-        TextView details = findViewById(R.id.textview_change_launcher_activity_state_details);
-        details.setText(getString(R.string.widget_launcher_icon_info));
-        // The launcher icon: the activity-alias of this activity, in this class's package.
-        PluginScreen.bindLauncherSwitch(this, findViewById(R.id.switch_launcher_icon),
-            TermuxWidgetMainActivity.class.getPackage().getName() + ".TermuxWidgetLauncherActivity",
-            TermuxConstants.TERMUX_WIDGET_APP_NAME);
     }
 
     private void setDynamicShortcutsViews() {

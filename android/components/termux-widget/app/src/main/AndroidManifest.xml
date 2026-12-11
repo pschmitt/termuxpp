@@ -30,17 +30,6 @@
             android:exported="true"
             android:theme="@style/Theme.BaseActivity.DayNight.NoActionBar">
         </activity>
-
-        <activity-alias
-            android:name=".activities.TermuxWidgetLauncherActivity"
-            android:exported="true"
-            android:targetActivity=".activities.TermuxWidgetMainActivity">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN"/>
-                <category android:name="android.intent.category.LAUNCHER"/>
-            </intent-filter>
-        </activity-alias>
-
         <activity
             android:name=".TermuxCreateShortcutActivity"
             android:exported="true"

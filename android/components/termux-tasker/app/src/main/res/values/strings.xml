@@ -25,8 +25,6 @@
     <string name="tasker_main_intro">Run your scripts from Tasker and other automation apps, in the background or in a new terminal session.</string>
     <string name="tasker_title_usage">How to use it</string>
     <string name="tasker_usage">1. Put your scripts in %1$s and make them executable.\n2. In Tasker, add the action Plugin › &TERMUX_APP_NAME;.\n3. Pick a script, add arguments if needed, and choose whether it runs in a terminal session.</string>
-    <string name="tasker_title_launcher_icon">Launcher icon</string>
-    <string name="tasker_launcher_icon_info">Show &TERMUX_TASKER_APP_NAME; in the app drawer. The plugin works without it; this screen also opens from the &TERMUX_APP_NAME; settings.</string>
     <string name="tasker_msg_change_launcher_activity_state_info">The &TERMUX_TASKER_APP_NAME; app does not
         require a require launcher activity/icon to function. You can optionally disable the launcher
         activity if you want and enable it again from the main activity if required.

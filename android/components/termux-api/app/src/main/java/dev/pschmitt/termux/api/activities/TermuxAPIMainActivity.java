@@ -92,7 +92,6 @@ public class TermuxAPIMainActivity extends AppCompatActivity {
 
         checkIfBatteryOptimizationNotDisabled();
         checkIfDisplayOverOtherAppsPermissionNotGranted();
-        setChangeLauncherActivityStateViews();
     }
 
     @Override
@@ -141,14 +140,6 @@ public class TermuxAPIMainActivity extends AppCompatActivity {
         Logger.logDebug(LOG_TAG, "Requesting to grant display over other apps permission");
         PermissionUtils.requestDisplayOverOtherAppsPermission(this, PermissionUtils.REQUEST_GRANT_DISPLAY_OVER_OTHER_APPS_PERMISSION);
     }
-
-
-
-    private void setChangeLauncherActivityStateViews() {
-        PluginScreen.bindLauncherSwitch(this, findViewById(R.id.switch_launcher_icon),
-            TermuxConstants.TERMUX_API_APP.TERMUX_API_LAUNCHER_ACTIVITY_NAME, TermuxConstants.TERMUX_API_APP_NAME);
-    }
-
 
 
     @Override
