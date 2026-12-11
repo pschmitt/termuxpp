@@ -10,30 +10,10 @@
   guestNixpp,
 }:
 let
-  guest = import inputs.nixpkgs { system = "aarch64-linux"; };
+  session = import ./session-packages.nix { inherit inputs; };
+  inherit (session) guest nix shell;
   path = drv: builtins.unsafeDiscardStringContext (toString drv);
-
-  nix = guest.nixVersions.nix_2_35;
-  shell = guest.bashInteractive;
-  packages = [
-    shell
-    guest.zsh
-    guest.coreutils
-    guest.findutils
-    guest.gnugrep
-    guest.gnused
-    guest.gawk
-    guest.less
-    guest.gitMinimal
-    guest.openssh
-    # nixpp setup runs OpenSSH and curl here: the native prefix has neither.
-    guest.curl
-    guest.python3
-    guest.ncurses
-    guest.cacert
-    nix
-    guestNixpp
-  ];
+  packages = session.packages ++ [ guestNixpp ];
 in
 pkgs.writeText "manifest.json" (
   builtins.toJSON {

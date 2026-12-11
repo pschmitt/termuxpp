@@ -215,6 +215,11 @@
         # built outside a guest system (scripts/build-aarch64-bootstrap.py
         # --nixpp-setup-config).
         nixppSetupConfig = pkgs: import ./nix/setup-config.nix { inherit (pkgs) lib writeText; };
+        # Store paths of the bootstrap packages a fresh phone imports from
+        # cache.nixos.org; `nixpp archive export` puts them in offline archives.
+        nixppSessionPackages = map (drv: builtins.unsafeDiscardStringContext (toString drv)) (
+          import ./pkgs/nixpp/session-packages.nix { inherit inputs; }
+        ).packages;
 
         # nixpp built with a caller's Nixpkgs, e.g. nixos-config's guest pkgs.
         nixpp = {

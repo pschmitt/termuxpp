@@ -100,6 +100,57 @@ The system module `nixpp.upgrade` writes this file, which the controller and
 | `lease` | `nixpp.upgrade.lease` | Settings of `--rworker`: the rworker controller to lease a worker from. |
 | `homeManagerBackupExtension` | `system.homeManagerBackupExtension` | Extension of the default `--backup`. |
 
+## Offline archives
+
+An offline archive carries what `nixpp setup` and `nixpp upgrade` would
+download: the system's closure as a `file://` binary cache, the bootstrap
+packages, the phone's secrets and a git bundle of the dotfiles. Prepare it on
+a workstation, copy it to the phone and install from it:
+
+```sh
+# On a workstation with Nix, git and rbw (the phone's setup.conf for defaults):
+nixpp archive export --host HOST --config setup.conf -o HOST.nixpp
+# The system built from a flake instead of the published one:
+nixpp archive export --host HOST --config setup.conf --flake FLAKE -o HOST.nixpp
+
+# On the phone: a fresh install, or an upgrade of an installed guest
+nixpp setup --host HOST --archive /android/sdcard/Download/HOST.nixpp
+nixpp upgrade --archive /android/sdcard/Download/HOST.nixpp
+```
+
+The archive is a tar stream encrypted with an [age](https://age-encryption.org)
+passphrase (scrypt): `age -d` reads it too. The export generates a passphrase
+and writes it to `OUTPUT.passphrase` (mode 0600); keep it apart from the
+archive, for example in Bitwarden. `--passphrase-file FILE` uses your own.
+On the phone, `--passphrase-file` reads it from a single-use 0600 file
+(deleted after reading), else it is asked on the terminal. The archive is
+unpacked into a private scratch directory, so the phone needs about twice its
+size free while it installs.
+
+| Content | Source of the export | Use on the phone |
+| --- | --- | --- |
+| `cache/` | The published pin from the signed cache (verified there), or `--system PATH`, or a build of `--flake` on the configured Nix builders | The system, verified like `nixpp upgrade`; the bootstrap packages of `setup` |
+| bootstrap packages in `cache/` | `lib.nixppSessionPackages` of `--termuxpp-flake` (default `github:pschmitt/termuxpp`), from cache.nixos.org | Imported before cache.nixos.org; a missing one is downloaded |
+| `secrets/` | Bitwarden, the same items as `setup` | `setup` uses them instead of Bitwarden |
+| `dotfiles.bundle` | A mirror clone with the deploy key | `setup` clones it; `origin` points to the repository |
+
+What is trusted:
+
+- **A signed system** (the published pin or `--system`) is verified on the
+  phone against its own cache keys (`/etc/nixpp/upgrade.json`, or
+  `cache_public_keys` of the setup config), never keys from the archive, in
+  plaintext and encrypted archives alike.
+- **A flake build** is not signed by the cache. Only an encrypted archive may
+  carry it; the passphrase vouches for it, and Nix copies it without
+  signature checks.
+- **Secrets and dotfiles** make encryption mandatory: `--plaintext` refuses
+  them unless `--insecure-plaintext` is given, and `setup` refuses a plaintext
+  archive's secrets the same way.
+
+`--no-secrets`, `--no-dotfiles` and `--no-bootstrap` leave parts out (the
+phone then gets them from Bitwarden, GitHub and cache.nixos.org). `upgrade
+--archive` uses only the system and ignores the rest.
+
 ## Files in the way: `--backup`
 
 Home Manager refuses to activate when a file it manages already exists as an

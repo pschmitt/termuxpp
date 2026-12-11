@@ -17,6 +17,8 @@ pub enum Origin {
     Lease(Box<LeaseOrigin>),
     /// `nixpp setup --published`: the system CI pinned in the binary cache.
     Published(Box<PublishedOrigin>),
+    /// `nixpp setup --archive`: the system of an unpacked offline archive.
+    Archive(Box<ArchiveOrigin>),
 }
 
 pub struct LeaseOrigin {
@@ -34,6 +36,17 @@ pub struct PublishedOrigin {
     pub pin_url: String,
     pub region: String,
     pub store: String,
+    pub public_keys: Vec<String>,
+}
+
+pub struct ArchiveOrigin {
+    pub host: String,
+    pub system: String,
+    /// The archive's `file://` cache, as the guest sees it.
+    pub store: String,
+    pub signed: bool,
+    pub encrypted: bool,
+    /// The phone's trusted cache keys.
     pub public_keys: Vec<String>,
 }
 
@@ -376,6 +389,7 @@ fn activate(runtime: &Path, activation: Activation<'_>) -> Result<()> {
         Origin::BuildHost => from_build_host(runtime, &activation)?,
         Origin::Lease(lease) => from_lease(runtime, &activation, lease)?,
         Origin::Published(published) => from_published(runtime, &activation, published)?,
+        Origin::Archive(archive) => from_archive(runtime, archive)?,
     };
     let generation = generation.as_str();
     let candidate = generation
@@ -666,6 +680,42 @@ fn from_published(
         .to_owned())
 }
 
+/// Install the system of an offline archive, verified like `nixpp upgrade
+/// --archive`.
+fn from_archive(runtime: &Path, origin: &ArchiveOrigin) -> Result<String> {
+    let install = crate::archive::Install {
+        host: &origin.host,
+        system: &origin.system,
+        store: origin.store.clone(),
+        signed: origin.signed,
+        encrypted: origin.encrypted,
+        public_keys: &origin.public_keys,
+    };
+    let path =
+        crate::archive::install_system(&install, false, &mut SessionBuilder { runtime }, |path| {
+            eprintln!("Installing the archived system {}", path.display())
+        })?;
+    Ok(path
+        .to_str()
+        .context("the archived system path is not UTF-8")?
+        .to_owned())
+}
+
+/// Runs commands in the enrollment guest.
+struct SessionBuilder<'a> {
+    runtime: &'a Path,
+}
+
+impl guest::Builder for SessionBuilder<'_> {
+    fn output(&mut self, command: &[String]) -> crate::error::Result<String> {
+        let invalid = |message: String| crate::error::Error::invalid(message);
+        let output =
+            session(self.runtime, command).map_err(|error| invalid(format!("{error:#}")))?;
+        String::from_utf8(output.stdout)
+            .map_err(|_| invalid("command output is not UTF-8".to_owned()))
+    }
+}
+
 /// Runs the commands of `cached_upgrade` in the guest, except the pin read,
 /// which happens here with the native curl.
 struct SetupBuilder<'a> {
@@ -708,10 +758,10 @@ impl guest::Builder for SetupBuilder<'_> {
             return String::from_utf8(output.stdout)
                 .map_err(|_| invalid("the cache pin is not UTF-8".to_owned()));
         }
-        let output =
-            session(self.runtime, command).map_err(|error| invalid(format!("{error:#}")))?;
-        String::from_utf8(output.stdout)
-            .map_err(|_| invalid("command output is not UTF-8".to_owned()))
+        SessionBuilder {
+            runtime: self.runtime,
+        }
+        .output(command)
     }
 }
 

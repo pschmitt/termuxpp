@@ -153,6 +153,16 @@ pub struct UpgradeArgs {
     #[arg(long, hide = true, conflicts_with_all = ["build", "flake", "host", "rworker", "remote_eval"])]
     from_cache: bool,
 
+    /// Install the system of an offline archive (`nixpp archive export`)
+    /// instead of downloading it; verified like the signed cache pin
+    #[arg(long, value_name = "FILE", conflicts_with_all = ["build", "flake", "host", "rworker", "remote_eval", "from_cache"])]
+    archive: Option<PathBuf>,
+
+    /// File with the archive's passphrase (owner-only, deleted after reading;
+    /// default: ask on the terminal)
+    #[arg(long, value_name = "FILE", requires = "archive")]
+    passphrase_file: Option<PathBuf>,
+
     /// Show what Nix would build or fetch without activating a generation
     #[arg(long)]
     dry_run: bool,
@@ -313,11 +323,21 @@ pub enum Command {
     /// Enroll this phone: credentials from Bitwarden, a build on a leased
     /// worker (or the published system), activation and dotfiles
     Setup(Box<crate::setup::Args>),
+    /// Offline archives of a host's system, secrets and dotfiles
+    #[command(subcommand)]
+    Archive(ArchiveCommand),
     /// Enter the guest or open the native TermuxPP shell
     #[command(visible_alias = "enter")]
     Login(LoginArgs),
     /// Open the native TermuxPP shell from an Android failsafe session
     NativeShell,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ArchiveCommand {
+    /// Write an offline archive for a host (on a workstation with Nix, git
+    /// and rbw), for `nixpp setup --archive` and `nixpp upgrade --archive`
+    Export(Box<crate::archive::ExportArgs>),
 }
 
 #[derive(Debug, Clone, Copy, clap::ValueEnum)]
@@ -558,6 +578,10 @@ fn execute(cli: &Cli, ui: &Ui) -> Exit {
                 Err(error) => Exit::failure(format!("setup: {error:#}")),
             }
         }
+        Command::Archive(ArchiveCommand::Export(args)) => match crate::archive::export(args) {
+            Ok(()) => Exit::success(),
+            Err(error) => Exit::failure(format!("archive export: {error:#}")),
+        },
         command => {
             // Guest files are private to the user.
             // SAFETY: umask only changes the process file-creation mask.
@@ -701,6 +725,40 @@ fn backup_extension(args: &BackupArgs) -> Result<Option<String>> {
     }
 }
 
+/// Unpack `archive` into `unpacked` and copy its system into the store.
+fn archive_generation(
+    ui: &Ui,
+    archive: &Path,
+    args: &UpgradeArgs,
+    target: &guest::UpgradeTarget,
+    unpacked: &mut Option<crate::archive::Unpacked>,
+) -> Result<PathBuf> {
+    let invalid = |error: anyhow::Error| Error::invalid(format!("{error:#}"));
+    ui.step(&format!("unpacking {}", archive.display()));
+    let mut passphrase = || crate::archive::passphrase(args.passphrase_file.as_deref());
+    let archive =
+        unpacked.insert(crate::archive::unpack(archive, &mut passphrase).map_err(invalid)?);
+    if archive.manifest.host != target.host {
+        return Err(Error::invalid(format!(
+            "the archive is for {}, this phone is {}",
+            archive.manifest.host, target.host
+        )));
+    }
+    let keys = target
+        .cache
+        .as_ref()
+        .map(|cache| cache.public_keys.clone())
+        .unwrap_or_default();
+    let cache = archive.cache();
+    crate::archive::install_system(
+        &archive.install(&cache, &keys),
+        args.dry_run,
+        &mut ProcessBuilder,
+        |path| ui.step(&format!("verified archive selects {}", path.display())),
+    )
+    .map_err(invalid)
+}
+
 fn upgrade_system(
     ui: &Ui,
     runtime: Option<PathBuf>,
@@ -736,13 +794,20 @@ fn upgrade_system(
         let mut progress = runtime
             .as_ref()
             .map(|_| crate::notify::Upgrade::start(&target.host));
-        ui.step(&format!("verifying the cache pin for {}", target.host));
+        if args.archive.is_none() {
+            ui.step(&format!("verifying the cache pin for {}", target.host));
+        }
         if let Some(progress) = progress.as_mut() {
             progress.verifying();
         }
-        let result = guest::cached_upgrade(&target, args.dry_run, &mut ProcessBuilder, |path| {
-            ui.step(&format!("verified cache pin selects {}", path.display()));
-        })
+        // Kept until the system is in the store.
+        let mut unpacked = None;
+        let result = match &args.archive {
+            Some(archive) => archive_generation(ui, archive, args, &target, &mut unpacked),
+            None => guest::cached_upgrade(&target, args.dry_run, &mut ProcessBuilder, |path| {
+                ui.step(&format!("verified cache pin selects {}", path.display()));
+            }),
+        }
         .and_then(|generation| {
             if let Some(runtime) = &runtime {
                 guest::activate_system(
@@ -1012,6 +1077,7 @@ fn guest_command(
         | Command::OuterResume { .. }
         | Command::OuterSupervise { .. }
         | Command::Setup(_)
+        | Command::Archive(_)
         | Command::Bootstrap { .. } => {
             unreachable!("handled before the guest commands")
         }
@@ -1346,6 +1412,7 @@ mod tests {
         assert_eq!(
             commands,
             [
+                "archive",
                 "bootstrap",
                 "build",
                 "check",

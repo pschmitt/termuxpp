@@ -532,6 +532,15 @@ fn run_reporting(command: &mut Command) -> Result<std::process::ExitStatus> {
     Ok(status)
 }
 
+/// A `file://` binary cache to import the pinned packages from before
+/// cache.nixos.org (`nixpp setup --archive`).
+static LOCAL_CACHE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+/// Import missing packages from `store` first (set once per process).
+pub fn use_local_cache(store: String) {
+    let _ = LOCAL_CACHE.set(store);
+}
+
 /// Import the pinned packages and run the final checks (also the resume
 /// operation after an interrupted download). Writes `ready` only on success.
 pub fn install(directory: &Path) -> Result<()> {
@@ -588,23 +597,46 @@ fn install_with(directory: &Path, run: &mut Runner) -> Result<()> {
     for package in &packages {
         validate_store_path(package)?;
     }
+    let local = LOCAL_CACHE.get();
     for (index, package) in packages.iter().copied().enumerate() {
         progress::package(index, packages.len(), package);
-        if run(
-            directory,
-            &[
-                "--bootstrap",
-                "--",
-                "nix-store",
-                "--check-validity",
-                package,
-            ],
-            // A package that is not imported yet is the normal first-start
-            // case: the probe's "path is not valid" is an answer, not an error.
-            Output::Silent,
-        )
-        .is_err()
-        {
+        let valid = |run: &mut Runner| {
+            run(
+                directory,
+                &[
+                    "--bootstrap",
+                    "--",
+                    "nix-store",
+                    "--check-validity",
+                    package,
+                ],
+                // A package that is not imported yet is the normal first-start
+                // case: the probe's "path is not valid" is an answer, not an error.
+                Output::Silent,
+            )
+            .is_ok()
+        };
+        let mut missing = !valid(run);
+        if let Some(local) = local.filter(|_| missing) {
+            // An offline archive's cache; it keeps cache.nixos.org's
+            // signatures, so require-sigs still holds. A package it lacks
+            // is downloaded below.
+            let _ = run(
+                directory,
+                &[
+                    "--bootstrap",
+                    "--",
+                    "nix",
+                    "copy",
+                    "--from",
+                    local.as_str(),
+                    package,
+                ],
+                Output::Silent,
+            );
+            missing = !valid(run);
+        }
+        if missing {
             run(
                 directory,
                 &[

@@ -10,6 +10,7 @@
 //! * `init` and `resume`, which prepare the isolated runtime.
 
 pub(crate) mod app_cgroup;
+mod archive;
 pub mod bootstrap;
 pub mod cli;
 pub mod controller;

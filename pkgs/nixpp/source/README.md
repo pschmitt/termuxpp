@@ -111,6 +111,7 @@ first-start seed session (see below):
 
 ```sh
 nixpp setup --host PHONE [--user USER] [--flake FLAKE] [--published]
+nixpp setup --host PHONE --archive FILE [--passphrase-file FILE]
 ```
 
 #### From a guest session
@@ -128,10 +129,11 @@ unchanged). Arguments after `setup` are forwarded verbatim; `--json`,
 (`NIXPP_SETUP_*`, `RBW_EMAIL`) do not reach the native side: use the matching
 options.
 
-`--secrets-file` is the one path argument. The guest sees the app's files
+`--secrets-file`, `--archive` and `--passphrase-file` are the path
+arguments. The guest sees the app's files
 differently from the native side: the guest's `/home` is `<runtime>/root/home`
 natively, the whole native file system is mounted at `/android`, and the
-app's native prefix (`files/usr`) also at `/outer`. The path
+app's native prefix (`files/usr`) also at `/outer`. Each path
 is translated before the handoff:
 
 | Given in the guest | Read natively as |
@@ -178,6 +180,31 @@ a message naming the fallback: open the app's failsafe session and run
    controller switches. Retry the command to continue an interruption.
 5. **Dotfiles.** With a dotfiles repository configured, the deploy key is
    used inside the guest to `yadm clone` it (skipped when a checkout exists).
+
+#### From an offline archive
+
+`--archive FILE` installs from an archive written by `nixpp archive export`
+(see [offline archives](../../../docs/en/nixpp-cli.md#offline-archives))
+instead of the network. The archive is unpacked into a private scratch
+directory first (decrypted with the passphrase from `--passphrase-file`, a
+single-use 0600 file like `--secrets-file`, or asked on the terminal) and
+must be for the same `--host` and user. Then:
+
+- the bootstrap packages are imported from the archive's binary cache
+  (cache.nixos.org's signatures, `require-sigs` as usual); one it lacks is
+  downloaded;
+- the system comes from that cache: a signed one is verified against the
+  phone's `cache_public_keys` (never keys from the archive) like `--published`;
+  a system built from a flake is accepted only from an encrypted archive;
+- an archive with secrets replaces Bitwarden entirely: SSH key, age key and
+  deploy key come from it, and rbw is not used. Without secrets the usual
+  Bitwarden login supplies them;
+- the dotfiles are cloned from the archive's git bundle, and `origin` is set
+  to the repository, so later pulls go to GitHub.
+
+A plaintext archive's secrets and dotfiles are refused unless
+`--insecure-plaintext` is given. With secrets and a bundle in the archive,
+the whole setup works without network.
 
 #### Leasing a worker
 

@@ -5,7 +5,7 @@
 //! pin with `--published`), activates it and clones the dotfiles. Every step
 //! can be repeated after an interruption.
 
-use crate::enroll::{self, LeaseOrigin, Origin, PublishedOrigin};
+use crate::enroll::{self, ArchiveOrigin, LeaseOrigin, Origin, PublishedOrigin};
 use crate::lease::{Controller, Profile};
 use crate::{fsutil, store};
 use anyhow::{Context, Result, bail, ensure};
@@ -104,6 +104,17 @@ pub struct Args {
     /// Do not clone the dotfiles
     #[arg(long)]
     pub no_dotfiles: bool,
+    /// Install from an offline archive (`nixpp archive export`): its system,
+    /// bootstrap packages, secrets and dotfiles replace the downloads
+    #[arg(long, value_name = "FILE", conflicts_with = "published")]
+    pub archive: Option<PathBuf>,
+    /// File with the archive's passphrase (owner-only, deleted after reading;
+    /// default: ask on the terminal)
+    #[arg(long, value_name = "FILE", requires = "archive")]
+    pub passphrase_file: Option<PathBuf>,
+    /// Use the secrets and dotfiles of an archive that is not encrypted
+    #[arg(long, requires = "archive")]
+    pub insecure_plaintext: bool,
     /// Setup defaults (default: $PREFIX/etc/nixpp/setup.conf)
     #[arg(long, env = "NIXPP_SETUP_CONFIG", value_name = "FILE")]
     pub config: Option<PathBuf>,
@@ -154,6 +165,11 @@ pub enum ResolvedOrigin {
     },
     Published {
         pin_url: String,
+    },
+    /// An offline archive; its signed system is verified with these keys.
+    Archive {
+        path: PathBuf,
+        public_keys: Vec<String>,
     },
 }
 
@@ -240,7 +256,7 @@ pub fn resolve(args: &Args, config: &HashMap<String, String>) -> Result<Resolved
             );
             Some(ResolvedCache {
                 store,
-                public_keys,
+                public_keys: public_keys.clone(),
                 region: config
                     .get("cache_region")
                     .cloned()
@@ -249,7 +265,18 @@ pub fn resolve(args: &Args, config: &HashMap<String, String>) -> Result<Resolved
         }
         None => None,
     };
-    let origin = if args.published {
+    let origin = if let Some(path) = &args.archive {
+        ensure!(
+            public_keys
+                .iter()
+                .all(|key| key.contains(':') && !key.contains(char::is_whitespace)),
+            "invalid cache signing key"
+        );
+        ResolvedOrigin::Archive {
+            path: path.clone(),
+            public_keys: public_keys.clone(),
+        }
+    } else if args.published {
         ensure!(
             cache.is_some(),
             "--published needs a binary cache (--cache-store)"
@@ -297,11 +324,7 @@ pub fn resolve(args: &Args, config: &HashMap<String, String>) -> Result<Resolved
     let dotfiles_repo =
         first(args.dotfiles_repo.as_ref(), config, "dotfiles_repo").filter(|_| !args.no_dotfiles);
     ensure!(
-        dotfiles_repo
-            .as_ref()
-            .is_none_or(|repo| repo.starts_with("ssh://")
-                && !repo.starts_with("ssh://-")
-                && !repo.contains(char::is_whitespace)),
+        dotfiles_repo.as_deref().is_none_or(valid_dotfiles_repo),
         "the dotfiles repository must be an ssh:// URL"
     );
     Ok(Resolved {
@@ -317,6 +340,12 @@ pub fn resolve(args: &Args, config: &HashMap<String, String>) -> Result<Resolved
         origin,
         cache,
     })
+}
+
+pub(crate) fn valid_dotfiles_repo(repo: &str) -> bool {
+    repo.starts_with("ssh://")
+        && !repo.starts_with("ssh://-")
+        && !repo.contains(char::is_whitespace)
 }
 
 pub(crate) fn valid_input_name(name: &str) -> bool {
@@ -365,36 +394,42 @@ pub fn parse_secrets(text: &str) -> Secrets {
 /// Read and delete the secrets file. It must be a regular file (not a link)
 /// owned by this user and readable by nobody else.
 pub fn read_secrets_file(path: &Path) -> Result<Secrets> {
+    Ok(parse_secrets(&read_private_file(path, "secrets file")?))
+}
+
+/// Read and delete a single-use secret file (`what` names it in errors). It
+/// must be a regular file (not a link) owned by this user and readable by
+/// nobody else.
+pub fn read_private_file(path: &Path, what: &str) -> Result<String> {
     let metadata = fs::symlink_metadata(path)
-        .with_context(|| format!("cannot read the secrets file {}", path.display()))?;
+        .with_context(|| format!("cannot read the {what} {}", path.display()))?;
     ensure!(
         metadata.file_type().is_file(),
-        "the secrets file must be a regular file"
+        "the {what} must be a regular file"
     );
     // SAFETY: geteuid has no preconditions.
     let uid = unsafe { libc::geteuid() };
     ensure!(
         metadata.uid() == uid,
-        "the secrets file must be owned by the current user"
+        "the {what} must be owned by the current user"
     );
     ensure!(
         metadata.permissions().mode() & 0o777 == 0o600,
-        "the secrets file must have mode 0600"
+        "the {what} must have mode 0600"
     );
     let mut file = OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW)
         .open(path)
-        .context("cannot open the secrets file")?;
+        .with_context(|| format!("cannot open the {what}"))?;
     let mut data = Vec::new();
     let read = (&mut file).take(64 * 1024 + 1).read_to_end(&mut data);
     // Consumed: remove it even when it turns out to be unusable.
     let removed = fs::remove_file(path);
-    read.context("cannot read the secrets file")?;
-    removed.context("cannot delete the secrets file")?;
-    ensure!(data.len() <= 64 * 1024, "the secrets file is too large");
-    let text = String::from_utf8(data).context("the secrets file must be UTF-8 text")?;
-    Ok(parse_secrets(&text))
+    read.with_context(|| format!("cannot read the {what}"))?;
+    removed.with_context(|| format!("cannot delete the {what}"))?;
+    ensure!(data.len() <= 64 * 1024, "the {what} is too large");
+    String::from_utf8(data).with_context(|| format!("the {what} must be UTF-8 text"))
 }
 
 /// The Bitwarden client. A trait so the login flow is testable.
@@ -562,7 +597,9 @@ pub fn prompt_secret(prompt: &str) -> Result<String> {
         .read(true)
         .write(true)
         .open("/dev/tty")
-        .context("no terminal to ask for the Bitwarden credentials (use --secrets-file)")?;
+        .with_context(|| {
+            format!("no terminal to ask for the {prompt} (pass it in a file, see --help)")
+        })?;
     write!(tty, "{prompt}: ")?;
     tty.flush()?;
     let fd = std::os::fd::AsRawFd::as_raw_fd(&tty);
@@ -634,6 +671,9 @@ pub fn stage_credentials(vault: &dyn Vault, resolved: &Resolved, directory: &Pat
     if let Some(age) = vault.field(&resolved.enrollment_item, "age_key")? {
         write_private(&directory.join("age_key"), &format!("{}\n", age.trim_end()))?;
     }
+    if matches!(resolved.origin, ResolvedOrigin::Archive { .. }) {
+        return Ok(());
+    }
     let access = vault.field(&resolved.cache_item, "username")?;
     let secret = vault.field(&resolved.cache_item, "password")?;
     match (&resolved.cache, access, secret) {
@@ -688,6 +728,9 @@ impl Resolved {
                 ssh_inputs: ssh_inputs.clone(),
                 github_known_hosts: GITHUB_KNOWN_HOSTS.to_owned(),
             })),
+            ResolvedOrigin::Archive { .. } => {
+                unreachable!("an archive's origin comes from the unpacked archive")
+            }
             ResolvedOrigin::Published { pin_url } => Origin::Published(Box::new(PublishedOrigin {
                 pin_url: pin_url.clone(),
                 region: self
@@ -709,7 +752,7 @@ impl Resolved {
     }
 }
 
-fn load_config(path: Option<&Path>) -> Result<HashMap<String, String>> {
+pub(crate) fn load_config(path: Option<&Path>) -> Result<HashMap<String, String>> {
     let path = match path {
         Some(path) => path.to_owned(),
         None => match std::env::var_os("PREFIX") {
@@ -735,12 +778,14 @@ const GUEST_NATIVE_ROOT: &str = "/android";
 /// Global options that take a value, which `native_invocation` must skip to
 /// find the subcommand.
 const VALUE_OPTIONS: [&str; 3] = ["--runtime", "--socket", "--color"];
+/// Setup options naming files, which the native side sees elsewhere.
+const PATH_OPTIONS: [&str; 3] = ["--secrets-file", "--archive", "--passphrase-file"];
 
 /// Build the native command line for `nixpp setup ...` typed in a guest.
 ///
 /// `argv` is the guest process's full argument vector. Everything after the
 /// `setup` subcommand is forwarded unchanged, except that a guest path given
-/// to `--secrets-file` is rewritten to the path the native side sees (see
+/// to a file option ([`PATH_OPTIONS`]) is rewritten to the path the native side sees (see
 /// [`native_path`]). `--json`, `--quiet` and `--color` given before `setup`
 /// are carried over; `--runtime` and `--socket` name guest paths and are not.
 /// The result starts with the native `nixpp-setup` launcher.
@@ -781,13 +826,21 @@ pub fn native_invocation(
             forwarded.extend(rest.by_ref().cloned());
             break;
         }
-        if arg == "--secrets-file" {
+        let joined = PATH_OPTIONS.iter().find_map(|option| {
+            arg.as_bytes()
+                .strip_prefix(option.as_bytes())
+                .and_then(|rest| rest.strip_prefix(b"="))
+                .map(|value| (option, value))
+        });
+        if PATH_OPTIONS.iter().any(|option| arg == *option) {
             forwarded.push(arg.clone());
-            let value = rest.next().context("--secrets-file is missing its value")?;
+            let value = rest
+                .next()
+                .with_context(|| format!("{} is missing its value", arg.to_string_lossy()))?;
             forwarded.push(native_path(Path::new(value), cwd, runtime)?.into_os_string());
-        } else if let Some(value) = arg.as_bytes().strip_prefix(b"--secrets-file=") {
+        } else if let Some((option, value)) = joined {
             let path = native_path(Path::new(OsStr::from_bytes(value)), cwd, runtime)?;
-            let mut joined = OsString::from("--secrets-file=");
+            let mut joined = OsString::from(format!("{option}="));
             joined.push(path);
             forwarded.push(joined);
         } else {
@@ -875,16 +928,63 @@ pub fn run(runtime: &Path, args: &Args) -> Result<()> {
         .as_deref()
         .map(read_secrets_file)
         .transpose()?;
+    let archive = match &resolved.origin {
+        ResolvedOrigin::Archive { path, .. } => {
+            let mut passphrase = || crate::archive::passphrase(args.passphrase_file.as_deref());
+            let unpacked = crate::archive::unpack(path, &mut passphrase)?;
+            unpacked.check_private(args.insecure_plaintext)?;
+            let manifest = &unpacked.manifest;
+            ensure!(
+                manifest.host == resolved.host && manifest.user == resolved.user,
+                "the archive is for {}@{}, not {}@{}",
+                manifest.user,
+                manifest.host,
+                resolved.user,
+                resolved.host
+            );
+            Some(unpacked)
+        }
+        _ => None,
+    };
     let vault = Rbw::locate();
-    login(&vault, secrets, resolved.email.as_deref(), &mut |prompt| {
-        prompt_secret(prompt)
-    })?;
+    // An archive with secrets needs no Bitwarden at all.
+    let use_vault = archive
+        .as_ref()
+        .is_none_or(|archive| !archive.has_secrets());
+    if use_vault {
+        login(&vault, secrets, resolved.email.as_deref(), &mut |prompt| {
+            prompt_secret(prompt)
+        })?;
+    }
 
     let staging = crate::lease::Scratch::new("nixpp-setup")?;
     let credentials = staging.path().join("credentials");
     DirBuilder::new().mode(0o700).create(&credentials)?;
-    stage_credentials(&vault, &resolved, &credentials)?;
-    let origin = resolved.enroll_origin(format!("{}@{}", resolved.user, resolved.host));
+    let origin = match (&archive, &resolved.origin) {
+        (Some(archive), ResolvedOrigin::Archive { public_keys, .. }) => {
+            if use_vault {
+                stage_credentials(&vault, &resolved, &credentials)?;
+            } else {
+                stage_archive_credentials(archive, &credentials)?;
+            }
+            // The guest sees the native file system below /android.
+            let cache = crate::lease::guest_path(&archive.cache());
+            let install = archive.install(&cache, public_keys);
+            crate::bootstrap::use_local_cache(install.store.clone());
+            Origin::Archive(Box::new(ArchiveOrigin {
+                host: install.host.to_owned(),
+                system: install.system.to_owned(),
+                store: install.store.clone(),
+                signed: install.signed,
+                encrypted: install.encrypted,
+                public_keys: public_keys.clone(),
+            }))
+        }
+        _ => {
+            stage_credentials(&vault, &resolved, &credentials)?;
+            resolved.enroll_origin(format!("{}@{}", resolved.user, resolved.host))
+        }
+    };
     enroll::enroll_with(
         runtime,
         &resolved.user,
@@ -893,15 +993,60 @@ pub fn run(runtime: &Path, args: &Args) -> Result<()> {
         &credentials,
         &origin,
     )?;
-    match &resolved.dotfiles_repo {
-        Some(repo) => clone_dotfiles(&vault, &resolved, repo, staging.path())?,
+    let repo = resolved.dotfiles_repo.clone().or_else(|| {
+        archive
+            .as_ref()
+            .filter(|_| !args.no_dotfiles)
+            .and_then(|archive| archive.manifest.dotfiles_repo.clone())
+    });
+    match repo {
+        Some(repo) => {
+            let bundle = archive.as_ref().and_then(|archive| archive.dotfiles());
+            let key = match archive
+                .as_ref()
+                .and_then(|archive| archive.secret("deploy_key"))
+            {
+                Some(path) => Some(fs::read_to_string(path)?),
+                None if use_vault => vault.field(&resolved.deploy_key_item, "private_key")?,
+                None => None,
+            };
+            clone_dotfiles(
+                &resolved.host,
+                &repo,
+                bundle.as_deref(),
+                key.as_deref(),
+                staging.path(),
+            )?;
+        }
         None => eprintln!("No dotfiles repository configured: skipping the dotfiles."),
     }
     println!("Setup complete.");
     Ok(())
 }
 
-/// The script run in the guest; `$1` is the host, `$2` the repository.
+/// Copy the enrollment credentials of an archive into `directory`, as
+/// [`stage_credentials`] does from Bitwarden.
+fn stage_archive_credentials(archive: &crate::archive::Unpacked, directory: &Path) -> Result<()> {
+    for name in ["id_ed25519", "id_ed25519.pub", "age_key"] {
+        if let Some(path) = archive.secret(name) {
+            let bytes = fsutil::read_bounded(&path, 128 * 1024)
+                .with_context(|| format!("cannot read the archive's {name}"))?;
+            let text = String::from_utf8(bytes)
+                .with_context(|| format!("the archive's {name} is not text"))?;
+            write_private(&directory.join(name), &text)?;
+        }
+    }
+    ensure!(
+        directory.join("id_ed25519.pub").is_file(),
+        "the archive has a private SSH key without its public key"
+    );
+    Ok(())
+}
+
+/// The script run in the guest: `$1` is the host, `$2` what to clone (the
+/// repository, or a bundle of it), `$3` a directory with `deploy_key` and
+/// `known_hosts` (when the clone needs them) and `$4` the repository, which
+/// becomes `origin`.
 const DOTFILES_SCRIPT: &str = r#"
 set -euo pipefail
 umask 077
@@ -909,14 +1054,21 @@ if ! yadm rev-parse --verify HEAD >/dev/null 2>&1
 then
   staging=$(mktemp -d /tmp/nixpp-setup.XXXXXXXX)
   trap 'rm -rf -- "$staging"' EXIT
-  cp -- "$3/deploy_key" "$3/known_hosts" "$staging/"
   export GIT_CONFIG_COUNT=2
   export GIT_CONFIG_KEY_0=yadm.auto-alt GIT_CONFIG_VALUE_0=false
   export GIT_CONFIG_KEY_1=yadm.auto-perms GIT_CONFIG_VALUE_1=false
-  printf -v GIT_SSH_COMMAND "ssh -F /dev/null -oBatchMode=yes -oIdentitiesOnly=yes -oStrictHostKeyChecking=yes -oHostKeyAlias=ssh.github.com -oUserKnownHostsFile=%q -i %q" \
-    "$staging/known_hosts" "$staging/deploy_key"
-  export GIT_SSH_COMMAND
+  if [[ -r "$3/deploy_key" ]]
+  then
+    cp -- "$3/deploy_key" "$3/known_hosts" "$staging/"
+    printf -v GIT_SSH_COMMAND "ssh -F /dev/null -oBatchMode=yes -oIdentitiesOnly=yes -oStrictHostKeyChecking=yes -oHostKeyAlias=ssh.github.com -oUserKnownHostsFile=%q -i %q" \
+      "$staging/known_hosts" "$staging/deploy_key"
+    export GIT_SSH_COMMAND
+  fi
   yadm clone --no-bootstrap "$2"
+  if [[ "$2" != "$4" ]]
+  then
+    yadm remote set-url origin "$4"
+  fi
 fi
 yadm config yadm.auto-alt false
 yadm config local.hostname "$1"
@@ -932,38 +1084,44 @@ then
 fi
 "#;
 
-/// Clone the dotfiles inside the guest with the deploy key from Bitwarden.
-/// Safe to repeat: an existing checkout is left alone.
+/// Clone the dotfiles inside the guest, from `bundle` (an archive's) when
+/// given, else from `repo` with the deploy `key`. Safe to repeat: an existing
+/// checkout is left alone.
 fn clone_dotfiles(
-    vault: &dyn Vault,
-    resolved: &Resolved,
+    host: &str,
     repo: &str,
+    bundle: Option<&Path>,
+    key: Option<&str>,
     scratch: &Path,
 ) -> Result<()> {
-    let Some(key) = vault.field(&resolved.deploy_key_item, "private_key")? else {
-        eprintln!(
-            "Bitwarden item '{}' has no private_key: skipping the dotfiles.",
-            resolved.deploy_key_item
-        );
+    if bundle.is_none() && key.is_none() {
+        eprintln!("No dotfiles deploy key: skipping the dotfiles.");
         return Ok(());
-    };
+    }
     let directory = scratch.join("dotfiles");
     DirBuilder::new().mode(0o700).create(&directory)?;
-    write_private(
-        &directory.join("deploy_key"),
-        &format!("{}\n", key.trim_end()),
-    )?;
-    // The GitHub keys, under the alias the clone connects with.
-    write_private(&directory.join("known_hosts"), GITHUB_KNOWN_HOSTS)?;
+    if let Some(key) = key.filter(|_| bundle.is_none()) {
+        write_private(
+            &directory.join("deploy_key"),
+            &format!("{}\n", key.trim_end()),
+        )?;
+        // The GitHub keys, under the alias the clone connects with.
+        write_private(&directory.join("known_hosts"), GITHUB_KNOWN_HOSTS)?;
+    }
+    let source = match bundle {
+        Some(bundle) => crate::lease::guest_path(bundle).into_os_string(),
+        None => OsString::from(repo),
+    };
 
     eprintln!("Cloning the dotfiles…");
     // The guest reads the key straight from the scratch directory (under
     // /android); the native prefix has no tar to stream it.
     let status = Command::new(std::env::current_exe().context("cannot find nixpp")?)
         .args(["enter", "--", "bash", "-c", DOTFILES_SCRIPT, "nixpp-setup"])
-        .arg(&resolved.host)
-        .arg(repo)
+        .arg(host)
+        .arg(source)
         .arg(crate::lease::guest_path(&directory))
+        .arg(repo)
         .stdin(Stdio::null())
         .status()
         .context("cannot enter the guest")?;
