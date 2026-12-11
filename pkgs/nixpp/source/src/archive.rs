@@ -7,6 +7,7 @@
 //!                      the bootstrap packages, with their signatures
 //! secrets/             id_ed25519, id_ed25519.pub, age_key, deploy_key
 //! dotfiles.bundle      a git bundle of the dotfiles repository
+//! setup.conf           the phone's setup config (cache, keys, user, ...)
 //! ```
 //!
 //! The file is a tar stream, encrypted with an age passphrase (scrypt) unless
@@ -20,8 +21,14 @@
 //! * secrets and dotfiles only travel in plaintext with `--insecure-plaintext`,
 //!   and only such an archive's secrets are used from a plaintext file.
 //!
-//! The trusted cache keys never come from the archive: they are the phone's
-//! own (`/etc/nixpp/upgrade.json`, the setup config).
+//! The trusted cache keys are the phone's own (`/etc/nixpp/upgrade.json`, the
+//! setup config). Only a phone without a setup config (a stock APK) takes the
+//! archive's `setup.conf`, and only from an encrypted archive.
+//!
+//! An archive dropped into the app's folder on shared storage is installed on
+//! the first start ([`take_dropped`]): `nixpp init` unpacks it next to the
+//! runtime and imports the bootstrap packages from it, and the first session
+//! runs `nixpp setup` with the unpacked directory.
 
 use crate::guest::{self, Builder};
 use crate::lease::Scratch;
@@ -41,6 +48,12 @@ pub const MANIFEST: &str = "nixpp-archive.json";
 const CACHE: &str = "cache";
 const SECRETS: &str = "secrets";
 const DOTFILES: &str = "dotfiles.bundle";
+const SETUP_CONFIG: &str = "setup.conf";
+/// Written into an unpacked directory (never an archive entry): the archive
+/// it came from was encrypted.
+const ENCRYPTED_MARKER: &str = ".encrypted";
+/// File name extension of archives in the drop folder.
+pub const EXTENSION: &str = "nixpp";
 /// The files `secrets/` may hold.
 const SECRET_FILES: [&str; 4] = ["id_ed25519", "id_ed25519.pub", "age_key", "deploy_key"];
 const FORMAT: u32 = 1;
@@ -104,16 +117,47 @@ fn is_system_of(path: &str, host: &str) -> bool {
     store::is_store_root(path) && path.ends_with(&format!("-termuxpp-system-{host}"))
 }
 
-/// An unpacked archive. The directory is removed when this is dropped.
+/// An unpacked archive. A scratch directory is removed when this is dropped;
+/// a kept one ([`unpack_to`]) stays.
 pub struct Unpacked {
-    scratch: Scratch,
+    directory: PathBuf,
+    _scratch: Option<Scratch>,
     pub manifest: Manifest,
     pub encrypted: bool,
 }
 
 impl Unpacked {
     pub fn directory(&self) -> &Path {
-        self.scratch.path()
+        &self.directory
+    }
+
+    /// An archive unpacked earlier by [`unpack_to`].
+    pub fn open(directory: &Path) -> Result<Self> {
+        let directory = directory.to_path_buf();
+        let (manifest, encrypted) = check_unpacked(&directory, None)?;
+        Ok(Self {
+            directory,
+            _scratch: None,
+            manifest,
+            encrypted,
+        })
+    }
+
+    /// The archive's setup config, when it has one.
+    pub fn setup_config(&self) -> Result<Option<std::collections::HashMap<String, String>>> {
+        let path = self.directory().join(SETUP_CONFIG);
+        if !path.is_file() {
+            return Ok(None);
+        }
+        let data = fsutil::read_bounded(&path, 64 * 1024)?;
+        let text = std::str::from_utf8(&data).context("the archive's setup.conf must be UTF-8")?;
+        Ok(Some(setup::parse_config(text)))
+    }
+
+    /// The raw setup config file, when the archive has one.
+    pub fn setup_config_file(&self) -> Option<PathBuf> {
+        let path = self.directory().join(SETUP_CONFIG);
+        path.is_file().then_some(path)
     }
 
     /// The `file://` binary cache directory.
@@ -141,7 +185,9 @@ impl Unpacked {
         ensure!(
             self.encrypted
                 || insecure_plaintext
-                || (!self.directory().join(SECRETS).exists() && self.dotfiles().is_none()),
+                || (!self.directory().join(SECRETS).exists()
+                    && self.dotfiles().is_none()
+                    && self.setup_config_file().is_none()),
             "this archive is not encrypted but holds secrets or dotfiles; \
              pass --insecure-plaintext to use them anyway"
         );
@@ -162,17 +208,77 @@ impl Unpacked {
     }
 }
 
+/// The passphrase did not open the archive.
+#[derive(Debug)]
+pub struct WrongPassphrase;
+
+impl std::fmt::Display for WrongPassphrase {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("the passphrase does not open the archive")
+    }
+}
+
+impl std::error::Error for WrongPassphrase {}
+
 /// Unpack `archive` into a new private scratch directory (below `TMPDIR`).
 /// `passphrase` is asked only for an encrypted archive.
 pub fn unpack(
     archive: &Path,
     passphrase: &mut dyn FnMut() -> Result<SecretString>,
 ) -> Result<Unpacked> {
+    let scratch = Scratch::new("nixpp-archive")?;
+    let directory = scratch.path().join("archive");
+    let (manifest, encrypted) = unpack_into(archive, passphrase, &directory)?;
+    Ok(Unpacked {
+        directory,
+        _scratch: Some(scratch),
+        manifest,
+        encrypted,
+    })
+}
+
+/// Unpack `archive` into `target`, which is kept (see [`Unpacked::open`]).
+/// It appears complete or not at all.
+pub fn unpack_to(
+    archive: &Path,
+    passphrase: &mut dyn FnMut() -> Result<SecretString>,
+    target: &Path,
+) -> Result<Unpacked> {
+    ensure!(!target.try_exists()?, "{} exists already", target.display());
+    let partial = target.with_extension("partial");
+    if partial.try_exists()? {
+        fs::remove_dir_all(&partial)
+            .with_context(|| format!("cannot remove {}", partial.display()))?;
+    }
+    let result = unpack_into(archive, passphrase, &partial);
+    let (manifest, encrypted) = match result {
+        Ok(value) => value,
+        Err(error) => {
+            let _ = fs::remove_dir_all(&partial);
+            return Err(error);
+        }
+    };
+    fs::rename(&partial, target)
+        .with_context(|| format!("cannot move the archive to {}", target.display()))?;
+    Ok(Unpacked {
+        directory: target.to_path_buf(),
+        _scratch: None,
+        manifest,
+        encrypted,
+    })
+}
+
+/// Unpack into the new directory `into` (its parent must exist).
+fn unpack_into(
+    archive: &Path,
+    passphrase: &mut dyn FnMut() -> Result<SecretString>,
+    into: &Path,
+) -> Result<(Manifest, bool)> {
     let file = File::open(archive)
         .with_context(|| format!("cannot open the archive {}", archive.display()))?;
     let mut reader = BufReader::with_capacity(1 << 16, file);
     let encrypted = reader.fill_buf()?.starts_with(AGE_MAGIC);
-    let scratch = Scratch::new("nixpp-archive")?;
+    DirBuilder::new().mode(0o700).create(into)?;
     if encrypted {
         let decryptor = age::Decryptor::new_buffered(reader)
             .map_err(|error| anyhow!("the archive is not a valid age file: {error}"))?;
@@ -183,20 +289,37 @@ pub fn unpack(
         let mut identity = age::scrypt::Identity::new(passphrase()?);
         identity.set_max_work_factor(MAX_WORK_FACTOR);
         eprintln!("Decrypting the archive…");
+        crate::progress::archive();
         let stream = decryptor
             .decrypt(std::iter::once(&identity as &dyn age::Identity))
-            .map_err(|error| anyhow!("cannot decrypt the archive: {error}"))?;
-        extract(stream, scratch.path())?;
+            .map_err(|error| match error {
+                age::DecryptError::NoMatchingKeys | age::DecryptError::DecryptionFailed => {
+                    anyhow::Error::new(WrongPassphrase)
+                }
+                other => anyhow!("cannot decrypt the archive: {other}"),
+            })?;
+        extract(stream, into)?;
+        File::create(into.join(ENCRYPTED_MARKER))?;
     } else {
-        extract(reader, scratch.path())?;
+        extract(reader, into)?;
     }
-    let data = fsutil::read_bounded(&scratch.path().join(MANIFEST), 64 * 1024)
+    check_unpacked(into, Some(encrypted))
+}
+
+/// Read and check the manifest of an unpacked archive. `encrypted` is known
+/// while unpacking; afterwards the marker file says it.
+fn check_unpacked(directory: &Path, encrypted: Option<bool>) -> Result<(Manifest, bool)> {
+    let encrypted = match encrypted {
+        Some(value) => value,
+        None => directory.join(ENCRYPTED_MARKER).is_file(),
+    };
+    let data = fsutil::read_bounded(&directory.join(MANIFEST), 64 * 1024)
         .context("the archive has no manifest")?;
     let manifest: Manifest =
         serde_json::from_slice(&data).context("the archive's manifest is invalid")?;
     manifest.check()?;
     ensure!(
-        scratch.path().join(CACHE).is_dir(),
+        directory.join(CACHE).is_dir(),
         "the archive has no binary cache"
     );
     ensure!(
@@ -204,11 +327,103 @@ pub fn unpack(
         "the archive's system is not signed by the binary cache, and only an \
          encrypted archive may carry an unsigned system"
     );
-    Ok(Unpacked {
-        scratch,
-        manifest,
-        encrypted,
-    })
+    Ok((manifest, encrypted))
+}
+
+/// The `*.nixpp` file in the drop folder `directory`, when there is exactly
+/// one (several: an error, none or no folder: `None`).
+pub fn dropped(directory: &Path) -> Result<Option<PathBuf>> {
+    let entries = match fs::read_dir(directory) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => {
+            return Err(error).with_context(|| format!("cannot list {}", directory.display()));
+        }
+    };
+    let mut found = Vec::new();
+    for entry in entries {
+        let path = entry?.path();
+        if path
+            .extension()
+            .is_some_and(|extension| extension == EXTENSION)
+            && fs::symlink_metadata(&path)?.file_type().is_file()
+        {
+            found.push(path);
+        }
+    }
+    match found.len() {
+        0 => Ok(None),
+        1 => Ok(found.pop()),
+        _ => bail!(
+            "{} holds several archives; leave only one",
+            directory.display()
+        ),
+    }
+}
+
+/// How many passphrases [`take_dropped`] asks for before it gives up.
+const PASSPHRASE_ATTEMPTS: u32 = 3;
+
+/// Unpack the archive dropped into `directory` to `target` (kept for the
+/// first session's `nixpp setup`) and delete it. An archive unpacked by an
+/// earlier, interrupted start is reused. The passphrase comes from
+/// `ARCHIVE.passphrase` next to it (deleted after reading), else from `ask`
+/// (`None`: no passphrase given), which is told whether a previous one was
+/// wrong. `Ok(None)` when nothing was dropped.
+pub fn take_dropped(
+    directory: &Path,
+    target: &Path,
+    ask: &mut dyn FnMut(bool) -> Option<String>,
+) -> Result<Option<Unpacked>> {
+    if target.is_dir() {
+        return Unpacked::open(target).map(Some);
+    }
+    let Some(archive) = dropped(directory)? else {
+        return Ok(None);
+    };
+    eprintln!("Installing from the offline archive {}", archive.display());
+    crate::progress::archive_found(&archive);
+    let file = with_suffix(&archive, ".passphrase")?;
+    let mut stored = if file.is_file() {
+        // Shared storage has no owner-only modes: only the app and adb can
+        // write the app's folder there (Android 11 and later).
+        let data = fsutil::read_bounded(&file, 64 * 1024);
+        let _ = fs::remove_file(&file);
+        Some(String::from_utf8(data?).context("the passphrase file must be UTF-8")?)
+    } else {
+        None
+    };
+    let mut retry = false;
+    for _ in 0..PASSPHRASE_ATTEMPTS {
+        let mut passphrase = || {
+            let text = match stored.take() {
+                Some(text) => text,
+                None => ask(retry).context("no passphrase was given for the archive")?,
+            };
+            let line = text
+                .lines()
+                .next()
+                .unwrap_or_default()
+                .trim_end_matches('\r');
+            ensure!(!line.is_empty(), "the passphrase is empty");
+            Ok(SecretString::from(line.to_owned()))
+        };
+        match unpack_to(&archive, &mut passphrase, target) {
+            Ok(unpacked) => {
+                crate::progress::archive_ready(
+                    &archive,
+                    &unpacked.manifest.host,
+                    &unpacked.manifest.user,
+                );
+                fs::remove_file(&archive)
+                    .with_context(|| format!("cannot delete {}", archive.display()))?;
+                return Ok(Some(unpacked));
+            }
+            Err(error) if error.downcast_ref::<WrongPassphrase>().is_some() => retry = true,
+            Err(error) => return Err(error),
+        }
+    }
+    Err(anyhow::Error::new(WrongPassphrase))
 }
 
 /// The archive path of an entry, relative and limited to the layout.
@@ -222,7 +437,7 @@ fn entry_path(path: &Path) -> Result<PathBuf> {
         }
     }
     let allowed = match parts.as_slice() {
-        [name] => [MANIFEST, CACHE, SECRETS, DOTFILES]
+        [name] => [MANIFEST, CACHE, SECRETS, DOTFILES, SETUP_CONFIG]
             .iter()
             .any(|n| name == n),
         [top, name] if *top == SECRETS => SECRET_FILES.iter().any(|n| name == n),
@@ -397,7 +612,7 @@ const DEFAULT_TERMUXPP_FLAKE: &str = "github:pschmitt/termuxpp";
 
 /// Write an offline archive for a host (run on a workstation with Nix, git
 /// and rbw).
-#[derive(Debug, clap::Args)]
+#[derive(Debug, Clone, clap::Args)]
 pub struct ExportArgs {
     /// Host name of the system configuration (and of the Bitwarden items)
     #[arg(long)]
@@ -405,9 +620,10 @@ pub struct ExportArgs {
     /// Guest account of the configuration (default: `user` of the setup config)
     #[arg(long, env = "NIXPP_SETUP_USER")]
     pub user: Option<String>,
-    /// The archive to write
+    /// The archive to write (required by `export`; `install` defaults to
+    /// `$XDG_CACHE_HOME/nixpp/HOST.nixpp` and deletes it once pushed)
     #[arg(short, long, value_name = "FILE")]
-    pub output: PathBuf,
+    pub output: Option<PathBuf>,
     /// Build the system from this flake (no output fragment) on the
     /// configured Nix builders instead of taking the published system.
     /// It is not signed by the cache, so the archive must be encrypted
@@ -416,7 +632,8 @@ pub struct ExportArgs {
     /// Archive this system store path from the signed cache instead of the published pin
     #[arg(long, value_name = "PATH")]
     pub system: Option<String>,
-    /// Setup defaults (`KEY=VALUE`, the phone's etc/nixpp/setup.conf)
+    /// Setup defaults (`KEY=VALUE`, the phone's etc/nixpp/setup.conf); travels
+    /// in the archive with the secrets, for phones without one
     #[arg(long, env = "NIXPP_SETUP_CONFIG", value_name = "FILE")]
     pub config: Option<PathBuf>,
     /// Binary cache of the published systems (default: `cache_store`)
@@ -443,7 +660,7 @@ pub struct ExportArgs {
     /// Dotfiles repository, an ssh:// URL (default: `dotfiles_repo` of the setup config)
     #[arg(long, value_name = "URL")]
     pub dotfiles_repo: Option<String>,
-    /// Leave the secrets (SSH key, age key, deploy key) out
+    /// Leave the secrets (SSH key, age key, deploy key) and the setup config out
     #[arg(long)]
     pub no_secrets: bool,
     /// Leave the dotfiles out
@@ -654,7 +871,11 @@ pub fn export(args: &ExportArgs) -> Result<()> {
             args.host
         );
     }
-    let output = std::path::absolute(&args.output)?;
+    let output = std::path::absolute(
+        args.output
+            .as_deref()
+            .context("--output is required: the archive to write")?,
+    )?;
     ensure!(
         !output.try_exists()?,
         "{} exists already; remove it first",
@@ -945,6 +1166,17 @@ pub fn export(args: &ExportArgs) -> Result<()> {
         )?;
     }
 
+    // The setup config, private like the secrets: a phone without its own
+    // (a stock APK) takes it from the archive.
+    if let (true, Some(path)) = (secrets, &args.config) {
+        let data = fsutil::read_bounded(path, 64 * 1024)
+            .with_context(|| format!("cannot read {}", path.display()))?;
+        write_private(
+            &content.join(SETUP_CONFIG),
+            std::str::from_utf8(&data).context("the setup config must be UTF-8")?,
+        )?;
+    }
+
     let manifest = Manifest {
         format: FORMAT,
         host: args.host.clone(),
@@ -1020,8 +1252,10 @@ fn write_archive(
                 builder.append_dir_all(name, content.join(name))?;
             }
         }
-        if content.join(DOTFILES).is_file() {
-            builder.append_path_with_name(content.join(DOTFILES), DOTFILES)?;
+        for name in [DOTFILES, SETUP_CONFIG] {
+            if content.join(name).is_file() {
+                builder.append_path_with_name(content.join(name), name)?;
+            }
         }
         Ok(builder.into_inner()?)
     }
@@ -1145,6 +1379,121 @@ mod tests {
         let unpacked = unpack(&path, &mut no_passphrase).unwrap();
         assert!(unpacked.check_private(false).is_err());
         unpacked.check_private(true).unwrap();
+    }
+
+    const PASSPHRASE: &str = "correct horse battery";
+
+    /// A drop folder with an encrypted archive (with a setup config) in it.
+    fn dropped_archive() -> (tempfile::TempDir, PathBuf) {
+        let content = content(false, true);
+        fs::write(
+            content.path().join(SETUP_CONFIG),
+            "user=nix\ncache_store=s3://c\n",
+        )
+        .unwrap();
+        let (_keep, path) = archive(content.path(), Some(PASSPHRASE));
+        let folder = tempfile::tempdir().unwrap();
+        let archive = folder.path().join("p11.nixpp");
+        fs::copy(&path, &archive).unwrap();
+        (folder, archive)
+    }
+
+    #[test]
+    fn a_dropped_archive_is_unpacked_kept_and_consumed() {
+        let (folder, archive) = dropped_archive();
+        fs::write(
+            with_suffix(&archive, ".passphrase").unwrap(),
+            format!("{PASSPHRASE}\n"),
+        )
+        .unwrap();
+        let state = tempfile::tempdir().unwrap();
+        let target = state.path().join("runtime.archive");
+        let mut ask = |_| -> Option<String> { panic!("the passphrase file answers") };
+        let unpacked = take_dropped(folder.path(), &target, &mut ask)
+            .unwrap()
+            .unwrap();
+        assert_eq!(unpacked.directory(), target);
+        assert!(unpacked.encrypted);
+        drop(unpacked);
+        // Archive and passphrase are consumed; the unpacked copy stays.
+        assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 0);
+        let reopened = Unpacked::open(&target).unwrap();
+        assert!(reopened.encrypted);
+        assert_eq!(reopened.manifest, manifest(false));
+        let config = reopened.setup_config().unwrap().unwrap();
+        assert_eq!(
+            config.get("cache_store").map(String::as_str),
+            Some("s3://c")
+        );
+        assert!(reopened.check_private(false).is_ok());
+        // A later start reuses it without asking.
+        assert!(
+            take_dropped(folder.path(), &target, &mut ask)
+                .unwrap()
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn a_wrong_passphrase_is_asked_again() {
+        let (folder, archive) = dropped_archive();
+        let state = tempfile::tempdir().unwrap();
+        let target = state.path().join("runtime.archive");
+        let mut asked = Vec::new();
+        let mut ask = |retry| {
+            asked.push(retry);
+            Some(if retry { PASSPHRASE } else { "wrong" }.to_owned())
+        };
+        assert!(
+            take_dropped(folder.path(), &target, &mut ask)
+                .unwrap()
+                .is_some()
+        );
+        assert_eq!(asked, [false, true]);
+        assert!(!archive.exists());
+    }
+
+    #[test]
+    fn a_dropped_archive_without_passphrase_stays() {
+        let (folder, archive) = dropped_archive();
+        let state = tempfile::tempdir().unwrap();
+        let target = state.path().join("runtime.archive");
+        assert!(take_dropped(folder.path(), &target, &mut |_| None).is_err());
+        assert!(archive.is_file());
+        let mut wrong = |_| Some("wrong".to_owned());
+        let Err(error) = take_dropped(folder.path(), &target, &mut wrong) else {
+            panic!("a wrong passphrase must fail");
+        };
+        assert!(error.downcast_ref::<WrongPassphrase>().is_some());
+        assert!(archive.is_file());
+        assert!(!target.exists());
+        assert!(!target.with_extension("partial").exists());
+    }
+
+    #[test]
+    fn drop_folder_rules() {
+        let empty = tempfile::tempdir().unwrap();
+        assert!(dropped(empty.path()).unwrap().is_none());
+        assert!(dropped(&empty.path().join("missing")).unwrap().is_none());
+        fs::write(empty.path().join("notes.txt"), "").unwrap();
+        assert!(dropped(empty.path()).unwrap().is_none());
+        fs::write(empty.path().join("a.nixpp"), "").unwrap();
+        assert_eq!(
+            dropped(empty.path()).unwrap(),
+            Some(empty.path().join("a.nixpp"))
+        );
+        fs::write(empty.path().join("b.nixpp"), "").unwrap();
+        assert!(dropped(empty.path()).is_err());
+    }
+
+    #[test]
+    fn a_plaintext_setup_config_needs_insecure_plaintext() {
+        let content = content(true, false);
+        fs::write(content.path().join(SETUP_CONFIG), "user=nix\n").unwrap();
+        let (_keep, path) = archive(content.path(), None);
+        let unpacked = unpack(&path, &mut no_passphrase).unwrap();
+        assert!(unpacked.check_private(false).is_err());
+        assert!(unpacked.check_private(true).is_ok());
     }
 
     #[test]

@@ -103,6 +103,7 @@ final class TermuxInstaller {
                 Logger.logInfo(LOG_TAG, "The termux prefix directory \"" + TERMUX_PREFIX_DIR_PATH + "\" exists but is empty or only contains specific unimportant files.");
             } else {
                 refreshHelperHookInBackground(activity.getApplicationContext());
+                TermuxNixSetup.markBootstrapped(activity);
                 whenDone.run();
                 return;
             }
@@ -225,11 +226,23 @@ final class TermuxInstaller {
                                 extracted.symlinks.size(), extracted.adaptedFiles.size()));
                             progress.step(BootstrapProgressOverlay.Step.CONFIGURE);
                         });
+                        TermuxNixSetup.markBootstrapped(activity);
                         TermuxNixSetup.runSecondStage(activity);
-                        TermuxNixSetup.run(activity, TermuxNix.user(properties),
-                            status -> activity.runOnUiThread(() -> showNixStatus(progress, status)));
+                        boolean ready = TermuxNixSetup.run(activity, TermuxNix.user(properties),
+                            status -> activity.runOnUiThread(() -> showNixStatus(activity, progress, status)),
+                            (archive, retry) -> askArchivePassphrase(activity, archive, retry));
+                        // A dropped archive carries the whole system: install it here too, so the first
+                        // session opens in the user's configuration. If it fails, that session retries.
+                        if (ready && TermuxNixSetup.archiveKept().isDirectory()) {
+                            activity.runOnUiThread(progress::addSystemStep);
+                            boolean installed = TermuxNixSetup.installArchive(activity,
+                                status -> activity.runOnUiThread(() -> showNixStatus(activity, progress, status)));
+                            if (!installed) activity.runOnUiThread(() ->
+                                progress.systemFailed(activity.getString(R.string.bootstrap_system_failed)));
+                        }
                     }
 
+                    TermuxNixSetup.markBootstrapped(activity);
                     activity.runOnUiThread(() -> progress.finish(whenDone));
 
                 } catch (final Exception e) {
@@ -240,9 +253,61 @@ final class TermuxInstaller {
         }.start();
     }
 
+    /** Ask for a dropped archive's passphrase on the UI thread; blocks the calling (setup) thread. */
+    @androidx.annotation.Nullable
+    private static String askArchivePassphrase(final Activity activity, final String archive, final boolean retry) {
+        final java.util.concurrent.CountDownLatch answered = new java.util.concurrent.CountDownLatch(1);
+        final java.util.concurrent.atomic.AtomicReference<String> answer = new java.util.concurrent.atomic.AtomicReference<>();
+        activity.runOnUiThread(() -> {
+            final android.widget.EditText input = new android.widget.EditText(activity);
+            input.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+            input.setHint(R.string.bootstrap_archive_hint);
+            input.setSingleLine(true);
+            android.widget.FrameLayout frame = new android.widget.FrameLayout(activity);
+            int padding = (int) (20 * activity.getResources().getDisplayMetrics().density);
+            frame.setPadding(padding, padding / 2, padding, 0);
+            frame.addView(input);
+            new androidx.appcompat.app.AlertDialog.Builder(activity)
+                .setTitle(R.string.bootstrap_archive_title)
+                .setMessage(retry ? activity.getString(R.string.bootstrap_archive_retry)
+                    : activity.getString(R.string.bootstrap_archive_message, archive))
+                .setView(frame)
+                .setCancelable(false)
+                .setPositiveButton(R.string.bootstrap_archive_install, (dialog, which) -> {
+                    answer.set(input.getText().toString());
+                    answered.countDown();
+                })
+                .setNegativeButton(R.string.bootstrap_archive_skip, (dialog, which) -> answered.countDown())
+                .show();
+        });
+        try {
+            answered.await();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return null;
+        }
+        String passphrase = answer.get();
+        return passphrase == null || passphrase.isEmpty() ? null : passphrase;
+    }
+
     /** Show one Nix setup step on the first-start card. */
-    private static void showNixStatus(BootstrapProgressOverlay progress, TermuxNixSetup.Status status) {
+    private static void showNixStatus(Activity activity, BootstrapProgressOverlay progress, TermuxNixSetup.Status status) {
         switch (status.stage) {
+            case ARCHIVE_FOUND:
+                progress.addSystemStep();
+                if (status.name != null)
+                    progress.source(activity.getString(R.string.bootstrap_source_archive, new java.io.File(status.name).getName()));
+                break;
+            case ARCHIVE_READY:
+                if (status.name != null)
+                    progress.source(activity.getString(R.string.bootstrap_source_archive_ready, status.detail,
+                        new java.io.File(status.name).getName()));
+                break;
+            case ARCHIVE:
+                progress.step(BootstrapProgressOverlay.Step.NIX_PREPARE);
+                progress.note(activity.getString(R.string.bootstrap_note_archive));
+                break;
             case EXTRACT:
             case PREPARED:
                 progress.step(BootstrapProgressOverlay.Step.NIX_PREPARE);
@@ -253,9 +318,36 @@ final class TermuxInstaller {
             case CHECK:
                 progress.step(BootstrapProgressOverlay.Step.NIX_CHECK);
                 break;
+            case SYSTEM:
+                showSystemStatus(activity, progress, status);
+                break;
             default:
                 break;
         }
+    }
+
+    /** One stage of the system install from the archive ({@code nixpp setup}). */
+    private static void showSystemStatus(Activity activity, BootstrapProgressOverlay progress, TermuxNixSetup.Status status) {
+        String stage = status.name == null ? "" : status.name;
+        int label;
+        switch (stage) {
+            case "start": label = R.string.bootstrap_system_runtime; break;
+            case "package": label = R.string.bootstrap_system_package; break;
+            case "copy": label = R.string.bootstrap_system_copy; break;
+            case "activate": label = R.string.bootstrap_system_activate; break;
+            case "dotfiles": label = R.string.bootstrap_system_dotfiles; break;
+            case "done": label = R.string.bootstrap_system_done; break;
+            case "copying":
+                progress.system("", status.detail, status.index, status.total, true);
+                return;
+            default: return;
+        }
+        String detail = status.detail;
+        // A store path reads better without its hash.
+        if (detail != null && detail.startsWith("/nix/store/") && detail.length() > 44)
+            detail = detail.substring(44);
+        progress.system(activity.getString(label), detail, status.index, status.total, false);
+        if ("done".equals(stage)) progress.systemDone();
     }
 
     /**

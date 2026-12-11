@@ -4,6 +4,15 @@
 //! JSON mode (`--json`) prints one JSON object per line on stdout, for the
 //! TermuxPP first-start dialog:
 //!
+//! - `{"event":"passphrase","retry":false}`: an archive dropped for the first
+//!   start needs its passphrase; the dialog writes it as one line to stdin
+//!   (closing stdin declines; `retry`: the last one was wrong)
+//! - `{"event":"archive_found","path":"/storage/…/HOST.nixpp"}`: the first start
+//!   installs from this dropped archive
+//! - `{"event":"archive"}`: the dropped archive is being decrypted
+//! - `{"event":"system","stage":"copy","detail":"/nix/store/…"}`: a stage of
+//!   `setup` (see [`system`])
+//! - `{"event":"archive_ready","path":"…","host":"px5","user":"nix"}`: unpacked
 //! - `{"event":"extract"}`: the bootstrap seed is being verified and unpacked
 //! - `{"event":"prepared"}`: the runtime exists; packages are imported next
 //! - `{"event":"package","index":1,"total":13,"name":"bash-interactive-5.3p20"}`
@@ -42,6 +51,52 @@ pub fn store_name(path: &str) -> &str {
     match base.split_once('-') {
         Some((hash, name)) if hash.len() == 32 && !name.is_empty() => name,
         _ => base,
+    }
+}
+
+pub fn passphrase(retry: bool) {
+    if json() {
+        emit(json!({"event": "passphrase", "retry": retry}));
+    }
+}
+
+pub fn archive_found(path: &Path) {
+    if json() {
+        emit(json!({"event": "archive_found", "path": path.display().to_string()}));
+    }
+}
+
+pub fn archive_ready(path: &Path, host: &str, user: &str) {
+    if json() {
+        emit(json!({
+            "event": "archive_ready",
+            "path": path.display().to_string(),
+            "host": host,
+            "user": user,
+        }));
+    }
+}
+
+/// A stage of `setup`, which the first-start card shows: `start` (detail:
+/// USER@HOST), `runtime`, `copy` (detail: the system path), `activate`,
+/// `dotfiles`, `done`. Nix's own "copying path" lines arrive on stderr.
+pub fn system(stage: &str, detail: Option<&str>) {
+    if json() {
+        emit(json!({"event": "system", "stage": stage, "detail": detail}));
+    }
+}
+
+/// How many store paths the system install may copy (`setup` from an
+/// archive: the paths in its binary cache), so the card shows a real bar.
+pub fn system_paths(total: usize) {
+    if json() {
+        emit(json!({"event": "system_paths", "total": total}));
+    }
+}
+
+pub fn archive() {
+    if json() {
+        emit(json!({"event": "archive"}));
     }
 }
 

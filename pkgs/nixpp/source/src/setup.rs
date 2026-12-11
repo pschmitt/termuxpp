@@ -36,11 +36,12 @@ const CONFIG_FILE: &str = "etc/nixpp/setup.conf";
 const DEFAULT_FLAKE: &str = "github:pschmitt/nixos-config/main";
 
 /// Enroll this phone: credentials from Bitwarden, a build, activation, dotfiles.
-#[derive(Debug, clap::Args)]
+#[derive(Debug, Clone, clap::Args)]
 pub struct Args {
-    /// Host name of the system configuration (and of the Bitwarden items)
-    #[arg(long)]
-    pub host: String,
+    /// Host name of the system configuration (and of the Bitwarden items;
+    /// default with --archive: the archive's host)
+    #[arg(long, required_unless_present = "archive")]
+    pub host: Option<String>,
     /// Guest account expected by the configuration (default: `user` of the setup config)
     #[arg(long, env = "NIXPP_SETUP_USER")]
     pub user: Option<String>,
@@ -104,8 +105,9 @@ pub struct Args {
     /// Do not clone the dotfiles
     #[arg(long)]
     pub no_dotfiles: bool,
-    /// Install from an offline archive (`nixpp archive export`): its system,
-    /// bootstrap packages, secrets and dotfiles replace the downloads
+    /// Install from an offline archive (`nixpp archive export`), or from the
+    /// directory a dropped archive was unpacked to: its system, bootstrap
+    /// packages, secrets, dotfiles and setup config replace the downloads
     #[arg(long, value_name = "FILE", conflicts_with = "published")]
     pub archive: Option<PathBuf>,
     /// File with the archive's passphrase (owner-only, deleted after reading;
@@ -208,7 +210,8 @@ fn valid_item(name: &str) -> bool {
 }
 
 pub fn resolve(args: &Args, config: &HashMap<String, String>) -> Result<Resolved> {
-    ensure!(store::is_host_name(&args.host), "invalid host name");
+    let host = args.host.as_deref().context("pass --host")?;
+    ensure!(store::is_host_name(host), "invalid host name");
     let user = first(args.user.as_ref(), config, "user").context(
         "the guest user is unknown: pass --user (or set NIXPP_SETUP_USER or `user` in the setup config)",
     )?;
@@ -219,13 +222,13 @@ pub fn resolve(args: &Args, config: &HashMap<String, String>) -> Result<Resolved
     );
     let template = |value: Option<&String>, default: String| {
         value.map_or(default, |item| {
-            item.replace("{user}", &user).replace("{host}", &args.host)
+            item.replace("{user}", &user).replace("{host}", host)
         })
     };
-    let key_item = template(args.key_item.as_ref(), format!("{user}@{}", args.host));
+    let key_item = template(args.key_item.as_ref(), format!("{user}@{host}"));
     let enrollment_item = template(
         args.enrollment_item.as_ref(),
-        format!("nixpp-enrollment-{}", args.host),
+        format!("nixpp-enrollment-{host}"),
     );
     for item in [
         &key_item,
@@ -283,7 +286,7 @@ pub fn resolve(args: &Args, config: &HashMap<String, String>) -> Result<Resolved
         );
         let url = first(args.cache_pin_url.as_ref(), config, "cache_pin_url")
             .context("--published needs the pin URL (--cache-pin-url)")?
-            .replace("{host}", &args.host);
+            .replace("{host}", host);
         ensure!(
             url.starts_with("https://") && !url.contains(char::is_whitespace),
             "the pin URL must be an https:// URL"
@@ -328,7 +331,7 @@ pub fn resolve(args: &Args, config: &HashMap<String, String>) -> Result<Resolved
         "the dotfiles repository must be an ssh:// URL"
     );
     Ok(Resolved {
-        host: args.host.clone(),
+        host: host.to_owned(),
         user,
         flake: args.flake.clone(),
         email: first(args.email.as_ref(), config, "email"),
@@ -913,14 +916,13 @@ pub fn run(runtime: &Path, args: &Args) -> Result<()> {
         cfg!(target_os = "android"),
         "run setup in a native TermuxPP session"
     );
-    let config = load_config(args.config.as_deref())?;
     if args.config.is_some() {
         ensure!(
             args.config.as_ref().is_some_and(|path| path.is_file()),
             "the setup config does not exist"
         );
     }
-    let resolved = resolve(args, &config)?;
+    let mut config = load_config(args.config.as_deref())?;
     // Read (and delete) the secrets file first: it is single-use even when a
     // later step fails.
     let secrets = args
@@ -928,24 +930,47 @@ pub fn run(runtime: &Path, args: &Args) -> Result<()> {
         .as_deref()
         .map(read_secrets_file)
         .transpose()?;
-    let archive = match &resolved.origin {
-        ResolvedOrigin::Archive { path, .. } => {
+    let archive = match &args.archive {
+        Some(path) if path.is_dir() => Some(crate::archive::Unpacked::open(path)?),
+        Some(path) => {
             let mut passphrase = || crate::archive::passphrase(args.passphrase_file.as_deref());
-            let unpacked = crate::archive::unpack(path, &mut passphrase)?;
-            unpacked.check_private(args.insecure_plaintext)?;
-            let manifest = &unpacked.manifest;
-            ensure!(
-                manifest.host == resolved.host && manifest.user == resolved.user,
-                "the archive is for {}@{}, not {}@{}",
-                manifest.user,
-                manifest.host,
-                resolved.user,
-                resolved.host
-            );
-            Some(unpacked)
+            Some(crate::archive::unpack(path, &mut passphrase)?)
         }
-        _ => None,
+        None => None,
     };
+    let mut args = args.clone();
+    if let Some(archive) = &archive {
+        archive.check_private(args.insecure_plaintext)?;
+        // A phone without a setup config of its own (a stock APK) takes the
+        // archive's: its passphrase vouches for the cache keys in it.
+        if config.is_empty()
+            && let Some(archived) = archive.setup_config()?
+        {
+            ensure!(
+                archive.encrypted,
+                "only an encrypted archive may supply the setup config"
+            );
+            config = archived;
+        }
+        args.host
+            .get_or_insert_with(|| archive.manifest.host.clone());
+        if args.user.is_none() && !config.contains_key("user") {
+            args.user = Some(archive.manifest.user.clone());
+        }
+    }
+    let args = &args;
+    let resolved = resolve(args, &config)?;
+    if let Some(archive) = &archive {
+        let manifest = &archive.manifest;
+        ensure!(
+            manifest.host == resolved.host && manifest.user == resolved.user,
+            "the archive is for {}@{}, not {}@{}",
+            manifest.user,
+            manifest.host,
+            resolved.user,
+            resolved.host
+        );
+    }
     let vault = Rbw::locate();
     // An archive with secrets needs no Bitwarden at all.
     let use_vault = archive
@@ -968,6 +993,19 @@ pub fn run(runtime: &Path, args: &Args) -> Result<()> {
                 stage_archive_credentials(archive, &credentials)?;
             }
             // The guest sees the native file system below /android.
+            if crate::progress::json() {
+                let total = fs::read_dir(archive.cache())
+                    .map(|entries| {
+                        entries
+                            .filter_map(|entry| entry.ok())
+                            .filter(|entry| {
+                                entry.file_name().to_string_lossy().ends_with(".narinfo")
+                            })
+                            .count()
+                    })
+                    .unwrap_or(0);
+                crate::progress::system_paths(total);
+            }
             let cache = crate::lease::guest_path(&archive.cache());
             let install = archive.install(&cache, public_keys);
             crate::bootstrap::use_local_cache(install.store.clone());
@@ -985,6 +1023,10 @@ pub fn run(runtime: &Path, args: &Args) -> Result<()> {
             resolved.enroll_origin(format!("{}@{}", resolved.user, resolved.host))
         }
     };
+    crate::progress::system(
+        "start",
+        Some(&format!("{}@{}", resolved.user, resolved.host)),
+    );
     enroll::enroll_with(
         runtime,
         &resolved.user,
@@ -1001,6 +1043,7 @@ pub fn run(runtime: &Path, args: &Args) -> Result<()> {
     });
     match repo {
         Some(repo) => {
+            crate::progress::system("dotfiles", Some(&repo));
             let bundle = archive.as_ref().and_then(|archive| archive.dotfiles());
             let key = match archive
                 .as_ref()
@@ -1020,8 +1063,59 @@ pub fn run(runtime: &Path, args: &Args) -> Result<()> {
         }
         None => eprintln!("No dotfiles repository configured: skipping the dotfiles."),
     }
-    println!("Setup complete.");
+    // The unpacked copy the first start kept is used up.
+    if let Some(directory) = &args.archive
+        && crate::provision::archive_directory(runtime).is_ok_and(|kept| &kept == directory)
+        && let Err(error) = fs::remove_dir_all(directory)
+    {
+        eprintln!(
+            "nixpp: cannot remove the unpacked archive {}: {error}",
+            directory.display()
+        );
+    }
+    crate::progress::system("done", None);
+    if !crate::progress::json() {
+        println!("Setup complete.");
+    }
     Ok(())
+}
+
+/// The first session after an archive was dropped for the first start: run
+/// the setup from the unpacked archive, then remove it. Never fails; the
+/// archive stays for the next session when the setup does not finish.
+pub fn finish_dropped_archive(runtime: &Path) {
+    let Ok(directory) = crate::provision::archive_directory(runtime) else {
+        return;
+    };
+    if !directory.is_dir() {
+        return;
+    }
+    use clap::Parser;
+    #[derive(Parser)]
+    struct Wrapper {
+        #[command(flatten)]
+        args: Args,
+    }
+    eprintln!("Installing the system from the archive dropped for the first start…");
+    let result = Wrapper::try_parse_from([
+        OsStr::new("setup"),
+        OsStr::new("--archive"),
+        directory.as_os_str(),
+    ])
+    .map_err(anyhow::Error::from)
+    .and_then(|wrapper| run(runtime, &wrapper.args));
+    match result {
+        // run removes the unpacked copy.
+        Ok(()) => {}
+        Err(error) => {
+            eprintln!("nixpp: setup from the archive failed: {error:#}");
+            eprintln!(
+                "The unpacked archive stays in {}: open a new session to retry, \
+                 or delete it to set up without it.",
+                directory.display()
+            );
+        }
+    }
 }
 
 /// Copy the enrollment credentials of an archive into `directory`, as

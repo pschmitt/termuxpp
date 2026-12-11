@@ -49,10 +49,75 @@ pub fn setup_state(runtime: &Path) -> Setup {
     }
 }
 
+/// Where `nixpp init --archive-dir` keeps a dropped archive, unpacked, for
+/// the first session's setup.
+pub fn archive_directory(runtime: &Path) -> Result<PathBuf> {
+    let mut name = runtime
+        .file_name()
+        .context("invalid runtime directory")?
+        .to_os_string();
+    name.push(".archive");
+    Ok(runtime.with_file_name(name))
+}
+
+/// Unpack an archive dropped into `directory` and import the bootstrap
+/// packages from it. Never fails: without a usable archive the first start
+/// goes on as usual, from the network.
+pub fn pick_up_archive(runtime: &Path, directory: &Path) {
+    let picked = archive_directory(runtime).and_then(|target| {
+        if let Some(parent) = target.parent() {
+            DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(parent)?;
+        }
+        crate::archive::take_dropped(directory, &target, &mut ask_passphrase)
+    });
+    match picked {
+        Ok(Some(unpacked)) => {
+            eprintln!(
+                "Using the archive for {}@{}",
+                unpacked.manifest.user, unpacked.manifest.host
+            );
+            // Nix runs in the guest, which sees the native file system below /android.
+            let cache = crate::lease::guest_path(&unpacked.cache());
+            bootstrap::use_local_cache(format!("file://{}", cache.display()));
+        }
+        Ok(None) => {}
+        Err(error) => eprintln!("nixpp: ignoring the dropped archive: {error:#}"),
+    }
+}
+
+/// The dropped archive's passphrase: from the first-start dialog (one line
+/// on stdin, after a `passphrase` event), else from the terminal.
+fn ask_passphrase(retry: bool) -> Option<String> {
+    if crate::progress::json() {
+        crate::progress::passphrase(retry);
+        let mut line = String::new();
+        return match std::io::stdin().read_line(&mut line) {
+            Ok(0) | Err(_) => None,
+            Ok(_) => Some(line),
+        };
+    }
+    if retry {
+        eprintln!("That passphrase does not open the archive.");
+    }
+    crate::setup::prompt_secret("Archive passphrase").ok()
+}
+
 /// Finish setting up `runtime` when needed, then replace this process with
 /// the guest login shell (`login.sh`), passing `args` to it. Returns only on
 /// failure.
 pub fn login(runtime: &Path, user: &str, args: &[OsString]) -> Result<u8> {
+    let interactive = args.is_empty() && std::io::stdin().is_terminal();
+    let kept = archive_directory(runtime)?;
+    if kept.is_dir()
+        && let Ok(unpacked) = crate::archive::Unpacked::open(&kept)
+    {
+        // A first start that did not finish still imports from the archive.
+        let cache = crate::lease::guest_path(&unpacked.cache());
+        bootstrap::use_local_cache(format!("file://{}", cache.display()));
+    }
     match setup_state(runtime) {
         Setup::Ready => {}
         Setup::Resume => {
@@ -73,6 +138,9 @@ pub fn login(runtime: &Path, user: &str, args: &[OsString]) -> Result<u8> {
             )?;
         }
     }
+    if interactive {
+        crate::setup::finish_dropped_archive(runtime);
+    }
     // Keep the launch scripts in step with this nixpp. login.sh starts the
     // native daemon, which supervises the guest services and the bridge.
     bootstrap::install_scripts(runtime)?;
@@ -84,7 +152,7 @@ pub fn login(runtime: &Path, user: &str, args: &[OsString]) -> Result<u8> {
         Command::new(runtime.join("login.sh"))
     };
     command.args(args);
-    if args.is_empty() && std::io::stdin().is_terminal() {
+    if interactive {
         return crate::outer::supervise(&mut command);
     }
     let error = command.exec();

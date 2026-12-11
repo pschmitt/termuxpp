@@ -11,6 +11,7 @@
 
 pub(crate) mod app_cgroup;
 mod archive;
+mod archive_push;
 pub mod bootstrap;
 pub mod cli;
 pub mod controller;

@@ -396,6 +396,7 @@ fn activate(runtime: &Path, activation: Activation<'_>) -> Result<()> {
         Origin::Archive(archive) => from_archive(runtime, archive)?,
     };
     let generation = generation.as_str();
+    crate::progress::system("activate", Some(generation));
     let candidate = generation
         .strip_prefix("/nix/store/")
         .context("invalid candidate path")?;
@@ -697,7 +698,8 @@ fn from_archive(runtime: &Path, origin: &ArchiveOrigin) -> Result<String> {
     };
     let path =
         crate::archive::install_system(&install, false, &mut SessionBuilder { runtime }, |path| {
-            eprintln!("Installing the archived system {}", path.display())
+            eprintln!("Installing the archived system {}", path.display());
+            crate::progress::system("copy", path.to_str());
         })?;
     Ok(path
         .to_str()

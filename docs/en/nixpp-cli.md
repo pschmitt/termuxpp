@@ -104,8 +104,11 @@ The system module `nixpp.upgrade` writes this file, which the controller and
 
 An offline archive carries what `nixpp setup` and `nixpp upgrade` would
 download: the system's closure as a `file://` binary cache, the bootstrap
-packages, the phone's secrets and a git bundle of the dotfiles. Prepare it on
-a workstation, copy it to the phone and install from it:
+packages, the phone's secrets, a git bundle of the dotfiles and the phone's
+setup config. Prepare it on a workstation, drop it into the app's folder before
+the first start, and the app installs from it (see
+[Install a phone from an archive](#install-a-phone-from-an-archive)), or install
+from it by hand:
 
 ```sh
 # On a workstation with Nix, git and rbw (the phone's setup.conf for defaults):
@@ -113,9 +116,9 @@ nixpp archive export --host HOST --config setup.conf -o HOST.nixpp
 # The system built from a flake instead of the published one:
 nixpp archive export --host HOST --config setup.conf --flake FLAKE -o HOST.nixpp
 
-# On the phone: a fresh install (see the walkthrough below), or an upgrade of
+# On the phone, by hand: a fresh install from the seed guest, or an upgrade of
 # an installed guest (shared storage needs the app's storage permission)
-nixpp setup --host HOST --archive /data/data/dev.pschmitt.termux/files/home/HOST.nixpp
+nixpp setup --archive /data/data/dev.pschmitt.termux/files/home/HOST.nixpp
 nixpp upgrade --archive /android/sdcard/Download/HOST.nixpp
 ```
 
@@ -134,17 +137,21 @@ size free while it installs.
 | bootstrap packages in `cache/` | `lib.nixppSessionPackages` of `--termuxpp-flake` (default `github:pschmitt/termuxpp`), from cache.nixos.org | Imported before cache.nixos.org; a missing one is downloaded |
 | `secrets/` | Bitwarden, the same items as `setup` | `setup` uses them instead of Bitwarden |
 | `dotfiles.bundle` | A mirror clone with the deploy key | `setup` clones it; `origin` points to the repository |
+| `setup.conf` | The `--config` file (left out with `--no-secrets`) | `setup`'s defaults on a phone without its own setup config |
 
 What is trusted:
 
 - **A signed system** (the published pin or `--system`) is verified on the
   phone against its own cache keys (`/etc/nixpp/upgrade.json`, or
-  `cache_public_keys` of the setup config), never keys from the archive, in
-  plaintext and encrypted archives alike.
+  `cache_public_keys` of the setup config), in plaintext and encrypted
+  archives alike. Only a phone without a setup config of its own (an APK
+  built without one) takes the archive's `setup.conf`, keys included, and
+  only from an encrypted archive: the passphrase vouches for it as it does
+  for the secrets.
 - **A flake build** is not signed by the cache. Only an encrypted archive may
   carry it; the passphrase vouches for it, and Nix copies it without
   signature checks.
-- **Secrets and dotfiles** make encryption mandatory: `--plaintext` refuses
+- **Secrets, dotfiles and the setup config** make encryption mandatory: `--plaintext` refuses
   them unless `--insecure-plaintext` is given, and `setup` refuses a plaintext
   archive's secrets the same way.
 
@@ -154,57 +161,73 @@ phone then gets them from Bitwarden, GitHub and cache.nixos.org). `upgrade
 
 ### Install a phone from an archive
 
-Tested on zf10 (a 1.9 GB archive; the system is 6.2 GiB unpacked):
+The app installs an archive it finds in its own folder on shared storage at
+the first start, with no network needed for the Nix setup. Install an APK
+whose bootstrap is the slim outer environment (see
+[custom AArch64 bootstrap](aarch64-bootstrap.md); it needs no `setup.conf` of
+its own, version code 1001 or later) and do not open it. Then, on a
+workstation with an unlocked rbw, adb and nixpp from this flake
+(`packages.x86_64-linux.nixpp`), with the phone's private `setup.conf`
+(nixos-config `packages.x86_64-linux.termuxpp-setup-conf`, mode 0600):
 
-1. **Settings.** Build the phone's private `setup.conf` (nixos-config
-   `packages.x86_64-linux.termuxpp-setup-conf`) and keep it mode 0600. It
-   names the user, the cache, its keys and pin URL and the dotfiles
-   repository.
-2. **Export** on a workstation with an unlocked rbw, using nixpp from this
-   flake (`packages.x86_64-linux.nixpp`):
+```sh
+nixpp archive install --host HOST --config setup.conf --serial SERIAL
+```
 
-   ```sh
-   nixpp archive export --host HOST --config setup.conf -o HOST.nixpp
-   ```
+It exports the archive to `$XDG_CACHE_HOME/nixpp/HOST.nixpp`, pushes it with
+its passphrase and opens TermuxPP, which installs from it; then it deletes
+both local files (`--keep` keeps them). `--ask-passphrase` leaves the
+passphrase on the workstation and the phone asks for it. `--serial`
+completes the connected adb devices. All `archive export` options apply.
 
-   It writes `HOST.nixpp` and `HOST.nixpp.passphrase` (both 0600). While it
+The same in steps:
+
+1. **Export:**
+   `nixpp archive export --host HOST --config setup.conf -o HOST.nixpp`
+   writes `HOST.nixpp` and `HOST.nixpp.passphrase` (both 0600). While it
    runs, `HOST.nixpp.staging` next to the output holds the unpacked cache, so
    it needs about twice the archive's size free there.
-3. **App.** Install an APK whose bootstrap is the slim outer environment (see
-   [custom AArch64 bootstrap](aarch64-bootstrap.md)) and open it once. The
-   first start ends in the seed guest, `(nix) nix:~$`.
-4. **Copy** the archive and the passphrase into the app's native home. With a
-   debug APK, `run-as` writes them as the app, private:
+2. **Push:** `nixpp archive push HOST.nixpp --serial SERIAL [--passphrase-file
+   HOST.nixpp.passphrase] [--start]`. It checks that the phone runs Android 11
+   or later and has a TermuxPP that installs archives (`--apk APK` installs
+   one when it is missing or too old), and that the app is not set up yet:
+   the app writes `.bootstrapped` into that folder once its prefix exists; an
+   older app replaced by `--apk` counts as set up, and
+   clearing its data deletes it. If it is set up, push offers to clear its
+   data (`--clear` without asking), which deletes its native prefix and the
+   whole guest. It then copies the archive to
+   `/sdcard/Android/data/dev.pschmitt.termux/HOST.nixpp` (under a
+   temporary name until it is complete). Only the app, adb and root can write
+   there, Android hands that folder to the app even when adb creates it, and
+   the app reads it without any permission. The archive goes into that folder
+   itself: a folder adb creates below it (`files` included) belongs to the
+   shell user, and the app cannot read it. Exactly one `*.nixpp` may be there.
+3. **First start.** Open the app (or `--start`). Its first-start card names
+   the archive and the host it installs, asks for the passphrase (unless the
+   passphrase file is there; three attempts, *Skip* sets up from the network
+   instead), decrypts the archive into
+   `~/.local/share/termuxpp-nix.archive`, deletes the archive and the
+   passphrase file from the folder and imports the bootstrap packages from
+   it. The card then runs `nixpp setup --archive` on that directory as its
+   last step, *Install the system*: it verifies, copies and activates the
+   system, runs the runtime checks and clones the dotfiles from the bundle,
+   and the first session opens in the new system. An archive with secrets
+   needs no Bitwarden login.
+4. **Check** `nixpp status`. Setup removes the unpacked copy when it
+   finishes. If it fails, the card says so and the copy stays: the first
+   terminal session retries it, and deleting
+   `~/.local/share/termuxpp-nix.archive` sets up without it.
 
-   ```sh
-   adb exec-in run-as dev.pschmitt.termux sh -c 'umask 077; cat > files/home/HOST.nixpp' < HOST.nixpp
-   adb exec-in run-as dev.pschmitt.termux sh -c 'umask 077; cat > files/home/.archive-passphrase' < HOST.nixpp.passphrase
-   ```
+The phone needs room for the archive, its unpacked copy and the installed
+system at once (about 1.9 GB, 1.9 GB and 6.2 GiB for zf10).
 
-   A release APK has no `run-as`: put the archive on shared storage (the app
-   needs the storage permission to read it) and type the passphrase when
-   `setup` asks for it.
-5. **Setup** in the seed session. Give the native paths: they work there
-   unchanged (`~` would be the guest's home):
-
-   ```sh
-   nixpp setup --host HOST \
-     --archive /data/data/dev.pschmitt.termux/files/home/HOST.nixpp \
-     --passphrase-file /data/data/dev.pschmitt.termux/files/home/.archive-passphrase
-   ```
-
-   It decrypts the archive, prepares the enrollment runtime from the
-   archive's bootstrap packages, verifies and copies the system, activates
-   it, runs the runtime checks and clones the dotfiles from the bundle. An
-   archive with secrets needs no Bitwarden login. The passphrase file is
-   deleted once read; a rerun resumes and needs it again.
-6. **Finish.** Open a new session and check `nixpp status`. Delete
-   `HOST.nixpp` from the phone (the unpacked copy is removed by `setup`) and
-   keep or destroy the passphrase.
-
-The app's first start (step 3) still imports its bootstrap packages from
-cache.nixos.org: only `setup` reads the archive. A phone without network can
-therefore not be enrolled from an archive yet.
+By hand, from the seed guest of an app that is already set up, copy the
+archive into the app's home (with a debug APK:
+`adb exec-in run-as dev.pschmitt.termux sh -c 'umask 077; cat > files/home/HOST.nixpp' < HOST.nixpp`)
+and run `nixpp setup --archive /data/data/dev.pschmitt.termux/files/home/HOST.nixpp`
+with `--passphrase-file` (a single-use 0600 file) or the passphrase typed on
+the terminal. Give native paths: they work there unchanged (`~` would be the
+guest's home).
 
 ## Files in the way: `--backup`
 

@@ -82,6 +82,22 @@
                 </LinearLayout>
             </LinearLayout>
 
+            <TextView
+                android:id="@+id/bootstrap_source"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:background="@drawable/bootstrap_progress_code_background"
+                android:ellipsize="end"
+                android:maxLines="2"
+                android:paddingStart="12dp"
+                android:paddingTop="8dp"
+                android:paddingEnd="12dp"
+                android:paddingBottom="8dp"
+                android:textAppearance="@style/TextAppearance.TermuxPP.Body"
+                android:textColor="@color/bootstrap_code_accent"
+                android:visibility="gone" />
+
             <LinearLayout
                 android:id="@+id/bootstrap_steps"
                 android:layout_width="match_parent"

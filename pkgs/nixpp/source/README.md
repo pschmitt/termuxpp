@@ -187,15 +187,19 @@ a message naming the fallback: open the app's failsafe session and run
 (see [offline archives](../../../docs/en/nixpp-cli.md#offline-archives))
 instead of the network. The archive is unpacked into a private scratch
 directory first (decrypted with the passphrase from `--passphrase-file`, a
-single-use 0600 file like `--secrets-file`, or asked on the terminal) and
-must be for the same `--host` and user. Then:
+single-use 0600 file like `--secrets-file`, or asked on the terminal).
+`--host` and the user default to the archive's, and must match it when given.
+`--archive DIR` takes an archive already unpacked by the first start (see
+below). Then:
 
 - the bootstrap packages are imported from the archive's binary cache
   (cache.nixos.org's signatures, `require-sigs` as usual); one it lacks is
   downloaded;
 - the system comes from that cache: a signed one is verified against the
-  phone's `cache_public_keys` (never keys from the archive) like `--published`;
-  a system built from a flake is accepted only from an encrypted archive;
+  phone's `cache_public_keys` like `--published`; a system built from a flake
+  is accepted only from an encrypted archive;
+- a phone without a setup config of its own takes the archive's `setup.conf`
+  (only from an encrypted archive);
 - an archive with secrets replaces Bitwarden entirely: SSH key, age key and
   deploy key come from it, and rbw is not used. Without secrets the usual
   Bitwarden login supplies them;
@@ -204,8 +208,20 @@ must be for the same `--host` and user. Then:
 
 A plaintext archive's secrets and dotfiles are refused unless
 `--insecure-plaintext` is given. With secrets and a bundle in the archive,
-`setup` itself needs no network (the app's first start still downloads its
-bootstrap packages). Step by step:
+`setup` itself needs no network.
+
+On the first start, the app runs `nixpp --json init --archive-dir DIR` with
+its folder on shared storage (`Android/data/dev.pschmitt.termux`,
+Android 11 and later) when an archive is there. A single `*.nixpp` there is decrypted (the passphrase
+from `*.nixpp.passphrase` next to it, else from the first-start card) into
+`termuxpp-nix.archive` next to the runtime and deleted; the bootstrap packages
+are imported from it. The app then runs `nixpp --json setup --archive` on that
+directory (its `system` events drive the card's *Install the system* step),
+and setup removes it once it succeeds. If that fails, the first interactive
+`nixpp login` retries it. `nixpp
+archive push` puts an archive there over adb (checking the app's version and
+whether it is set up yet), and `nixpp archive install` exports, pushes and
+opens the app in one command. Step by step:
 [install a phone from an archive](../../../docs/en/nixpp-cli.md#install-a-phone-from-an-archive).
 
 #### Leasing a worker

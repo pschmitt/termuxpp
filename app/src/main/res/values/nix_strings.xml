@@ -11,8 +11,26 @@
     <string name="bootstrap_step_nix_packages">Install the Nix packages</string>
     <string name="bootstrap_step_nix_check">Check the Nix environment</string>
     <string name="bootstrap_step_count">%1$d / %2$d</string>
+    <string name="bootstrap_step_nix_system">Install the system</string>
+    <string name="bootstrap_step_copied">%1$d copied</string>
+    <string name="bootstrap_system_runtime">Preparing the guest runtime</string>
+    <string name="bootstrap_system_package">Bootstrap package</string>
+    <string name="bootstrap_system_copy">Copying the system</string>
+    <string name="bootstrap_system_activate">Activating the system</string>
+    <string name="bootstrap_system_dotfiles">Cloning the dotfiles</string>
+    <string name="bootstrap_system_done">The system is installed</string>
+    <string name="bootstrap_system_failed">The system install did not finish; the first session retries it.</string>
     <string name="bootstrap_note_extracting">unpacking the bootstrap archive</string>
     <string name="bootstrap_note_extracted">unpacked: %1$d links, %2$d files adapted to TermuxPP</string>
+    <string name="bootstrap_note_archive">decrypting the offline archive</string>
+    <string name="bootstrap_archive_title">Offline archive</string>
+    <string name="bootstrap_archive_message">%1$s was dropped for the first start. Enter its passphrase to install from it.</string>
+    <string name="bootstrap_source_archive">Installing from the offline archive %1$s</string>
+    <string name="bootstrap_source_archive_ready">Installing %1$s from the offline archive %2$s</string>
+    <string name="bootstrap_archive_retry">That passphrase does not open the archive. Try again.</string>
+    <string name="bootstrap_archive_hint">Passphrase</string>
+    <string name="bootstrap_archive_install">Install</string>
+    <string name="bootstrap_archive_skip">Skip</string>
     <!-- Managed Nix guest services -->
     <string name="nix_services_title">Services</string>
     <string name="nix_services_summary">Manage Nix guest services and scripts that run at boot</string>

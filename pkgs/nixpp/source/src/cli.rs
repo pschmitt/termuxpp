@@ -338,6 +338,12 @@ pub enum ArchiveCommand {
     /// Write an offline archive for a host (on a workstation with Nix, git
     /// and rbw), for `nixpp setup --archive` and `nixpp upgrade --archive`
     Export(Box<crate::archive::ExportArgs>),
+    /// Put an archive on a phone over adb: TermuxPP installs from it on its
+    /// first start (checks the app's version and whether it is set up)
+    Push(Box<crate::archive_push::PushArgs>),
+    /// Export an archive for a host, push it to a phone over adb and start
+    /// TermuxPP: a phone set up from scratch in one command
+    Install(Box<crate::archive_push::InstallArgs>),
 }
 
 #[derive(Debug, Clone, Copy, clap::ValueEnum)]
@@ -424,6 +430,12 @@ pub struct InitArgs {
     /// Continue an interrupted setup
     #[arg(long)]
     resume: bool,
+
+    /// Folder an offline archive may have been dropped into (`*.nixpp`, with
+    /// an optional `*.nixpp.passphrase`): it is unpacked for the first
+    /// session's setup, and the bootstrap packages come from it
+    #[arg(long, value_name = "DIR")]
+    archive_dir: Option<PathBuf>,
 }
 
 /// How a command ends: an exit code and an optional message for stderr.
@@ -489,7 +501,9 @@ fn execute(cli: &Cli, ui: &Ui) -> Exit {
         Command::Completions { shell } => {
             let mut script = Vec::new();
             clap_complete::generate(*shell, &mut Cli::command(), "nixpp", &mut script);
-            match io::stdout().lock().write_all(&script) {
+            let script =
+                crate::archive_push::complete_serials(*shell, &String::from_utf8_lossy(&script));
+            match io::stdout().lock().write_all(script.as_bytes()) {
                 Ok(()) => Exit::success(),
                 Err(error) => Exit::failure(format!("completions: {error}")),
             }
@@ -573,6 +587,8 @@ fn execute(cli: &Cli, ui: &Ui) -> Exit {
             }
         }
         Command::Setup(args) => {
+            // The first-start card reads setup's progress events.
+            crate::progress::set_json(cli.json);
             match native_runtime(runtime).and_then(|runtime| crate::setup::run(&runtime, args)) {
                 Ok(()) => Exit::success(),
                 Err(error) => Exit::failure(format!("setup: {error:#}")),
@@ -582,6 +598,17 @@ fn execute(cli: &Cli, ui: &Ui) -> Exit {
             Ok(()) => Exit::success(),
             Err(error) => Exit::failure(format!("archive export: {error:#}")),
         },
+        Command::Archive(ArchiveCommand::Push(args)) => match crate::archive_push::push(args) {
+            Ok(()) => Exit::success(),
+            Err(error) => Exit::failure(format!("archive push: {error:#}")),
+        },
+        Command::Archive(ArchiveCommand::Install(args)) => {
+            let mut args = args.clone();
+            match crate::archive_push::install(&mut args) {
+                Ok(()) => Exit::success(),
+                Err(error) => Exit::failure(format!("archive install: {error:#}")),
+            }
+        }
         command => {
             // Guest files are private to the user.
             // SAFETY: umask only changes the process file-creation mask.
@@ -1354,6 +1381,9 @@ fn init_command(runtime: Option<PathBuf>, args: &InitArgs) -> Exit {
         Ok(runtime) => runtime,
         Err(error) => return Exit::failure(format!("init {error:#}")),
     };
+    if let Some(directory) = &args.archive_dir {
+        crate::provision::pick_up_archive(&runtime, directory);
+    }
     let result = if args.resume {
         bootstrap::resume(&runtime)
     } else {

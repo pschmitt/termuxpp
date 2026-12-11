@@ -42,7 +42,8 @@ final class BootstrapProgressOverlay {
         CONFIGURE(R.string.bootstrap_step_configure),
         NIX_PREPARE(R.string.bootstrap_step_nix_prepare),
         NIX_PACKAGES(R.string.bootstrap_step_nix_packages),
-        NIX_CHECK(R.string.bootstrap_step_nix_check);
+        NIX_CHECK(R.string.bootstrap_step_nix_check),
+        NIX_SYSTEM(R.string.bootstrap_step_nix_system);
 
         @StringRes final int label;
 
@@ -60,6 +61,7 @@ final class BootstrapProgressOverlay {
     private final TextView title;
     private final LinearProgressIndicator progress;
     private final TextView log;
+    private final TextView source;
     private final List<Step> steps = new ArrayList<>();
     private final List<View> rows = new ArrayList<>();
     private final Deque<CharSequence> lines = new ArrayDeque<>();
@@ -72,6 +74,7 @@ final class BootstrapProgressOverlay {
         this.subtitle = root.findViewById(R.id.bootstrap_subtitle);
         this.progress = root.findViewById(R.id.bootstrap_progress);
         this.log = root.findViewById(R.id.bootstrap_log);
+        this.source = root.findViewById(R.id.bootstrap_source);
         addStep(Step.EXTRACT);
     }
 
@@ -153,6 +156,66 @@ final class BootstrapProgressOverlay {
         } else if (!dependency.equals(name)) {
             dependencyLine(dependency);
         }
+    }
+
+    /** The setup installs the system from an archive: add its step. */
+    void addSystemStep() {
+        if (!steps.contains(Step.NIX_SYSTEM)) addStep(Step.NIX_SYSTEM);
+    }
+
+    /**
+     * One stage of the system install ({@code nixpp setup}); {@code copied}: store paths so far, of
+     * {@code total} in the archive (0: unknown). Paths the phone has already are not copied, so the bar
+     * may end short of full: {@link #systemDone} fills it.
+     */
+    void system(@NonNull CharSequence label, @Nullable String detail, int copied, int total, boolean copy) {
+        step(Step.NIX_SYSTEM);
+        View row = rows.get(steps.indexOf(Step.NIX_SYSTEM));
+        TextView count = row.findViewById(R.id.bootstrap_step_count);
+        if (copied > 0) {
+            count.setText(total > 0
+                ? activity.getString(R.string.bootstrap_step_count, Math.min(copied, total), total)
+                : activity.getString(R.string.bootstrap_step_copied, copied));
+            count.setVisibility(View.VISIBLE);
+        }
+        if (total > 0 && copied > 0) {
+            if (progress.isIndeterminate()) {
+                progress.setIndeterminate(false);
+                progress.setMax(total);
+            }
+            progress.setProgressCompat(Math.min(copied, total), true);
+        }
+        if (copy) {
+            if (detail != null) {
+                subtitle.setText(detail);
+                command("nix copy", detail);
+            }
+            return;
+        }
+        subtitle.setText(label);
+        note(detail == null ? label.toString() : label + ": " + detail);
+    }
+
+    /** The system is installed: fill the bar. */
+    void systemDone() {
+        if (!progress.isIndeterminate()) progress.setProgressCompat(progress.getMax(), true);
+    }
+
+    /** The system install failed: drop its step (the first session retries) and say so. */
+    void systemFailed(@NonNull String message) {
+        int index = steps.indexOf(Step.NIX_SYSTEM);
+        if (index >= 0) {
+            ((LinearLayout) root.findViewById(R.id.bootstrap_steps)).removeView(rows.remove(index));
+            steps.remove(index);
+            if (current == Step.NIX_SYSTEM) current = null;
+        }
+        note(message);
+    }
+
+    /** Where the setup installs from (an offline archive), shown under the title. */
+    void source(@NonNull CharSequence text) {
+        source.setText(text);
+        source.setVisibility(View.VISIBLE);
     }
 
     /** A plain log line, like a stage of the native setup. */
