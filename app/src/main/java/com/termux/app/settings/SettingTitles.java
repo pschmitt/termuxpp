@@ -142,6 +142,7 @@ public final class SettingTitles {
         title("integrations.intents.allowed-packages", "Apps that may run intent scripts");
         title("integrations.sentry.enabled", "Send crash reports to Sentry");
 
+        title("power.start-at-boot", "Start at boot and keep running");
         title("power.wake-lock.timeout", "Wake lock timeout (minutes)");
         title("power.wake-lock.wifi", "Keep Wi-Fi awake with the wake lock");
     }

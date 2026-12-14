@@ -929,6 +929,11 @@ public abstract class TermuxSharedProperties {
         return gravity == null ? TermuxPropertyConstants.DEFAULT_TERMINAL_TOAST_GRAVITY : gravity;
     }
 
+    /** Whether the app starts its foreground service at boot. */
+    public boolean shouldStartAtBoot() {
+        return (boolean) getInternalPropertyValue(TermuxPropertyConstants.KEY_START_AT_BOOT, true);
+    }
+
     /** Whether "Acquire wakelock" also holds a high-performance Wi-Fi lock. */
     public boolean shouldWakeLockHoldWifi() {
         return (boolean) getInternalPropertyValue(TermuxPropertyConstants.KEY_WAKE_LOCK_WIFI, true);

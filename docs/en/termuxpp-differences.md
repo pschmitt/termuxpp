@@ -859,6 +859,19 @@ terminal menu can toggle it. `termux-wake-lock` and `termux-wake-unlock` work as
 [service](../../app/src/main/java/com/termux/app/TermuxService.java) and
 [wake lock documentation](terminal-settings.md#wake-lock).
 
+## Start at boot
+
+Upstream Termux starts its service only when the app is opened or a plugin asks for it. A
+Termux:Boot script then runs in a background process that Android can freeze as a cached app. In
+TermuxPP the boot receiver also starts the service in the foreground (`power.start-at-boot`, on by
+default; `start-at-boot` in `termux.properties`), without an action, so no command runs and no terminal
+session opens. The app targets an SDK level below 34, so the service needs no foreground service
+type, and a foreground service start from `BOOT_COMPLETED` is exempt from the background start
+restrictions. If Android refuses the start, the error is logged and opening the app starts the
+service. Sources: [receiver](../../app/src/main/java/com/termux/app/event/SystemEventReceiver.java),
+[`BootServiceStart`](../../app/src/main/java/com/termux/app/BootServiceStart.java) and the
+[setting](config-yaml.md#power).
+
 ## Settings and search
 
 TermuxPP groups the Settings home into Terminal, Automation and services, and

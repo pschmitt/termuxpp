@@ -315,6 +315,11 @@ public final class PropertyInputSpec {
                     + "shares its identity (Android 14 or newer); other senders need the token from "
                     + "~/.config/termuxpp/intents.token.";
 
+            case TermuxPropertyConstants.KEY_START_AT_BOOT:
+                return bool(key, "Start the TermuxPP service (a foreground service with a notification) when the"
+                    + " device has booted, so SSH servers and other background programs keep working without"
+                    + " opening the app: Android freezes the process of a background app that has no foreground"
+                    + " service. Turn it off to start the service only when the app or a boot script needs it.");
             case TermuxPropertyConstants.KEY_WAKE_LOCK_WIFI:
                 return "Also keep the Wi-Fi radio out of power save while a wake lock is held (a high-performance"
                     + " Wi-Fi lock). Costs battery; the wake lock alone keeps programs and SSH sessions running."

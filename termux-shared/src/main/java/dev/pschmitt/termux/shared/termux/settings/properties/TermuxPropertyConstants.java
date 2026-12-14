@@ -575,6 +575,11 @@ public final class TermuxPropertyConstants {
      * keeps the Wi-Fi radio out of power save. Default: false, the CPU wake lock alone. */
     public static final String KEY_WAKE_LOCK_WIFI = "wake-lock-wifi"; // Default: "wake-lock-wifi"
 
+    /** Defines the key for whether the app starts its foreground service when the device has booted, so the
+     * process is not left as a cached (and, on Android 11+, frozen) process until the app is opened.
+     * Default: true. */
+    public static final String KEY_START_AT_BOOT = "start-at-boot"; // Default: "start-at-boot"
+
     /** Defines the key for after how many minutes a wake lock is released by itself.
      * `0` keeps it until it is released. */
     public static final String KEY_WAKE_LOCK_TIMEOUT = "wake-lock-timeout"; // Default: "wake-lock-timeout"
@@ -790,6 +795,7 @@ public final class TermuxPropertyConstants {
         KEY_GESTURE_FEEDBACK_STYLE,
         KEY_GESTURE_FEEDBACK_POSITION,
         KEY_WAKE_LOCK_WIFI,
+        KEY_START_AT_BOOT,
         KEY_ADB_SHELL_ALLOWED_SSIDS,
         KEY_INTENTS_ALLOWED_PACKAGES,
         KEY_DISABLE_FILE_SHARE_RECEIVER,
@@ -978,6 +984,7 @@ public final class TermuxPropertyConstants {
         KEY_TERMINAL_TITLE_CHANGE_TOAST,
         KEY_KEYBOARD_IMAGE_INPUT,
         KEY_NIX_SESSION,
+        KEY_START_AT_BOOT,
         KEY_RUN_TERMUX_AM_SOCKET_SERVER
     ));
 

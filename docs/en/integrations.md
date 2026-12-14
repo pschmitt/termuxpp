@@ -141,6 +141,11 @@ with the type `:urlencoded`.
 | **Widget** | Add the TermuxPP widget from your launcher. Put terminal shortcuts in the native home's `~/.shortcuts/` and background tasks in `~/.shortcuts/tasks/`. |
 | **Shortcuts** | Scripts in `~/.config/termuxpp/shortcuts/` (guest or native) run by name from the shortcuts picker, the command palette or `tpp ui shortcuts`, in a session or in the background. See [Shortcuts](terminal-settings.md#shortcuts). |
 
+After boot, TermuxPP also starts its service in the foreground (a notification appears), so that Android does
+not freeze the app process and the programs it runs, such as an SSH server, keep answering. This is the
+`power.start-at-boot` setting in `config.yaml` (**Settings → Properties → Power**), on by default; with it off, the
+service starts only when you open the app or a boot script needs it.
+
 API, Tasker, and widget log levels are in **Settings → Debugging → Integration logging**.
 
 ## Migrating from standalone companions

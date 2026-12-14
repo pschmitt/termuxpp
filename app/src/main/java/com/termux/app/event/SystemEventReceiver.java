@@ -10,6 +10,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import com.termux.app.AdbShellRecovery;
+import com.termux.app.BootServiceStart;
 import com.termux.app.NixppRuntimeRecovery;
 import dev.pschmitt.termux.shared.data.IntentUtils;
 import dev.pschmitt.termux.shared.logger.Logger;
@@ -60,6 +61,8 @@ public class SystemEventReceiver extends BroadcastReceiver {
         TermuxShellManager.onActionBootCompleted(context, intent);
         // Only restarts an ADB shell listener the user already enabled; never enables anything.
         AdbShellRecovery.recover(context, "boot");
+        // power.start-at-boot: keeps the process out of the cached apps freezer until the app is opened.
+        BootServiceStart.startIfEnabled(context);
     }
 
     /** Restore enabled native services after installing an APK. */
