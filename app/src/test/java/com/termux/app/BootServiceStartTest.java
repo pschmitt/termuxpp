@@ -35,12 +35,20 @@ public class BootServiceStartTest {
 
     @Test public void enabledStartsTheServiceOnce() {
         AtomicInteger starts = new AtomicInteger();
-        assertTrue(BootServiceStart.startIfEnabled(application, null, context -> starts.incrementAndGet()));
+        assertTrue(BootServiceStart.startIfEnabled(application, "test", null, context -> starts.incrementAndGet()));
         assertEquals(1, starts.get());
     }
 
+    @Test public void anAppUpdateStartsTheServiceThroughTheReceiver() {
+        // The receiver's start goes through the real service start, which Robolectric records.
+        assertTrue(BootServiceStart.startIfEnabled(application, "package replaced"));
+        android.content.Intent started = org.robolectric.Shadows.shadowOf(application).getNextStartedService();
+        assertEquals(TermuxService.class.getName(), started.getComponent().getClassName());
+        assertEquals(null, started.getAction());
+    }
+
     @Test public void aRefusedStartIsReportedNotThrown() {
-        assertFalse(BootServiceStart.startIfEnabled(application, null, context -> {
+        assertFalse(BootServiceStart.startIfEnabled(application, "test", null, context -> {
             throw new IllegalStateException("not allowed to start service");
         }));
     }

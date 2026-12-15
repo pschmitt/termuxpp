@@ -105,6 +105,11 @@ public class AdbShellRecoveryTest {
     @Test public void packageReplacedStartsEnabledServiceOnly() {
         SystemEventReceiver receiver = new SystemEventReceiver();
         receiver.onReceive(application, new Intent(Intent.ACTION_MY_PACKAGE_REPLACED));
+        // Only the app's own service (power.start-at-boot, on by default): no ADB shell service while disabled.
+        Intent own = shadowOf(application).getNextStartedService();
+        assertNotNull(own);
+        assertNull(own.getAction());
+        assertEquals(TermuxService.class.getName(), own.getComponent().getClassName());
         assertNull(shadowOf(application).getNextStartedService());
 
         preferences().edit().putBoolean(AdbShellService.PREF_ENABLED, true)

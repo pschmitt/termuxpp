@@ -12,8 +12,8 @@ import dev.pschmitt.termux.shared.termux.settings.properties.TermuxAppSharedProp
 import dev.pschmitt.termux.shared.termux.settings.properties.TermuxSharedProperties;
 
 /**
- * Starts {@link TermuxService} as a foreground service when the device has booted ({@code power.start-at-boot},
- * on by default).
+ * Starts {@link TermuxService} as a foreground service when the device has booted and after the app was updated
+ * ({@code power.start-at-boot}, on by default; installing an update kills the service and the app's process).
  *
  * <p>Without a foreground service the app process that a boot receiver or boot script woke up becomes a cached
  * process, which Android's cached apps freezer freezes: programs started from it, such as the sshd of the Nix
@@ -37,23 +37,23 @@ public final class BootServiceStart {
         return properties == null || properties.shouldStartAtBoot();
     }
 
-    public static boolean startIfEnabled(@NonNull Context context) {
-        return startIfEnabled(context, TermuxAppSharedProperties.getProperties(), BootServiceStart::startService);
+    public static boolean startIfEnabled(@NonNull Context context, @NonNull String reason) {
+        return startIfEnabled(context, reason, TermuxAppSharedProperties.getProperties(), BootServiceStart::startService);
     }
 
-    static boolean startIfEnabled(@NonNull Context context, @Nullable TermuxSharedProperties properties,
-                                  @NonNull Starter starter) {
+    static boolean startIfEnabled(@NonNull Context context, @NonNull String reason,
+                                  @Nullable TermuxSharedProperties properties, @NonNull Starter starter) {
         if (!isEnabled(properties)) {
-            Logger.logInfo(LOG_TAG, "Not starting the service at boot: power.start-at-boot is off");
+            Logger.logInfo(LOG_TAG, "Not starting the service (" + reason + "): power.start-at-boot is off");
             return false;
         }
         try {
             starter.start(context);
-            Logger.logInfo(LOG_TAG, "Starting the service at boot");
+            Logger.logInfo(LOG_TAG, "Starting the service (" + reason + ")");
             return true;
         } catch (RuntimeException error) {
             // E.g. a foreground service start restriction on a newer Android. Opening the app starts it.
-            Logger.logError(LOG_TAG, "Unable to start the service at boot: " + error.getClass().getSimpleName());
+            Logger.logError(LOG_TAG, "Unable to start the service (" + reason + "): " + error.getClass().getSimpleName());
             return false;
         }
     }

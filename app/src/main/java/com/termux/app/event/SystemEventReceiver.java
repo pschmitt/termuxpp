@@ -62,13 +62,15 @@ public class SystemEventReceiver extends BroadcastReceiver {
         // Only restarts an ADB shell listener the user already enabled; never enables anything.
         AdbShellRecovery.recover(context, "boot");
         // power.start-at-boot: keeps the process out of the cached apps freezer until the app is opened.
-        BootServiceStart.startIfEnabled(context);
+        BootServiceStart.startIfEnabled(context, "boot");
     }
 
     /** Restore enabled native services after installing an APK. */
     public synchronized void onActionMyPackageReplaced(@NonNull Context context, @NonNull Intent intent) {
         AdbShellRecovery.recover(context, "package replaced");
         NixppRuntimeRecovery.schedule(context);
+        // power.start-at-boot: installing the update killed the service; without it the new process is frozen.
+        BootServiceStart.startIfEnabled(context, "package replaced");
     }
 
     public synchronized void onActionPackageUpdated(@NonNull Context context, @NonNull Intent intent) {

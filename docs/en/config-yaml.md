@@ -269,7 +269,7 @@ gestures:
 
 | Path | Type | Default | Description |
 | --- | --- | --- | --- |
-| `start-at-boot` | bool | `true` | Start the TermuxPP service, a foreground service with a notification, when the device has booted, so SSH servers and other background programs keep working without opening the app. Without it Android freezes the process of an app that was woken by a boot script and has no foreground service: its programs still listen, but connections hang. Turn it off to start the service only when the app or a boot script needs it. See [Boot, Styling, and Widget](integrations.md#boot-styling-and-widget). |
+| `start-at-boot` | bool | `true` | Start the TermuxPP service, a foreground service with a notification, when the device has booted and after the app was updated, so SSH servers and other background programs keep working without opening the app. Without it Android freezes the process of an app that was woken by a boot script and has no foreground service: its programs still listen, but connections hang. Turn it off to start the service only when the app or a boot script needs it. See [Boot, Styling, and Widget](integrations.md#boot-styling-and-widget). |
 | `wake-lock.timeout` | int 0–10080 (minutes) | `0` | Release the wake lock automatically after this time. `0` keeps it until you release it. |
 | `wake-lock.wifi` | bool | `false` | Also hold a high-performance Wi-Fi lock while the wake lock is held. This uses more battery. See [Wake lock](terminal-settings.md#wake-lock). |
 
