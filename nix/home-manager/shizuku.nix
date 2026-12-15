@@ -11,7 +11,7 @@ in
 
   options.nixpp.shizuku.startAtBoot = lib.mkEnableOption ''
     a TermuxPP boot script that starts the Shizuku server with root after
-    boot (waiting for root, which may come late). TermuxPP uses Shizuku for
+    boot (waiting for root as long as nixpp.boot.rootWait says). TermuxPP uses Shizuku for
     self-updates and permission grants. Without root the script only logs
     that; Shizuku's own "start on boot" (wireless debugging) covers that case
   '';
@@ -21,6 +21,7 @@ in
       environment = "android";
       text = ''
         #!/system/bin/sh
+        WAIT_FOR_ROOT_SECONDS=${toString config.nixpp.boot.rootWait}
         ${builtins.readFile ./scripts/wait-for-root.sh}
         package=moe.shizuku.privileged.api
         apk=$(pm path "$package" 2>/dev/null | sed -n 's/^package://p' | head -n 1)

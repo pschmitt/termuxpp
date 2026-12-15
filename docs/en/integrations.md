@@ -194,8 +194,9 @@ tpp boot cat NAME                 # print the script
 
 In the Nix guest's Home Manager configuration, `nixpp.bootScripts.NAME = { text = ...; environment
 = "android"; }` (or `source`) installs a boot script and writes `metadata.yaml` for all of them. Two
-ready-made ones use it, both waiting up to ten minutes for root, which can come late when another
-boot script obtains it:
+ready-made ones use it. Both need root: they check `su` once and give up without it, or wait up
+to `nixpp.boot.rootWait` seconds where root comes late, from an exploit run by another boot script
+(for example `nixpp.boot.rootWait = 600;`):
 
 - `nixpp.adbTcpPort = 5555;` reopens adbd's TCP port (`adb-tcp-port.sh`).
 - `nixpp.shizuku.startAtBoot = true;` starts the Shizuku server with root (`shizuku.sh`, with

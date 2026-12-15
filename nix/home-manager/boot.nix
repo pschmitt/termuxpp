@@ -22,6 +22,18 @@ in
   # ~/.config/termuxpp/boot of the app's native home, with their settings in
   # metadata.yaml next to them. Each one's output goes to
   # ~/.local/state/termuxpp/boot/NAME.log; `tpp boot` lists and runs them.
+  options.nixpp.boot.rootWait = mkOption {
+    type = types.ints.unsigned;
+    default = 0;
+    example = 600;
+    description = ''
+      Seconds the boot scripts that need root (nixpp.adbTcpPort,
+      nixpp.shizuku.startAtBoot) wait for `su` to work. 0 checks once: right
+      for unrooted devices and for root that is there at boot. Set it where
+      root comes late, from an exploit run by another boot script.
+    '';
+  };
+
   options.nixpp.bootScripts = mkOption {
     type = types.attrsOf (
       types.submodule (

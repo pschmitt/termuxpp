@@ -21,11 +21,12 @@ in
 
   config = lib.mkIf (cfg != null) {
     # Android forgets the adbd TCP port on reboot; reopen it (needs root,
-    # which may only come a while after boot).
+    # which may only come a while after boot: nixpp.boot.rootWait).
     nixpp.bootScripts."adb-tcp-port.sh" = {
       environment = "android";
       text = ''
         #!/system/bin/sh
+        WAIT_FOR_ROOT_SECONDS=${toString config.nixpp.boot.rootWait}
         ${builtins.readFile ./scripts/wait-for-root.sh}
         wait_for_root || exit 1
         port=${toString cfg}
