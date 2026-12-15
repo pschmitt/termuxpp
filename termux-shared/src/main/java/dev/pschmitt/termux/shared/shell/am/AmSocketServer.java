@@ -11,6 +11,7 @@ import com.termux.am.Am;
 import dev.pschmitt.termux.shared.R;
 import dev.pschmitt.termux.shared.android.PackageUtils;
 import dev.pschmitt.termux.shared.android.PermissionUtils;
+import dev.pschmitt.termux.shared.android.VisibleActivityTracker;
 import dev.pschmitt.termux.shared.errors.Error;
 import dev.pschmitt.termux.shared.logger.Logger;
 import dev.pschmitt.termux.shared.net.socket.local.ILocalSocketManager;
@@ -119,6 +120,7 @@ public class AmSocketServer {
         if (error != null) {
             sendResultToClient(localSocketManager, clientSocket, 1, stdout.toString(),
                 !stderr.toString().isEmpty() ? stderr + "\n\n" + error : error.toString());
+            return;
         }
 
         sendResultToClient(localSocketManager, clientSocket, 0, stdout.toString(), stderr.toString());
@@ -147,7 +149,10 @@ public class AmSocketServer {
         // Send result to client and close output stream
         Error error = clientSocket.sendDataToOutputStream(result.toString(), true);
         if (error != null) {
-            localSocketManager.onError(clientSocket, error);
+            // The client went away (timeout, Ctrl+C) before it read the reply: nobody is left to
+            // tell, and an error notification for a broken pipe is only noise.
+            Logger.logWarn(LOG_TAG, "Could not send the am result to the client, it probably closed the connection: " +
+                error.getMinimalErrorString());
         }
     }
 
@@ -196,6 +201,17 @@ public class AmSocketServer {
     }
 
     /**
+     * Whether an am command must be refused because Android would not let the app start it: it
+     * starts an activity or service, the app has no visible activity (on any display, so a
+     * session on a virtual display counts) and lacks "Display over other apps".
+     */
+    public static boolean isBackgroundStartDenied(String[] amCommandArray, boolean checkEnabled,
+                                                  boolean overlayGranted, boolean hasVisibleActivity) {
+        return checkEnabled && !overlayGranted && !hasVisibleActivity && amCommandArray.length >= 1 &&
+            (amCommandArray[0].equals("start") || amCommandArray[0].equals("startservice"));
+    }
+
+    /**
      * Call termux-am-library to run the am command.
      *
      * @param context The {@link Context} to run am command with.
@@ -216,11 +232,12 @@ public class AmSocketServer {
              ByteArrayOutputStream stderrByteStream = new ByteArrayOutputStream();
              PrintStream stderrPrintStream = new PrintStream(stderrByteStream)) {
 
-            if (checkDisplayOverAppsPermission && amCommandArray.length >= 1 &&
-                (amCommandArray[0].equals("start") || amCommandArray[0].equals("startservice")) &&
-                !PermissionUtils.validateDisplayOverOtherAppsPermissionForPostAndroid10(context, true)) {
-                throw new IllegalStateException(context.getString(R.string.error_display_over_other_apps_permission_not_granted,
-                    PackageUtils.getAppNameForPackage(context)));
+            if (isBackgroundStartDenied(amCommandArray, checkDisplayOverAppsPermission,
+                PermissionUtils.validateDisplayOverOtherAppsPermissionForPostAndroid10(context, false),
+                VisibleActivityTracker.hasVisibleActivity())) {
+                return AmSocketServerErrno.ERRNO_BACKGROUND_START_DENIED.getError(
+                    context.getString(R.string.error_display_over_other_apps_permission_not_granted,
+                        PackageUtils.getAppNameForPackage(context)));
             }
 
             new Am(stdoutPrintStream, stderrPrintStream, (Application) context.getApplicationContext()).run(amCommandArray);

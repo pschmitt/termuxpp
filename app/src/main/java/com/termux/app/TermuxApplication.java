@@ -14,6 +14,7 @@ import com.termux.terminal.TerminalEmulator;
 import com.termux.widget.TermuxWidgetApplication;
 import dev.pschmitt.termux.api.TermuxAPIApplication;
 import dev.pschmitt.termux.tasker.TermuxTaskerApplication;
+import dev.pschmitt.termux.shared.android.VisibleActivityTracker;
 import dev.pschmitt.termux.shared.errors.Error;
 import dev.pschmitt.termux.shared.logger.Logger;
 import dev.pschmitt.termux.shared.termux.TermuxBootstrap;
@@ -37,6 +38,9 @@ public class TermuxApplication extends Application {
         Context context = getApplicationContext();
 
         TermuxCompanionPreferencesMigration.migrate(context);
+
+        // Lets termux-am start activities while a session is visible, on any display.
+        VisibleActivityTracker.register(this);
 
         // Set crash handler for the app
         TermuxCrashUtils.setDefaultCrashHandler(this);

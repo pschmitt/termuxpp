@@ -9,7 +9,7 @@ NOTIFICATION_LISTENER="$PACKAGE/$PACKAGE.api.apis.NotificationListAPI\$Notificat
 
 usage() {
   cat <<EOF_USAGE
-$(paint 'Usage:' '1;36') tpp permissions [list | grant NAME... | grant --all] [--no-shizuku] [--json]
+$(paint 'Usage:' '1;36') tpp permissions [list | grant NAME... | grant --all] [--no-root] [--no-shizuku] [--json]
 
 Show and grant the Android permissions TermuxPP requests: every runtime
 permission (location, notifications, camera, ...) and the special access
@@ -26,11 +26,14 @@ $(paint 'Commands:' '1;36')
   grant --all   Grant every missing permission
 
 With --json, grant progress goes to stderr and the result goes to stdout.
-grant first asks Shizuku for permission (Shizuku shows its dialog). Once
-TermuxPP may use Shizuku, rish grants the rest without any confirmation.
-Without Shizuku, or with --no-shizuku, Android asks: grant opens the dialogs
-and then each special access page in turn, and list reads what the
-TermuxPP app reports.
+grant uses a privileged backend when there is one and says which ("via root"
+or "via Shizuku"). Root (su) comes first and grants everything without any
+confirmation. Otherwise grant asks Shizuku for permission (Shizuku shows its
+dialog); once TermuxPP may use Shizuku, rish grants the rest without any
+confirmation. Without root and Shizuku, or with --no-root --no-shizuku,
+Android asks: grant opens the dialogs and then each special access page in
+turn (the app must be open for that), and list reads what the TermuxPP app
+reports. Use --no-root or --no-shizuku to skip a backend.
 EOF_USAGE
 }
 
@@ -114,6 +117,31 @@ shizuku() {
   return 1
 }
 
+# --- Root --------------------------------------------------------------------
+
+# su -c takes one shell command line and runs it on the Android side.
+rootsh() {
+  timeout 60 su -c "$1" </dev/null 2>/dev/null | tr -d '\r'
+  return "${PIPESTATUS[0]}"
+}
+
+root_works() {
+  command -v su >/dev/null 2>&1 || return 1
+  [[ $(timeout 20 su -c 'id -u' </dev/null 2>/dev/null | tr -d '\r') == 0 ]]
+}
+
+# The backend collect_priv and grant_priv run commands through: root or shizuku.
+PRIV=shizuku
+
+priv() {
+  if [[ $PRIV == root ]]
+  then
+    rootsh "$1"
+  else
+    shizuku "$1"
+  fi
+}
+
 shizuku_works() {
   command -v rish >/dev/null 2>&1 || return 1
   [[ $(shizuku 'id -u') == 2000* ]]
@@ -133,7 +161,7 @@ collect_shizuku() {
   query+="; for op in ${ops[*]}; do echo \"@@op \$op\"; appops get --user $user $PACKAGE \$op | head -n 1; done"
   query+="; echo @@listeners; settings --user $user get secure enabled_notification_listeners"
   query+="; echo @@sdk; getprop ro.build.version.sdk; echo @@phantom; settings get global $PHANTOM_SETTING"
-  dump=$(shizuku "$query") || die "cannot read the package state through Shizuku"
+  dump=$(priv "$query") || die "cannot read the package state through $PRIV"
   section() {
     awk -v name="@@$1" '$0 == name { on = 1; next } /^@@/ { on = 0 } on' <<<"$dump"
   }
@@ -224,13 +252,16 @@ grant_shizuku() {
     query+="$(grant_command "$name" "$kind" "$detail") >/dev/null 2>&1 || echo 'failed $name'; "
   done <<<"$entries"
   [[ -n $query ]] || return 0
-  result=$(shizuku "${query}true") || return 1
+  result=$(priv "${query}true") || return 1
   if grep -q '^failed ' <<<"$result"
   then
     sed -n 's/^failed /Could not grant /p' <<<"$result" >&2
     return 1
   fi
 }
+
+collect_root() { collect_shizuku; }
+grant_root() { grant_shizuku "$@"; }
 
 # --- The app's own report, without Shizuku -----------------------------------
 
@@ -328,7 +359,22 @@ collect_app() {
 app_am() {
   local subcommand=$1
   shift
-  tpp-am "$subcommand" --user "${TERMUX__USER_ID:-0}" "$@" >/dev/null
+  tpp-am "$subcommand" --user "${TERMUX__USER_ID:-0}" "$@" >/dev/null 2>"${AM_ERROR_FILE:=$(mktemp)}"
+}
+
+AM_ERROR_FILE=
+
+# A short, actionable message instead of tpp-am's error dump.
+am_failed() {
+  local name=$1 reason=
+  reason=$(sed -n 's/.*\(has no visible window[^.]*\.\).*/\1/p' "$AM_ERROR_FILE" 2>/dev/null | head -n 1)
+  printf '%s\n' "Android did not let TermuxPP open the $name settings.${reason:+ $reason}" \
+    "Open the TermuxPP app and run this again, or use root or Shizuku: tpp permissions grant $name" >&2
+  if [[ $name == notification-access ]]
+  then
+    printf '%s\n' "From adb (shell uid): adb shell cmd notification allow_listener '$NOTIFICATION_LISTENER'" >&2
+  fi
+  return 1
 }
 
 wait_for_user() {
@@ -336,7 +382,7 @@ wait_for_user() {
   then
     read -r -p "$1 Press Enter when done. " _
   else
-    sleep 15
+    sleep "${TPP_PERMISSIONS_WAIT:-15}"
   fi
 }
 
@@ -358,11 +404,40 @@ ask_special() {
   action=$(special_field "$name" 3)
   if [[ $name == usage || $name == notification-access ]]
   then
-    app_am start -a "$action"
+    app_am start -a "$action" || { am_failed "$name"; return 0; }
   else
-    app_am start -a "$action" -d "package:$PACKAGE"
+    app_am start -a "$action" -d "package:$PACKAGE" || { am_failed "$name"; return 0; }
   fi
   wait_for_user "Allow \"$(special_field "$name" 4 | tr _ ' ')\" for TermuxPP."
+}
+
+# Ask Android for the TODO entries: the runtime dialogs, then each special
+# access page, through the app (works from a visible TermuxPP activity).
+ask_android() {
+  local name entry_state kind detail
+  local foreground=() background=() special=()
+  while read -r name entry_state kind detail
+  do
+    [[ -n $name ]] || continue
+    if [[ $kind == special ]]
+    then
+      special+=("$name")
+    elif [[ $name == *BACKGROUND* ]]
+    then
+      background+=("$detail")
+    else
+      foreground+=("$detail")
+    fi
+  done <<<"$1"
+  ((${#foreground[@]})) && ask_runtime "${foreground[@]}"
+  # Android 11+ answers this request with the app's location page.
+  ((${#background[@]})) && ask_runtime "${background[@]}"
+  for name in "${special[@]}"
+  do
+    ask_special "$name"
+  done
+  sleep 2
+  return 0
 }
 
 # --- Commands ----------------------------------------------------------------
@@ -439,14 +514,14 @@ main() {
         [[ ${candidate^^} != "${current^^}"* ]] || printf '%s\n' "${candidate^^}"
       done
     else
-      for candidate in list grant --all --no-shizuku --json --help
+      for candidate in list grant --all --no-root --no-shizuku --json --help
       do
         [[ $candidate != "$current"* ]] || printf '%s\n' "$candidate"
       done
     fi
     return 0
   fi
-  local command=status use_shizuku=1 json=0 all=0 names=() argument
+  local command=status use_shizuku=1 use_root=1 json=0 all=0 names=() argument
   local -a original=()
   for argument in "$@"
   do
@@ -460,6 +535,7 @@ main() {
         return 0
         ;;
       --no-shizuku) use_shizuku=0 ;;
+      --no-root) use_root=0 ;;
       --json) json=1 ;;
       --all) all=1 ;;
       list|status) command=status ;;
@@ -498,7 +574,10 @@ main() {
   fi
 
   local via=app
-  if ((use_shizuku))
+  if ((use_root)) && root_works
+  then
+    via=root PRIV=root
+  elif ((use_shizuku))
   then
     if [[ $command == grant ]]
     then
@@ -506,6 +585,14 @@ main() {
     else
       shizuku_works && via=shizuku
     fi
+  fi
+  if [[ $command == grant ]]
+  then
+    case $via in
+      root) printf '%s\n' "$(paint 'Granting via root.' 36)" >&2 ;;
+      shizuku) printf '%s\n' "$(paint 'Granting via Shizuku.' 36)" >&2 ;;
+      *) printf '%s\n' "$(paint 'No root or Shizuku: asking Android (keep the TermuxPP app open).' 33)" >&2 ;;
+    esac
   fi
 
   local state
@@ -532,7 +619,7 @@ main() {
     printf '%s %s\n' "$(paint Shizuku: 1)" "$(paint "$(tr '[:upper:]_' '[:lower:] ' <<<"${shizuku_state:-unknown (update the app)}")" \
       "$([[ $shizuku_state == READY ]] && echo 32 || echo 33)")"
     printf '\n%s\n' "$(paint 'Permissions' '1;36')"
-    [[ $via == app ]] && printf 'As reported by the TermuxPP app (Shizuku unavailable):\n'
+    [[ $via == app ]] && printf 'As reported by the TermuxPP app (no root or Shizuku):\n'
     print_status "$state"
     return
   fi
@@ -586,32 +673,25 @@ main() {
     return
   fi
 
-  local name kind detail failed=0
-  if [[ $via == shizuku ]]
+  local name kind detail failed=0 fallback=0
+  if [[ $via != app ]]
   then
-    grant_shizuku "$todo" || failed=1
-  else
-    local foreground=() background=() special=()
-    while read -r name entry_state kind detail
-    do
-      if [[ $kind == special ]]
+    grant_"$via" "$todo" || failed=1
+    if ((failed))
+    then
+      # Do not stop at the error: ask Android for what the backend could not grant.
+      state=$(collect_"$via") || return 1
+      todo=$(missing_entries "$state" "${names[@]}")
+      if [[ -n $todo ]]
       then
-        special+=("$name")
-      elif [[ $name == *BACKGROUND* ]]
-      then
-        background+=("$detail")
-      else
-        foreground+=("$detail")
+        printf '%s\n' "$(paint "Granting via $via failed for: $(cut -d ' ' -f 1 <<<"$todo" | paste -sd ' ' -). Opening the Android settings instead." 33)" >&2
+        ask_android "$todo"
+        fallback=1
       fi
-    done <<<"$todo"
-    ((${#foreground[@]})) && ask_runtime "${foreground[@]}"
-    # Android 11+ answers this request with the app's location page.
-    ((${#background[@]})) && ask_runtime "${background[@]}"
-    for name in "${special[@]}"
-    do
-      ask_special "$name"
-    done
-    sleep 2
+      failed=0
+    fi
+  else
+    ask_android "$todo"
   fi
 
   state=$(collect_"$via") || return 1
@@ -622,6 +702,7 @@ main() {
   else
     print_status "$state" || failed=1
   fi
+  ((failed || fallback)) || [[ $via == app ]] || printf '%s\n' "$(paint "Granted via ${via^}." 32)"
   return "$failed"
 }
 
