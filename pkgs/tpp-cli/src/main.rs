@@ -24,6 +24,7 @@ macro_rules! err {
 
 mod action;
 mod api;
+mod boot;
 mod cli;
 mod commands;
 mod complete;

@@ -16,6 +16,7 @@ pub const GROUPS: &[(&str, &str)] = &[
         "action",
         "Run a bindable action of the app, like next-tmux-window",
     ),
+    ("boot", "List boot scripts, run them and show their logs"),
     (
         "ime",
         "Switch the keyboard's voice and image input until the app restarts",
@@ -94,6 +95,9 @@ pub fn run(name: &str, args: &[OsString], lead_json: bool) -> i32 {
     }
     if name == "shortcuts" {
         return crate::shortcuts::run(&strings(args), lead_json);
+    }
+    if name == "boot" {
+        return crate::boot::run(&strings(args), lead_json);
     }
     if name == "timers" {
         return crate::timers::run(&strings(args), lead_json);
@@ -181,6 +185,9 @@ pub fn complete(name: &str, words: &[String]) -> Vec<String> {
     }
     if name == "shortcuts" {
         return crate::shortcuts::complete(words);
+    }
+    if name == "boot" {
+        return crate::boot::complete(words);
     }
     if name == "timers" {
         return crate::timers::complete(words);

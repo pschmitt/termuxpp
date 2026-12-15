@@ -7,6 +7,7 @@
   imports = [
     ./adb-shell.nix
     ./adb-tcp.nix
+    ./boot.nix
     ./bridge.nix
     ./cache.nix
     ./gesture-command.nix
@@ -19,6 +20,7 @@
     ./properties.nix
     ./rworker.nix
     ./self-update.nix
+    ./shizuku.nix
     ./sops.nix
     ./su.nix
     ./timers.nix

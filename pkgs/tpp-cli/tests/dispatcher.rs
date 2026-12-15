@@ -1953,3 +1953,90 @@ fn version_shows_the_guest_and_the_app() {
     assert!(out(&output).contains("tpp --version"));
     assert_eq!(code(&fx.run(&["version", "extra"])), 2);
 }
+
+#[test]
+fn boot_list_log_and_run_ask_the_app() {
+    let fx = Fixture::new("boot");
+    let name = format!("tpp-boot-test-{}", std::process::id());
+    let listener =
+        UnixListener::bind_addr(&SocketAddr::from_abstract_name(&name).unwrap()).unwrap();
+    listener.set_nonblocking(true).unwrap();
+
+    let list_reply = r#"{"result":[{"name":"lsprivilege.sh","path":"/h/.config/termuxpp/boot/lsprivilege.sh","environment":"android","log":"/l","last_run":1,"last_run_local":"2026-12-15 08:00:00","running":false,"exit":1}]}"#;
+    for (args, expected, reply, output) in [
+        (
+            &["boot"][..],
+            r#"["boot", "list"]"#,
+            list_reply,
+            "lsprivilege.sh  android  exit 1 (2026-12-15 08:00:00)",
+        ),
+        (
+            &["boot", "log", "lsprivilege.sh", "-n", "1"][..],
+            r#"["boot", "log", "lsprivilege.sh", {"max": 524288, "offset": 0, "previous": false}]"#,
+            r#"{"result":{"path":"/l","size":20,"text":"== start\nfailed\n== exit status 1\n","running":false,"exit":1}}"#,
+            "== exit status 1\n",
+        ),
+        (
+            &["boot", "log", "--previous", "lsprivilege.sh"][..],
+            r#"["boot", "log", "lsprivilege.sh", {"max": 524288, "offset": 0, "previous": true}]"#,
+            r#"{"result":{"path":"/l.1","size":3,"text":"ok\n","running":false,"exit":0}}"#,
+            "ok\n",
+        ),
+        (
+            &["boot", "run", "lsprivilege.sh"][..],
+            r#"["boot", "run", "lsprivilege.sh"]"#,
+            r#"{"result":{"name":"lsprivilege.sh","environment":"android","log":"/l"}}"#,
+            "",
+        ),
+        (
+            &["boot", "cat", "lsprivilege.sh"][..],
+            r#"["boot", "cat", "lsprivilege.sh"]"#,
+            r##"{"result":"#!/system/bin/sh\nid\n"}"##,
+            "#!/system/bin/sh\nid\n",
+        ),
+    ] {
+        let child = fx
+            .command(args)
+            .env("TPP_SESSION_SOCKET", &name)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let stream = loop {
+            match listener.accept() {
+                Ok((stream, _)) => break stream,
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                    assert!(Instant::now() < deadline, "no request for {args:?}");
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Err(error) => panic!("could not accept request: {error}"),
+            }
+        };
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut stream = BufReader::new(stream);
+        let mut request = String::new();
+        stream.read_line(&mut request).unwrap();
+        assert_eq!(request.trim_end(), expected);
+        stream
+            .get_mut()
+            .write_all(format!("{reply}\n").as_bytes())
+            .unwrap();
+        let output_result = child.wait_with_output().unwrap();
+        assert_eq!(code(&output_result), 0, "{}", err(&output_result));
+        assert!(
+            out(&output_result).contains(output),
+            "{}",
+            out(&output_result)
+        );
+        if args == ["boot", "log", "lsprivilege.sh", "-n", "1"] {
+            assert!(!out(&output_result).contains("failed"));
+        }
+    }
+
+    assert_eq!(code(&fx.run(&["boot", "run"])), 2);
+    assert_eq!(code(&fx.run(&["boot", "nope"])), 2);
+    assert!(out(&fx.run(&["boot", "--help"])).contains("environment: android"));
+}

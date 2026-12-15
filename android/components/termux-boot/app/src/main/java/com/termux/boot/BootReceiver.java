@@ -11,11 +11,7 @@ import android.os.PersistableBundle;
 import android.util.Log;
 
 import java.io.File;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 
 public class BootReceiver extends BroadcastReceiver {
 
@@ -40,6 +36,7 @@ public class BootReceiver extends BroadcastReceiver {
 
             PersistableBundle extras = new PersistableBundle();
             extras.putString(BootJobService.SCRIPT_FILE_PATH, file.getAbsolutePath());
+            extras.putString(BootJobService.SCRIPT_ENVIRONMENT, BootScripts.environment(file).id());
 
             ComponentName serviceComponent = new ComponentName(context, BootJobService.class);
             JobInfo job = new JobInfo.Builder(jobId++, serviceComponent)
@@ -58,28 +55,9 @@ public class BootReceiver extends BroadcastReceiver {
         }
     }
 
+    /** The boot scripts in file name order; see {@link BootScripts#list}. */
     public static List<File> getBootScripts(String termuxHome) {
-        String[] relativeDirectories = {
-                ".config/termuxpp/boot",
-                ".config/termux/boot",
-                ".termux/boot"
-        };
-        Map<String, File> scriptsByName = new LinkedHashMap<>();
-
-        for (String relativeDirectory : relativeDirectories) {
-            File directory = new File(termuxHome, relativeDirectory);
-            File[] files = directory.listFiles();
-            if (files == null) continue;
-
-            for (File file : files) {
-                if (file.isFile() && !scriptsByName.containsKey(file.getName()))
-                    scriptsByName.put(file.getName(), file);
-            }
-        }
-
-        List<File> scripts = new ArrayList<>(scriptsByName.values());
-        Collections.sort(scripts, (f1, f2) -> f1.getName().compareTo(f2.getName()));
-        return scripts;
+        return BootScripts.list(termuxHome);
     }
 
     /** Ensure readable and executable file if user forgot to do so. */

@@ -23,5 +23,7 @@ android {
 
 dependencies {
     implementation "androidx.annotation:annotation:1.7.0"
+    implementation "org.snakeyaml:snakeyaml-engine:2.10"
+    implementation project(':termux-shared')
     testImplementation "junit:junit:4.13.2"
 }

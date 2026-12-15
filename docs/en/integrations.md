@@ -136,7 +136,7 @@ with the type `:urlencoded`.
 
 | Integration | Where to use it |
 | --- | --- |
-| **Boot** | Open **Settings → Services → Run at boot** to see the scripts Android will schedule. Tap the info icon for setup and an example. Put scripts in the native TermuxPP home's `~/.config/termuxpp/boot/`. TermuxPP schedules them in filename order. For duplicate names, that directory takes precedence over `~/.config/termux/boot/` and `~/.termux/boot/`. |
+| **Boot** | Open **Settings → Services → Run at boot** to see the scripts Android will schedule. Tap the info icon for setup and an example. Put scripts in the native TermuxPP home's `~/.config/termuxpp/boot/`. TermuxPP schedules them in filename order. For duplicate names, that directory takes precedence over `~/.config/termux/boot/` and `~/.termux/boot/`. See [Boot scripts](#boot-scripts) for logs, `metadata.yaml` and `tpp boot`. |
 | **Styling** | Open **Settings → Display** to choose a font and color scheme. See [Terminal settings](terminal-settings.md#configuration-files) for custom files. |
 | **Widget** | Add the TermuxPP widget from your launcher. Put terminal shortcuts in the native home's `~/.shortcuts/` and background tasks in `~/.shortcuts/tasks/`. |
 | **Shortcuts** | Scripts in `~/.config/termuxpp/shortcuts/` (guest or native) run by name from the shortcuts picker, the command palette or `tpp ui shortcuts`, in a session or in the background. See [Shortcuts](terminal-settings.md#shortcuts). |
@@ -148,6 +148,59 @@ service starts only when you open the app or a boot script needs it. Installing 
 start after the update needs no tap.
 
 API, Tasker, and widget log levels are in **Settings → Debugging → Integration logging**.
+
+### Boot scripts
+
+Every boot script writes its output (stdout and stderr) to its own log in the native home,
+`~/.local/state/termuxpp/boot/NAME.log` (`$XDG_STATE_HOME`'s default). A run starts the log over and
+keeps the previous one as `NAME.log.1`. The log starts with the time, the boot ID, the command and
+the environment, and ends with the exit status:
+
+```text
+== 2026-12-15 08:01:12 +0100 boot 2f6c…: /data/…/boot/adb-tcp-port.sh (android environment)
+Root after 40s.
+adbd: running, TCP port 5555
+== 2026-12-15 08:01:55 +0100 exit status 0
+```
+
+Settings → Services → Run at boot shows each script's environment and last exit status. Hidden files
+and `metadata.yaml` in the boot directories are not run.
+
+`metadata.yaml` next to the scripts sets how each one runs, keyed by file name:
+
+```yaml
+lsprivilege.sh:
+  environment: android   # or termux, the default
+```
+
+| Environment | What the script gets |
+| --- | --- |
+| `termux` | The TermuxPP prefix's environment (`PATH=$PREFIX/bin`, the prefix's `LD_LIBRARY_PATH` and `LD_PRELOAD`), with `/system/bin` appended to `PATH`. A shebang like `#!/bin/sh` or `#!/usr/bin/env` maps to the prefix, as for every command TermuxPP runs. |
+| `android` (alias `system`) | Android's: `/system/bin` and `/system/xbin` first on `PATH`, without the prefix's `LD_LIBRARY_PATH`, `LD_PRELOAD` and `TERMUX_PKG_REDIRECT_SO`. For `su`, root exploits and Android's own tools. The shebang is used as written; a script without one runs with `/system/bin/sh`. |
+
+A script that cannot be made executable (for example a link into a read-only store) runs with the
+interpreter of its shebang.
+
+From a shell, native or the Nix guest, `tpp boot` works with them through the app:
+
+```text
+tpp boot                          # list: name, environment, last exit status and time, path
+tpp boot log adb-tcp-port.sh      # the last run's output (-n LINES for the end only)
+tpp boot log -f shizuku.sh        # follow it until the script exits
+tpp boot log --previous NAME      # the run before (NAME.log.1)
+tpp boot run NAME                 # run it now in the background, as at boot
+tpp boot cat NAME                 # print the script
+```
+
+In the Nix guest's Home Manager configuration, `nixpp.bootScripts.NAME = { text = ...; environment
+= "android"; }` (or `source`) installs a boot script and writes `metadata.yaml` for all of them. Two
+ready-made ones use it, both waiting up to ten minutes for root, which can come late when another
+boot script obtains it:
+
+- `nixpp.adbTcpPort = 5555;` reopens adbd's TCP port (`adb-tcp-port.sh`).
+- `nixpp.shizuku.startAtBoot = true;` starts the Shizuku server with root (`shizuku.sh`, with
+  Shizuku's `libshizuku.so` starter). Without root it gives up; Shizuku's own start on boot through
+  wireless debugging covers that case.
 
 ## Migrating from standalone companions
 

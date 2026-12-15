@@ -1363,6 +1363,64 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
     }
 
     /**
+     * {@code tpp boot}: {@code ["boot", "list"]}, {@code ["boot", "run", NAME]}, {@code ["boot", "cat", NAME]} or
+     * {@code ["boot", "log", NAME, {"max": BYTES, "offset": BYTES (optional), "previous": true|false (optional)}]}
+     * ({@code {"text", "size", "path", "exit"}}: the log from {@code offset}, at most its last {@code max} bytes).
+     */
+    private Object bootCommand(JSONArray args) throws JSONException {
+        String home = TermuxConstants.TERMUX_HOME_DIR_PATH;
+        String operation = args.length() > 1 ? args.getString(1) : "";
+        if ("list".equals(operation) && args.length() == 2) {
+            JSONArray result = new JSONArray();
+            for (java.io.File script : com.termux.boot.BootScripts.list(home)) {
+                java.io.File log = com.termux.boot.BootScripts.logFile(home, script.getName());
+                Integer exit = com.termux.boot.BootScripts.exitStatus(log);
+                result.put(new JSONObject()
+                    .put("name", script.getName())
+                    .put("path", script.getAbsolutePath())
+                    .put("environment", com.termux.boot.BootScripts.environment(script).id())
+                    .put("log", log.getAbsolutePath())
+                    .put("last_run", log.isFile() ? log.lastModified() : JSONObject.NULL)
+                    .put("last_run_local", localTime(log.isFile() ? log.lastModified() : 0))
+                    .put("running", exit != null && exit < 0)
+                    .put("exit", exit == null || exit < 0 ? JSONObject.NULL : exit));
+            }
+            return result;
+        }
+        if (("run".equals(operation) || "cat".equals(operation) || "log".equals(operation)) && args.length() >= 3) {
+            String name = args.getString(2);
+            java.io.File script = com.termux.boot.BootScripts.find(home, name);
+            if (script == null) throw new IllegalArgumentException("No boot script named " + name);
+            if ("run".equals(operation) && args.length() == 3) {
+                com.termux.boot.BootScripts.Environment environment = com.termux.boot.BootScripts.environment(script);
+                com.termux.boot.BootJobService.execute(this, script, environment);
+                return new JSONObject().put("name", name).put("environment", environment.id())
+                    .put("log", com.termux.boot.BootScripts.logFile(home, name).getAbsolutePath());
+            }
+            if ("cat".equals(operation) && args.length() == 3) {
+                // The reply is a line of at most 1 MiB.
+                if (script.length() > 512 * 1024) throw new IllegalArgumentException(name + " is too large to show");
+                return com.termux.boot.BootScripts.tail(script, 0, 512 * 1024);
+            }
+            if ("log".equals(operation) && args.length() == 4) {
+                JSONObject options = args.getJSONObject(3);
+                java.io.File log = com.termux.boot.BootScripts.logFile(home, name);
+                if (options.optBoolean("previous")) log = new java.io.File(log.getPath() + ".1");
+                int max = Math.max(1, Math.min(options.optInt("max", 512 * 1024), 512 * 1024));
+                Integer exit = com.termux.boot.BootScripts.exitStatus(log);
+                long size = log.length();
+                return new JSONObject()
+                    .put("path", log.getAbsolutePath())
+                    .put("size", size)
+                    .put("text", com.termux.boot.BootScripts.tail(log, options.optLong("offset", 0), max, size))
+                    .put("running", exit != null && exit < 0)
+                    .put("exit", exit == null || exit < 0 ? JSONObject.NULL : exit);
+            }
+        }
+        throw new IllegalArgumentException("Invalid boot command arguments");
+    }
+
+    /**
      * {@code tpp timers}: {@code ["timers", "list"]}, {@code ["timers", "run", NAME]}, {@code ["timers", "reload"]}
      * or {@code ["timers", "log", NAME, MAX_BYTES]} (the newest output of its runs).
      */
@@ -1468,6 +1526,7 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
             return JSONObject.NULL;
         }
         if ("shortcuts".equals(command)) return shortcutsCommand(args);
+        if ("boot".equals(command)) return bootCommand(args);
         if ("timers".equals(command)) return timersCommand(args);
         if ("ime".equals(command)) return imeCommand(args);
         if ("voice".equals(command)) return voiceCommand(args);

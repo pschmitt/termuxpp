@@ -166,8 +166,17 @@ public class ServicesPreferencesFragment extends GroupedPreferencesFragment {
         for (File file : files) {
             Preference script = new Preference(requireContext());
             script.setTitle(file.getName());
+            List<String> summary = new java.util.ArrayList<>();
             if (!defaultDirectory.equals(file.getParentFile()))
-                script.setSummary("~" + file.getParent().substring(home.length()) + "/");
+                summary.add("~" + file.getParent().substring(home.length()) + "/");
+            if (com.termux.boot.BootScripts.environment(file) == com.termux.boot.BootScripts.Environment.ANDROID)
+                summary.add(getString(R.string.boot_script_android_environment));
+            Integer exit = com.termux.boot.BootScripts.exitStatus(
+                com.termux.boot.BootScripts.logFile(home, file.getName()));
+            if (exit != null)
+                summary.add(exit < 0 ? getString(R.string.boot_script_running)
+                    : getString(R.string.boot_script_exit, exit));
+            if (!summary.isEmpty()) script.setSummary(android.text.TextUtils.join(" · ", summary));
             script.setIconSpaceReserved(false);
             script.setSelectable(false);
             scripts.addPreference(script);
