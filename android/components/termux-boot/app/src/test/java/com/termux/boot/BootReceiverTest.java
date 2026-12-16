@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
@@ -101,6 +102,38 @@ public class BootReceiverTest {
         assertTrue(text, text.contains("out\nerr\n"));
         assertEquals(Integer.valueOf(3), BootScripts.exitStatus(log));
         assertTrue(new File(log.getPath() + ".1").isFile());
+    }
+
+    @Test
+    public void secondRunWhileTheFirstRunsIsSkippedAndKeepsItsLog() throws Exception {
+        File script = temporaryFolder.newFile("slow.sh");
+        Files.write(script.toPath(), "#!/bin/sh\necho start; sleep 2; echo done\n".getBytes(StandardCharsets.UTF_8));
+        assertTrue(script.setExecutable(true));
+        File log = new File(temporaryFolder.getRoot(), "state/termuxpp/boot/slow.sh.log");
+        List<String> command = new ArrayList<>();
+        command.add("sh");
+        command.addAll(BootScripts.arguments(script, BootScripts.Environment.ANDROID, log));
+
+        Process first = new ProcessBuilder(command).start();
+        for (int i = 0; i < 50 && !BootScripts.tail(log, 0, 4096).contains("start"); i++) Thread.sleep(100);
+        Process second = new ProcessBuilder(command).start();
+        assertEquals(0, second.waitFor());
+        assertEquals(0, first.waitFor());
+
+        String text = new String(Files.readAllBytes(log.toPath()), StandardCharsets.UTF_8);
+        assertTrue(text, text.contains("start\n"));
+        assertTrue(text, text.contains("skipped another run"));
+        assertTrue(text, text.contains("done\n"));
+        assertFalse(new File(log.getPath() + ".1").exists());
+        assertEquals(Integer.valueOf(0), BootScripts.exitStatus(log));
+    }
+
+    @Test
+    public void skippedRunAfterTheExitStatusKeepsIt() throws IOException {
+        File log = temporaryFolder.newFile("skipped.log");
+        Files.write(log.toPath(), ("== a boot x: /s (android environment)\n== b exit status 4\n"
+            + "== c skipped another run: PID 7 still runs\n").getBytes(StandardCharsets.UTF_8));
+        assertEquals(Integer.valueOf(4), BootScripts.exitStatus(log));
     }
 
     @Test

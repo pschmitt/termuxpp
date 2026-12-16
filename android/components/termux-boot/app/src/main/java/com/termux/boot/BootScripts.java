@@ -115,7 +115,10 @@ public final class BootScripts {
         if (!log.isFile()) return null;
         String text = tail(log, 0, 4096);
         String[] lines = text.split("\n");
-        java.util.regex.Matcher matcher = EXIT_LINE.matcher(lines[lines.length - 1]);
+        // A run skipped while this one ran notes it at the end; it says nothing about this run's status.
+        int last = lines.length - 1;
+        while (last > 0 && lines[last].startsWith("== ") && lines[last].contains(" skipped another run")) last--;
+        java.util.regex.Matcher matcher = EXIT_LINE.matcher(lines[last]);
         return matcher.matches() ? Integer.parseInt(matcher.group(1)) : -1;
     }
 
@@ -180,13 +183,29 @@ public final class BootScripts {
             + "  PATH=\"${PATH:+$PATH:}/system/bin\"\n"
             + "fi\n"
             + "export PATH\n"
-            + "mkdir -p \"${log%/*}\" && { [ ! -e \"$log\" ] || mv -f \"$log\" \"$log.1\"; } && exec >\"$log\" 2>&1\n"
+            + "boot=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)\n"
+            // A run that is still going in this boot (it survives a soft reboot, which sends the boot broadcast
+            // again) keeps its log: the new one only notes that it was skipped.
+            + "pidfile=\"${log%.log}.pid\"\n"
+            + "mkdir -p \"${log%/*}\" || exit\n"
+            + "old_boot= old_pid=\n"
+            + "[ ! -r \"$pidfile\" ] || read -r old_boot old_pid < \"$pidfile\"\n"
+            + "if [ \"$old_boot\" = \"$boot\" ] && [ -n \"$old_pid\" ] && kill -0 \"$old_pid\" 2>/dev/null; then\n"
+            + "  printf '== %s skipped another run: PID %s still runs\\n' \"$(date '+%F %T %z')\" \"$old_pid\" >>\"$log\"\n"
+            + "  exit 0\n"
+            + "fi\n"
+            + "rm -f \"$pidfile\"\n"
+            + "if ! (set -C; echo \"$boot $$\" >\"$pidfile\") 2>/dev/null; then\n"
+            + "  printf '== %s skipped another run that started at the same time\\n' \"$(date '+%F %T %z')\" >>\"$log\"\n"
+            + "  exit 0\n"
+            + "fi\n"
+            + "{ [ ! -e \"$log\" ] || mv -f \"$log\" \"$log.1\"; } && exec >>\"$log\" 2>&1\n"
             + "exec </dev/null\n"
-            + "printf '== %s boot %s: %s (%s environment)\\n' \"$(date '+%F %T %z')\" "
-            + "\"$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)\" \"$*\" \"$environment\"\n"
+            + "printf '== %s boot %s: %s (%s environment)\\n' \"$(date '+%F %T %z')\" \"$boot\" \"$*\" \"$environment\"\n"
             + "\"$@\"\n"
             + "status=$?\n"
             + "printf '== %s exit status %s\\n' \"$(date '+%F %T %z')\" \"$status\"\n"
+            + "rm -f \"$pidfile\"\n"
             + "exit \"$status\"\n";
 
     /**
