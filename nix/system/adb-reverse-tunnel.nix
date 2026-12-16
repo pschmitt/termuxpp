@@ -13,7 +13,7 @@ in
       a guest service that keeps a reverse SSH tunnel open to another host,
       exposing the device's adbd TCP port on that host's loopback. A fallback
       ADB route for when USB and direct Wi-Fi ADB are not available; the
-      remote end (see `services.adb-proxy.devices.<name>.reverseTunnel`)
+      remote end (see `services.adbhub.devices.<name>.reverseTunnel`)
       only accepts this one forwarding'';
 
     host = lib.mkOption {
