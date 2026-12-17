@@ -1071,7 +1071,41 @@ public final class ChatOverlayController {
 
         // Signal-style bottom composer: rounded pill [EditText | Camera | Mic] (or [EditText | +] when composing)
         // + circular accent FAB (+ when empty, Send paper plane when composing).
-        LinearLayout composer = new LinearLayout(activity);
+        // Swiping up from the composer bar opens the Conversations bottom sheet.
+        LinearLayout composer = new LinearLayout(activity) {
+            private float downX;
+            private float downY;
+            private boolean swipedUp;
+
+            @Override
+            public boolean onInterceptTouchEvent(android.view.MotionEvent ev) {
+                switch (ev.getActionMasked()) {
+                    case android.view.MotionEvent.ACTION_DOWN:
+                        downX = ev.getX();
+                        downY = ev.getY();
+                        swipedUp = false;
+                        break;
+                    case android.view.MotionEvent.ACTION_MOVE:
+                        if (!swipedUp) {
+                            float dx = ev.getX() - downX;
+                            float dy = ev.getY() - downY;
+                            boolean inputScrolls = composerInput != null
+                                && (composerInput.canScrollVertically(1) || composerInput.canScrollVertically(-1));
+                            if (!inputScrolls && dy < -dp(38) && Math.abs(dy) > Math.abs(dx) * 1.4f) {
+                                swipedUp = true;
+                                openConversationsSheet();
+                                return true;
+                            }
+                        }
+                        break;
+                    case android.view.MotionEvent.ACTION_UP:
+                    case android.view.MotionEvent.ACTION_CANCEL:
+                        swipedUp = false;
+                        break;
+                }
+                return super.onInterceptTouchEvent(ev);
+            }
+        };
         composer.setGravity(Gravity.BOTTOM);
         composer.setBackgroundColor(surface);
         composer.setPadding(dp(10), dp(6), dp(10), dp(10));
