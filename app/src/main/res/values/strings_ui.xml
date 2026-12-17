@@ -69,6 +69,10 @@
     <string name="ui_picker_position_terminal">Center of the terminal</string>
     <string name="ui_tmux_preview_terminal">Remote shell</string>
     <string name="ui_tmux_active_window">%1$s (active)</string>
+    <string name="ui_tmux_agent_waiting">needs you</string>
+    <string name="ui_tmux_agent_error">error</string>
+    <string name="ui_tmux_agent_working">working</string>
+    <string name="ui_tmux_agent_done">done</string>
     <string name="ui_tmux_attachment_unavailable">tmux attachment unavailable</string>
     <string name="ui_session_unnamed">Session %1$d</string>
     <string name="ui_session_exited">Exited (%1$d)</string>

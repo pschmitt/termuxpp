@@ -39,8 +39,10 @@ configuration is reloaded, replaces its hooks and keys instead of adding them tw
   window highlight follows tmux reports. A request expires after three seconds without confirmation.
 - **Clearing.** The app forgets the windows when the tmux client leaves the terminal's alternate
   screen: on detach, on exit, and when a connection drops and the shell takes over the terminal again.
-- **Agent notifications.** With [tmux-agentbar](https://github.com/pschmitt/tmux-agentbar) on the host,
-  each report carries the state of the coding agents (Claude Code, Codex, ...) in each window, and the app
+- **Agent states and notifications.** With [tmux-agentbar](https://github.com/pschmitt/tmux-agentbar) on the host,
+  each report carries the state of the coding agents (Claude Code, Codex, ...) in each window. The sidebar
+  and window picker show a coloured state icon (needs you, error, working, done; nothing while idle) on the
+  window row, and the app
   shows an Android notification when an agent needs you (a permission prompt or a question) or failed,
   and with `sessions.agent-notifications: all` also when it finished its turn. See below.
 
@@ -61,7 +63,7 @@ Android's notification settings can mute or turn off.
 
 Limits: tmux-agentbar marks a finished turn as seen, not finished, when its window is the active window of
 an attached session, so `all` misses turns that end in the window tmux shows, even with the app in the
-background. Windows from `tpp tmux attach` and zellij tabs carry no agent states.
+background. Windows from `tpp tmux attach` carry no agent states.
 
 ## Protocol
 

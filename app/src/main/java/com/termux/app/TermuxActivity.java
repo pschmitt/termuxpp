@@ -51,6 +51,7 @@ import com.termux.app.terminal.TerminalContextMenu;
 import com.termux.app.terminal.TermuxActivityRootView;
 import com.termux.app.terminal.TermuxContextMenuSheet;
 import com.termux.app.terminal.TermuxTerminalSessionActivityClient;
+import com.termux.app.terminal.TmuxAgentStateIcon;
 import com.termux.app.terminal.TmuxProgramIcon;
 import com.termux.app.terminal.io.ExtraKeysSwipeDetector;
 import com.termux.app.terminal.io.ExtraKeysSwipeViewPager;
@@ -1651,6 +1652,17 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
             String name = parts.length == 2 ? parts[1] : label;
             TextView title = tmuxWindowText(name, textColor, active);
             row.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+            TmuxAgentStateIcon agentState = TmuxAgentStateIcon.forState(window.optString("agent", null));
+            if (agentState != null) {
+                ImageView badge = new ImageView(this);
+                badge.setImageResource(agentState.drawable);
+                badge.setImageTintList(ColorStateList.valueOf(active && rounded ? textColor
+                    : TmuxAgentStateIcon.tint(agentState, textColor, shelf)));
+                badge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                LinearLayout.LayoutParams badgeLayout = new LinearLayout.LayoutParams(sidebarDp(16), sidebarDp(16));
+                badgeLayout.setMarginStart(sidebarDp(8));
+                row.addView(badge, badgeLayout);
+            }
             if (active) {
                 View dot = new View(this);
                 GradientDrawable circle = new GradientDrawable();
@@ -1665,6 +1677,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
             rowLayout.bottomMargin = sidebarDp(2);
             rows.addView(row, rowLayout);
             String description = active ? getString(R.string.ui_tmux_active_window, label) : label;
+            if (agentState != null) description = description + ", " + getString(agentState.label);
             row.setContentDescription(description);
             row.setOnClickListener(view -> selectTmuxWindow(session, id, picker == null ? null : picker.get()));
             if (active) activeRow = row;

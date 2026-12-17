@@ -2,8 +2,9 @@ use std::collections::BTreeMap;
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use zellij_tile::prelude::*;
+use zellij_utils::attention::ProgramState;
 
-const PREFIX: &str = "termuxpp://zellij/v1/";
+const PREFIX: &str = "termuxpp://zellij/v2/";
 
 #[derive(Default)]
 struct TabBar {
@@ -77,20 +78,29 @@ impl ZellijPlugin for TabBar {
                 let Some(tab) = tabs.next() else {
                     break;
                 };
-                let program = self
+                let tab_panes = self
                     .panes
                     .panes
                     .get(&tab.tab_id)
-                    .and_then(|panes| panes.iter().find(|pane| pane.is_focused && !pane.is_plugin))
+                    .map(Vec::as_slice)
+                    .unwrap_or(&[]);
+                let (agent_state, agent_prompt, agent_app) = tab_agent(tab_panes, tab.active);
+                let program = tab_panes
+                    .iter()
+                    .find(|pane| pane.is_focused && !pane.is_plugin)
                     .and_then(|pane| pane.terminal_command.as_deref())
                     .and_then(|command| command.split_whitespace().next())
+                    .filter(|command| !command.is_empty())
+                    .or(agent_app)
                     .unwrap_or_default();
                 let report = format!(
-                    "z{}\t{}\t{}\t{}\t{}",
+                    "z{}\t{}\t{}\t{}\t{}\t{}\t{}",
                     tab.tab_id,
                     tab.position + 1,
                     u8::from(tab.active),
                     clean(program, 64),
+                    agent_state,
+                    clean(agent_prompt, 200),
                     clean(&tab.name, 100),
                 );
                 link(
@@ -105,6 +115,41 @@ impl ZellijPlugin for TabBar {
             }
         }
     }
+}
+
+fn tab_agent(panes: &[PaneInfo], tab_active: bool) -> (&'static str, &str, Option<&str>) {
+    let mut best_rank = 0u8;
+    let mut best_state = "";
+    let mut best_prompt = "";
+    let mut best_app = None;
+    for pane in panes {
+        if pane.is_plugin {
+            continue;
+        }
+        let Some(record) = pane
+            .program_status
+            .iter()
+            .filter(|r| r.state.is_some())
+            .max_by_key(|r| r.updated_ms)
+        else {
+            continue;
+        };
+        let (rank, state) = match record.state.unwrap() {
+            ProgramState::Idle => (1, "idle"),
+            ProgramState::Working => (2, "working"),
+            ProgramState::Done if tab_active || pane.attention.seen => (1, "idle"),
+            ProgramState::Done => (3, "done"),
+            ProgramState::Error => (4, "error"),
+            ProgramState::Blocked => (5, "waiting"),
+        };
+        if rank > best_rank {
+            best_rank = rank;
+            best_state = state;
+            best_prompt = record.msg.as_deref().unwrap_or("");
+            best_app = record.app.as_deref().filter(|app| !app.is_empty());
+        }
+    }
+    (best_state, best_prompt, best_app)
 }
 
 fn clean(text: &str, limit: usize) -> String {

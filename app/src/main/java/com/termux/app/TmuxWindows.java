@@ -34,7 +34,9 @@ final class TmuxWindows {
     /** The tmux-agentbar states a report may carry; others are left out. */
     static final java.util.Set<String> AGENT_STATES = new java.util.HashSet<>(
         java.util.Arrays.asList("idle", "working", "done", "error", "waiting"));
-    private static final String ZELLIJ_REPORT_PREFIX = "zellij-tabs;1;";
+    static final String ZELLIJ_REPORT_PREFIX = "zellij-tabs;1;";
+    /** Version 2 adds the OSC 7501 agent state and prompt of each Zellij tab, before the name. */
+    static final String ZELLIJ_REPORT_PREFIX_V2 = "zellij-tabs;2;";
     /**
      * The plugin's select key ({@code user-keys[77]}, key {@code User77}): typed into the terminal, followed
      * by the digits of a window ID and Return, it selects that window.
@@ -121,7 +123,8 @@ final class TmuxWindows {
     boolean report(String terminal, @Nullable String report) {
         JSONArray rows = report == null ? new JSONArray() : parseReport(report);
         if (rows == null) return false;
-        boolean zellij = report != null && report.startsWith(ZELLIJ_REPORT_PREFIX);
+        boolean zellij = report != null
+            && (report.startsWith(ZELLIJ_REPORT_PREFIX) || report.startsWith(ZELLIJ_REPORT_PREFIX_V2));
         Attachment entry = attachments.get(terminal);
         if (rows.length() == 0) {
             if (entry != null && entry.token == null && entry.zellij == zellij) remove(terminal);
@@ -165,9 +168,12 @@ final class TmuxWindows {
      */
     @Nullable
     static JSONArray parseReport(String report) {
-        boolean zellij = report.startsWith(ZELLIJ_REPORT_PREFIX);
-        boolean agents = report.startsWith(REPORT_PREFIX_V2);
-        String prefix = zellij ? ZELLIJ_REPORT_PREFIX : agents ? REPORT_PREFIX_V2 : REPORT_PREFIX;
+        boolean zellijV2 = report.startsWith(ZELLIJ_REPORT_PREFIX_V2);
+        boolean zellij = zellijV2 || report.startsWith(ZELLIJ_REPORT_PREFIX);
+        boolean agents = zellijV2 || report.startsWith(REPORT_PREFIX_V2);
+        String prefix = zellijV2 ? ZELLIJ_REPORT_PREFIX_V2
+            : zellij ? ZELLIJ_REPORT_PREFIX
+            : agents ? REPORT_PREFIX_V2 : REPORT_PREFIX;
         if (!report.startsWith(prefix)) return null;
         String text;
         try {

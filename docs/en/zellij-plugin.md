@@ -59,14 +59,18 @@ shared `next-tmux-window`, `previous-tmux-window` and `new-tmux-window` actions.
 ## Protocol
 
 The plugin attaches an OSC 8 hyperlink to each control cell using a private
-`termuxpp://zellij/v1/` URL. The URL ends in `new` for the create control, or
+`termuxpp://zellij/v2/` URL (version 1 `termuxpp://zellij/v1/` without agent fields is still accepted).
+The URL ends in `new` for the create control, or
 an unpadded URL-safe base64 record with tab-separated fields for each tab:
 
 ```text
-z<TAB_ID>    DISPLAY_POSITION    ACTIVE    COMMAND    TITLE
+z<TAB_ID>    DISPLAY_POSITION    ACTIVE    COMMAND    AGENT    PROMPT    TITLE
 ```
 
-The position starts at one, and the active flag is either 0 or 1. TermuxPP reads
+The position starts at one, and the active flag is either 0 or 1. `AGENT` is the most urgent OSC 7501
+program status (`waiting`, `error`, `done`, `working`, `idle`) across the tab's panes, and `PROMPT` is
+that record's message (both empty without one); the app shows non-idle states as icons in the sidebar and
+window picker and raises agent notifications for them. TermuxPP reads
 these records from the current screen and excludes the private URLs from its
 link picker. Choosing a tab sends a mouse click to its control cell in that
 terminal. The plugin finds the current position of the requested tab by its ID and switches the attached client.

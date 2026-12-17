@@ -234,6 +234,22 @@ public class TmuxWindowsTest {
     }
 
     @Test
+    public void zellijVersion2ReportsCarryAgentStateAndClearWithV1() throws Exception {
+        String lines = "z1\t1\t1\tclaude\tworking\trun tests\treview\n"
+            + "z2\t2\t0\tzsh\t\t\tshell\n";
+        assertTrue(windows.report("zj", TmuxWindows.ZELLIJ_REPORT_PREFIX_V2 + android.util.Base64.encodeToString(
+            lines.getBytes(java.nio.charset.StandardCharsets.UTF_8), android.util.Base64.NO_WRAP)));
+        assertTrue(windows.isZellij("zj"));
+        JSONArray rows = windows.get("zj");
+        assertEquals(2, rows.length());
+        assertEquals("working", rows.getJSONObject(0).getString("agent"));
+        assertEquals("run tests", rows.getJSONObject(0).getString("agentPrompt"));
+        assertFalse(rows.getJSONObject(1).has("agent"));
+        assertTrue(windows.report("zj", TmuxWindows.ZELLIJ_REPORT_PREFIX));
+        assertEquals(0, windows.get("zj").length());
+    }
+
+    @Test
     public void reportsOfAnotherVersionOrShapeAreIgnored() {
         assertNull(TmuxWindows.parseReport("tmux-windows;3;" + "QA=="));
         assertNull(TmuxWindows.parseReport("tmux-windows;2;" + "QA=="));
