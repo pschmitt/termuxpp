@@ -1043,6 +1043,14 @@ public abstract class TermuxSharedProperties {
         return (Integer) getInternalPropertyValue(TermuxPropertyConstants.KEY_CHAT_USER_TEXT_COLOR, true);
     }
 
+    /** Optional JSON array configuring custom or disabled agents for Chat View's New Session sheet. */
+    @Nullable
+    public String getChatAgentsJson() {
+        Object value = getInternalPropertyValue(TermuxPropertyConstants.KEY_CHAT_AGENTS, true);
+        if (value instanceof String && !((String) value).trim().isEmpty()) return ((String) value).trim();
+        return null;
+    }
+
     /** Font choice for Chat View prose: sans, serif, mono, terminal, or path to a custom .ttf/.otf file. */
     @Nullable
     public String getChatFont() {

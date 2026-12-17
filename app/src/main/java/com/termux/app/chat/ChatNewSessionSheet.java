@@ -34,36 +34,106 @@ import com.termux.R;
 import com.termux.app.terminal.TmuxProgramIcon;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
 /**
- * Modern bottom sheet for starting a brand-new coding agent session (Claude, Codex, Agy, or OpenCode)
- * with a visual directory card, quick recent-project pills, and an inline interactive folder browser.
+ * Modern bottom sheet for starting a brand-new coding agent session (Claude, Codex, Agy, OpenCode,
+ * or custom configured wrappers like claude-work / claude-auto) with a visual directory card,
+ * quick recent-project pills, and an inline interactive folder browser.
  */
 final class ChatNewSessionSheet {
-    interface Listener {
-        void onCreate(@NonNull String agent, @NonNull String cwd);
+    static final class AgentOption {
+        @NonNull final String id;
+        @NonNull final String label;
+        @NonNull final String kind;
+        @NonNull final String command;
+        @NonNull final String icon;
+
+        AgentOption(@NonNull String id, @NonNull String label, @NonNull String kind,
+                    @NonNull String command, @NonNull String icon) {
+            this.id = id;
+            this.label = label;
+            this.kind = kind;
+            this.command = command;
+            this.icon = icon;
+        }
     }
 
-    private static final String[][] AGENTS = new String[][] {
-        {"claude", "Claude"},
-        {"codex", "Codex"},
-        {"agy", "Agy"},
-        {"opencode", "OpenCode"}
-    };
+    interface Listener {
+        void onCreate(@NonNull AgentOption agent, @NonNull String cwd);
+    }
 
     private ChatNewSessionSheet() { }
+
+    @NonNull
+    static List<AgentOption> resolveAgents(@Nullable String agentsJson) {
+        Map<String, AgentOption> map = new LinkedHashMap<>();
+        map.put("claude", new AgentOption("claude", "Claude", "claude", "claude", "claude"));
+        map.put("codex", new AgentOption("codex", "Codex", "codex", "codex", "codex"));
+        map.put("agy", new AgentOption("agy", "Agy", "agy", "agy", "agy"));
+        map.put("opencode", new AgentOption("opencode", "OpenCode", "opencode", "opencode", "opencode"));
+
+        if (agentsJson != null && !agentsJson.trim().isEmpty()) {
+            try {
+                JSONArray arr = new JSONArray(agentsJson);
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject o = arr.optJSONObject(i);
+                    if (o == null) continue;
+                    String id = o.optString("id", "").trim();
+                    if (id.isEmpty()) continue;
+                    if (!o.optBoolean("enabled", true)) {
+                        map.remove(id);
+                        continue;
+                    }
+                    AgentOption existing = map.get(id);
+                    String label = o.optString("label", "").trim();
+                    if (label.isEmpty()) label = existing != null ? existing.label : id;
+                    String command = o.optString("command", "").trim();
+                    if (command.isEmpty()) command = existing != null ? existing.command : id;
+                    String kind = o.optString("kind", "").trim().toLowerCase();
+                    if (kind.isEmpty()) {
+                        kind = existing != null ? existing.kind : inferKind(id, command);
+                    }
+                    String icon = o.optString("icon", "").trim().toLowerCase();
+                    if (icon.isEmpty()) {
+                        icon = existing != null ? existing.icon : kind;
+                    }
+                    map.put(id, new AgentOption(id, label, kind, command, icon));
+                }
+            } catch (Exception ignored) { }
+        }
+        return new ArrayList<>(map.values());
+    }
+
+    @NonNull
+    private static String inferKind(@NonNull String id, @NonNull String command) {
+        String s = (id + " " + command).toLowerCase();
+        if (s.contains("opencode")) return "opencode";
+        if (s.contains("codex")) return "codex";
+        if (s.contains("agy") || s.contains("antigravity")) return "agy";
+        return "claude";
+    }
 
     static void show(@NonNull Context context,
                      @NonNull View themeAnchor,
                      @Nullable ChatClient client,
+                     @Nullable String agentsJson,
                      @Nullable String defaultAgent,
                      @Nullable String defaultCwd,
                      @NonNull List<ChatModels.Session> existingSessions,
                      @Nullable Integer customAccent,
                      @NonNull Listener listener) {
+        List<AgentOption> agents = resolveAgents(agentsJson);
+        if (agents.isEmpty()) {
+            agents.add(new AgentOption("claude", "Claude", "claude", "claude", "claude"));
+        }
         AppCompatDialog dialog = new AppCompatDialog(context);
         dialog.supportRequestWindowFeature(Window.FEATURE_NO_TITLE);
 
@@ -76,9 +146,16 @@ final class ChatNewSessionSheet {
             : MaterialColors.getColor(themeAnchor, dev.pschmitt.termux.shared.R.attr.termuxUiPrimary);
         int onAccent = ColorUtils.calculateLuminance(accent) < 0.45 ? Color.WHITE : 0xFF141218;
 
-        final String[] selectedAgent = {
-            defaultAgent != null && !defaultAgent.isEmpty() ? defaultAgent : "claude"
-        };
+        AgentOption initialAgent = agents.get(0);
+        if (defaultAgent != null && !defaultAgent.isEmpty()) {
+            for (AgentOption a : agents) {
+                if (a.id.equals(defaultAgent) || a.kind.equals(defaultAgent)) {
+                    initialAgent = a;
+                    break;
+                }
+            }
+        }
+        final AgentOption[] selectedAgent = { initialAgent };
         final String[] selectedDir = {
             defaultCwd != null && !defaultCwd.isEmpty() ? defaultCwd : "~"
         };
@@ -116,14 +193,16 @@ final class ChatNewSessionSheet {
         titleLp.bottomMargin = dp(context, 14);
         sheet.addView(title, titleLp);
 
-        // Agent picker row (4 equal branded tiles)
+        // Agent picker row (horizontal scrollable branded tiles so 4, 5, 6+ custom agents never squish)
+        HorizontalScrollView agentScroll = new HorizontalScrollView(context);
+        agentScroll.setHorizontalScrollBarEnabled(false);
         LinearLayout agentRow = new LinearLayout(context);
         agentRow.setOrientation(LinearLayout.HORIZONTAL);
         agentRow.setBaselineAligned(false);
         List<LinearLayout> tiles = new ArrayList<>();
         Runnable refreshTiles = () -> {
             for (int i = 0; i < tiles.size(); i++) {
-                boolean active = AGENTS[i][0].equals(selectedAgent[0]);
+                boolean active = agents.get(i).id.equals(selectedAgent[0].id);
                 GradientDrawable tileBg = new GradientDrawable();
                 tileBg.setCornerRadius(dp(context, 14));
                 if (active) {
@@ -137,15 +216,15 @@ final class ChatNewSessionSheet {
             }
         };
 
-        for (int i = 0; i < AGENTS.length; i++) {
-            final String agentKey = AGENTS[i][0];
-            String agentLabel = AGENTS[i][1];
+        for (int i = 0; i < agents.size(); i++) {
+            final AgentOption opt = agents.get(i);
             LinearLayout tile = new LinearLayout(context);
             tile.setOrientation(LinearLayout.VERTICAL);
             tile.setGravity(Gravity.CENTER);
-            tile.setPadding(dp(context, 6), dp(context, 12), dp(context, 6), dp(context, 10));
+            tile.setMinimumWidth(dp(context, 84));
+            tile.setPadding(dp(context, 10), dp(context, 12), dp(context, 10), dp(context, 10));
 
-            TmuxProgramIcon iconInfo = TmuxProgramIcon.forCommand(agentKey);
+            TmuxProgramIcon iconInfo = TmuxProgramIcon.forCommand(opt.icon);
             ImageView iv = new ImageView(context);
             iv.setImageResource(iconInfo.drawable);
             iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
@@ -156,7 +235,7 @@ final class ChatNewSessionSheet {
             tile.addView(iv, ivLp);
 
             TextView tv = new TextView(context);
-            tv.setText(agentLabel);
+            tv.setText(opt.label);
             tv.setTextColor(fg);
             tv.setTextSize(12);
             tv.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
@@ -166,20 +245,22 @@ final class ChatNewSessionSheet {
             tile.addView(tv);
 
             tile.setOnClickListener(v -> {
-                selectedAgent[0] = agentKey;
+                selectedAgent[0] = opt;
                 refreshTiles.run();
             });
             tiles.add(tile);
 
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
-            if (i < AGENTS.length - 1) lp.setMarginEnd(dp(context, 8));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (i < agents.size() - 1) lp.setMarginEnd(dp(context, 8));
             agentRow.addView(tile, lp);
         }
         refreshTiles.run();
+        agentScroll.addView(agentRow);
         LinearLayout.LayoutParams agentRowLp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         agentRowLp.bottomMargin = dp(context, 14);
-        sheet.addView(agentRow, agentRowLp);
+        sheet.addView(agentScroll, agentRowLp);
 
         // Selected working directory card (modern tappable surface card)
         TextView dirLabel = new TextView(context);

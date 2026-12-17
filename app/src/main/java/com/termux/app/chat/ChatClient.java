@@ -524,12 +524,13 @@ public final class ChatClient {
         });
     }
 
-    public void createSession(@NonNull String agent, @Nullable String cwd, @Nullable String tmuxSession,
-                              @NonNull Callback<ChatModels.Session> callback) {
+    public void createSession(@NonNull String agent, @Nullable String command, @Nullable String cwd,
+                              @Nullable String tmuxSession, @NonNull Callback<ChatModels.Session> callback) {
         pool.execute(() -> {
             try {
                 JSONObject body = new JSONObject();
                 body.put("agent", agent);
+                if (command != null && !command.trim().isEmpty()) body.put("command", command.trim());
                 if (cwd != null && !cwd.trim().isEmpty()) body.put("cwd", cwd.trim());
                 if (tmuxSession != null && !tmuxSession.trim().isEmpty()) body.put("tmuxSession", tmuxSession.trim());
                 JSONObject resp = postJsonForObject("/v1/sessions/new", body);

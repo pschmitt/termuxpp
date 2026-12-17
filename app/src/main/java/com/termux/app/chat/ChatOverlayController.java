@@ -779,10 +779,11 @@ public final class ChatOverlayController {
         String defaultCwd = activeSession != null && !activeSession.cwd.isEmpty() ? activeSession.cwd : "~";
         String tmuxSession = activeSession != null && !activeSession.tmuxSession.isEmpty()
             ? activeSession.tmuxSession : null;
-        ChatNewSessionSheet.show(activity, hostFrame, client, defaultAgent, defaultCwd, existingSessions,
+        ChatNewSessionSheet.show(activity, hostFrame, client, activity.getChatAgentsJson(),
+            defaultAgent, defaultCwd, existingSessions,
             configuredAccentColor, (agent, cwd) -> {
-                setStatus("Starting " + agent + "…");
-                client.createSession(agent, cwd, tmuxSession, new ChatClient.Callback<ChatModels.Session>() {
+                setStatus("Starting " + agent.label + "…");
+                client.createSession(agent.kind, agent.command, cwd, tmuxSession, new ChatClient.Callback<ChatModels.Session>() {
                     @Override
                     public void onSuccess(ChatModels.Session created) {
                         loadSession(created);
@@ -791,7 +792,7 @@ public final class ChatOverlayController {
                     @Override
                     public void onError(@NonNull String message) {
                         setStatus(null);
-                        Toast.makeText(activity, "Failed to start " + agent + ": " + message,
+                        Toast.makeText(activity, "Failed to start " + agent.label + ": " + message,
                             Toast.LENGTH_LONG).show();
                     }
                 });

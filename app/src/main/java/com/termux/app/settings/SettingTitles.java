@@ -65,6 +65,7 @@ public final class SettingTitles {
         title("sessions.chat.colors.accent", "Chat View accent color");
         title("sessions.chat.colors.user-bubble", "Chat View user bubble color");
         title("sessions.chat.colors.user-text", "Chat View user text color");
+        title("sessions.chat.agents", "Chat View agents");
         title("gestures.feedback.pills", "Pill names and icons");
         title("gestures.extra-keys.long-swipe.distance", "Long swipe distance");
         title("gestures.extra-keys.key-weight", "Key weight in a fling");

@@ -334,7 +334,8 @@ public final class TermuxYamlConfig {
 
     /** The YAML value for a flat one: booleans and numbers typed, the extra keys as a list of rows. */
     private static Object typed(TermuxConfigSchema.Entry entry, String value) {
-        if (TermuxPropertyConstants.KEY_EXTRA_KEYS.equals(entry.key)) {
+        if (TermuxPropertyConstants.KEY_EXTRA_KEYS.equals(entry.key)
+            || TermuxPropertyConstants.KEY_CHAT_AGENTS.equals(entry.key)) {
             try {
                 return plain(new JSONArray(value));
             } catch (JSONException e) {
