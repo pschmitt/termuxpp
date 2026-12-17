@@ -439,6 +439,17 @@ public final class ChatClient {
         });
     }
 
+    public void focusSession(@NonNull String sessionId, @NonNull Callback<Void> callback) {
+        pool.execute(() -> {
+            try {
+                postJson("/v1/sessions/" + URLEncoder.encode(sessionId, "UTF-8") + "/focus", new JSONObject());
+                main.post(() -> callback.onSuccess(null));
+            } catch (Exception e) {
+                postError(callback, e);
+            }
+        });
+    }
+
     public static final class FilePreview {
         @NonNull public final String path;
         @NonNull public final String name;

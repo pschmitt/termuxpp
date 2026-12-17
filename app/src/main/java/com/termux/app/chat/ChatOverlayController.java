@@ -212,6 +212,12 @@ public final class ChatOverlayController {
     public void hide() {
         boolean wasVisible = visible;
         transferDraftToTerminalIfEdited();
+        if (wasVisible && client != null && activeSession != null) {
+            client.focusSession(activeSession.id, new ChatClient.Callback<Void>() {
+                @Override public void onSuccess(Void result) { }
+                @Override public void onError(@NonNull String message) { }
+            });
+        }
         visible = false;
         stopStream();
         if (overlay != null) overlay.setVisibility(View.GONE);

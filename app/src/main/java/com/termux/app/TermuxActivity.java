@@ -550,7 +550,9 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
             // onStart, which follows when the app was in the background, restores the stored session.
             mTermuxTerminalSessionActivityClient.setCurrentSession(session);
             mTermuxTerminalSessionActivityClient.setCurrentStoredSession();
-            if (window != null) mTermuxService.selectTmuxWindow(session, window);
+            // When opening straight into Chat View, do not switch the active tmux window yet;
+            // the window and pane will be focused only if the user switches from Chat -> Terminal.
+            if (window != null && !openChat) mTermuxService.selectTmuxWindow(session, window);
         }
         if (openChat) {
             openChatViewForSession(chatId, window);
