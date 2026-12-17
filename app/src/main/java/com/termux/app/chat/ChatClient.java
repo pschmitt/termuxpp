@@ -457,6 +457,23 @@ public final class ChatClient {
         });
     }
 
+    public void createSession(@NonNull String agent, @Nullable String cwd, @Nullable String tmuxSession,
+                              @NonNull Callback<ChatModels.Session> callback) {
+        pool.execute(() -> {
+            try {
+                JSONObject body = new JSONObject();
+                body.put("agent", agent);
+                if (cwd != null && !cwd.trim().isEmpty()) body.put("cwd", cwd.trim());
+                if (tmuxSession != null && !tmuxSession.trim().isEmpty()) body.put("tmuxSession", tmuxSession.trim());
+                JSONObject resp = postJsonForObject("/v1/sessions/new", body);
+                ChatModels.Session created = ChatModels.Session.fromJson(resp);
+                main.post(() -> callback.onSuccess(created));
+            } catch (Exception e) {
+                postError(callback, e);
+            }
+        });
+    }
+
     public static final class FilePreview {
         @NonNull public final String path;
         @NonNull public final String name;
@@ -541,6 +558,12 @@ public final class ChatClient {
     private void postJson(String path, JSONObject body) throws Exception {
         byte[] payload = body.toString().getBytes(StandardCharsets.UTF_8);
         requestBytes(path, "POST", "application/json", payload);
+    }
+
+    private JSONObject postJsonForObject(String path, JSONObject body) throws Exception {
+        byte[] payload = body.toString().getBytes(StandardCharsets.UTF_8);
+        byte[] bytes = requestBytes(path, "POST", "application/json", payload);
+        return new JSONObject(new String(bytes, StandardCharsets.UTF_8));
     }
 
     private byte[] requestBytes(String path, String method, @Nullable String contentType, @Nullable byte[] body)

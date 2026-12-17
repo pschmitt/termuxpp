@@ -57,6 +57,7 @@ public final class ChatConversationsSheet {
 
     interface Listener {
         void onSelect(@NonNull ChatModels.Session session);
+        void onNewSession();
         void onSelectTermuxSession(@NonNull String handle);
         void onSwitchSession();
         void onReturnToTerminal();
@@ -135,6 +136,17 @@ public final class ChatConversationsSheet {
 
         View spacer = new View(context);
         header.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1));
+
+        LinearLayout newPill = buildHeaderPill(context, shelf, fg, muted,
+            R.drawable.ui_ic_add, "New");
+        newPill.setOnClickListener(v -> {
+            dialog.dismiss();
+            listener.onNewSession();
+        });
+        LinearLayout.LayoutParams newLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        newLp.setMarginEnd(dp(context, 8));
+        header.addView(newPill, newLp);
 
         if (!mergeTermuxSessions) {
             LinearLayout sessionsPill = buildHeaderPill(context, shelf, fg, muted,

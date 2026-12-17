@@ -349,6 +349,7 @@ final class AgentLiveNotification {
         String lower = program.toLowerCase();
         if (lower.contains("agy") || lower.contains("antigravity")) return "agy";
         if (lower.contains("codex")) return "codex";
+        if (lower.contains("opencode")) return "opencode";
         if (lower.contains("claude") || lower.matches("[0-9]+\\.[0-9]+\\.[0-9]+")) return "claude";
         return lower.isEmpty() ? "agent" : lower;
     }

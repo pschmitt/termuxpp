@@ -744,6 +744,11 @@ public final class ChatOverlayController {
                         }
 
                         @Override
+                        public void onNewSession() {
+                            openNewSessionSheet(sessions);
+                        }
+
+                        @Override
                         public void onSelectTermuxSession(@NonNull String handle) {
                             hideWithoutFocusing();
                             activity.switchToTermuxSessionByHandle(handle);
@@ -766,6 +771,31 @@ public final class ChatOverlayController {
                 Toast.makeText(activity, "Error: " + message, Toast.LENGTH_SHORT).show();
             }
         });
+    }
+
+    private void openNewSessionSheet(@NonNull List<ChatModels.Session> existingSessions) {
+        if (client == null) return;
+        String defaultAgent = activeSession != null ? activeSession.agent : "claude";
+        String defaultCwd = activeSession != null && !activeSession.cwd.isEmpty() ? activeSession.cwd : "~";
+        String tmuxSession = activeSession != null && !activeSession.tmuxSession.isEmpty()
+            ? activeSession.tmuxSession : null;
+        ChatNewSessionSheet.show(activity, hostFrame, defaultAgent, defaultCwd, existingSessions,
+            configuredAccentColor, (agent, cwd) -> {
+                setStatus("Starting " + agent + "…");
+                client.createSession(agent, cwd, tmuxSession, new ChatClient.Callback<ChatModels.Session>() {
+                    @Override
+                    public void onSuccess(ChatModels.Session created) {
+                        loadSession(created);
+                    }
+
+                    @Override
+                    public void onError(@NonNull String message) {
+                        setStatus(null);
+                        Toast.makeText(activity, "Failed to start " + agent + ": " + message,
+                            Toast.LENGTH_LONG).show();
+                    }
+                });
+            });
     }
 
     private void sendComposer() {
