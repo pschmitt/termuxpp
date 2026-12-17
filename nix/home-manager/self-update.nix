@@ -25,4 +25,10 @@ in
     restart
   '';
   home.file.".local/libexec/tpp/plugins/app".source = "${app}/bin/app";
+  home.file.".local/libexec/tpp/plugins/update.actions".text = ''
+    check
+    status
+    cancel
+  '';
+  home.file.".local/libexec/tpp/plugins/update".source = "${update}/bin/update";
 }
