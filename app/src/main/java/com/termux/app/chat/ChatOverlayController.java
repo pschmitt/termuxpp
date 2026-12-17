@@ -38,8 +38,6 @@ import com.termux.app.TermuxActivity;
 import com.termux.app.terminal.TmuxAgentStateIcon;
 import com.termux.app.terminal.TmuxProgramIcon;
 
-import dev.pschmitt.termux.shared.interact.DialogUtils;
-
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.util.ArrayList;
@@ -240,8 +238,8 @@ public final class ChatOverlayController {
                 updateHeader(page.session, page.session.state, page.session.prompt);
                 if (adapter != null) {
                     adapter.submitList(page.items);
-                    if (recyclerView != null && !page.items.isEmpty()) {
-                        recyclerView.scrollToPosition(page.items.size() - 1);
+                    if (recyclerView != null && adapter.getItemCount() > 0) {
+                        recyclerView.scrollToPosition(adapter.getItemCount() - 1);
                     }
                 }
                 startStream(page.session.id, page.byteOffset);
@@ -295,11 +293,10 @@ public final class ChatOverlayController {
     private void updateHeader(@NonNull ChatModels.Session session, @Nullable String state, @Nullable String prompt) {
         if (titleView != null) {
             String name = !session.windowName.isEmpty() ? session.windowName : session.agent;
-            titleView.setText(session.windowIndex + " · " + name);
+            titleView.setText(session.windowIndex + " · " + name + " ▾");
         }
         if (statusView != null) {
-            String sub = session.agent + (state != null ? " · " + state : "");
-            statusView.setText(sub);
+            statusView.setVisibility(View.GONE);
         }
         if (agentLogoView != null) {
             TmuxProgramIcon icon = TmuxProgramIcon.forCommand(session.agent);
@@ -336,35 +333,16 @@ public final class ChatOverlayController {
     }
 
     private void setStatus(String text) {
-        if (statusView != null) statusView.setText(text);
+        if (statusView != null) {
+            statusView.setText(text);
+            statusView.setVisibility(text != null && !text.isEmpty() ? View.VISIBLE : View.GONE);
+        }
     }
 
-    private void openSessionPicker() {
-        if (client == null) return;
-        client.listSessions(new ChatClient.Callback<List<ChatModels.Session>>() {
-            @Override
-            public void onSuccess(List<ChatModels.Session> sessions) {
-                if (sessions.isEmpty()) {
-                    Toast.makeText(activity, "No active agent sessions", Toast.LENGTH_SHORT).show();
-                    return;
-                }
-                String[] labels = new String[sessions.size()];
-                for (int i = 0; i < sessions.size(); i++) {
-                    ChatModels.Session s = sessions.get(i);
-                    labels[i] = s.windowIndex + " · " + s.windowName + " (" + s.agent
-                        + (s.state != null ? ", " + s.state : "") + ")";
-                }
-                DialogUtils.builder(activity)
-                    .setTitle("Agent sessions")
-                    .setItems(labels, (d, which) -> loadSession(sessions.get(which)))
-                    .show();
-            }
-
-            @Override
-            public void onError(@NonNull String message) {
-                Toast.makeText(activity, "Error: " + message, Toast.LENGTH_SHORT).show();
-            }
-        });
+    private void openSessionSidebar() {
+        if (!activity.openSidebar(true)) {
+            activity.openSidebar(false);
+        }
     }
 
     private void sendComposer() {
@@ -518,47 +496,60 @@ public final class ChatOverlayController {
         overlay.setClickable(true);
         overlay.setVisibility(View.GONE);
 
-        // Top bar
+        // Compact top bar (single slim row; status line only appears for connection/errors)
         LinearLayout topBar = new LinearLayout(activity);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
-        topBar.setBackgroundColor(shelf);
-        topBar.setPadding(dp(14), dp(10), dp(10), dp(10));
+        topBar.setBackgroundColor(surface);
+        topBar.setMinimumHeight(dp(40));
+        topBar.setPadding(dp(12), dp(4), dp(6), dp(4));
 
         agentLogoView = new ImageView(activity);
-        LinearLayout.LayoutParams logoLp = new LinearLayout.LayoutParams(dp(20), dp(20));
-        logoLp.setMarginEnd(dp(10));
+        LinearLayout.LayoutParams logoLp = new LinearLayout.LayoutParams(dp(16), dp(16));
+        logoLp.setMarginEnd(dp(8));
         topBar.addView(agentLogoView, logoLp);
 
         LinearLayout titleCol = new LinearLayout(activity);
         titleCol.setOrientation(LinearLayout.VERTICAL);
-        titleCol.setOnClickListener(v -> openSessionPicker());
+        titleCol.setOnClickListener(v -> openSessionSidebar());
         titleView = new TextView(activity);
-        titleView.setText("Chat View");
+        titleView.setText("Chat View ▾");
         titleView.setTextColor(fg);
-        titleView.setTextSize(15);
+        titleView.setTextSize(13.5f);
         titleView.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
+        titleView.setSingleLine();
+        titleView.setEllipsize(TextUtils.TruncateAt.END);
         titleCol.addView(titleView);
         statusView = new TextView(activity);
         statusView.setTextColor(muted);
         statusView.setTextSize(11);
+        statusView.setSingleLine();
+        statusView.setEllipsize(TextUtils.TruncateAt.END);
+        statusView.setVisibility(View.GONE);
         titleCol.addView(statusView);
         topBar.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
 
         stateBadgeView = new ImageView(activity);
         stateBadgeView.setVisibility(View.GONE);
-        LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(dp(18), dp(18));
-        badgeLp.setMarginEnd(dp(10));
+        LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(dp(15), dp(15));
+        badgeLp.setMarginEnd(dp(6));
         topBar.addView(stateBadgeView, badgeLp);
 
         ImageButton terminalBtn = new ImageButton(activity);
         terminalBtn.setImageResource(R.drawable.ui_ic_terminal);
-        terminalBtn.setImageTintList(ColorStateList.valueOf(fg));
+        terminalBtn.setImageTintList(ColorStateList.valueOf(muted));
         terminalBtn.setBackground(null);
+        terminalBtn.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        terminalBtn.setPadding(dp(6), dp(6), dp(6), dp(6));
         terminalBtn.setContentDescription("Switch to terminal");
         terminalBtn.setOnClickListener(v -> hide());
-        topBar.addView(terminalBtn, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        topBar.addView(terminalBtn, new LinearLayout.LayoutParams(dp(32), dp(32)));
         overlay.addView(topBar, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        View headerDivider = new View(activity);
+        headerDivider.setBackgroundColor(ColorUtils.setAlphaComponent(muted, 32));
+        overlay.addView(headerDivider, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 1));
 
         // Message list
         recyclerView = new RecyclerView(activity);
