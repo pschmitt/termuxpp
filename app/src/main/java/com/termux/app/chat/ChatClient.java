@@ -168,7 +168,7 @@ public final class ChatClient {
                     + "/events?offset=" + byteOffset;
                 InputStream stream;
                 if (unixSocketPath != null) {
-                    LocalSocket sock = openUnixStream(path, "GET", "text/event-stream", null, null, SSE_READ_TIMEOUT_MS);
+                    LocalSocket sock = openUnixStream(path, "GET", "text/event-stream", null, null, null, SSE_READ_TIMEOUT_MS);
                     handle.unixSocket = sock;
                     stream = sock.getInputStream();
                 } else {
@@ -247,12 +247,13 @@ public final class ChatClient {
         });
     }
 
-    public void uploadImage(@NonNull String sessionId, @NonNull String mimeType, @NonNull byte[] bytes,
-                            @NonNull Callback<String> callback) {
+    public void uploadFile(@NonNull String sessionId, @NonNull String mimeType,
+                           @Nullable String filename, @NonNull byte[] bytes,
+                           @NonNull Callback<String> callback) {
         pool.execute(() -> {
             try {
                 String path = "/v1/sessions/" + URLEncoder.encode(sessionId, "UTF-8") + "/upload";
-                byte[] resp = requestBytes(path, "POST", mimeType, bytes);
+                byte[] resp = requestBytes(path, "POST", mimeType, filename, bytes);
                 JSONObject obj = new JSONObject(new String(resp, StandardCharsets.UTF_8));
                 String id = obj.getString("id");
                 main.post(() -> callback.onSuccess(id));
@@ -310,8 +311,14 @@ public final class ChatClient {
 
     private byte[] requestBytes(String path, String method, @Nullable String contentType, @Nullable byte[] body)
         throws IOException {
+        return requestBytes(path, method, contentType, null, body);
+    }
+
+    private byte[] requestBytes(String path, String method, @Nullable String contentType,
+                                @Nullable String filename, @Nullable byte[] body)
+        throws IOException {
         if (unixSocketPath != null) {
-            try (LocalSocket sock = openUnixStream(path, method, null, contentType, body, READ_TIMEOUT_MS)) {
+            try (LocalSocket sock = openUnixStream(path, method, null, contentType, filename, body, READ_TIMEOUT_MS)) {
                 return readAll(sock.getInputStream());
             }
         }
@@ -319,6 +326,7 @@ public final class ChatClient {
         if (body != null) {
             conn.setDoOutput(true);
             if (contentType != null) conn.setRequestProperty("Content-Type", contentType);
+            if (filename != null && !filename.isEmpty()) conn.setRequestProperty("X-Filename", filename);
             try (OutputStream out = conn.getOutputStream()) {
                 out.write(body);
             }
@@ -330,7 +338,8 @@ public final class ChatClient {
     }
 
     private LocalSocket openUnixStream(String path, String method, @Nullable String accept,
-                                       @Nullable String contentType, @Nullable byte[] body, int timeoutMs)
+                                       @Nullable String contentType, @Nullable String filename,
+                                       @Nullable byte[] body, int timeoutMs)
         throws IOException {
         LocalSocket sock = new LocalSocket();
         sock.connect(new LocalSocketAddress(unixSocketPath, LocalSocketAddress.Namespace.FILESYSTEM));
@@ -342,6 +351,7 @@ public final class ChatClient {
         if (token != null) req.append("Authorization: Bearer ").append(token).append("\r\n");
         if (accept != null) req.append("Accept: ").append(accept).append("\r\n");
         if (contentType != null) req.append("Content-Type: ").append(contentType).append("\r\n");
+        if (filename != null && !filename.isEmpty()) req.append("X-Filename: ").append(filename).append("\r\n");
         if (body != null) req.append("Content-Length: ").append(body.length).append("\r\n");
         req.append("\r\n");
         OutputStream out = sock.getOutputStream();

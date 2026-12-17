@@ -2,12 +2,17 @@ package com.termux.app.chat;
 
 import android.content.ContentResolver;
 import android.content.res.ColorStateList;
+import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
+import android.provider.OpenableColumns;
+import android.text.Editable;
 import android.text.InputType;
+import android.text.TextUtils;
+import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -46,13 +51,16 @@ import java.util.List;
  * supports inline/attached images, and relays prompts and approvals to the active tmux pane.
  */
 public final class ChatOverlayController {
-    private static final class StagedImage {
+    private static final class StagedAttachment {
         final byte[] bytes;
         final String mimeType;
-        final Bitmap thumb;
-        StagedImage(byte[] bytes, String mimeType, Bitmap thumb) {
+        final String filename;
+        @Nullable final Bitmap thumb;
+
+        StagedAttachment(byte[] bytes, String mimeType, String filename, @Nullable Bitmap thumb) {
             this.bytes = bytes;
             this.mimeType = mimeType;
+            this.filename = filename;
             this.thumb = thumb;
         }
     }
@@ -72,9 +80,13 @@ public final class ChatOverlayController {
     @Nullable private ImageView stateBadgeView;
     @Nullable private LinearLayout approvalBar;
     @Nullable private TextView approvalPromptView;
-    @Nullable private LinearLayout stagedImagesRow;
+    @Nullable private LinearLayout stagedAttachmentsRow;
     @Nullable private EditText composerInput;
-    private final List<StagedImage> stagedImages = new ArrayList<>();
+    @Nullable private ImageButton pillCameraBtn;
+    @Nullable private ImageButton pillMicBtn;
+    @Nullable private ImageButton pillAddBtn;
+    @Nullable private ImageButton fabActionBtn;
+    private final List<StagedAttachment> stagedAttachments = new ArrayList<>();
     private boolean visible;
     @Nullable private String configuredUrl;
     @Nullable private String configuredToken;
@@ -118,11 +130,12 @@ public final class ChatOverlayController {
         attachToWindow(activeWindowId);
     }
 
-    public void onImagePicked(@NonNull Uri uri) {
+    public void onFilePicked(@NonNull Uri uri) {
         try {
             ContentResolver cr = activity.getContentResolver();
             String mime = cr.getType(uri);
-            if (mime == null || !mime.startsWith("image/")) mime = "image/png";
+            if (mime == null || mime.isEmpty()) mime = "application/octet-stream";
+            String filename = queryFilename(cr, uri);
             byte[] bytes;
             try (InputStream in = cr.openInputStream(uri);
                  ByteArrayOutputStream out = new ByteArrayOutputStream()) {
@@ -132,13 +145,34 @@ public final class ChatOverlayController {
                 while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
                 bytes = out.toByteArray();
             }
-            Bitmap thumb = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
-            if (thumb == null) return;
-            stagedImages.add(new StagedImage(bytes, mime, thumb));
-            refreshStagedImages();
+            Bitmap thumb = mime.startsWith("image/")
+                ? BitmapFactory.decodeByteArray(bytes, 0, bytes.length) : null;
+            stagedAttachments.add(new StagedAttachment(bytes, mime, filename, thumb));
+            refreshStagedAttachments();
+            updateComposerMode();
         } catch (Exception e) {
-            Toast.makeText(activity, "Failed to read image", Toast.LENGTH_SHORT).show();
+            Toast.makeText(activity, "Failed to read file", Toast.LENGTH_SHORT).show();
         }
+    }
+
+    public void onVoiceText(@NonNull String spoken) {
+        if (composerInput == null || spoken.trim().isEmpty()) return;
+        String current = composerInput.getText().toString();
+        String next = current.isEmpty() ? spoken.trim() : current + " " + spoken.trim();
+        composerInput.setText(next);
+        composerInput.setSelection(next.length());
+        updateComposerMode();
+    }
+
+    private static String queryFilename(ContentResolver cr, Uri uri) {
+        try (Cursor c = cr.query(uri, new String[] {OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (c != null && c.moveToFirst()) {
+                String name = c.getString(0);
+                if (name != null && !name.trim().isEmpty()) return name.trim();
+            }
+        } catch (Exception ignored) { }
+        String last = uri.getLastPathSegment();
+        return (last != null && !last.isEmpty()) ? last : "attachment";
     }
 
     public void destroy() {
@@ -336,20 +370,21 @@ public final class ChatOverlayController {
     private void sendComposer() {
         if (client == null || activeSession == null || composerInput == null) return;
         String text = composerInput.getText().toString().trim();
-        if (text.isEmpty() && stagedImages.isEmpty()) return;
+        if (text.isEmpty() && stagedAttachments.isEmpty()) return;
         composerInput.setText("");
-        List<StagedImage> toUpload = new ArrayList<>(stagedImages);
-        stagedImages.clear();
-        refreshStagedImages();
+        List<StagedAttachment> toUpload = new ArrayList<>(stagedAttachments);
+        stagedAttachments.clear();
+        refreshStagedAttachments();
+        updateComposerMode();
         uploadAndSend(activeSession.id, text, toUpload, 0, new ArrayList<>());
     }
 
-    private void uploadAndSend(String sessionId, String text, List<StagedImage> toUpload,
+    private void uploadAndSend(String sessionId, String text, List<StagedAttachment> toUpload,
                                int index, List<String> uploadedIds) {
         if (client == null) return;
         if (index < toUpload.size()) {
-            StagedImage img = toUpload.get(index);
-            client.uploadImage(sessionId, img.mimeType, img.bytes, new ChatClient.Callback<String>() {
+            StagedAttachment item = toUpload.get(index);
+            client.uploadFile(sessionId, item.mimeType, item.filename, item.bytes, new ChatClient.Callback<String>() {
                 @Override
                 public void onSuccess(String id) {
                     uploadedIds.add(id);
@@ -358,7 +393,7 @@ public final class ChatOverlayController {
 
                 @Override
                 public void onError(@NonNull String message) {
-                    Toast.makeText(activity, "Image upload failed: " + message, Toast.LENGTH_SHORT).show();
+                    Toast.makeText(activity, "File upload failed: " + message, Toast.LENGTH_SHORT).show();
                 }
             });
             return;
@@ -389,23 +424,82 @@ public final class ChatOverlayController {
         });
     }
 
-    private void refreshStagedImages() {
-        if (stagedImagesRow == null) return;
-        stagedImagesRow.removeAllViews();
-        stagedImagesRow.setVisibility(stagedImages.isEmpty() ? View.GONE : View.VISIBLE);
-        for (int i = 0; i < stagedImages.size(); i++) {
+    private void refreshStagedAttachments() {
+        if (stagedAttachmentsRow == null) return;
+        stagedAttachmentsRow.removeAllViews();
+        stagedAttachmentsRow.setVisibility(stagedAttachments.isEmpty() ? View.GONE : View.VISIBLE);
+        int fg = ContextCompat.getColor(activity, R.color.ui_on_surface);
+        int surface = ContextCompat.getColor(activity, R.color.ui_surface);
+        for (int i = 0; i < stagedAttachments.size(); i++) {
             final int idx = i;
-            StagedImage img = stagedImages.get(i);
-            ImageView iv = new ImageView(activity);
-            iv.setImageBitmap(img.thumb);
-            iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(56), dp(56));
-            lp.setMarginEnd(dp(8));
-            iv.setOnClickListener(v -> {
-                stagedImages.remove(idx);
-                refreshStagedImages();
-            });
-            stagedImagesRow.addView(iv, lp);
+            StagedAttachment item = stagedAttachments.get(i);
+            if (item.thumb != null) {
+                ImageView iv = new ImageView(activity);
+                iv.setImageBitmap(item.thumb);
+                iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                iv.setClipToOutline(true);
+                GradientDrawable frame = new GradientDrawable();
+                frame.setCornerRadius(dp(10));
+                iv.setBackground(frame);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(56), dp(56));
+                lp.setMarginEnd(dp(8));
+                iv.setOnClickListener(v -> {
+                    stagedAttachments.remove(idx);
+                    refreshStagedAttachments();
+                    updateComposerMode();
+                });
+                stagedAttachmentsRow.addView(iv, lp);
+            } else {
+                LinearLayout chip = new LinearLayout(activity);
+                chip.setGravity(Gravity.CENTER_VERTICAL);
+                chip.setPadding(dp(10), dp(6), dp(10), dp(6));
+                GradientDrawable bg = new GradientDrawable();
+                bg.setCornerRadius(dp(14));
+                bg.setColor(surface);
+                chip.setBackground(bg);
+
+                ImageView icon = new ImageView(activity);
+                icon.setImageResource(R.drawable.ui_ic_program_files);
+                icon.setImageTintList(ColorStateList.valueOf(fg));
+                LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(dp(16), dp(16));
+                iconLp.setMarginEnd(dp(6));
+                chip.addView(icon, iconLp);
+
+                TextView label = new TextView(activity);
+                label.setText(item.filename + " ×");
+                label.setTextColor(fg);
+                label.setTextSize(12);
+                label.setSingleLine();
+                label.setMaxWidth(dp(160));
+                label.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+                chip.addView(label);
+
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                lp.setMarginEnd(dp(8));
+                chip.setOnClickListener(v -> {
+                    stagedAttachments.remove(idx);
+                    refreshStagedAttachments();
+                    updateComposerMode();
+                });
+                stagedAttachmentsRow.addView(chip, lp);
+            }
+        }
+    }
+
+    private boolean isComposing() {
+        boolean hasText = composerInput != null && !composerInput.getText().toString().trim().isEmpty();
+        return hasText || !stagedAttachments.isEmpty();
+    }
+
+    private void updateComposerMode() {
+        boolean composing = isComposing();
+        if (pillCameraBtn != null) pillCameraBtn.setVisibility(composing ? View.GONE : View.VISIBLE);
+        if (pillMicBtn != null) pillMicBtn.setVisibility(composing ? View.GONE : View.VISIBLE);
+        if (pillAddBtn != null) pillAddBtn.setVisibility(composing ? View.VISIBLE : View.GONE);
+        if (fabActionBtn != null) {
+            fabActionBtn.setImageResource(composing ? R.drawable.ui_ic_send : R.drawable.ui_ic_add);
+            fabActionBtn.setContentDescription(composing ? "Send message" : "Attach file");
         }
     }
 
@@ -498,63 +592,98 @@ public final class ChatOverlayController {
         overlay.addView(approvalBar, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        // Staged image strip
-        stagedImagesRow = new LinearLayout(activity);
-        stagedImagesRow.setOrientation(LinearLayout.HORIZONTAL);
-        stagedImagesRow.setBackgroundColor(shelf);
-        stagedImagesRow.setPadding(dp(12), dp(6), dp(12), dp(2));
-        stagedImagesRow.setVisibility(View.GONE);
-        overlay.addView(stagedImagesRow, new LinearLayout.LayoutParams(
+        // Staged attachments strip
+        stagedAttachmentsRow = new LinearLayout(activity);
+        stagedAttachmentsRow.setOrientation(LinearLayout.HORIZONTAL);
+        stagedAttachmentsRow.setGravity(Gravity.CENTER_VERTICAL);
+        stagedAttachmentsRow.setBackgroundColor(surface);
+        stagedAttachmentsRow.setPadding(dp(12), dp(6), dp(12), dp(2));
+        stagedAttachmentsRow.setVisibility(View.GONE);
+        overlay.addView(stagedAttachmentsRow, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        // Bottom composer
+        // Signal-style bottom composer: rounded pill [EditText | Camera | Mic] (or [EditText | +] when composing)
+        // + circular accent FAB (+ when empty, Send paper plane when composing).
         LinearLayout composer = new LinearLayout(activity);
-        composer.setGravity(Gravity.CENTER_VERTICAL);
-        composer.setBackgroundColor(shelf);
-        composer.setPadding(dp(8), dp(8), dp(8), dp(8));
+        composer.setGravity(Gravity.BOTTOM);
+        composer.setBackgroundColor(surface);
+        composer.setPadding(dp(10), dp(6), dp(10), dp(10));
 
-        ImageButton attachBtn = new ImageButton(activity);
-        attachBtn.setImageResource(R.drawable.ui_ic_add);
-        attachBtn.setImageTintList(ColorStateList.valueOf(fg));
-        attachBtn.setBackground(null);
-        attachBtn.setContentDescription("Attach image");
-        attachBtn.setOnClickListener(v -> activity.launchChatImagePicker());
-        composer.addView(attachBtn, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        LinearLayout pill = new LinearLayout(activity);
+        pill.setGravity(Gravity.CENTER_VERTICAL);
+        GradientDrawable pillBg = new GradientDrawable();
+        pillBg.setCornerRadius(dp(24));
+        pillBg.setColor(shelf);
+        pill.setBackground(pillBg);
+        pill.setPadding(dp(16), dp(4), dp(8), dp(4));
 
         composerInput = new EditText(activity);
         composerInput.setHint("Message agent…");
         composerInput.setHintTextColor(muted);
         composerInput.setTextColor(fg);
-        composerInput.setTextSize(14);
+        composerInput.setTextSize(15);
         composerInput.setMaxLines(5);
+        composerInput.setBackground(null);
+        composerInput.setPadding(0, dp(8), dp(6), dp(8));
         composerInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
             | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
-        GradientDrawable inputBg = new GradientDrawable();
-        inputBg.setCornerRadius(dp(20));
-        inputBg.setColor(surface);
-        composerInput.setBackground(inputBg);
-        composerInput.setPadding(dp(14), dp(8), dp(14), dp(8));
-        LinearLayout.LayoutParams inputLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
-        inputLp.setMarginStart(dp(4));
-        inputLp.setMarginEnd(dp(8));
-        composer.addView(composerInput, inputLp);
+        composerInput.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) { }
+            @Override public void afterTextChanged(Editable s) { updateComposerMode(); }
+        });
+        pill.addView(composerInput, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
 
-        ImageButton sendBtn = new ImageButton(activity);
-        sendBtn.setImageResource(R.drawable.ui_ic_action_next);
-        sendBtn.setImageTintList(ColorStateList.valueOf(onAccent));
-        GradientDrawable sendBg = new GradientDrawable();
-        sendBg.setShape(GradientDrawable.OVAL);
-        sendBg.setColor(accent);
-        sendBtn.setBackground(sendBg);
-        sendBtn.setContentDescription("Send message");
-        sendBtn.setOnClickListener(v -> sendComposer());
-        composer.addView(sendBtn, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        pillCameraBtn = makePillIcon(R.drawable.ui_ic_camera, fg, "Attach image", v -> activity.launchChatImagePicker());
+        pill.addView(pillCameraBtn, new LinearLayout.LayoutParams(dp(36), dp(36)));
+
+        pillMicBtn = makePillIcon(R.drawable.ui_ic_mic, fg, "Voice input", v -> activity.launchChatVoiceInput());
+        pill.addView(pillMicBtn, new LinearLayout.LayoutParams(dp(36), dp(36)));
+
+        pillAddBtn = makePillIcon(R.drawable.ui_ic_add, fg, "Attach file", v -> activity.launchChatFilePicker());
+        pillAddBtn.setVisibility(View.GONE);
+        pill.addView(pillAddBtn, new LinearLayout.LayoutParams(dp(36), dp(36)));
+
+        LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+        pillLp.setMarginEnd(dp(8));
+        composer.addView(pill, pillLp);
+
+        fabActionBtn = new ImageButton(activity);
+        fabActionBtn.setImageResource(R.drawable.ui_ic_add);
+        fabActionBtn.setImageTintList(ColorStateList.valueOf(onAccent));
+        fabActionBtn.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        fabActionBtn.setPadding(dp(10), dp(10), dp(10), dp(10));
+        GradientDrawable fabBg = new GradientDrawable();
+        fabBg.setShape(GradientDrawable.OVAL);
+        fabBg.setColor(accent);
+        fabActionBtn.setBackground(fabBg);
+        fabActionBtn.setContentDescription("Attach file");
+        fabActionBtn.setOnClickListener(v -> {
+            if (isComposing()) {
+                sendComposer();
+            } else {
+                activity.launchChatFilePicker();
+            }
+        });
+        composer.addView(fabActionBtn, new LinearLayout.LayoutParams(dp(44), dp(44)));
 
         overlay.addView(composer, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         hostFrame.addView(overlay, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    private ImageButton makePillIcon(int drawableRes, int tint, String desc, View.OnClickListener listener) {
+        ImageButton btn = new ImageButton(activity);
+        btn.setImageResource(drawableRes);
+        btn.setImageTintList(ColorStateList.valueOf(tint));
+        btn.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        btn.setPadding(dp(6), dp(6), dp(6), dp(6));
+        btn.setBackground(null);
+        btn.setContentDescription(desc);
+        btn.setOnClickListener(listener);
+        return btn;
     }
 
     private Button makeActionChip(String label, int bgColor, int textColor, View.OnClickListener listener) {

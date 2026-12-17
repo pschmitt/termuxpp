@@ -204,6 +204,8 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
     static final String EXTRA_AGENT_SESSION = TermuxConstants.TERMUX_PACKAGE_NAME + ".app.agent_session";
     static final String EXTRA_AGENT_WINDOW = TermuxConstants.TERMUX_PACKAGE_NAME + ".app.agent_window";
     private static final int REQUEST_CHAT_IMAGE_PICK = 4107;
+    private static final int REQUEST_CHAT_FILE_PICK = 4108;
+    private static final int REQUEST_CHAT_VOICE_INPUT = 4109;
     @Nullable private ChatOverlayController chatOverlay;
     private int savedToolbarVisibility = View.GONE;
     private int savedBubbleVisibility = View.GONE;
@@ -1118,9 +1120,15 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         if (requestCode == PermissionUtils.REQUEST_GRANT_STORAGE_PERMISSION) {
             requestStoragePermission(true);
         }
-        if (requestCode == REQUEST_CHAT_IMAGE_PICK && resultCode == RESULT_OK && data != null && data.getData() != null
-            && chatOverlay != null) {
-            chatOverlay.onImagePicked(data.getData());
+        if ((requestCode == REQUEST_CHAT_IMAGE_PICK || requestCode == REQUEST_CHAT_FILE_PICK)
+            && resultCode == RESULT_OK && data != null && data.getData() != null && chatOverlay != null) {
+            chatOverlay.onFilePicked(data.getData());
+        }
+        if (requestCode == REQUEST_CHAT_VOICE_INPUT && resultCode == RESULT_OK && data != null && chatOverlay != null) {
+            java.util.ArrayList<String> results = data.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS);
+            if (results != null && !results.isEmpty() && results.get(0) != null) {
+                chatOverlay.onVoiceText(results.get(0));
+            }
         }
     }
 
@@ -1823,6 +1831,24 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         intent.setType("image/*");
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         startActivityForResult(Intent.createChooser(intent, "Attach image"), REQUEST_CHAT_IMAGE_PICK);
+    }
+
+    public void launchChatFilePicker() {
+        Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
+        intent.setType("*/*");
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        startActivityForResult(Intent.createChooser(intent, "Attach file"), REQUEST_CHAT_FILE_PICK);
+    }
+
+    public void launchChatVoiceInput() {
+        Intent intent = new Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+        intent.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+            android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+        try {
+            startActivityForResult(intent, REQUEST_CHAT_VOICE_INPUT);
+        } catch (android.content.ActivityNotFoundException e) {
+            android.widget.Toast.makeText(this, "Voice input unavailable", android.widget.Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void requestTmuxWindowSwitch(TerminalSession session, String id) {
