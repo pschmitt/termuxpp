@@ -73,7 +73,7 @@ public final class ChatOverlayController {
     private final FrameLayout hostFrame;
     @Nullable private LinearLayout overlay;
     @Nullable private ChatClient client;
-    @Nullable private ChatClient.StreamHandle streamHandle;
+    @Nullable private ChatClient.SessionSocket sessionSocket;
     @Nullable private ChatModels.Session activeSession;
     @Nullable private ChatAdapter adapter;
     @Nullable private RecyclerView recyclerView;
@@ -170,12 +170,16 @@ public final class ChatOverlayController {
         terminalDrafts.put(sid, draft);
         lastPushedDraft = draft;
         updateComposerMode();
-        client.sendMessage(sid, draft, Collections.emptyList(), false, clearFirst, new ChatClient.Callback<Void>() {
-            @Override
-            public void onSuccess(Void result) { }
-            @Override
-            public void onError(@NonNull String message) { }
-        });
+        if (sessionSocket != null && sessionSocket.isOpen()) {
+            sessionSocket.sendDraft(draft);
+        } else {
+            client.sendMessage(sid, draft, Collections.emptyList(), false, clearFirst, new ChatClient.Callback<Void>() {
+                @Override
+                public void onSuccess(Void result) { }
+                @Override
+                public void onError(@NonNull String message) { }
+            });
+        }
     }
 
     private void pushLiveDraftToTerminal() {
@@ -192,12 +196,16 @@ public final class ChatOverlayController {
         } else {
             terminalDrafts.put(sid, draft);
         }
-        client.sendMessage(sid, draft, Collections.emptyList(), false, true, new ChatClient.Callback<Void>() {
-            @Override
-            public void onSuccess(Void result) { }
-            @Override
-            public void onError(@NonNull String message) { }
-        });
+        if (sessionSocket != null && sessionSocket.isOpen()) {
+            sessionSocket.sendDraft(draft);
+        } else {
+            client.sendMessage(sid, draft, Collections.emptyList(), false, true, new ChatClient.Callback<Void>() {
+                @Override
+                public void onSuccess(Void result) { }
+                @Override
+                public void onError(@NonNull String message) { }
+            });
+        }
     }
 
     private void setComposerTextProgrammatically(@NonNull String text) {
@@ -357,7 +365,7 @@ public final class ChatOverlayController {
     private void startStream(String sessionId, long byteOffset) {
         stopStream();
         if (client == null) return;
-        streamHandle = client.streamEvents(sessionId, byteOffset, new ChatClient.StreamListener() {
+        sessionSocket = client.connectSessionSocket(sessionId, byteOffset, new ChatClient.StreamListener() {
             @Override
             public void onItem(@NonNull ChatModels.Item item) {
                 if (adapter == null) return;
@@ -399,9 +407,9 @@ public final class ChatOverlayController {
 
     private void stopStream() {
         mainHandler.removeCallbacks(pushDraftRunnable);
-        if (streamHandle != null) {
-            streamHandle.cancel();
-            streamHandle = null;
+        if (sessionSocket != null) {
+            sessionSocket.close();
+            sessionSocket = null;
         }
     }
 
@@ -525,19 +533,28 @@ public final class ChatOverlayController {
             });
             return;
         }
-        client.sendMessage(sessionId, text, uploadedIds, true, clearFirst, new ChatClient.Callback<Void>() {
-            @Override
-            public void onSuccess(Void result) { }
+        if (sessionSocket != null && sessionSocket.isOpen()) {
+            sessionSocket.sendMessage(text, uploadedIds, clearFirst);
+        } else {
+            client.sendMessage(sessionId, text, uploadedIds, true, clearFirst, new ChatClient.Callback<Void>() {
+                @Override
+                public void onSuccess(Void result) { }
 
-            @Override
-            public void onError(@NonNull String message) {
-                Toast.makeText(activity, "Send failed: " + message, Toast.LENGTH_SHORT).show();
-            }
-        });
+                @Override
+                public void onError(@NonNull String message) {
+                    Toast.makeText(activity, "Send failed: " + message, Toast.LENGTH_SHORT).show();
+                }
+            });
+        }
     }
 
     private void sendApproval(String action) {
         if (client == null || activeSession == null) return;
+        if (sessionSocket != null && sessionSocket.isOpen()) {
+            sessionSocket.sendResponse(action, null);
+            if (approvalBar != null) approvalBar.setVisibility(View.GONE);
+            return;
+        }
         client.sendResponse(activeSession.id, action, null, new ChatClient.Callback<Void>() {
             @Override
             public void onSuccess(Void result) {
@@ -775,7 +792,7 @@ public final class ChatOverlayController {
                 if (!suppressDraftSync && visible && activeSession != null) {
                     lastLocalEditAtMs = SystemClock.uptimeMillis();
                     mainHandler.removeCallbacks(pushDraftRunnable);
-                    mainHandler.postDelayed(pushDraftRunnable, 250);
+                    mainHandler.postDelayed(pushDraftRunnable, 60);
                 }
             }
         });

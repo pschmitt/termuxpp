@@ -163,6 +163,97 @@ public final class ChatClient {
         });
     }
 
+    public static final class SessionSocket {
+        private final ChatWebSocket ws;
+
+        SessionSocket(ChatWebSocket ws) {
+            this.ws = ws;
+        }
+
+        public boolean isOpen() {
+            return ws.isOpen();
+        }
+
+        public void sendDraft(@NonNull String text) {
+            try {
+                JSONObject obj = new JSONObject();
+                obj.put("type", "draft");
+                obj.put("text", text);
+                ws.sendText(obj.toString());
+            } catch (Exception ignored) { }
+        }
+
+        public void sendMessage(@NonNull String text, @NonNull List<String> imageIds, boolean clearFirst) {
+            try {
+                JSONObject obj = new JSONObject();
+                obj.put("type", "send");
+                obj.put("text", text);
+                JSONArray imgs = new JSONArray();
+                for (String id : imageIds) imgs.put(id);
+                obj.put("images", imgs);
+                obj.put("clearFirst", clearFirst);
+                ws.sendText(obj.toString());
+            } catch (Exception ignored) { }
+        }
+
+        public void sendResponse(@NonNull String action, @Nullable String text) {
+            try {
+                JSONObject obj = new JSONObject();
+                obj.put("type", "respond");
+                obj.put("action", action);
+                if (text != null) obj.put("text", text);
+                ws.sendText(obj.toString());
+            } catch (Exception ignored) { }
+        }
+
+        public void close() {
+            ws.close();
+        }
+    }
+
+    @NonNull
+    public SessionSocket connectSessionSocket(@NonNull String sessionId, long byteOffset,
+                                              @NonNull StreamListener listener) {
+        String path;
+        try {
+            path = "/v1/sessions/" + URLEncoder.encode(sessionId, "UTF-8") + "/ws?offset=" + byteOffset;
+        } catch (Exception e) {
+            path = "/v1/sessions/" + sessionId + "/ws?offset=" + byteOffset;
+        }
+        ChatWebSocket ws = new ChatWebSocket(baseUrl, unixSocketPath, token, path, new ChatWebSocket.Listener() {
+            @Override
+            public void onOpen() { }
+
+            @Override
+            public void onText(@NonNull String payload) {
+                try {
+                    JSONObject obj = new JSONObject(payload);
+                    String type = obj.optString("type", "");
+                    if ("item".equals(type)) {
+                        JSONObject itemObj = obj.optJSONObject("item");
+                        if (itemObj != null) {
+                            ChatModels.Item item = ChatModels.Item.fromJson(itemObj);
+                            if (item != null) main.post(() -> listener.onItem(item));
+                        }
+                    } else if ("state".equals(type)) {
+                        String state = obj.isNull("state") ? null : obj.optString("state", null);
+                        String prompt = obj.isNull("prompt") ? null : obj.optString("prompt", null);
+                        main.post(() -> listener.onState(state, prompt));
+                    } else if ("draft".equals(type)) {
+                        String text = obj.isNull("text") ? "" : obj.optString("text", "");
+                        main.post(() -> listener.onDraft(text));
+                    }
+                } catch (Exception ignored) { }
+            }
+
+            @Override
+            public void onClosed(@NonNull String reason) {
+                main.post(() -> listener.onDisconnected(reason));
+            }
+        });
+        return new SessionSocket(ws);
+    }
+
     @NonNull
     public StreamHandle streamEvents(@NonNull String sessionId, long byteOffset, @NonNull StreamListener listener) {
         StreamHandle handle = new StreamHandle();
