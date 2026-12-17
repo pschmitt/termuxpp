@@ -368,8 +368,8 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         boolean anyError = false;
         for (ChatModels.Item item : items) {
             if (item.kind == ChatModels.Kind.THINKING) continue;
-            if (item.status == ChatModels.ToolStatus.ERROR) anyError = true;
-            else if (item.status == ChatModels.ToolStatus.RUNNING) anyRunning = true;
+            if ("error".equals(item.status)) anyError = true;
+            else if ("running".equals(item.status)) anyRunning = true;
         }
         if (anyError) return 0xFFBF616A;
         if (anyRunning) return 0xFFEBCB8B;
@@ -512,12 +512,10 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         return sb;
     }
 
-    private static int statusColor(ChatModels.ToolStatus status) {
-        switch (status) {
-            case OK: return 0xFFA3BE8C;
-            case ERROR: return 0xFFBF616A;
-            default: return 0xFFEBCB8B;
-        }
+    private static int statusColor(@Nullable String status) {
+        if ("ok".equals(status)) return 0xFFA3BE8C;
+        if ("error".equals(status)) return 0xFFBF616A;
+        return 0xFFEBCB8B;
     }
 
     private void toggleExpand(String id, int position) {
