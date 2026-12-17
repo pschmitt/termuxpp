@@ -110,6 +110,8 @@ public final class ChatOverlayController {
     @Nullable private Integer configuredUserTextColor;
     @Nullable private String currentAgentState;
     @Nullable private String currentModalLabel;
+    @Nullable private String currentPaneError;
+    @Nullable private String dismissedPaneError;
     @Nullable private String pendingDeliveryText;
     @Nullable private Runnable pendingDeliveryCheck;
     private boolean suppressDraftSync;
@@ -203,6 +205,7 @@ public final class ChatOverlayController {
         visible = true;
         if (overlay != null) overlay.setVisibility(View.VISIBLE);
         activity.onChatViewVisibilityChanged(true);
+        focusComposer();
         attachToWindow(activeWindowId);
     }
 
@@ -213,6 +216,7 @@ public final class ChatOverlayController {
         visible = true;
         if (overlay != null) overlay.setVisibility(View.VISIBLE);
         activity.onChatViewVisibilityChanged(true);
+        focusComposer();
         if (sessionId == null || sessionId.isEmpty() || client == null) {
             attachToWindow(activeWindowId);
             return;
@@ -236,6 +240,15 @@ public final class ChatOverlayController {
             public void onError(@NonNull String message) {
                 attachToWindow(activeWindowId);
             }
+        });
+    }
+
+    private void focusComposer() {
+        if (composerInput == null) return;
+        composerInput.post(() -> {
+            if (!visible || composerInput == null) return;
+            composerInput.requestFocus();
+            composerInput.setSelection(composerInput.getText().length());
         });
     }
 
@@ -482,6 +495,10 @@ public final class ChatOverlayController {
         ChatClient targetClient = getClientFor(session.endpointUrl);
         client = targetClient;
         if (adapter != null) adapter.setClient(targetClient);
+        currentModalLabel = null;
+        currentPaneError = null;
+        dismissedPaneError = null;
+        updateModalBanner();
         saveCurrentDraft();
         activeSession = session;
         updateHeader(session, session.state, session.prompt);
@@ -559,11 +576,18 @@ public final class ChatOverlayController {
             }
 
             @Override
-            public void onState(@Nullable String state, @Nullable String prompt, @Nullable String modal) {
+            public void onState(@Nullable String state, @Nullable String prompt, @Nullable String modal,
+                                @Nullable String paneError) {
                 if ("working".equals(state)) {
                     clearPendingDelivery();
                 }
                 currentModalLabel = modal;
+                if (paneError == null || paneError.isEmpty()) {
+                    currentPaneError = null;
+                    dismissedPaneError = null;
+                } else if (!paneError.equals(dismissedPaneError)) {
+                    currentPaneError = paneError;
+                }
                 updateModalBanner();
                 if (activeSession != null) updateHeader(activeSession, state, prompt);
             }
@@ -675,6 +699,13 @@ public final class ChatOverlayController {
                 null,
                 false
             );
+        } else if (currentPaneError != null && !currentPaneError.isEmpty()) {
+            showWarningBanner(
+                currentPaneError,
+                false,
+                null,
+                true
+            );
         } else if (pendingDeliveryText == null && warningBar != null) {
             warningBar.setVisibility(View.GONE);
         }
@@ -710,7 +741,13 @@ public final class ChatOverlayController {
                 warningBar.setVisibility(View.GONE);
             }));
         } else {
-            warningBtnRow.addView(makeActionChip("Dismiss", shelf, fg, v -> warningBar.setVisibility(View.GONE)));
+            warningBtnRow.addView(makeActionChip("Dismiss", shelf, fg, v -> {
+                if (currentPaneError != null) {
+                    dismissedPaneError = currentPaneError;
+                    currentPaneError = null;
+                }
+                warningBar.setVisibility(View.GONE);
+            }));
         }
         warningBar.setVisibility(View.VISIBLE);
     }
