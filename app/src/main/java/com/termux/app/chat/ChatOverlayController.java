@@ -115,6 +115,8 @@ public final class ChatOverlayController {
     private boolean suppressDraftSync;
     private long lastLocalEditAtMs;
     private boolean visible;
+    private final Map<String, ChatClient> clientsByUrl = new HashMap<>();
+    private boolean multipleHostsConnected;
     @Nullable private String configuredUrl;
     @Nullable private String configuredToken;
 
@@ -216,10 +218,11 @@ public final class ChatOverlayController {
             return;
         }
         stopStream();
-        setStatus("Connecting to " + configuredUrl + "…");
-        client.listSessions(new ChatClient.Callback<List<ChatModels.Session>>() {
+        setStatus("Connecting to tpp-chatd…");
+        ChatClient.listAllSessions(url, token, false, new ChatClient.Callback<List<ChatModels.Session>>() {
             @Override
             public void onSuccess(List<ChatModels.Session> sessions) {
+                updateMultiHostFlag(sessions);
                 for (ChatModels.Session s : sessions) {
                     if (sessionId.equals(s.id)) {
                         loadSession(s);
@@ -368,68 +371,126 @@ public final class ChatOverlayController {
 
     public void destroy() {
         stopStream();
-        if (client != null) {
-            client.shutdown();
-            client = null;
+        for (ChatClient c : clientsByUrl.values()) {
+            c.shutdown();
         }
+        clientsByUrl.clear();
+        client = null;
     }
 
     private void ensureClient(String url, @Nullable String token) {
-        if (client != null && url.equals(configuredUrl)
-            && ((token == null && configuredToken == null) || (token != null && token.equals(configuredToken)))) {
+        boolean sameToken = (token == null && configuredToken == null)
+            || (token != null && token.equals(configuredToken));
+        if (client != null && url.equals(configuredUrl) && sameToken) {
             return;
         }
         stopStream();
-        if (client != null) client.shutdown();
+        if (!sameToken) {
+            for (ChatClient c : clientsByUrl.values()) {
+                c.shutdown();
+            }
+            clientsByUrl.clear();
+        }
         configuredUrl = url;
         configuredToken = token;
-        client = new ChatClient(url, token);
+        client = getClientFor(url);
         if (adapter != null) adapter.setClient(client);
     }
 
+    @NonNull
+    private ChatClient getClientFor(@Nullable String endpointUrl) {
+        String resolved = (endpointUrl == null || endpointUrl.trim().isEmpty())
+            ? (configuredUrl != null ? configuredUrl : "http://127.0.0.1:7502")
+            : endpointUrl.trim();
+        ChatClient existing = clientsByUrl.get(resolved);
+        if (existing != null) return existing;
+        ChatClient created = new ChatClient(resolved, configuredToken);
+        clientsByUrl.put(resolved, created);
+        return created;
+    }
+
+    private void updateMultiHostFlag(@NonNull List<ChatModels.Session> sessions) {
+        String firstHost = null;
+        boolean multi = false;
+        for (ChatModels.Session s : sessions) {
+            if (s.host == null || s.host.isEmpty()) continue;
+            if (firstHost == null) {
+                firstHost = s.host;
+            } else if (!firstHost.equals(s.host)) {
+                multi = true;
+                break;
+            }
+        }
+        multipleHostsConnected = multi;
+    }
+
     private void attachToWindow(@Nullable String windowId) {
-        if (client == null) return;
+        if (configuredUrl == null) return;
         stopStream();
-        setStatus("Connecting to " + configuredUrl + "…");
-        client.locateSession(windowId, new ChatClient.Callback<ChatModels.Session>() {
-            @Override
-            public void onSuccess(ChatModels.Session session) {
-                loadSession(session);
-            }
-
-            @Override
-            public void onError(@NonNull String message) {
-                // Fallback: list sessions and pick the first one if no window matched.
-                client.listSessions(new ChatClient.Callback<List<ChatModels.Session>>() {
-                    @Override
-                    public void onSuccess(List<ChatModels.Session> sessions) {
-                        if (sessions.isEmpty()) {
-                            setStatus("No active coding agent found on " + configuredUrl);
-                            if (adapter != null) adapter.submitList(new ArrayList<>());
-                        } else {
-                            loadSession(sessions.get(0));
-                        }
+        setStatus("Connecting to tpp-chatd…");
+        ChatClient.listAllSessions(configuredUrl, configuredToken, false,
+            new ChatClient.Callback<List<ChatModels.Session>>() {
+                @Override
+                public void onSuccess(List<ChatModels.Session> sessions) {
+                    updateMultiHostFlag(sessions);
+                    if (sessions.isEmpty()) {
+                        setStatus("No active coding agent found");
+                        if (adapter != null) adapter.submitList(new ArrayList<>());
+                        return;
                     }
+                    ChatModels.Session matched = pickSessionForWindow(sessions, windowId);
+                    loadSession(matched != null ? matched : sessions.get(0));
+                }
 
-                    @Override
-                    public void onError(@NonNull String err) {
-                        setStatus("Cannot reach tpp-chatd (" + err + ")");
-                    }
-                });
+                @Override
+                public void onError(@NonNull String err) {
+                    setStatus("Cannot reach tpp-chatd (" + err + ")");
+                }
+            });
+    }
+
+    @Nullable
+    private ChatModels.Session pickSessionForWindow(@NonNull List<ChatModels.Session> sessions,
+                                                    @Nullable String windowId) {
+        String activeTermTitle = null;
+        for (ChatConversationsSheet.TermuxSessionEntry entry : activity.getChatTermuxSessions()) {
+            if (entry.active) {
+                activeTermTitle = entry.title.toLowerCase();
+                break;
             }
-        });
+        }
+        ChatModels.Session best = null;
+        int bestScore = -1;
+        for (ChatModels.Session s : sessions) {
+            int score = 0;
+            if (windowId != null && !windowId.isEmpty() && windowId.equals(s.windowId)) {
+                score += 10;
+            }
+            if (activeTermTitle != null && s.host != null && !s.host.isEmpty()
+                && activeTermTitle.contains(s.host.toLowerCase())) {
+                score += 5;
+            }
+            if (score > bestScore) {
+                bestScore = score;
+                best = s;
+            }
+        }
+        return bestScore > 0 ? best : null;
     }
 
     private void loadSession(@NonNull ChatModels.Session session) {
-        if (client == null) return;
+        ChatClient targetClient = getClientFor(session.endpointUrl);
+        client = targetClient;
+        if (adapter != null) adapter.setClient(targetClient);
         saveCurrentDraft();
         activeSession = session;
         updateHeader(session, session.state, session.prompt);
-        client.fetchMessages(session.id, 60, null, new ChatClient.Callback<ChatModels.MessagesPage>() {
+        targetClient.fetchMessages(session.id, 60, null, new ChatClient.Callback<ChatModels.MessagesPage>() {
             @Override
             public void onSuccess(ChatModels.MessagesPage page) {
-                activeSession = page.session;
-                updateHeader(page.session, page.session.state, page.session.prompt);
+                ChatModels.Session resolved = page.session.withEndpoint(session.host, session.endpointUrl);
+                activeSession = resolved;
+                updateHeader(resolved, resolved.state, resolved.prompt);
                 if (adapter != null) {
                     adapter.submitList(page.items);
                     if (recyclerView != null && adapter.getItemCount() > 0) {
@@ -678,7 +739,11 @@ public final class ChatOverlayController {
         updateComposerMode();
         if (titleView != null) {
             String name = !session.windowName.isEmpty() ? session.windowName : session.agent;
-            titleView.setText(session.windowIndex + " · " + name + " ▾");
+            if (multipleHostsConnected && session.host != null && !session.host.isEmpty()) {
+                titleView.setText(session.host + " · " + name + " ▾");
+            } else {
+                titleView.setText(session.windowIndex + " · " + name + " ▾");
+            }
         }
         if (statusView != null) {
             statusView.setVisibility(View.GONE);
@@ -725,52 +790,55 @@ public final class ChatOverlayController {
     }
 
     private void openConversationsSheet() {
-        if (client == null) return;
-        client.listSessions(new ChatClient.Callback<List<ChatModels.Session>>() {
-            @Override
-            public void onSuccess(List<ChatModels.Session> sessions) {
-                ChatConversationsSheet.show(
-                    activity,
-                    hostFrame,
-                    sessions,
-                    activeSession != null ? activeSession.id : null,
-                    activity.isChatMergeSessionsEnabled(),
-                    activity.getChatTermuxSessions(),
-                    configuredAccentColor,
-                    new ChatConversationsSheet.Listener() {
-                        @Override
-                        public void onSelect(@NonNull ChatModels.Session session) {
-                            loadSession(session);
-                        }
+        if (configuredUrl == null) return;
+        ChatClient.listAllSessions(configuredUrl, configuredToken, false,
+            new ChatClient.Callback<List<ChatModels.Session>>() {
+                @Override
+                public void onSuccess(List<ChatModels.Session> sessions) {
+                    updateMultiHostFlag(sessions);
+                    ChatConversationsSheet.show(
+                        activity,
+                        hostFrame,
+                        sessions,
+                        activeSession != null ? activeSession.id : null,
+                        activeSession != null ? activeSession.host : null,
+                        activity.isChatMergeSessionsEnabled(),
+                        activity.getChatTermuxSessions(),
+                        configuredAccentColor,
+                        new ChatConversationsSheet.Listener() {
+                            @Override
+                            public void onSelect(@NonNull ChatModels.Session session) {
+                                loadSession(session);
+                            }
 
-                        @Override
-                        public void onNewSession() {
-                            openNewSessionSheet(sessions);
-                        }
+                            @Override
+                            public void onNewSession() {
+                                openNewSessionSheet(sessions);
+                            }
 
-                        @Override
-                        public void onSelectTermuxSession(@NonNull String handle) {
-                            hideWithoutFocusing();
-                            activity.switchToTermuxSessionByHandle(handle);
-                        }
+                            @Override
+                            public void onSelectTermuxSession(@NonNull String handle) {
+                                hideWithoutFocusing();
+                                activity.switchToTermuxSessionByHandle(handle);
+                            }
 
-                        @Override
-                        public void onSwitchSession() {
-                            activity.showSessionSwitcher();
-                        }
+                            @Override
+                            public void onSwitchSession() {
+                                activity.showSessionSwitcher();
+                            }
 
-                        @Override
-                        public void onReturnToTerminal() {
-                            hide();
-                        }
-                    });
-            }
+                            @Override
+                            public void onReturnToTerminal() {
+                                hide();
+                            }
+                        });
+                }
 
-            @Override
-            public void onError(@NonNull String message) {
-                Toast.makeText(activity, "Error: " + message, Toast.LENGTH_SHORT).show();
-            }
-        });
+                @Override
+                public void onError(@NonNull String message) {
+                    Toast.makeText(activity, "Error: " + message, Toast.LENGTH_SHORT).show();
+                }
+            });
     }
 
     private void openNewSessionSheet(@NonNull List<ChatModels.Session> existingSessions) {
@@ -779,23 +847,27 @@ public final class ChatOverlayController {
         String defaultCwd = activeSession != null && !activeSession.cwd.isEmpty() ? activeSession.cwd : "~";
         String tmuxSession = activeSession != null && !activeSession.tmuxSession.isEmpty()
             ? activeSession.tmuxSession : null;
-        ChatNewSessionSheet.show(activity, hostFrame, client, activity.getChatAgentsJson(),
+        String activeHost = activeSession != null ? activeSession.host : null;
+        String activeEndpoint = activeSession != null ? activeSession.endpointUrl : client.getBaseUrl();
+        ChatClient targetClient = client;
+        ChatNewSessionSheet.show(activity, hostFrame, targetClient, activity.getChatAgentsJson(),
             defaultAgent, defaultCwd, existingSessions,
             configuredAccentColor, (agent, cwd) -> {
                 setStatus("Starting " + agent.label + "…");
-                client.createSession(agent.kind, agent.command, cwd, tmuxSession, new ChatClient.Callback<ChatModels.Session>() {
-                    @Override
-                    public void onSuccess(ChatModels.Session created) {
-                        loadSession(created);
-                    }
+                targetClient.createSession(agent.kind, agent.command, cwd, tmuxSession,
+                    new ChatClient.Callback<ChatModels.Session>() {
+                        @Override
+                        public void onSuccess(ChatModels.Session created) {
+                            loadSession(created.withEndpoint(activeHost, activeEndpoint));
+                        }
 
-                    @Override
-                    public void onError(@NonNull String message) {
-                        setStatus(null);
-                        Toast.makeText(activity, "Failed to start " + agent.label + ": " + message,
-                            Toast.LENGTH_LONG).show();
-                    }
-                });
+                        @Override
+                        public void onError(@NonNull String message) {
+                            setStatus(null);
+                            Toast.makeText(activity, "Failed to start " + agent.label + ": " + message,
+                                Toast.LENGTH_LONG).show();
+                        }
+                    });
             });
     }
 

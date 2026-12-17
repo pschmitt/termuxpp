@@ -11,11 +11,14 @@ import android.util.LruCache;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
+import com.termux.shared.termux.TermuxConstants;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -25,10 +28,18 @@ import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 /** HTTP + SSE client for {@code tpp-chatd}, using built-in {@link HttpURLConnection} and an in-memory bitmap cache. */
 public final class ChatClient {
@@ -99,6 +110,117 @@ public final class ChatClient {
         };
     }
 
+    @NonNull
+    public String getBaseUrl() {
+        return baseUrl;
+    }
+
+    /**
+     * Discovers all active {@code tpp-chatd} endpoints: per-host Unix sockets forwarded by SSH into
+     * {@code $PREFIX/tmp/tpp-chatd-*.sock}, plus the configured fallback URL (e.g. {@code http://127.0.0.1:7502}).
+     * Unix sockets come first so host-pinned sockets win over the shared TCP port when deduplicating.
+     */
+    @NonNull
+    public static List<String> discoverEndpoints(@NonNull String defaultUrl) {
+        Set<String> urls = new LinkedHashSet<>();
+        File tmpDir = new File(TermuxConstants.TERMUX_TMP_PREFIX_DIR_PATH);
+        File[] files = tmpDir.listFiles((dir, name) -> name.startsWith("tpp-chatd-") && name.endsWith(".sock"));
+        if (files != null && files.length > 0) {
+            Arrays.sort(files, (a, b) -> a.getName().compareTo(b.getName()));
+            for (File f : files) {
+                urls.add("unix://" + f.getAbsolutePath());
+            }
+        }
+        String trimmed = defaultUrl.trim();
+        if (!trimmed.isEmpty()) {
+            urls.add(trimmed);
+        }
+        return new ArrayList<>(urls);
+    }
+
+    /**
+     * Queries all discovered {@code tpp-chatd} endpoints in parallel and returns the merged,
+     * host-tagged and deduplicated session list. Dead or stale sockets are ignored as long as
+     * at least one endpoint responds.
+     */
+    public static void listAllSessions(@NonNull String defaultUrl,
+                                       @Nullable String token,
+                                       boolean includeSummary,
+                                       @NonNull Callback<List<ChatModels.Session>> callback) {
+        List<String> endpoints = discoverEndpoints(defaultUrl);
+        Handler main = new Handler(Looper.getMainLooper());
+        if (endpoints.isEmpty()) {
+            main.post(() -> callback.onSuccess(Collections.emptyList()));
+            return;
+        }
+        ExecutorService exec = Executors.newCachedThreadPool();
+        exec.execute(() -> {
+            CountDownLatch latch = new CountDownLatch(endpoints.size());
+            Map<String, List<ChatModels.Session>> perEndpoint = Collections.synchronizedMap(new LinkedHashMap<>());
+            AtomicBoolean anySuccess = new AtomicBoolean(false);
+            AtomicReference<String> lastError = new AtomicReference<>("No tpp-chatd endpoint reachable");
+
+            for (String url : endpoints) {
+                exec.execute(() -> {
+                    ChatClient c = new ChatClient(url, token);
+                    try {
+                        JSONObject obj = c.getJson(includeSummary ? "/v1/sessions?summary=1" : "/v1/sessions");
+                        String host = obj.optString("host", "").trim();
+                        if (host.isEmpty()) host = null;
+                        JSONArray arr = obj.optJSONArray("sessions");
+                        List<ChatModels.Session> list = new ArrayList<>();
+                        if (arr != null) {
+                            for (int i = 0; i < arr.length(); i++) {
+                                JSONObject s = arr.optJSONObject(i);
+                                if (s != null) {
+                                    list.add(ChatModels.Session.fromJson(s).withEndpoint(host, url));
+                                }
+                            }
+                        }
+                        perEndpoint.put(url, list);
+                        anySuccess.set(true);
+                    } catch (Exception e) {
+                        String msg = e.getMessage();
+                        if (msg != null && !msg.isEmpty()) lastError.set(msg);
+                    } finally {
+                        c.shutdown();
+                        latch.countDown();
+                    }
+                });
+            }
+
+            try {
+                latch.await();
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+            } finally {
+                exec.shutdownNow();
+            }
+
+            if (!anySuccess.get()) {
+                String err = lastError.get();
+                main.post(() -> callback.onError(err));
+                return;
+            }
+
+            // Preserve endpoint order (unix:// sockets before TCP fallback) and deduplicate by (host, session.id)
+            Map<String, ChatModels.Session> deduped = new LinkedHashMap<>();
+            for (String url : endpoints) {
+                List<ChatModels.Session> list = perEndpoint.get(url);
+                if (list == null) continue;
+                for (ChatModels.Session s : list) {
+                    String hostKey = s.host != null ? s.host : "";
+                    String key = hostKey + "\0" + s.id;
+                    if (!deduped.containsKey(key)) {
+                        deduped.put(key, s);
+                    }
+                }
+            }
+            List<ChatModels.Session> merged = new ArrayList<>(deduped.values());
+            main.post(() -> callback.onSuccess(merged));
+        });
+    }
+
     public void listSessions(@NonNull Callback<List<ChatModels.Session>> callback) {
         listSessions(false, callback);
     }
@@ -107,12 +229,14 @@ public final class ChatClient {
         pool.execute(() -> {
             try {
                 JSONObject obj = getJson(includeSummary ? "/v1/sessions?summary=1" : "/v1/sessions");
+                String host = obj.optString("host", "").trim();
+                if (host.isEmpty()) host = null;
                 JSONArray arr = obj.optJSONArray("sessions");
                 List<ChatModels.Session> sessions = new ArrayList<>();
                 if (arr != null) {
                     for (int i = 0; i < arr.length(); i++) {
                         JSONObject s = arr.optJSONObject(i);
-                        if (s != null) sessions.add(ChatModels.Session.fromJson(s));
+                        if (s != null) sessions.add(ChatModels.Session.fromJson(s).withEndpoint(host, baseUrl));
                     }
                 }
                 main.post(() -> callback.onSuccess(sessions));

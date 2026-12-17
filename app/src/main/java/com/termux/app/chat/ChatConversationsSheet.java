@@ -69,6 +69,7 @@ public final class ChatConversationsSheet {
                      @NonNull View themeAnchor,
                      @NonNull List<ChatModels.Session> rawSessions,
                      @Nullable String activeSessionId,
+                     @Nullable String activeHost,
                      boolean mergeTermuxSessions,
                      @NonNull List<TermuxSessionEntry> termuxSessions,
                      @Nullable Integer customAccent,
@@ -171,16 +172,29 @@ public final class ChatConversationsSheet {
         sheet.addView(header, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        // Sort sessions by tmux window index, then pane id
+        // Detect whether sessions span multiple hosts
+        java.util.LinkedHashSet<String> hosts = new java.util.LinkedHashSet<>();
+        for (ChatModels.Session s : rawSessions) {
+            if (s.host != null && !s.host.isEmpty()) hosts.add(s.host);
+        }
+        boolean multiHost = hosts.size() > 1;
+
+        // Sort sessions by host (alphabetical, with active host first), then tmux window index, then pane id
         List<ChatModels.Session> sessions = new ArrayList<>(rawSessions);
         Collections.sort(sessions, Comparator
-            .comparingInt((ChatModels.Session s) -> s.windowIndex)
+            .comparing((ChatModels.Session s) -> {
+                String h = s.host != null ? s.host : "";
+                if (activeHost != null && activeHost.equals(h)) return "";
+                return h;
+            })
+            .thenComparingInt((ChatModels.Session s) -> s.windowIndex)
             .thenComparing(s -> s.paneId));
 
-        Map<Integer, Integer> perWindowCount = new HashMap<>();
+        Map<String, Integer> perWindowCount = new HashMap<>();
         for (ChatModels.Session s : sessions) {
-            Integer prev = perWindowCount.get(s.windowIndex);
-            perWindowCount.put(s.windowIndex, prev == null ? 1 : prev + 1);
+            String winKey = (s.host != null ? s.host : "") + "\0" + s.windowIndex;
+            Integer prev = perWindowCount.get(winKey);
+            perWindowCount.put(winKey, prev == null ? 1 : prev + 1);
         }
 
         ScrollView scroll = new ScrollView(context);
@@ -198,9 +212,29 @@ public final class ChatConversationsSheet {
             list.addView(empty, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         } else {
+            String lastHostHeader = null;
             for (ChatModels.Session s : sessions) {
-                boolean active = s.id.equals(activeSessionId);
-                boolean sharedWindow = perWindowCount.getOrDefault(s.windowIndex, 0) > 1;
+                if (multiHost) {
+                    String hostLabel = (s.host != null && !s.host.isEmpty()) ? s.host : "local";
+                    if (!hostLabel.equals(lastHostHeader)) {
+                        TextView hostHeader = new TextView(context);
+                        hostHeader.setText(hostLabel);
+                        hostHeader.setTextColor(muted);
+                        hostHeader.setTextSize(11.5f);
+                        hostHeader.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
+                        hostHeader.setPadding(dp(context, 4),
+                            lastHostHeader == null ? dp(context, 2) : dp(context, 10),
+                            dp(context, 4), dp(context, 6));
+                        list.addView(hostHeader, new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                        lastHostHeader = hostLabel;
+                    }
+                }
+                boolean sameHost = activeHost == null || activeHost.isEmpty()
+                    || activeHost.equals(s.host);
+                boolean active = s.id.equals(activeSessionId) && sameHost;
+                String winKey = (s.host != null ? s.host : "") + "\0" + s.windowIndex;
+                boolean sharedWindow = perWindowCount.getOrDefault(winKey, 0) > 1;
                 list.addView(buildSessionRow(context, s, active, sharedWindow, fg, muted, shelf, accent, v -> {
                     dialog.dismiss();
                     listener.onSelect(s);

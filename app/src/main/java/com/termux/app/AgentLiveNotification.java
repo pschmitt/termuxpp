@@ -187,7 +187,8 @@ final class AgentLiveNotification {
         if (now - lastSummaryFetchMs < SUMMARY_FETCH_DEBOUNCE_MS) return;
         lastSummaryFetchMs = now;
         summaryFetchInFlight = true;
-        chatClient.listSessions(true, new ChatClient.Callback<List<ChatModels.Session>>() {
+        String baseUrl = chatUrl != null ? chatUrl : "http://127.0.0.1:7502";
+        ChatClient.listAllSessions(baseUrl, chatToken, true, new ChatClient.Callback<List<ChatModels.Session>>() {
             @Override
             public void onSuccess(List<ChatModels.Session> sessions) {
                 summaryFetchInFlight = false;
@@ -209,8 +210,10 @@ final class AgentLiveNotification {
                     String pr = best.optString("agentPrompt", null);
                     if (pr != null && pr.trim().isEmpty()) pr = null;
                     String prog = best.optString("program", "");
-                    Snapshot snap = buildSnapshot(terminal, wid, wname, st, pr, prog, cachedSessions.get(wid));
-                    post(snap, url, token);
+                    ChatModels.Session matched = cachedSessions.get(wid);
+                    Snapshot snap = buildSnapshot(terminal, wid, wname, st, pr, prog, matched);
+                    String targetUrl = (matched != null && matched.endpointUrl != null) ? matched.endpointUrl : url;
+                    post(snap, targetUrl, token);
                 }
             }
 

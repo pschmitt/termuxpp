@@ -58,13 +58,15 @@ public final class ChatModels {
         @Nullable public final String title;
         @Nullable public final String lastSnippet;
         @NonNull public final List<QuickOption> options;
+        @Nullable public final String host;
+        @Nullable public final String endpointUrl;
 
         public Session(@NonNull String id, @NonNull String agent, @NonNull String tmuxSession,
                        @NonNull String windowId, int windowIndex, @NonNull String windowName,
                        @NonNull String paneId, @NonNull String cwd,
                        @Nullable String state, @Nullable String prompt) {
             this(id, agent, tmuxSession, windowId, windowIndex, windowName, paneId, cwd, state, prompt,
-                null, null, Collections.emptyList());
+                null, null, Collections.emptyList(), null, null);
         }
 
         public Session(@NonNull String id, @NonNull String agent, @NonNull String tmuxSession,
@@ -73,6 +75,17 @@ public final class ChatModels {
                        @Nullable String state, @Nullable String prompt,
                        @Nullable String title, @Nullable String lastSnippet,
                        @NonNull List<QuickOption> options) {
+            this(id, agent, tmuxSession, windowId, windowIndex, windowName, paneId, cwd, state, prompt,
+                title, lastSnippet, options, null, null);
+        }
+
+        public Session(@NonNull String id, @NonNull String agent, @NonNull String tmuxSession,
+                       @NonNull String windowId, int windowIndex, @NonNull String windowName,
+                       @NonNull String paneId, @NonNull String cwd,
+                       @Nullable String state, @Nullable String prompt,
+                       @Nullable String title, @Nullable String lastSnippet,
+                       @NonNull List<QuickOption> options,
+                       @Nullable String host, @Nullable String endpointUrl) {
             this.id = id;
             this.agent = agent;
             this.tmuxSession = tmuxSession;
@@ -86,6 +99,14 @@ public final class ChatModels {
             this.title = title;
             this.lastSnippet = lastSnippet;
             this.options = options;
+            this.host = host;
+            this.endpointUrl = endpointUrl;
+        }
+
+        @NonNull
+        public Session withEndpoint(@Nullable String host, @Nullable String endpointUrl) {
+            return new Session(id, agent, tmuxSession, windowId, windowIndex, windowName, paneId, cwd,
+                state, prompt, title, lastSnippet, options, host, endpointUrl);
         }
 
         @NonNull
