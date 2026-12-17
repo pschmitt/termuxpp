@@ -664,9 +664,27 @@ public final class ChatClient {
     }
 
     public void fetchUsage(@NonNull Callback<java.util.Map<String, AgentUsage>> callback) {
+        fetchUsage(null, callback);
+    }
+
+    public void fetchUsage(@Nullable java.util.Map<String, String> customCommands,
+                           @NonNull Callback<java.util.Map<String, AgentUsage>> callback) {
         pool.execute(() -> {
             try {
-                JSONObject obj = getJson("/v1/usage");
+                JSONObject obj;
+                if (customCommands != null && !customCommands.isEmpty()) {
+                    JSONObject body = new JSONObject();
+                    JSONObject cmds = new JSONObject();
+                    for (Map.Entry<String, String> e : customCommands.entrySet()) {
+                        if (e.getKey() != null && e.getValue() != null && !e.getValue().trim().isEmpty()) {
+                            cmds.put(e.getKey(), e.getValue().trim());
+                        }
+                    }
+                    body.put("commands", cmds);
+                    obj = postJsonForObject("/v1/usage", body);
+                } else {
+                    obj = getJson("/v1/usage");
+                }
                 JSONArray arr = obj.optJSONArray("usage");
                 java.util.Map<String, AgentUsage> map = new java.util.HashMap<>();
                 if (arr != null) {

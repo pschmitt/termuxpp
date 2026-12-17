@@ -56,15 +56,18 @@ final class ChatNewSessionSheet {
         @NonNull final String command;
         @NonNull final String icon;
         @Nullable final Integer color;
+        @Nullable final String usageCommand;
 
         AgentOption(@NonNull String id, @NonNull String label, @NonNull String kind,
-                    @NonNull String command, @NonNull String icon, @Nullable Integer color) {
+                    @NonNull String command, @NonNull String icon, @Nullable Integer color,
+                    @Nullable String usageCommand) {
             this.id = id;
             this.label = label;
             this.kind = kind;
             this.command = command;
             this.icon = icon;
             this.color = color;
+            this.usageCommand = usageCommand;
         }
     }
 
@@ -77,10 +80,10 @@ final class ChatNewSessionSheet {
     @NonNull
     static List<AgentOption> resolveAgents(@Nullable String agentsJson) {
         Map<String, AgentOption> map = new LinkedHashMap<>();
-        map.put("claude", new AgentOption("claude", "Claude", "claude", "claude", "claude", 0xFFF5A582));
-        map.put("codex", new AgentOption("codex", "Codex", "codex", "codex", "codex", 0xFF48CDB9));
-        map.put("agy", new AgentOption("agy", "Agy", "agy", "agy", "agy", 0xFF8BB5FF));
-        map.put("opencode", new AgentOption("opencode", "OpenCode", "opencode", "opencode", "opencode", null));
+        map.put("claude", new AgentOption("claude", "Claude", "claude", "claude", "claude", 0xFFF5A582, null));
+        map.put("codex", new AgentOption("codex", "Codex", "codex", "codex", "codex", 0xFF48CDB9, null));
+        map.put("agy", new AgentOption("agy", "Agy", "agy", "agy", "agy", 0xFF8BB5FF, null));
+        map.put("opencode", new AgentOption("opencode", "OpenCode", "opencode", "opencode", "opencode", null, null));
 
         if (agentsJson != null && !agentsJson.trim().isEmpty()) {
             try {
@@ -111,7 +114,10 @@ final class ChatNewSessionSheet {
                     if (color == null) {
                         color = existing != null ? existing.color : defaultVariantColor(id);
                     }
-                    map.put(id, new AgentOption(id, label, kind, command, icon, color));
+                    String usageCommand = o.optString("usage-command", "").trim();
+                    if (usageCommand.isEmpty()) usageCommand = o.optString("usageCommand", "").trim();
+                    if (usageCommand.isEmpty()) usageCommand = existing != null ? existing.usageCommand : null;
+                    map.put(id, new AgentOption(id, label, kind, command, icon, color, usageCommand));
                 }
             } catch (Exception ignored) { }
         }
@@ -162,7 +168,7 @@ final class ChatNewSessionSheet {
                      @NonNull Listener listener) {
         List<AgentOption> agents = resolveAgents(agentsJson);
         if (agents.isEmpty()) {
-            agents.add(new AgentOption("claude", "Claude", "claude", "claude", "claude", 0xFFF5A582));
+            agents.add(new AgentOption("claude", "Claude", "claude", "claude", "claude", 0xFFF5A582, null));
         }
         AppCompatDialog dialog = new AppCompatDialog(context);
         dialog.supportRequestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -254,8 +260,7 @@ final class ChatNewSessionSheet {
             LinearLayout tile = new LinearLayout(context);
             tile.setOrientation(LinearLayout.VERTICAL);
             tile.setGravity(Gravity.CENTER);
-            tile.setMinimumWidth(dp(context, 88));
-            tile.setPadding(dp(context, 10), dp(context, 11), dp(context, 10), dp(context, 9));
+            tile.setPadding(dp(context, 10), dp(context, 11), dp(context, 10), dp(context, 10));
 
             TmuxProgramIcon iconInfo = TmuxProgramIcon.forCommand(opt.icon);
             ImageView iv = new ImageView(context);
@@ -277,18 +282,21 @@ final class ChatNewSessionSheet {
             tv.setSingleLine(true);
             tv.setEllipsize(TextUtils.TruncateAt.END);
             tv.setGravity(Gravity.CENTER);
-            tile.addView(tv);
+            tile.addView(tv, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-            // Compact live usage indicator (populated asynchronously from codexbar /v1/usage)
+            // Compact live usage indicator — always reserves layout space (INVISIBLE when absent)
+            // so all agent tiles have identical width and height regardless of usage availability.
             TextView usageTv = new TextView(context);
+            usageTv.setText("—");
             usageTv.setTextColor(muted);
             usageTv.setTextSize(10f);
             usageTv.setTypeface(Typeface.MONOSPACE);
             usageTv.setSingleLine(true);
             usageTv.setGravity(Gravity.CENTER);
-            usageTv.setVisibility(View.GONE);
+            usageTv.setVisibility(View.INVISIBLE);
             LinearLayout.LayoutParams uTvLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             uTvLp.topMargin = dp(context, 4);
             tile.addView(usageTv, uTvLp);
             usageLabels.put(opt.id, usageTv);
@@ -298,7 +306,7 @@ final class ChatNewSessionSheet {
             trackBg.setCornerRadius(dp(context, 2));
             trackBg.setColor(ColorUtils.setAlphaComponent(muted, 42));
             track.setBackground(trackBg);
-            track.setVisibility(View.GONE);
+            track.setVisibility(View.INVISIBLE);
             View fill = new View(context);
             track.addView(fill, new FrameLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT));
             LinearLayout.LayoutParams trackLp = new LinearLayout.LayoutParams(dp(context, 56), dp(context, 3));
@@ -314,13 +322,19 @@ final class ChatNewSessionSheet {
             tiles.add(tile);
 
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                dp(context, 96), ViewGroup.LayoutParams.WRAP_CONTENT);
             if (i < agents.size() - 1) lp.setMarginEnd(dp(context, 8));
             agentRow.addView(tile, lp);
         }
         refreshTiles.run();
         if (client != null) {
-            client.fetchUsage(new ChatClient.Callback<Map<String, ChatClient.AgentUsage>>() {
+            Map<String, String> customUsageCmds = new LinkedHashMap<>();
+            for (AgentOption opt : agents) {
+                if (opt.usageCommand != null && !opt.usageCommand.isEmpty()) {
+                    customUsageCmds.put(opt.id, opt.usageCommand);
+                }
+            }
+            client.fetchUsage(customUsageCmds, new ChatClient.Callback<Map<String, ChatClient.AgentUsage>>() {
                 @Override
                 public void onSuccess(Map<String, ChatClient.AgentUsage> usageMap) {
                     for (AgentOption opt : agents) {
