@@ -354,7 +354,7 @@ public final class ChatOverlayController {
                     adapter.submitList(page.items);
                     if (recyclerView != null && adapter.getItemCount() > 0) {
                         recyclerView.scrollToPosition(adapter.getItemCount() - 1);
-                        recyclerView.post(this::updateScrollToBottomButton);
+                        recyclerView.post(ChatOverlayController.this::updateScrollToBottomButton);
                     }
                 }
                 if (page.pendingPrompt != null && !page.pendingPrompt.isEmpty()) {
@@ -393,7 +393,7 @@ public final class ChatOverlayController {
                     recyclerView.scrollToPosition(Math.max(0, adapter.getItemCount() - 1));
                 }
                 if (recyclerView != null) {
-                    recyclerView.post(this::updateScrollToBottomButton);
+                    recyclerView.post(ChatOverlayController.this::updateScrollToBottomButton);
                 }
             }
 
