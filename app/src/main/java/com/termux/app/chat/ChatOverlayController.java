@@ -85,6 +85,9 @@ public final class ChatOverlayController {
     @Nullable private ImageView stateBadgeView;
     @Nullable private LinearLayout approvalBar;
     @Nullable private TextView approvalPromptView;
+    @Nullable private LinearLayout warningBar;
+    @Nullable private TextView warningTextView;
+    @Nullable private LinearLayout warningBtnRow;
     @Nullable private LinearLayout stagedAttachmentsRow;
     @Nullable private EditText composerInput;
     @Nullable private ImageButton pillCameraBtn;
@@ -106,6 +109,9 @@ public final class ChatOverlayController {
     @Nullable private Integer configuredUserBubbleColor;
     @Nullable private Integer configuredUserTextColor;
     @Nullable private String currentAgentState;
+    @Nullable private String currentModalLabel;
+    @Nullable private String pendingDeliveryText;
+    @Nullable private Runnable pendingDeliveryCheck;
     private boolean suppressDraftSync;
     private long lastLocalEditAtMs;
     private boolean visible;
@@ -477,6 +483,9 @@ public final class ChatOverlayController {
             @Override
             public void onItem(@NonNull ChatModels.Item item, long offset) {
                 if (offset >= 0) lastByteOffset = Math.max(lastByteOffset, offset);
+                if (item.kind == ChatModels.Kind.USER) {
+                    clearPendingDelivery();
+                }
                 if (adapter == null) return;
                 boolean atBottom = isAtBottom();
                 adapter.upsert(item);
@@ -489,8 +498,18 @@ public final class ChatOverlayController {
             }
 
             @Override
-            public void onState(@Nullable String state, @Nullable String prompt) {
+            public void onState(@Nullable String state, @Nullable String prompt, @Nullable String modal) {
+                if ("working".equals(state)) {
+                    clearPendingDelivery();
+                }
+                currentModalLabel = modal;
+                updateModalBanner();
                 if (activeSession != null) updateHeader(activeSession, state, prompt);
+            }
+
+            @Override
+            public void onError(@Nullable String code, @NonNull String message) {
+                handleSendFailure(message, "modal_open".equals(code));
             }
 
             @Override
@@ -537,6 +556,102 @@ public final class ChatOverlayController {
             mainHandler.removeCallbacks(pendingReconnect);
             pendingReconnect = null;
         }
+        clearPendingDelivery();
+    }
+
+    private void schedulePendingDelivery(@NonNull String sentText) {
+        clearPendingDelivery();
+        pendingDeliveryText = sentText;
+        pendingDeliveryCheck = () -> {
+            String unconfirmed = pendingDeliveryText;
+            pendingDeliveryCheck = null;
+            if (!visible || unconfirmed == null) return;
+            showWarningBanner(
+                "Prompt may not have been received by the agent",
+                true,
+                unconfirmed,
+                false
+            );
+        };
+        mainHandler.postDelayed(pendingDeliveryCheck, 3500L);
+    }
+
+    private void clearPendingDelivery() {
+        if (pendingDeliveryCheck != null) {
+            mainHandler.removeCallbacks(pendingDeliveryCheck);
+            pendingDeliveryCheck = null;
+        }
+        pendingDeliveryText = null;
+        if (currentModalLabel == null && warningBar != null) {
+            warningBar.setVisibility(View.GONE);
+        }
+    }
+
+    private void handleSendFailure(@NonNull String message, boolean isModal) {
+        String failedText = pendingDeliveryText;
+        clearPendingDelivery();
+        if (adapter != null && failedText != null && !failedText.isEmpty()) {
+            adapter.removeLastOptimistic(failedText);
+        }
+        if (composerInput != null && failedText != null && !failedText.isEmpty()
+            && composerInput.getText().toString().trim().isEmpty()) {
+            setComposerTextProgrammatically(failedText);
+            updateComposerMode();
+        }
+        showWarningBanner(
+            isModal ? message : "Failed to send: " + message,
+            isModal,
+            null,
+            !isModal
+        );
+    }
+
+    private void updateModalBanner() {
+        if (currentModalLabel != null && !currentModalLabel.isEmpty()) {
+            showWarningBanner(
+                "Menu open in terminal (" + currentModalLabel + ")",
+                true,
+                null,
+                false
+            );
+        } else if (pendingDeliveryText == null && warningBar != null) {
+            warningBar.setVisibility(View.GONE);
+        }
+    }
+
+    private void showWarningBanner(@NonNull String message, boolean showEsc,
+                                   @Nullable String restoreDraftText, boolean isError) {
+        if (warningBar == null || warningTextView == null || warningBtnRow == null) return;
+        int fg = ContextCompat.getColor(activity, R.color.ui_on_surface);
+        int shelf = ContextCompat.getColor(activity, R.color.ui_session_shelf);
+        int tintBg = isError
+            ? ColorUtils.setAlphaComponent(0xFFD9534F, 42)
+            : ColorUtils.setAlphaComponent(0xFFFFB74D, 36);
+        warningBar.setBackgroundColor(tintBg);
+        warningTextView.setText(message);
+        warningBtnRow.removeAllViews();
+        if (showEsc) {
+            warningBtnRow.addView(makeActionChip("Send Esc", 0xFFFFB74D, 0xFF1B1F23, v -> {
+                sendApproval("escape");
+                currentModalLabel = null;
+                warningBar.setVisibility(View.GONE);
+            }));
+        }
+        warningBtnRow.addView(makeActionChip("Open Terminal", shelf, fg, v -> hide()));
+        if (restoreDraftText != null && !restoreDraftText.isEmpty()) {
+            warningBtnRow.addView(makeActionChip("Restore draft", shelf, fg, v -> {
+                if (adapter != null) adapter.removeLastOptimistic(restoreDraftText);
+                if (composerInput != null) {
+                    setComposerTextProgrammatically(restoreDraftText);
+                    updateComposerMode();
+                }
+                clearPendingDelivery();
+                warningBar.setVisibility(View.GONE);
+            }));
+        } else {
+            warningBtnRow.addView(makeActionChip("Dismiss", shelf, fg, v -> warningBar.setVisibility(View.GONE)));
+        }
+        warningBar.setVisibility(View.VISIBLE);
     }
 
     private void stopStream() {
@@ -657,6 +772,15 @@ public final class ChatOverlayController {
         if (client == null || activeSession == null || composerInput == null) return;
         String text = composerInput.getText().toString().trim();
         if (text.isEmpty() && stagedAttachments.isEmpty()) return;
+        if (currentModalLabel != null && !currentModalLabel.isEmpty()) {
+            showWarningBanner(
+                "Close \"" + currentModalLabel + "\" in terminal first (or tap Send Esc)",
+                true,
+                null,
+                false
+            );
+            return;
+        }
         String sid = activeSession.id;
         String fromTerm = terminalDrafts.remove(sid);
         boolean clearFirst = fromTerm != null && !fromTerm.isEmpty();
@@ -672,6 +796,7 @@ public final class ChatOverlayController {
                 recyclerView.scrollToPosition(adapter.getItemCount() - 1);
             }
         }
+        schedulePendingDelivery(text);
         uploadAndSend(sid, text, toUpload, 0, new ArrayList<>(), clearFirst, true);
     }
 
@@ -689,7 +814,11 @@ public final class ChatOverlayController {
 
                 @Override
                 public void onError(@NonNull String message) {
-                    Toast.makeText(activity, "File upload failed: " + message, Toast.LENGTH_SHORT).show();
+                    if (submit) {
+                        handleSendFailure("File upload failed: " + message, false);
+                    } else {
+                        Toast.makeText(activity, "File upload failed: " + message, Toast.LENGTH_SHORT).show();
+                    }
                 }
             });
             return;
@@ -703,7 +832,11 @@ public final class ChatOverlayController {
 
                 @Override
                 public void onError(@NonNull String message) {
-                    Toast.makeText(activity, "Send failed: " + message, Toast.LENGTH_SHORT).show();
+                    if (submit) {
+                        handleSendFailure(message, message.contains("Interactive menu"));
+                    } else {
+                        Toast.makeText(activity, "Send failed: " + message, Toast.LENGTH_SHORT).show();
+                    }
                 }
             });
         }
@@ -1120,6 +1253,22 @@ public final class ChatOverlayController {
 
         overlay.addView(listFrame, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+
+        // Modal / send-error / delivery-warning banner
+        warningBar = new LinearLayout(activity);
+        warningBar.setOrientation(LinearLayout.VERTICAL);
+        warningBar.setPadding(dp(14), dp(8), dp(14), dp(8));
+        warningBar.setVisibility(View.GONE);
+        warningTextView = new TextView(activity);
+        warningTextView.setTextColor(fg);
+        warningTextView.setTextSize(12);
+        warningTextView.setMaxLines(2);
+        warningBar.addView(warningTextView);
+        warningBtnRow = new LinearLayout(activity);
+        warningBtnRow.setPadding(0, dp(6), 0, 0);
+        warningBar.addView(warningBtnRow);
+        overlay.addView(warningBar, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         // Approval banner (shown when agent state == waiting)
         approvalBar = new LinearLayout(activity);

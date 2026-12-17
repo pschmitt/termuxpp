@@ -210,6 +210,21 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         notifyItemInserted(rows.size() - 1);
     }
 
+    /** Remove the most recent optimistic local user bubble (used when send fails). */
+    void removeLastOptimistic(@Nullable String text) {
+        String target = text != null ? text.trim() : null;
+        for (int i = rawItems.size() - 1; i >= 0; i--) {
+            ChatModels.Item item = rawItems.get(i);
+            if (!item.id.startsWith("optimistic-")) continue;
+            if (target == null || target.isEmpty() || item.text.trim().equals(target)) {
+                rawItems.remove(i);
+                rebuildRows();
+                notifyDataSetChanged();
+                return;
+            }
+        }
+    }
+
     void upsert(@NonNull ChatModels.Item item) {
         // 1. Reconcile matching optimistic local user message in-place (zero duplicate bubble!).
         if (item.kind == ChatModels.Kind.USER) {

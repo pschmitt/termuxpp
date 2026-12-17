@@ -45,8 +45,9 @@ public final class ChatClient {
         void onOpen();
         void onReady(long byteOffset);
         void onItem(@NonNull ChatModels.Item item, long byteOffset);
-        void onState(@Nullable String state, @Nullable String prompt);
+        void onState(@Nullable String state, @Nullable String prompt, @Nullable String modal);
         void onDraft(@NonNull String text, @NonNull List<ChatModels.PendingAttachment> attachments);
+        default void onError(@Nullable String code, @NonNull String message) { }
         void onDisconnected(@NonNull String reason);
     }
 
@@ -253,12 +254,17 @@ public final class ChatClient {
                     } else if ("state".equals(type)) {
                         String state = obj.isNull("state") ? null : obj.optString("state", null);
                         String prompt = obj.isNull("prompt") ? null : obj.optString("prompt", null);
-                        main.post(() -> listener.onState(state, prompt));
+                        String modal = obj.isNull("modal") ? null : obj.optString("modal", null);
+                        main.post(() -> listener.onState(state, prompt, modal));
                     } else if ("draft".equals(type)) {
                         String text = obj.isNull("text") ? "" : obj.optString("text", "");
                         List<ChatModels.PendingAttachment> attachments =
                             ChatModels.PendingAttachment.listFromJson(obj.optJSONArray("attachments"));
                         main.post(() -> listener.onDraft(text, attachments));
+                    } else if ("error".equals(type)) {
+                        String code = obj.isNull("code") ? null : obj.optString("code", null);
+                        String msg = obj.optString("message", "Unknown error");
+                        main.post(() -> listener.onError(code, msg));
                     }
                 } catch (Exception ignored) { }
             }
@@ -333,7 +339,8 @@ public final class ChatClient {
                 JSONObject obj = new JSONObject(payload);
                 String state = obj.isNull("state") ? null : obj.optString("state", null);
                 String prompt = obj.isNull("prompt") ? null : obj.optString("prompt", null);
-                main.post(() -> listener.onState(state, prompt));
+                String modal = obj.isNull("modal") ? null : obj.optString("modal", null);
+                main.post(() -> listener.onState(state, prompt, modal));
             } else if ("draft".equals(eventType)) {
                 JSONObject obj = new JSONObject(payload);
                 String text = obj.isNull("text") ? "" : obj.optString("text", "");
