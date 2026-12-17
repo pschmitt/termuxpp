@@ -151,7 +151,10 @@ public final class ChatClient {
                 }
                 Integer nextCursor = obj.isNull("nextCursor") ? null : obj.optInt("nextCursor");
                 long byteOffset = obj.optLong("byteOffset", 0);
-                ChatModels.MessagesPage page = new ChatModels.MessagesPage(session, items, nextCursor, byteOffset);
+                String pendingPrompt = obj.isNull("pendingPrompt") ? null : obj.optString("pendingPrompt", "");
+                if (pendingPrompt != null && pendingPrompt.isEmpty()) pendingPrompt = null;
+                ChatModels.MessagesPage page = new ChatModels.MessagesPage(
+                    session, items, nextCursor, byteOffset, pendingPrompt);
                 main.post(() -> callback.onSuccess(page));
             } catch (Exception e) {
                 postError(callback, e);
@@ -265,6 +268,11 @@ public final class ChatClient {
 
     public void sendMessage(@NonNull String sessionId, @NonNull String text, @NonNull List<String> imageIds,
                             @NonNull Callback<Void> callback) {
+        sendMessage(sessionId, text, imageIds, true, false, callback);
+    }
+
+    public void sendMessage(@NonNull String sessionId, @NonNull String text, @NonNull List<String> imageIds,
+                            boolean submit, boolean clearFirst, @NonNull Callback<Void> callback) {
         pool.execute(() -> {
             try {
                 JSONObject body = new JSONObject();
@@ -272,6 +280,8 @@ public final class ChatClient {
                 JSONArray imgs = new JSONArray();
                 for (String id : imageIds) imgs.put(id);
                 body.put("images", imgs);
+                body.put("submit", submit);
+                body.put("clearFirst", clearFirst);
                 postJson("/v1/sessions/" + URLEncoder.encode(sessionId, "UTF-8") + "/send", body);
                 main.post(() -> callback.onSuccess(null));
             } catch (Exception e) {

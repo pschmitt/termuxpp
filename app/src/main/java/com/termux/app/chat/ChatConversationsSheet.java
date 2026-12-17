@@ -70,7 +70,7 @@ final class ChatConversationsSheet {
         sheetBg.setColor(surface);
         sheetBg.setStroke(dp(context, 1), ColorUtils.setAlphaComponent(muted, 28));
         sheet.setBackground(sheetBg);
-        sheet.setPadding(dp(context, 16), dp(10), dp(16), dp(18));
+        sheet.setPadding(dp(context, 16), dp(context, 10), dp(context, 16), dp(context, 18));
 
         // Top drag handle pill
         View handle = new View(context);
@@ -78,7 +78,7 @@ final class ChatConversationsSheet {
         handleBg.setCornerRadius(dp(context, 2));
         handleBg.setColor(ColorUtils.setAlphaComponent(muted, 95));
         handle.setBackground(handleBg);
-        LinearLayout.LayoutParams handleLp = new LinearLayout.LayoutParams(dp(context, 36), dp(4));
+        LinearLayout.LayoutParams handleLp = new LinearLayout.LayoutParams(dp(context, 36), dp(context, 4));
         handleLp.gravity = Gravity.CENTER_HORIZONTAL;
         handleLp.bottomMargin = dp(context, 12);
         sheet.addView(handle, handleLp);
@@ -101,7 +101,7 @@ final class ChatConversationsSheet {
             count.setTextColor(muted);
             count.setTextSize(11);
             count.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
-            count.setPadding(dp(context, 7), dp(2), dp(context, 7), dp(2));
+            count.setPadding(dp(context, 7), dp(context, 2), dp(context, 7), dp(context, 2));
             GradientDrawable countBg = new GradientDrawable();
             countBg.setCornerRadius(dp(context, 10));
             countBg.setColor(shelf);
@@ -117,7 +117,7 @@ final class ChatConversationsSheet {
 
         LinearLayout termPill = new LinearLayout(context);
         termPill.setGravity(Gravity.CENTER_VERTICAL);
-        termPill.setPadding(dp(context, 11), dp(6), dp(12), dp(6));
+        termPill.setPadding(dp(context, 11), dp(context, 6), dp(context, 12), dp(context, 6));
         GradientDrawable termBg = new GradientDrawable();
         termBg.setCornerRadius(dp(context, 16));
         termBg.setColor(shelf);

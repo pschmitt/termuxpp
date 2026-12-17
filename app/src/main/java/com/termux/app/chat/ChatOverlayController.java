@@ -41,7 +41,10 @@ import com.termux.app.terminal.TmuxProgramIcon;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Native Moshi-style Chat View overlay controller embedded in {@link TermuxActivity}.
@@ -85,6 +88,8 @@ public final class ChatOverlayController {
     @Nullable private ImageButton pillAddBtn;
     @Nullable private ImageButton fabActionBtn;
     private final List<StagedAttachment> stagedAttachments = new ArrayList<>();
+    private final Map<String, String> sessionDrafts = new HashMap<>();
+    private final Map<String, String> terminalDrafts = new HashMap<>();
     private boolean visible;
     @Nullable private String configuredUrl;
     @Nullable private String configuredToken;
@@ -117,10 +122,50 @@ public final class ChatOverlayController {
 
     public void hide() {
         boolean wasVisible = visible;
+        transferDraftToTerminalIfEdited();
         visible = false;
         stopStream();
         if (overlay != null) overlay.setVisibility(View.GONE);
         if (wasVisible) activity.onChatViewVisibilityChanged(false);
+    }
+
+    private void saveCurrentDraft() {
+        if (activeSession == null || composerInput == null) return;
+        String text = composerInput.getText().toString();
+        if (text.trim().isEmpty()) {
+            sessionDrafts.remove(activeSession.id);
+        } else {
+            sessionDrafts.put(activeSession.id, text);
+        }
+    }
+
+    private void transferDraftToTerminalIfEdited() {
+        if (client == null || activeSession == null || composerInput == null) return;
+        String draft = composerInput.getText().toString().trim();
+        String sid = activeSession.id;
+        String fromTerm = terminalDrafts.get(sid);
+        if (draft.isEmpty()) {
+            sessionDrafts.remove(sid);
+            return;
+        }
+        if (draft.equals(fromTerm)) {
+            // Unchanged from what's already sitting in the terminal prompt box.
+            composerInput.setText("");
+            sessionDrafts.remove(sid);
+            updateComposerMode();
+            return;
+        }
+        boolean clearFirst = fromTerm != null;
+        composerInput.setText("");
+        sessionDrafts.remove(sid);
+        terminalDrafts.put(sid, draft);
+        updateComposerMode();
+        client.sendMessage(sid, draft, Collections.emptyList(), false, clearFirst, new ChatClient.Callback<Void>() {
+            @Override
+            public void onSuccess(Void result) { }
+            @Override
+            public void onError(@NonNull String message) { }
+        });
     }
 
     public void onWindowChanged(@Nullable String activeWindowId) {
@@ -229,6 +274,7 @@ public final class ChatOverlayController {
 
     private void loadSession(@NonNull ChatModels.Session session) {
         if (client == null) return;
+        saveCurrentDraft();
         activeSession = session;
         updateHeader(session, session.state, session.prompt);
         client.fetchMessages(session.id, 60, null, new ChatClient.Callback<ChatModels.MessagesPage>() {
@@ -241,6 +287,22 @@ public final class ChatOverlayController {
                     if (recyclerView != null && adapter.getItemCount() > 0) {
                         recyclerView.scrollToPosition(adapter.getItemCount() - 1);
                     }
+                }
+                if (page.pendingPrompt != null && !page.pendingPrompt.isEmpty()) {
+                    terminalDrafts.put(page.session.id, page.pendingPrompt);
+                } else {
+                    terminalDrafts.remove(page.session.id);
+                }
+                if (composerInput != null) {
+                    String draft = sessionDrafts.get(page.session.id);
+                    if (draft == null || draft.isEmpty()) {
+                        draft = page.pendingPrompt;
+                    }
+                    composerInput.setText(draft != null ? draft : "");
+                    if (draft != null && !draft.isEmpty()) {
+                        composerInput.setSelection(draft.length());
+                    }
+                    updateComposerMode();
                 }
                 startStream(page.session.id, page.byteOffset);
             }
@@ -373,16 +435,19 @@ public final class ChatOverlayController {
         if (client == null || activeSession == null || composerInput == null) return;
         String text = composerInput.getText().toString().trim();
         if (text.isEmpty() && stagedAttachments.isEmpty()) return;
+        String sid = activeSession.id;
+        boolean clearFirst = terminalDrafts.remove(sid) != null;
+        sessionDrafts.remove(sid);
         composerInput.setText("");
         List<StagedAttachment> toUpload = new ArrayList<>(stagedAttachments);
         stagedAttachments.clear();
         refreshStagedAttachments();
         updateComposerMode();
-        uploadAndSend(activeSession.id, text, toUpload, 0, new ArrayList<>());
+        uploadAndSend(sid, text, toUpload, 0, new ArrayList<>(), clearFirst);
     }
 
     private void uploadAndSend(String sessionId, String text, List<StagedAttachment> toUpload,
-                               int index, List<String> uploadedIds) {
+                               int index, List<String> uploadedIds, boolean clearFirst) {
         if (client == null) return;
         if (index < toUpload.size()) {
             StagedAttachment item = toUpload.get(index);
@@ -390,7 +455,7 @@ public final class ChatOverlayController {
                 @Override
                 public void onSuccess(String id) {
                     uploadedIds.add(id);
-                    uploadAndSend(sessionId, text, toUpload, index + 1, uploadedIds);
+                    uploadAndSend(sessionId, text, toUpload, index + 1, uploadedIds, clearFirst);
                 }
 
                 @Override
@@ -400,7 +465,7 @@ public final class ChatOverlayController {
             });
             return;
         }
-        client.sendMessage(sessionId, text, uploadedIds, new ChatClient.Callback<Void>() {
+        client.sendMessage(sessionId, text, uploadedIds, true, clearFirst, new ChatClient.Callback<Void>() {
             @Override
             public void onSuccess(Void result) { }
 

@@ -184,13 +184,16 @@ public final class ChatModels {
         @NonNull public final List<Item> items;
         @Nullable public final Integer nextCursor;
         public final long byteOffset;
+        @Nullable public final String pendingPrompt;
 
         public MessagesPage(@NonNull Session session, @NonNull List<Item> items,
-                            @Nullable Integer nextCursor, long byteOffset) {
+                            @Nullable Integer nextCursor, long byteOffset,
+                            @Nullable String pendingPrompt) {
             this.session = session;
             this.items = items;
             this.nextCursor = nextCursor;
             this.byteOffset = byteOffset;
+            this.pendingPrompt = pendingPrompt;
         }
     }
 
