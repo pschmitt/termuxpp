@@ -656,8 +656,11 @@ public final class ChatOverlayController {
         int muted = ContextCompat.getColor(activity, R.color.ui_on_surface_variant);
         int shelf = ContextCompat.getColor(activity, R.color.ui_session_shelf);
 
-        for (ChatModels.PendingAttachment remote : terminalPendingAttachments) {
+        for (int rIdx = 0; rIdx < terminalPendingAttachments.size(); rIdx++) {
+            final int removeIdx = rIdx;
+            ChatModels.PendingAttachment remote = terminalPendingAttachments.get(rIdx);
             if (remote.imageUrl != null && client != null) {
+                FrameLayout wrap = new FrameLayout(activity);
                 ImageView iv = new ImageView(activity);
                 iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
                 iv.setClipToOutline(true);
@@ -665,10 +668,15 @@ public final class ChatOverlayController {
                 frame.setCornerRadius(dp(10));
                 frame.setColor(shelf);
                 iv.setBackground(frame);
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(56), dp(56));
-                lp.setMarginEnd(dp(8));
+                FrameLayout.LayoutParams ivLp = new FrameLayout.LayoutParams(dp(56), dp(56), Gravity.BOTTOM | Gravity.START);
                 iv.setOnClickListener(v -> ChatImageViewerDialog.show(activity, client, remote.imageUrl));
-                stagedAttachmentsRow.addView(iv, lp);
+                wrap.addView(iv, ivLp);
+
+                wrap.addView(makeRemoveBadge(v -> removeRemoteAttachment(removeIdx)));
+
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(64), dp(64));
+                lp.setMarginEnd(dp(6));
+                stagedAttachmentsRow.addView(wrap, lp);
                 client.loadBitmap(remote.imageUrl, 240, new ChatClient.Callback<Bitmap>() {
                     @Override
                     public void onSuccess(Bitmap result) { iv.setImageBitmap(result); }
@@ -678,7 +686,7 @@ public final class ChatOverlayController {
             } else {
                 LinearLayout chip = new LinearLayout(activity);
                 chip.setGravity(Gravity.CENTER_VERTICAL);
-                chip.setPadding(dp(10), dp(6), dp(10), dp(6));
+                chip.setPadding(dp(10), dp(6), dp(6), dp(6));
                 GradientDrawable bg = new GradientDrawable();
                 bg.setCornerRadius(dp(14));
                 bg.setColor(shelf);
@@ -698,9 +706,12 @@ public final class ChatOverlayController {
                 label.setTextColor(fg);
                 label.setTextSize(12);
                 label.setSingleLine();
-                label.setMaxWidth(dp(220));
+                label.setMaxWidth(dp(190));
                 label.setEllipsize(TextUtils.TruncateAt.END);
                 chip.addView(label);
+
+                TextView rm = makeInlineRemoveBtn(muted, v -> removeRemoteAttachment(removeIdx));
+                chip.addView(rm);
 
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -713,6 +724,7 @@ public final class ChatOverlayController {
             final int idx = i;
             StagedAttachment item = stagedAttachments.get(i);
             if (item.thumb != null) {
+                FrameLayout wrap = new FrameLayout(activity);
                 ImageView iv = new ImageView(activity);
                 iv.setImageBitmap(item.thumb);
                 iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -720,21 +732,26 @@ public final class ChatOverlayController {
                 GradientDrawable frame = new GradientDrawable();
                 frame.setCornerRadius(dp(10));
                 iv.setBackground(frame);
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(56), dp(56));
-                lp.setMarginEnd(dp(8));
-                iv.setOnClickListener(v -> {
+                FrameLayout.LayoutParams ivLp = new FrameLayout.LayoutParams(dp(56), dp(56), Gravity.BOTTOM | Gravity.START);
+                wrap.addView(iv, ivLp);
+
+                wrap.addView(makeRemoveBadge(v -> {
                     stagedAttachments.remove(idx);
                     refreshStagedAttachments();
                     updateComposerMode();
-                });
-                stagedAttachmentsRow.addView(iv, lp);
+                }));
+
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(64), dp(64));
+                lp.setMarginEnd(dp(6));
+                stagedAttachmentsRow.addView(wrap, lp);
             } else {
                 LinearLayout chip = new LinearLayout(activity);
                 chip.setGravity(Gravity.CENTER_VERTICAL);
-                chip.setPadding(dp(10), dp(6), dp(10), dp(6));
+                chip.setPadding(dp(10), dp(6), dp(6), dp(6));
                 GradientDrawable bg = new GradientDrawable();
                 bg.setCornerRadius(dp(14));
                 bg.setColor(shelf);
+                bg.setStroke(dp(1), ColorUtils.setAlphaComponent(muted, 48));
                 chip.setBackground(bg);
 
                 ImageView icon = new ImageView(activity);
@@ -745,7 +762,7 @@ public final class ChatOverlayController {
                 chip.addView(icon, iconLp);
 
                 TextView label = new TextView(activity);
-                label.setText(item.filename + " ×");
+                label.setText(item.filename);
                 label.setTextColor(fg);
                 label.setTextSize(12);
                 label.setSingleLine();
@@ -753,17 +770,86 @@ public final class ChatOverlayController {
                 label.setEllipsize(TextUtils.TruncateAt.MIDDLE);
                 chip.addView(label);
 
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                lp.setMarginEnd(dp(8));
-                chip.setOnClickListener(v -> {
+                TextView rm = makeInlineRemoveBtn(muted, v -> {
                     stagedAttachments.remove(idx);
                     refreshStagedAttachments();
                     updateComposerMode();
                 });
+                chip.addView(rm);
+
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                lp.setMarginEnd(dp(8));
                 stagedAttachmentsRow.addView(chip, lp);
             }
         }
+    }
+
+    private View makeRemoveBadge(View.OnClickListener onClick) {
+        TextView badge = new TextView(activity);
+        badge.setText("×");
+        badge.setTextColor(0xFFFFFFFF);
+        badge.setTextSize(13);
+        badge.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
+        badge.setGravity(Gravity.CENTER);
+        badge.setIncludeFontPadding(false);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setShape(GradientDrawable.OVAL);
+        bg.setColor(0xDD181820);
+        bg.setStroke(dp(1), 0x88FFFFFF);
+        badge.setBackground(bg);
+        badge.setOnClickListener(onClick);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(20), dp(20), Gravity.TOP | Gravity.END);
+        badge.setLayoutParams(lp);
+        return badge;
+    }
+
+    private TextView makeInlineRemoveBtn(int muted, View.OnClickListener onClick) {
+        TextView rm = new TextView(activity);
+        rm.setText("×");
+        rm.setTextColor(muted);
+        rm.setTextSize(14);
+        rm.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
+        rm.setGravity(Gravity.CENTER);
+        rm.setPadding(dp(8), 0, dp(4), 0);
+        rm.setOnClickListener(onClick);
+        return rm;
+    }
+
+    private void removeRemoteAttachment(int index) {
+        if (index < 0 || index >= terminalPendingAttachments.size()) return;
+        ChatModels.PendingAttachment removed = terminalPendingAttachments.remove(index);
+        refreshStagedAttachments();
+        if (activeSession == null || composerInput == null) return;
+        String current = composerInput.getText().toString();
+        String updated = stripAttachmentToken(current, removed.label);
+        if (!updated.equals(current)) {
+            setComposerTextProgrammatically(updated);
+            updateComposerMode();
+        }
+        String sid = activeSession.id;
+        if (sessionSocket != null && sessionSocket.isOpen()) {
+            sessionSocket.sendDraft(updated, true);
+        } else if (client != null) {
+            client.sendMessage(sid, updated, Collections.emptyList(), false, true, new ChatClient.Callback<Void>() {
+                @Override public void onSuccess(Void result) { }
+                @Override public void onError(@NonNull String message) { }
+            });
+        }
+    }
+
+    private static String stripAttachmentToken(String text, String label) {
+        if (text.isEmpty() || label.isEmpty()) return text;
+        String bracketed = "[" + label + "]";
+        String out = text.replace(bracketed, "");
+        StringBuilder cleaned = new StringBuilder();
+        for (String line : out.split("\n", -1)) {
+            String trimmed = line.trim();
+            if (trimmed.startsWith("/") && trimmed.endsWith(label)) continue;
+            if (cleaned.length() > 0) cleaned.append('\n');
+            cleaned.append(line);
+        }
+        return cleaned.toString().trim();
     }
 
     private boolean isComposing() {
