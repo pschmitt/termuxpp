@@ -947,7 +947,7 @@ public final class ChatOverlayController {
         topBar.setGravity(Gravity.CENTER_VERTICAL);
         topBar.setBackgroundColor(surface);
         topBar.setMinimumHeight(dp(40));
-        topBar.setPadding(dp(12), dp(4), dp(6), dp(4));
+        topBar.setPadding(dp(12), dp(4), dp(12), dp(4));
 
         agentLogoView = new ImageView(activity);
         LinearLayout.LayoutParams logoLp = new LinearLayout.LayoutParams(dp(16), dp(16));
@@ -977,18 +977,7 @@ public final class ChatOverlayController {
         stateBadgeView = new ImageView(activity);
         stateBadgeView.setVisibility(View.GONE);
         LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(dp(15), dp(15));
-        badgeLp.setMarginEnd(dp(6));
         topBar.addView(stateBadgeView, badgeLp);
-
-        ImageButton terminalBtn = new ImageButton(activity);
-        terminalBtn.setImageResource(R.drawable.ui_ic_terminal);
-        terminalBtn.setImageTintList(ColorStateList.valueOf(muted));
-        terminalBtn.setBackground(null);
-        terminalBtn.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        terminalBtn.setPadding(dp(6), dp(6), dp(6), dp(6));
-        terminalBtn.setContentDescription("Switch to terminal");
-        terminalBtn.setOnClickListener(v -> hide());
-        topBar.addView(terminalBtn, new LinearLayout.LayoutParams(dp(32), dp(32)));
         overlay.addView(topBar, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
