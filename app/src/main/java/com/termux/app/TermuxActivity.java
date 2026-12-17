@@ -207,8 +207,6 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
     private static final int REQUEST_CHAT_FILE_PICK = 4108;
     private static final int REQUEST_CHAT_VOICE_INPUT = 4109;
     @Nullable private ChatOverlayController chatOverlay;
-    private int savedToolbarVisibility = View.GONE;
-    private int savedBubbleVisibility = View.GONE;
 
     /**
      * If onResume() was called after onCreate().
@@ -756,7 +754,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         boolean sidebar = drawer != null && (drawer.isDrawerVisible(Gravity.START) || drawer.isDrawerVisible(Gravity.END));
         View toolbar = getTerminalToolbarViewPager();
         boolean toolbarShown = toolbar != null && toolbar.getVisibility() == View.VISIBLE;
-        mExtraKeysBubble.setVisible(mPreferences.isExtraKeysMinimized() && !toolbarShown && !sidebar);
+        mExtraKeysBubble.setVisible(mPreferences.isExtraKeysMinimized() && !toolbarShown && !sidebar && !isChatViewVisible());
     }
 
     public void toggleTerminalToolbar() {
@@ -838,7 +836,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
     private boolean applyTerminalToolbarVisibility() {
         final ViewPager terminalToolbarViewPager = getTerminalToolbarViewPager();
         if (terminalToolbarViewPager == null) return false;
-        boolean shown = mPreferences.shouldShowTerminalToolbar() && !mExtraKeysIdleHidden
+        boolean shown = !isChatViewVisible() && mPreferences.shouldShowTerminalToolbar() && !mExtraKeysIdleHidden
             && (mProperties == null || !mProperties.shouldExtraKeysAutoHide() || mSoftKeyboardVisible);
         int visibility = shown ? View.VISIBLE : View.GONE;
         if (terminalToolbarViewPager.getVisibility() != visibility) terminalToolbarViewPager.setVisibility(visibility);
@@ -862,6 +860,10 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
 
     @Override
     public void onBackPressed() {
+        if (isChatViewVisible()) {
+            chatOverlay.hide();
+            return;
+        }
         if (getDrawer().isDrawerVisible(Gravity.END)) {
             rightSidebar.back();
         } else if (getDrawer().isDrawerVisible(Gravity.START)) {
@@ -1808,22 +1810,12 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         chatOverlay.toggle(url, token, activeWindowId);
     }
 
+    public boolean isChatViewVisible() {
+        return chatOverlay != null && chatOverlay.isVisible();
+    }
+
     public void onChatViewVisibilityChanged(boolean visible) {
-        View toolbar = findViewById(R.id.terminal_toolbar_view_pager);
-        View bubble = findViewById(R.id.extra_keys_bubble);
-        if (visible) {
-            if (toolbar != null) {
-                savedToolbarVisibility = toolbar.getVisibility();
-                toolbar.setVisibility(View.GONE);
-            }
-            if (bubble != null) {
-                savedBubbleVisibility = bubble.getVisibility();
-                bubble.setVisibility(View.GONE);
-            }
-        } else {
-            if (toolbar != null) toolbar.setVisibility(savedToolbarVisibility);
-            if (bubble != null) bubble.setVisibility(savedBubbleVisibility);
-        }
+        applyTerminalToolbarVisibility();
     }
 
     public void launchChatImagePicker() {
