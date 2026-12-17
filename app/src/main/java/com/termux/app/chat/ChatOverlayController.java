@@ -1144,7 +1144,7 @@ public final class ChatOverlayController {
         composer.setPadding(dp(10), dp(6), dp(10), dp(10));
 
         LinearLayout pill = new LinearLayout(activity);
-        pill.setGravity(Gravity.CENTER_VERTICAL);
+        pill.setGravity(Gravity.BOTTOM);
         GradientDrawable pillBg = new GradientDrawable();
         pillBg.setCornerRadius(dp(24));
         pillBg.setColor(shelf);
