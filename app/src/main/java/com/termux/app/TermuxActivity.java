@@ -1411,6 +1411,9 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
             }
             row.findViewById(R.id.session_header).setOnClickListener(view -> {
                 dismissSessionSwitcher();
+                if (chatOverlay != null && chatOverlay.isVisible()) {
+                    chatOverlay.hideWithoutFocusing();
+                }
                 if (mTermuxService != null && mTermuxService.getTermuxSessionForTerminalSession(session) != null)
                     mTermuxTerminalSessionActivityClient.setCurrentSession(session);
             });

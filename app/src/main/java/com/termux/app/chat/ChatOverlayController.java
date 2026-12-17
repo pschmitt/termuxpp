@@ -210,9 +210,17 @@ public final class ChatOverlayController {
     }
 
     public void hide() {
+        hide(true);
+    }
+
+    public void hideWithoutFocusing() {
+        hide(false);
+    }
+
+    private void hide(boolean focusTmuxPane) {
         boolean wasVisible = visible;
         transferDraftToTerminalIfEdited();
-        if (wasVisible && client != null && activeSession != null) {
+        if (focusTmuxPane && wasVisible && client != null && activeSession != null) {
             client.focusSession(activeSession.id, new ChatClient.Callback<Void>() {
                 @Override public void onSuccess(Void result) { }
                 @Override public void onError(@NonNull String message) { }
@@ -592,6 +600,11 @@ public final class ChatOverlayController {
                         @Override
                         public void onSelect(@NonNull ChatModels.Session session) {
                             loadSession(session);
+                        }
+
+                        @Override
+                        public void onSwitchSession() {
+                            activity.showSessionSwitcher();
                         }
 
                         @Override

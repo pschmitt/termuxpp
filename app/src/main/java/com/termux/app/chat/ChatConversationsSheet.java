@@ -43,6 +43,7 @@ import java.util.Map;
 final class ChatConversationsSheet {
     interface Listener {
         void onSelect(@NonNull ChatModels.Session session);
+        void onSwitchSession();
         void onReturnToTerminal();
     }
 
@@ -115,29 +116,19 @@ final class ChatConversationsSheet {
         View spacer = new View(context);
         header.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1));
 
-        LinearLayout termPill = new LinearLayout(context);
-        termPill.setGravity(Gravity.CENTER_VERTICAL);
-        termPill.setPadding(dp(context, 11), dp(context, 6), dp(context, 12), dp(context, 6));
-        GradientDrawable termBg = new GradientDrawable();
-        termBg.setCornerRadius(dp(context, 16));
-        termBg.setColor(shelf);
-        termBg.setStroke(dp(context, 1), ColorUtils.setAlphaComponent(muted, 42));
-        termPill.setBackground(termBg);
+        LinearLayout sessionsPill = buildHeaderPill(context, shelf, fg, muted,
+            R.drawable.ui_ic_action_switch, "Sessions");
+        sessionsPill.setOnClickListener(v -> {
+            dialog.dismiss();
+            listener.onSwitchSession();
+        });
+        LinearLayout.LayoutParams sessionsLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sessionsLp.setMarginEnd(dp(context, 8));
+        header.addView(sessionsPill, sessionsLp);
 
-        ImageView termIcon = new ImageView(context);
-        termIcon.setImageResource(R.drawable.ui_ic_terminal);
-        termIcon.setImageTintList(ColorStateList.valueOf(fg));
-        LinearLayout.LayoutParams termIconLp = new LinearLayout.LayoutParams(dp(context, 15), dp(context, 15));
-        termIconLp.setMarginEnd(dp(context, 6));
-        termPill.addView(termIcon, termIconLp);
-
-        TextView termLabel = new TextView(context);
-        termLabel.setText("Terminal");
-        termLabel.setTextColor(fg);
-        termLabel.setTextSize(12.5f);
-        termLabel.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
-        termPill.addView(termLabel);
-
+        LinearLayout termPill = buildHeaderPill(context, shelf, fg, muted,
+            R.drawable.ui_ic_terminal, "Terminal");
         termPill.setOnClickListener(v -> {
             dialog.dismiss();
             listener.onReturnToTerminal();
@@ -348,6 +339,34 @@ final class ChatConversationsSheet {
             ? path.substring(0, path.length() - 1) : path;
         int slash = trimmed.lastIndexOf('/');
         return slash >= 0 && slash + 1 < trimmed.length() ? trimmed.substring(slash + 1) : trimmed;
+    }
+
+    @NonNull
+    private static LinearLayout buildHeaderPill(@NonNull Context context, int shelf, int fg, int muted,
+                                                int iconRes, @NonNull String label) {
+        LinearLayout pill = new LinearLayout(context);
+        pill.setGravity(Gravity.CENTER_VERTICAL);
+        pill.setPadding(dp(context, 10), dp(context, 6), dp(context, 11), dp(context, 6));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(context, 16));
+        bg.setColor(shelf);
+        bg.setStroke(dp(context, 1), ColorUtils.setAlphaComponent(muted, 42));
+        pill.setBackground(bg);
+
+        ImageView icon = new ImageView(context);
+        icon.setImageResource(iconRes);
+        icon.setImageTintList(ColorStateList.valueOf(fg));
+        LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(dp(context, 15), dp(context, 15));
+        iconLp.setMarginEnd(dp(context, 5));
+        pill.addView(icon, iconLp);
+
+        TextView tv = new TextView(context);
+        tv.setText(label);
+        tv.setTextColor(fg);
+        tv.setTextSize(12.5f);
+        tv.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
+        pill.addView(tv);
+        return pill;
     }
 
     private static int dp(Context context, int v) {
