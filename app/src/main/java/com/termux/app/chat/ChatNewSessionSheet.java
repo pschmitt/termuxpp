@@ -83,7 +83,7 @@ final class ChatNewSessionSheet {
         sheetBg.setColor(surface);
         sheetBg.setStroke(dp(context, 1), ColorUtils.setAlphaComponent(muted, 28));
         sheet.setBackground(sheetBg);
-        sheet.setPadding(dp(context, 16), dp(10), dp(16), dp(20));
+        sheet.setPadding(dp(context, 16), dp(context, 10), dp(context, 16), dp(context, 20));
 
         // Drag handle
         View handle = new View(context);
@@ -91,7 +91,7 @@ final class ChatNewSessionSheet {
         handleBg.setCornerRadius(dp(context, 2));
         handleBg.setColor(ColorUtils.setAlphaComponent(muted, 95));
         handle.setBackground(handleBg);
-        LinearLayout.LayoutParams handleLp = new LinearLayout.LayoutParams(dp(context, 36), dp(4));
+        LinearLayout.LayoutParams handleLp = new LinearLayout.LayoutParams(dp(context, 36), dp(context, 4));
         handleLp.gravity = Gravity.CENTER_HORIZONTAL;
         handleLp.bottomMargin = dp(context, 12);
         sheet.addView(handle, handleLp);

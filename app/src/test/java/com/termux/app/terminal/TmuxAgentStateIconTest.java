@@ -19,11 +19,11 @@ public class TmuxAgentStateIconTest {
         assertEquals(R.drawable.ui_ic_agent_error, TmuxAgentStateIcon.forState("error").drawable);
         assertEquals(R.drawable.ui_ic_agent_working, TmuxAgentStateIcon.forState("working").drawable);
         assertEquals(R.drawable.ui_ic_agent_done, TmuxAgentStateIcon.forState("done").drawable);
+        assertEquals(R.drawable.ui_ic_agent_idle, TmuxAgentStateIcon.forState("idle").drawable);
     }
 
     @Test
-    public void idleAbsentAndUnknownStatesHaveNoIcon() {
-        assertNull(TmuxAgentStateIcon.forState("idle"));
+    public void absentAndUnknownStatesHaveNoIcon() {
         assertNull(TmuxAgentStateIcon.forState(""));
         assertNull(TmuxAgentStateIcon.forState(null));
         assertNull(TmuxAgentStateIcon.forState("bogus"));

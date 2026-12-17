@@ -21,6 +21,8 @@ public final class TmuxAgentStateIcon {
         R.drawable.ui_ic_agent_working, 0xFFEBCB8B, R.string.ui_tmux_agent_working);
     private static final TmuxAgentStateIcon DONE = new TmuxAgentStateIcon(
         R.drawable.ui_ic_agent_done, 0xFFA3BE8C, R.string.ui_tmux_agent_done);
+    private static final TmuxAgentStateIcon IDLE = new TmuxAgentStateIcon(
+        R.drawable.ui_ic_agent_idle, 0xFF6C7086, R.string.ui_tmux_agent_idle);
 
     @DrawableRes public final int drawable;
     /** An ARGB colour for the state icon. */
@@ -42,6 +44,7 @@ public final class TmuxAgentStateIcon {
             case "error": return ERROR;
             case "working": return WORKING;
             case "done": return DONE;
+            case "idle": return IDLE;
             default: return null;
         }
     }

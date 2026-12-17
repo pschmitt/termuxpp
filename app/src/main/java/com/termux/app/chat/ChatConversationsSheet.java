@@ -357,6 +357,7 @@ public final class ChatConversationsSheet {
 
         FrameLayout statusSlot = new FrameLayout(context);
         TmuxAgentStateIcon stateIcon = TmuxAgentStateIcon.forState(s.state);
+        if (stateIcon == null) stateIcon = TmuxAgentStateIcon.forState("idle");
         if (stateIcon != null) {
             ImageView badge = new ImageView(context);
             badge.setImageResource(stateIcon.drawable);
