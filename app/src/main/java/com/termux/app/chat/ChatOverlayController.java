@@ -105,6 +105,7 @@ public final class ChatOverlayController {
     @Nullable private Integer configuredAccentColor;
     @Nullable private Integer configuredUserBubbleColor;
     @Nullable private Integer configuredUserTextColor;
+    @Nullable private String currentAgentState;
     private boolean suppressDraftSync;
     private long lastLocalEditAtMs;
     private boolean visible;
@@ -142,19 +143,7 @@ public final class ChatOverlayController {
         if (adapter != null) {
             adapter.setUserBubbleColors(effectiveBubble, configuredUserTextColor);
         }
-        if (fabActionBtn != null) {
-            int accent = configuredAccentColor != null
-                ? configuredAccentColor
-                : MaterialColors.getColor(hostFrame, dev.pschmitt.termux.shared.R.attr.termuxUiPrimary);
-            int onAccent = configuredAccentColor != null
-                ? (ColorUtils.calculateLuminance(accent) < 0.45 ? android.graphics.Color.WHITE : 0xFF141218)
-                : MaterialColors.getColor(hostFrame, dev.pschmitt.termux.shared.R.attr.termuxUiOnPrimary);
-            GradientDrawable fabBg = new GradientDrawable();
-            fabBg.setShape(GradientDrawable.OVAL);
-            fabBg.setColor(accent);
-            fabActionBtn.setBackground(fabBg);
-            fabActionBtn.setImageTintList(ColorStateList.valueOf(onAccent));
-        }
+        updateComposerMode();
     }
 
     @Nullable
@@ -570,6 +559,8 @@ public final class ChatOverlayController {
     }
 
     private void updateHeader(@NonNull ChatModels.Session session, @Nullable String state, @Nullable String prompt) {
+        currentAgentState = state;
+        updateComposerMode();
         if (titleView != null) {
             String name = !session.windowName.isEmpty() ? session.windowName : session.agent;
             titleView.setText(session.windowIndex + " · " + name + " ▾");
@@ -951,12 +942,67 @@ public final class ChatOverlayController {
 
     private void updateComposerMode() {
         boolean composing = isComposing();
+        boolean working = "working".equals(currentAgentState);
         if (pillCameraBtn != null) pillCameraBtn.setVisibility(composing ? View.GONE : View.VISIBLE);
         if (pillMicBtn != null) pillMicBtn.setVisibility(composing ? View.GONE : View.VISIBLE);
         if (pillAddBtn != null) pillAddBtn.setVisibility(composing ? View.VISIBLE : View.GONE);
         if (fabActionBtn != null) {
-            fabActionBtn.setImageResource(composing ? R.drawable.ui_ic_send : R.drawable.ui_ic_add);
-            fabActionBtn.setContentDescription(composing ? "Send message" : "Attach file");
+            boolean showStop = !composing && working;
+            int bgColor;
+            int iconTint;
+            if (showStop) {
+                bgColor = 0xFFD9534F;
+                iconTint = android.graphics.Color.WHITE;
+                fabActionBtn.setImageResource(R.drawable.ui_ic_stop);
+                fabActionBtn.setContentDescription("Stop agent");
+            } else {
+                bgColor = configuredAccentColor != null
+                    ? configuredAccentColor
+                    : MaterialColors.getColor(hostFrame, dev.pschmitt.termux.shared.R.attr.termuxUiPrimary);
+                iconTint = configuredAccentColor != null
+                    ? (ColorUtils.calculateLuminance(bgColor) < 0.45 ? android.graphics.Color.WHITE : 0xFF141218)
+                    : MaterialColors.getColor(hostFrame, dev.pschmitt.termux.shared.R.attr.termuxUiOnPrimary);
+                fabActionBtn.setImageResource(composing ? R.drawable.ui_ic_send : R.drawable.ui_ic_add);
+                fabActionBtn.setContentDescription(composing ? "Send message" : "Attach file");
+            }
+            GradientDrawable fabBg = new GradientDrawable();
+            fabBg.setShape(GradientDrawable.OVAL);
+            fabBg.setColor(bgColor);
+            fabActionBtn.setBackground(fabBg);
+            fabActionBtn.setImageTintList(ColorStateList.valueOf(iconTint));
+        }
+    }
+
+    private void stopActiveAgent() {
+        if (activeSession == null) return;
+        String sid = activeSession.id;
+        if (sessionSocket != null && sessionSocket.isOpen()) {
+            sessionSocket.sendResponse("escape", null);
+            Toast.makeText(activity, "Stopping agent…", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (client != null) {
+            client.sendResponse(sid, "escape", null, new ChatClient.Callback<Void>() {
+                @Override
+                public void onSuccess(Void result) {
+                    Toast.makeText(activity, "Stopping agent…", Toast.LENGTH_SHORT).show();
+                }
+
+                @Override
+                public void onError(@NonNull String message) {
+                    Toast.makeText(activity, "Stop failed: " + message, Toast.LENGTH_SHORT).show();
+                }
+            });
+        }
+    }
+
+    private void hideSoftKeyboard() {
+        if (composerInput == null) return;
+        composerInput.clearFocus();
+        android.view.inputmethod.InputMethodManager imm =
+            (android.view.inputmethod.InputMethodManager) activity.getSystemService(android.content.Context.INPUT_METHOD_SERVICE);
+        if (imm != null) {
+            imm.hideSoftInputFromWindow(composerInput.getWindowToken(), 0);
         }
     }
 
@@ -1041,6 +1087,9 @@ public final class ChatOverlayController {
             @Override
             public void onScrolled(@NonNull RecyclerView rv, int dx, int dy) {
                 updateScrollToBottomButton();
+                if (dy < -dp(3) && rv.getScrollState() == RecyclerView.SCROLL_STATE_DRAGGING) {
+                    hideSoftKeyboard();
+                }
             }
         });
         listFrame.addView(recyclerView, new FrameLayout.LayoutParams(
@@ -1200,6 +1249,8 @@ public final class ChatOverlayController {
         fabActionBtn.setOnClickListener(v -> {
             if (isComposing()) {
                 sendComposer();
+            } else if ("working".equals(currentAgentState)) {
+                stopActiveAgent();
             } else {
                 openAttachmentSheet();
             }
