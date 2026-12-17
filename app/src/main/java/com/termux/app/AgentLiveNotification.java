@@ -77,6 +77,10 @@ final class AgentLiveNotification {
     private final Context context;
     /** Dismissed state per "terminal:windowId" so a dismissed Done chip stays hidden until state changes. */
     private static final Map<String, String> dismissedStates = new HashMap<>();
+    /** Last observed state per "terminal:windowId" for recency tracking. */
+    private final Map<String, String> lastObservedStates = new HashMap<>();
+    /** Monotonic timestamp when each "terminal:windowId" last changed state. */
+    private final Map<String, Long> stateChangedAtMs = new HashMap<>();
     /** Cached summaries from tpp-chatd keyed by tmux windowId. */
     private final Map<String, ChatModels.Session> cachedSessions = new HashMap<>();
     @Nullable private ChatClient chatClient;
@@ -116,6 +120,7 @@ final class AgentLiveNotification {
             return;
         }
         ensureClient(url, token);
+        recordStateTransitions(terminal, windows);
 
         JSONObject best = pickBestWindow(terminal, windows);
         if (best == null) {
@@ -216,10 +221,32 @@ final class AgentLiveNotification {
         });
     }
 
+    private void recordStateTransitions(@NonNull String terminal, @NonNull JSONArray windows) {
+        long now = SystemClock.elapsedRealtime();
+        for (int i = 0; i < windows.length(); i++) {
+            JSONObject w = windows.optJSONObject(i);
+            if (w == null) continue;
+            String wid = w.optString("id");
+            String state = w.optString("agent");
+            if (wid.isEmpty()) continue;
+            String key = terminal + ":" + wid;
+            String prev = lastObservedStates.get(key);
+            if (prev == null) {
+                lastObservedStates.put(key, state);
+                stateChangedAtMs.put(key, 0L);
+            } else if (!prev.equals(state)) {
+                lastObservedStates.put(key, state);
+                stateChangedAtMs.put(key, now);
+            }
+        }
+    }
+
     @Nullable
     private JSONObject pickBestWindow(@NonNull String terminal, @NonNull JSONArray windows) {
         JSONObject best = null;
         int bestScore = 0;
+        long bestChangedAt = -1L;
+        boolean bestActive = false;
         for (int i = 0; i < windows.length(); i++) {
             JSONObject w = windows.optJSONObject(i);
             if (w == null) continue;
@@ -228,8 +255,23 @@ final class AgentLiveNotification {
             int score = statePriority(state);
             if (score <= 0) continue;
             if (isDismissed(terminal, wid, state)) continue;
+            Long changedBox = stateChangedAtMs.get(terminal + ":" + wid);
+            long changedAt = changedBox != null ? changedBox : 0L;
+            boolean active = w.optBoolean("active");
+            boolean wins = false;
             if (score > bestScore) {
+                wins = true;
+            } else if (score == bestScore) {
+                if (changedAt > bestChangedAt) {
+                    wins = true;
+                } else if (changedAt == bestChangedAt && active && !bestActive) {
+                    wins = true;
+                }
+            }
+            if (wins) {
                 bestScore = score;
+                bestChangedAt = changedAt;
+                bestActive = active;
                 best = w;
             }
         }
@@ -251,11 +293,16 @@ final class AgentLiveNotification {
         String agent = enriched != null && !enriched.agent.isEmpty() ? enriched.agent : guessAgent(program);
         String title = (enriched != null && enriched.title != null && !enriched.title.isEmpty())
             ? enriched.title : windowName;
-        String snippet = prompt;
-        if (snippet == null && enriched != null && enriched.lastSnippet != null) {
-            snippet = enriched.lastSnippet;
-        }
-        if (snippet == null) {
+        String cleanPrompt = sanitizePrompt(prompt);
+        String cleanEnriched = enriched != null ? sanitizePrompt(enriched.lastSnippet) : null;
+        String snippet;
+        if (("waiting".equals(state) || "error".equals(state)) && cleanPrompt != null) {
+            snippet = cleanPrompt;
+        } else if (cleanEnriched != null) {
+            snippet = cleanEnriched;
+        } else if (cleanPrompt != null) {
+            snippet = cleanPrompt;
+        } else {
             snippet = defaultSnippetForState(state, windowName);
         }
         List<ChatModels.QuickOption> options = enriched != null ? enriched.options : Collections.emptyList();
@@ -277,6 +324,23 @@ final class AgentLiveNotification {
             snippet,
             options
         );
+    }
+
+    @Nullable
+    static String sanitizePrompt(@Nullable String raw) {
+        if (raw == null) return null;
+        String s = raw.trim();
+        if (s.isEmpty()) return null;
+        // Drop internal Claude/agent hook XML wrappers (complete or truncated).
+        if (s.startsWith("<task-notification") || s.startsWith("<system-reminder")
+            || s.startsWith("<command-name") || s.startsWith("<local-command")) {
+            return null;
+        }
+        s = s.replaceAll("(?s)<(task-notification|system-reminder|command-name|command-message|local-command-stdout)[^>]*>.*?</\\1>", " ");
+        s = s.replaceAll("<[^>]+>", " ");
+        s = s.replaceAll("<[a-zA-Z0-9_-]+[^>]*$", " ");
+        s = s.replaceAll("\\s+", " ").trim();
+        return s.isEmpty() ? null : s;
     }
 
     @NonNull

@@ -122,6 +122,7 @@ public final class TermuxConfigSchema {
             add("sessions.tmux-window-fallback." + direction + ".action", "tmux-" + direction + "-window-fallback-action");
         add("sessions.create-tmux-window-on-single-window-switch", "create-tmux-window-on-single-window-switch");
         add("sessions.agent-notifications", "agent-notifications");
+        add("sessions.agent-live-notifications", "agent-live-notifications");
         add("sessions.chat.url", "chat-url");
         add("sessions.chat.token", "chat-token");
         add("sessions.chat.font", "chat-font");

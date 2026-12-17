@@ -58,6 +58,7 @@ public final class SettingTitles {
         title("sessions.tmux-window-fallback.previous.action", "Previous tmux window without tmux");
         title("sessions.create-tmux-window-on-single-window-switch", "Switching from the only tmux window creates a new one");
         title("sessions.agent-notifications", "Agent notifications");
+        title("sessions.agent-live-notifications", "Agent live status chip");
         title("sessions.chat.url", "Chat View daemon URL");
         title("sessions.chat.token", "Chat View bearer token");
         title("gestures.feedback.pills", "Pill names and icons");

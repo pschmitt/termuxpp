@@ -516,6 +516,9 @@ public final class TermuxPropertyConstants {
     public static final String AGENT_NOTIFICATIONS_ALL = "all";
     public static final String DEFAULT_AGENT_NOTIFICATIONS = AGENT_NOTIFICATIONS_ATTENTION;
 
+    /** Show an ongoing Android 16+ Live Update status-bar chip and interactive card for active coding agents. */
+    public static final String KEY_AGENT_LIVE_NOTIFICATIONS = "agent-live-notifications";
+
     /** Base URL of the {@code tpp-chatd} daemon used by Chat View (loopback or mesh host). */
     public static final String KEY_CHAT_URL = "chat-url";
     public static final String DEFAULT_CHAT_URL = "http://127.0.0.1:7502";
@@ -881,6 +884,7 @@ public final class TermuxPropertyConstants {
         KEY_TERMINAL_TMUX_SIDEBAR_LAYOUT,
         KEY_TERMINAL_TMUX_SIDEBAR_STYLE,
         KEY_AGENT_NOTIFICATIONS,
+        KEY_AGENT_LIVE_NOTIFICATIONS,
         KEY_CHAT_URL,
         KEY_CHAT_TOKEN,
         KEY_CHAT_FONT,
@@ -1009,7 +1013,8 @@ public final class TermuxPropertyConstants {
         KEY_KEYBOARD_IMAGE_INPUT,
         KEY_NIX_SESSION,
         KEY_START_AT_BOOT,
-        KEY_RUN_TERMUX_AM_SOCKET_SERVER
+        KEY_RUN_TERMUX_AM_SOCKET_SERVER,
+        KEY_AGENT_LIVE_NOTIFICATIONS
     ));
 
     /** Defines the set for keys loaded by termux that have default inverted boolean behaviour with false as default.

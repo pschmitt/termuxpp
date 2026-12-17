@@ -996,6 +996,11 @@ public abstract class TermuxSharedProperties {
         return (String) getInternalPropertyValue(TermuxPropertyConstants.KEY_AGENT_NOTIFICATIONS, true);
     }
 
+    /** Whether the ongoing Android 16+ Live Update chip and interactive agent notification is enabled. */
+    public boolean isAgentLiveNotificationsEnabled() {
+        return (boolean) getInternalPropertyValue(TermuxPropertyConstants.KEY_AGENT_LIVE_NOTIFICATIONS, true);
+    }
+
     /** Base URL of {@code tpp-chatd} for Chat View. */
     @NonNull
     public String getChatUrl() {

@@ -1219,7 +1219,7 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
         if (agentLiveNotification == null) {
             agentLiveNotification = new AgentLiveNotification(this);
         }
-        boolean liveEnabled = !TermuxPropertyConstants.AGENT_NOTIFICATIONS_OFF.equals(mode);
+        boolean liveEnabled = mProperties == null || mProperties.isAgentLiveNotificationsEnabled();
         String chatUrl = mProperties != null ? mProperties.getChatUrl() : TermuxPropertyConstants.DEFAULT_CHAT_URL;
         String chatToken = mProperties != null ? mProperties.getChatToken() : null;
         agentLiveNotification.update(session.mHandle, windows, liveEnabled, chatUrl, chatToken);

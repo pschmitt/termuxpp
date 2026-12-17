@@ -283,6 +283,9 @@ public final class PropertyInputSpec {
                 return "Notify when a coding agent in a tmux window needs you (off, attention: needs you or failed,"
                     + " all: also finished), unless the window is on screen. Needs tmux-agentbar and the"
                     + " TermuxPP tmux plugin on the host. Default: attention.";
+            case TermuxPropertyConstants.KEY_AGENT_LIVE_NOTIFICATIONS:
+                return bool(key, "Show an ongoing Android 16+ Live Update status-bar chip and interactive"
+                    + " notification card with inline reply and quick-answer buttons for active coding agents.");
             case TermuxPropertyConstants.KEY_CHAT_URL:
                 return "Base URL of the tpp-chatd daemon for Chat View (for example http://127.0.0.1:7502 for the"
                     + " local Nix guest or http://fnuc:7502 over the mesh). Default: http://127.0.0.1:7502.";
