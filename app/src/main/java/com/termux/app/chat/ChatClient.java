@@ -524,6 +524,46 @@ public final class ChatClient {
         });
     }
 
+    public static final class AgentUsage {
+        @NonNull public final String agentId;
+        @Nullable public final Integer primaryPercent;
+        @Nullable public final Integer secondaryPercent;
+        @Nullable public final String reset;
+
+        AgentUsage(@NonNull String agentId, @Nullable Integer primaryPercent,
+                   @Nullable Integer secondaryPercent, @Nullable String reset) {
+            this.agentId = agentId;
+            this.primaryPercent = primaryPercent;
+            this.secondaryPercent = secondaryPercent;
+            this.reset = reset;
+        }
+    }
+
+    public void fetchUsage(@NonNull Callback<java.util.Map<String, AgentUsage>> callback) {
+        pool.execute(() -> {
+            try {
+                JSONObject obj = getJson("/v1/usage");
+                JSONArray arr = obj.optJSONArray("usage");
+                java.util.Map<String, AgentUsage> map = new java.util.HashMap<>();
+                if (arr != null) {
+                    for (int i = 0; i < arr.length(); i++) {
+                        JSONObject o = arr.optJSONObject(i);
+                        if (o == null) continue;
+                        String id = o.optString("agentId", "");
+                        if (id.isEmpty()) continue;
+                        Integer p = o.isNull("primaryPercent") ? null : o.optInt("primaryPercent");
+                        Integer s = o.isNull("secondaryPercent") ? null : o.optInt("secondaryPercent");
+                        String reset = o.isNull("reset") ? null : o.optString("reset", null);
+                        map.put(id, new AgentUsage(id, p, s, reset));
+                    }
+                }
+                main.post(() -> callback.onSuccess(map));
+            } catch (Exception e) {
+                postError(callback, e);
+            }
+        });
+    }
+
     public void createSession(@NonNull String agent, @Nullable String command, @Nullable String cwd,
                               @Nullable String tmuxSession, @NonNull Callback<ChatModels.Session> callback) {
         pool.execute(() -> {
