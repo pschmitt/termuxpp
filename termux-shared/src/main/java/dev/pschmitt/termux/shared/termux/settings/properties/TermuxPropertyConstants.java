@@ -523,6 +523,13 @@ public final class TermuxPropertyConstants {
     /** Optional shared bearer token for {@code tpp-chatd} when connecting over the mesh. */
     public static final String KEY_CHAT_TOKEN = "chat-token";
 
+    /** Font for Chat View prose: sans, serif, mono, terminal (reuses TermuxPP font.ttf), or a custom .ttf/.otf path. */
+    public static final String KEY_CHAT_FONT = "chat-font";
+
+    /** Base prose font size in sp for Chat View (11..28, default 16). */
+    public static final String KEY_CHAT_FONT_SIZE = "chat-font-size";
+    public static final int DEFAULT_CHAT_FONT_SIZE = 16;
+
     /** Where the session picker and the tmux window picker open. */
     public static final String KEY_TERMINAL_PICKER_POSITION = "terminal-picker-position";
     /** At the top of the screen. */
@@ -876,6 +883,8 @@ public final class TermuxPropertyConstants {
         KEY_AGENT_NOTIFICATIONS,
         KEY_CHAT_URL,
         KEY_CHAT_TOKEN,
+        KEY_CHAT_FONT,
+        KEY_CHAT_FONT_SIZE,
         KEY_TMUX_RIGHT_SIDEBAR,
         KEY_SIDEBAR_LEFT_SESSIONS,
         KEY_SIDEBAR_LEFT_TMUX_WINDOWS,

@@ -1807,6 +1807,9 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         }
         String url = mProperties != null ? mProperties.getChatUrl() : TermuxPropertyConstants.DEFAULT_CHAT_URL;
         String token = mProperties != null ? mProperties.getChatToken() : null;
+        if (mProperties != null) {
+            chatOverlay.applyTypography(mProperties.getChatFont(), mProperties.getChatFontSize());
+        }
         chatOverlay.toggle(url, token, activeWindowId);
     }
 

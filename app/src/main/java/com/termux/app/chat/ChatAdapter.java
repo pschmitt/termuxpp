@@ -1,14 +1,21 @@
 package com.termux.app.chat;
 
 import android.content.Context;
+import android.content.Intent;
 import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
 import android.text.TextUtils;
 import android.text.style.BackgroundColorSpan;
 import android.text.style.ForegroundColorSpan;
+import android.text.style.ReplacementSpan;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -26,7 +33,13 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.google.android.material.color.MaterialColors;
 import com.termux.R;
 
+import org.commonmark.node.Code;
+
+import io.noties.markwon.AbstractMarkwonPlugin;
 import io.noties.markwon.Markwon;
+import io.noties.markwon.MarkwonConfiguration;
+import io.noties.markwon.MarkwonSpansFactory;
+import io.noties.markwon.core.MarkwonTheme;
 import io.noties.markwon.ext.strikethrough.StrikethroughPlugin;
 import io.noties.markwon.linkify.LinkifyPlugin;
 
@@ -41,7 +54,11 @@ import java.util.Set;
  */
 final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
     interface ImageClickListener {
-        void onImageClick(@NonNull String url);
+        void onImageClick(@NonNull List<String> allImageUrls, int index);
+    }
+
+    interface FileClickListener {
+        void onFileClick(@NonNull String pathOrUrl);
     }
 
     private static final class DisplayRow {
@@ -67,19 +84,91 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
     private final Context context;
     private final Markwon markwon;
     private final ImageClickListener imageClickListener;
+    private final FileClickListener fileClickListener;
     @Nullable private ChatClient client;
+    @Nullable private Typeface proseTypeface;
+    private float fontSizeSp = 16f;
     private final List<ChatModels.Item> rawItems = new ArrayList<>();
     private final List<DisplayRow> rows = new ArrayList<>();
     private final Set<String> expandedIds = new HashSet<>();
 
-    ChatAdapter(@NonNull Context context, @NonNull ImageClickListener imageClickListener) {
+    ChatAdapter(@NonNull Context context,
+                @NonNull ImageClickListener imageClickListener,
+                @NonNull FileClickListener fileClickListener) {
         this.context = context;
         this.imageClickListener = imageClickListener;
+        this.fileClickListener = fileClickListener;
+        int shelf = ContextCompat.getColor(context, R.color.ui_session_shelf);
+        int codeFg = 0xFF7AA2F7;
+        int codeBg = 0x267AA2F7;
+        float pillRadius = dp(6);
+        float pillPadH = dp(5);
         this.markwon = Markwon.builder(context)
             .usePlugin(StrikethroughPlugin.create())
             .usePlugin(LinkifyPlugin.create())
+            .usePlugin(new AbstractMarkwonPlugin() {
+                @Override
+                public void configureTheme(@NonNull MarkwonTheme.Builder builder) {
+                    builder
+                        .codeTextColor(codeFg)
+                        .codeBackgroundColor(Color.TRANSPARENT)
+                        .codeBlockBackgroundColor(ColorUtils.setAlphaComponent(shelf, 210))
+                        .codeBlockMargin(dp(10))
+                        .linkColor(codeFg)
+                        .bulletWidth(dp(5))
+                        .blockMargin(dp(18));
+                }
+
+                @Override
+                public void configureSpansFactory(@NonNull MarkwonSpansFactory.Builder builder) {
+                    builder.setFactory(Code.class, (configuration, props) ->
+                        new InlineCodePillSpan(codeBg, codeFg, pillRadius, pillPadH));
+                }
+
+                @Override
+                public void configureConfiguration(@NonNull MarkwonConfiguration.Builder builder) {
+                    builder.linkResolver((view, link) -> {
+                        if (isRemoteFileLink(link)) {
+                            fileClickListener.onFileClick(link);
+                        } else {
+                            try {
+                                Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(link));
+                                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                                context.startActivity(intent);
+                            } catch (Exception ignored) { }
+                        }
+                    });
+                }
+            })
             .build();
         setHasStableIds(false);
+    }
+
+    void setTypography(@Nullable Typeface typeface, float fontSizeSp) {
+        this.proseTypeface = typeface;
+        this.fontSizeSp = Math.max(11f, Math.min(28f, fontSizeSp));
+        notifyDataSetChanged();
+    }
+
+    private static boolean isRemoteFileLink(@Nullable String link) {
+        if (link == null || link.isEmpty()) return false;
+        String lower = link.toLowerCase();
+        if (lower.startsWith("file://")) return true;
+        if (lower.startsWith("http://") || lower.startsWith("https://")
+            || lower.startsWith("mailto:") || lower.startsWith("tel:")) {
+            return false;
+        }
+        return link.contains("/") || link.contains(".");
+    }
+
+    private List<String> collectAllImageUrls() {
+        List<String> urls = new ArrayList<>();
+        for (ChatModels.Item item : rawItems) {
+            for (ChatModels.ImageRef img : item.images) {
+                urls.add(img.url);
+            }
+        }
+        return urls;
     }
 
     void setClient(@Nullable ChatClient client) {
@@ -189,8 +278,9 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
             TextView tv = new TextView(context);
             tv.setText(item.text);
             tv.setTextColor(onAccent);
-            tv.setTextSize(15.5f);
-            tv.setLineSpacing(0f, 1.25f);
+            tv.setTextSize(fontSizeSp);
+            if (proseTypeface != null) tv.setTypeface(proseTypeface);
+            tv.setLineSpacing(0f, 1.3f);
             tv.setTextIsSelectable(true);
             bubble.addView(tv);
         }
@@ -207,8 +297,9 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         if (!item.text.isEmpty()) {
             TextView tv = new TextView(context);
             tv.setTextColor(fg);
-            tv.setTextSize(15.5f);
-            tv.setLineSpacing(0f, 1.3f);
+            tv.setTextSize(fontSizeSp);
+            if (proseTypeface != null) tv.setTypeface(proseTypeface);
+            tv.setLineSpacing(0f, 1.38f);
             tv.setTextIsSelectable(true);
             markwon.setMarkdown(tv, item.text);
             root.addView(tv, new LinearLayout.LayoutParams(
@@ -485,7 +576,15 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(180), dp(120));
             lp.setMarginEnd(dp(8));
             row.addView(iv, lp);
-            iv.setOnClickListener(v -> imageClickListener.onImageClick(img.url));
+            iv.setOnClickListener(v -> {
+                List<String> all = collectAllImageUrls();
+                int idx = all.indexOf(img.url);
+                if (idx < 0) {
+                    all = java.util.Collections.singletonList(img.url);
+                    idx = 0;
+                }
+                imageClickListener.onImageClick(all, idx);
+            });
             client.loadBitmap(img.url, 720, new ChatClient.Callback<Bitmap>() {
                 @Override
                 public void onSuccess(Bitmap result) {
@@ -546,6 +645,50 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         Holder(@NonNull LinearLayout container) {
             super(container);
             this.container = container;
+        }
+    }
+
+    /** Soft rounded pill span for inline code & commit hashes (Claude Android app style). */
+    private static final class InlineCodePillSpan extends ReplacementSpan {
+        private final int bgColor;
+        private final int textColor;
+        private final float radius;
+        private final float padH;
+
+        InlineCodePillSpan(int bgColor, int textColor, float radius, float padH) {
+            this.bgColor = bgColor;
+            this.textColor = textColor;
+            this.radius = radius;
+            this.padH = padH;
+        }
+
+        private void configurePaint(Paint paint) {
+            paint.setTypeface(Typeface.MONOSPACE);
+            paint.setTextSize(paint.getTextSize() * 0.90f);
+        }
+
+        @Override
+        public int getSize(@NonNull Paint paint, CharSequence text, int start, int end,
+                           @Nullable Paint.FontMetricsInt fm) {
+            Paint measure = new Paint(paint);
+            configurePaint(measure);
+            return Math.round(measure.measureText(text, start, end) + padH * 2f);
+        }
+
+        @Override
+        public void draw(@NonNull Canvas canvas, CharSequence text, int start, int end,
+                         float x, int top, int y, int bottom, @NonNull Paint paint) {
+            Paint p = new Paint(paint);
+            configurePaint(p);
+            float textWidth = p.measureText(text, start, end);
+            Paint.FontMetrics fm = p.getFontMetrics();
+            float rectTop = y + fm.ascent - 3f;
+            float rectBottom = y + fm.descent + 3f;
+            RectF rect = new RectF(x, rectTop, x + textWidth + padH * 2f, rectBottom);
+            p.setColor(bgColor);
+            canvas.drawRoundRect(rect, radius, radius, p);
+            p.setColor(textColor);
+            canvas.drawText(text, start, end, x + padH, y, p);
         }
     }
 }

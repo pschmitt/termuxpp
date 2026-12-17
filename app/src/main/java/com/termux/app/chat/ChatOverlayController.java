@@ -8,6 +8,8 @@ import android.graphics.BitmapFactory;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.SystemClock;
 import android.provider.OpenableColumns;
 import android.text.Editable;
@@ -40,6 +42,7 @@ import com.termux.app.terminal.TmuxAgentStateIcon;
 import com.termux.app.terminal.TmuxProgramIcon;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -88,9 +91,14 @@ public final class ChatOverlayController {
     @Nullable private ImageButton pillMicBtn;
     @Nullable private ImageButton pillAddBtn;
     @Nullable private ImageButton fabActionBtn;
+    @Nullable private TextView scrollToBottomBtn;
     private final List<StagedAttachment> stagedAttachments = new ArrayList<>();
     private final Map<String, String> sessionDrafts = new HashMap<>();
     private final Map<String, String> terminalDrafts = new HashMap<>();
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    @Nullable private Runnable pendingReconnect;
+    @Nullable private Typeface configuredTypeface;
+    private float configuredFontSizeSp = 16f;
     private boolean suppressDraftSync;
     private long lastLocalEditAtMs;
     private boolean visible;
@@ -100,6 +108,49 @@ public final class ChatOverlayController {
     public ChatOverlayController(@NonNull TermuxActivity activity, @NonNull FrameLayout hostFrame) {
         this.activity = activity;
         this.hostFrame = hostFrame;
+    }
+
+    public void applyTypography(@Nullable String fontSpec, float fontSizeSp) {
+        configuredFontSizeSp = Math.max(11f, Math.min(28f, fontSizeSp));
+        configuredTypeface = resolveFont(fontSpec);
+        if (adapter != null) {
+            adapter.setTypography(configuredTypeface, configuredFontSizeSp);
+        }
+        if (composerInput != null) {
+            composerInput.setTextSize(configuredFontSizeSp);
+            if (configuredTypeface != null) composerInput.setTypeface(configuredTypeface);
+        }
+    }
+
+    @Nullable
+    private Typeface resolveFont(@Nullable String spec) {
+        if (spec == null || spec.trim().isEmpty()) return null;
+        String s = spec.trim();
+        String lower = s.toLowerCase();
+        if ("sans".equals(lower) || "sans-serif".equals(lower) || "default".equals(lower)) {
+            return Typeface.SANS_SERIF;
+        }
+        if ("serif".equals(lower)) return Typeface.SERIF;
+        if ("mono".equals(lower) || "monospace".equals(lower)) return Typeface.MONOSPACE;
+        if ("terminal".equals(lower)) {
+            File[] candidates = new File[] {
+                new File("/data/data/dev.pschmitt.termux/files/home/.config/termuxpp/font.ttf"),
+                new File("/data/data/dev.pschmitt.termux/files/home/.termux/font.ttf")
+            };
+            for (File f : candidates) {
+                if (f.isFile() && f.canRead()) {
+                    try { return Typeface.createFromFile(f); } catch (Exception ignored) { }
+                }
+            }
+            return Typeface.MONOSPACE;
+        }
+        String path = s.startsWith("~/")
+            ? "/data/data/dev.pschmitt.termux/files/home/" + s.substring(2) : s;
+        File f = new File(path);
+        if (f.isFile() && f.canRead()) {
+            try { return Typeface.createFromFile(f); } catch (Exception ignored) { }
+        }
+        return null;
     }
 
     public boolean isVisible() {
@@ -303,6 +354,7 @@ public final class ChatOverlayController {
                     adapter.submitList(page.items);
                     if (recyclerView != null && adapter.getItemCount() > 0) {
                         recyclerView.scrollToPosition(adapter.getItemCount() - 1);
+                        recyclerView.post(this::updateScrollToBottomButton);
                     }
                 }
                 if (page.pendingPrompt != null && !page.pendingPrompt.isEmpty()) {
@@ -340,6 +392,9 @@ public final class ChatOverlayController {
                 if (atBottom && recyclerView != null) {
                     recyclerView.scrollToPosition(Math.max(0, adapter.getItemCount() - 1));
                 }
+                if (recyclerView != null) {
+                    recyclerView.post(this::updateScrollToBottomButton);
+                }
             }
 
             @Override
@@ -365,12 +420,31 @@ public final class ChatOverlayController {
 
             @Override
             public void onDisconnected(@NonNull String reason) {
-                if (visible) setStatus("Disconnected (" + reason + ") · tap title to reconnect");
+                if (!visible) return;
+                setStatus("Reconnecting…");
+                scheduleReconnect(sessionId, byteOffset);
             }
         });
     }
 
+    private void scheduleReconnect(String sessionId, long byteOffset) {
+        cancelReconnect();
+        pendingReconnect = () -> {
+            if (!visible || activeSession == null || !activeSession.id.equals(sessionId)) return;
+            startStream(sessionId, byteOffset);
+        };
+        mainHandler.postDelayed(pendingReconnect, 1500);
+    }
+
+    private void cancelReconnect() {
+        if (pendingReconnect != null) {
+            mainHandler.removeCallbacks(pendingReconnect);
+            pendingReconnect = null;
+        }
+    }
+
     private void stopStream() {
+        cancelReconnect();
         if (sessionSocket != null) {
             sessionSocket.close();
             sessionSocket = null;
@@ -380,6 +454,12 @@ public final class ChatOverlayController {
     private boolean isAtBottom() {
         if (layoutManager == null || adapter == null || adapter.getItemCount() == 0) return true;
         return layoutManager.findLastVisibleItemPosition() >= adapter.getItemCount() - 2;
+    }
+
+    private void updateScrollToBottomButton() {
+        if (scrollToBottomBtn == null || recyclerView == null) return;
+        boolean canScrollDown = recyclerView.canScrollVertically(1);
+        scrollToBottomBtn.setVisibility(canScrollDown ? View.VISIBLE : View.GONE);
     }
 
     private void updateHeader(@NonNull ChatModels.Session session, @Nullable String state, @Nullable String prompt) {
@@ -680,16 +760,56 @@ public final class ChatOverlayController {
         overlay.addView(headerDivider, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, 1));
 
-        // Message list
+        // Message list + floating scroll-to-bottom button
+        FrameLayout listFrame = new FrameLayout(activity);
         recyclerView = new RecyclerView(activity);
         layoutManager = new LinearLayoutManager(activity);
         layoutManager.setStackFromEnd(true);
         recyclerView.setLayoutManager(layoutManager);
-        adapter = new ChatAdapter(activity, url -> {
-            if (client != null) ChatImageViewerDialog.show(activity, client, url);
-        });
+        adapter = new ChatAdapter(
+            activity,
+            (urls, idx) -> {
+                if (client != null) ChatImageViewerDialog.show(activity, client, urls, idx);
+            },
+            pathOrUrl -> {
+                if (client != null && activeSession != null) {
+                    ChatFilePreviewDialog.show(activity, client, activeSession.id, pathOrUrl);
+                }
+            });
+        adapter.setTypography(configuredTypeface, configuredFontSizeSp);
         recyclerView.setAdapter(adapter);
-        overlay.addView(recyclerView, new LinearLayout.LayoutParams(
+        recyclerView.addOnScrollListener(new RecyclerView.OnScrollListener() {
+            @Override
+            public void onScrolled(@NonNull RecyclerView rv, int dx, int dy) {
+                updateScrollToBottomButton();
+            }
+        });
+        listFrame.addView(recyclerView, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        scrollToBottomBtn = new TextView(activity);
+        scrollToBottomBtn.setText("↓");
+        scrollToBottomBtn.setTextColor(fg);
+        scrollToBottomBtn.setTextSize(18);
+        scrollToBottomBtn.setGravity(Gravity.CENTER);
+        scrollToBottomBtn.setElevation(dp(4));
+        scrollToBottomBtn.setVisibility(View.GONE);
+        GradientDrawable stbBg = new GradientDrawable();
+        stbBg.setShape(GradientDrawable.OVAL);
+        stbBg.setColor(ColorUtils.setAlphaComponent(shelf, 235));
+        stbBg.setStroke(dp(1), ColorUtils.setAlphaComponent(muted, 65));
+        scrollToBottomBtn.setBackground(stbBg);
+        scrollToBottomBtn.setOnClickListener(v -> {
+            if (recyclerView != null && adapter != null && adapter.getItemCount() > 0) {
+                recyclerView.smoothScrollToPosition(adapter.getItemCount() - 1);
+            }
+        });
+        FrameLayout.LayoutParams stbLp = new FrameLayout.LayoutParams(
+            dp(38), dp(38), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        stbLp.bottomMargin = dp(10);
+        listFrame.addView(scrollToBottomBtn, stbLp);
+
+        overlay.addView(listFrame, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
 
         // Approval banner (shown when agent state == waiting)

@@ -1012,6 +1012,30 @@ public abstract class TermuxSharedProperties {
         return null;
     }
 
+    /** Font choice for Chat View prose: sans, serif, mono, terminal, or path to a custom .ttf/.otf file. */
+    @Nullable
+    public String getChatFont() {
+        Object value = getInternalPropertyValue(TermuxPropertyConstants.KEY_CHAT_FONT, true);
+        if (value instanceof String && !((String) value).trim().isEmpty()) return ((String) value).trim();
+        return null;
+    }
+
+    /** Base prose font size in sp for Chat View (clamped to 11..28, default 16). */
+    public float getChatFontSize() {
+        Object value = getInternalPropertyValue(TermuxPropertyConstants.KEY_CHAT_FONT_SIZE, true);
+        if (value instanceof Number) {
+            float v = ((Number) value).floatValue();
+            return Math.max(11f, Math.min(28f, v));
+        }
+        if (value instanceof String) {
+            try {
+                float v = Float.parseFloat(((String) value).trim());
+                return Math.max(11f, Math.min(28f, v));
+            } catch (NumberFormatException ignored) { }
+        }
+        return TermuxPropertyConstants.DEFAULT_CHAT_FONT_SIZE;
+    }
+
     public boolean shouldCreateTmuxWindowOnSingleWindowSwitch() {
         return (boolean) getInternalPropertyValue(TermuxPropertyConstants.KEY_CREATE_TMUX_WINDOW_ON_SINGLE_WINDOW_SWITCH, true);
     }

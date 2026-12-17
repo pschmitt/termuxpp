@@ -124,6 +124,8 @@ public final class TermuxConfigSchema {
         add("sessions.agent-notifications", "agent-notifications");
         add("sessions.chat.url", "chat-url");
         add("sessions.chat.token", "chat-token");
+        add("sessions.chat.font", "chat-font");
+        add("sessions.chat.font-size", "chat-font-size");
         add("sessions.command-context", "gesture-command-context");
         add("sessions.tmpdir-cleanup-days", "delete-tmpdir-files-older-than-x-days-on-exit");
         add("sessions.nix.enabled", "nix-session");

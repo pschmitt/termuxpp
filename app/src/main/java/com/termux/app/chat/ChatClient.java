@@ -402,6 +402,78 @@ public final class ChatClient {
         });
     }
 
+    public static final class FilePreview {
+        @NonNull public final String path;
+        @NonNull public final String name;
+        public final long size;
+        @NonNull public final String mimeType;
+        public final boolean isText;
+        public final boolean truncated;
+        @Nullable public final String content;
+        @Nullable public final String imageUrl;
+
+        FilePreview(@NonNull String path, @NonNull String name, long size, @NonNull String mimeType,
+                    boolean isText, boolean truncated, @Nullable String content, @Nullable String imageUrl) {
+            this.path = path;
+            this.name = name;
+            this.size = size;
+            this.mimeType = mimeType;
+            this.isText = isText;
+            this.truncated = truncated;
+            this.content = content;
+            this.imageUrl = imageUrl;
+        }
+    }
+
+    public void fetchFilePreview(@NonNull String sessionId, @NonNull String filePath,
+                                 @NonNull Callback<FilePreview> callback) {
+        pool.execute(() -> {
+            try {
+                String path = "/v1/sessions/" + URLEncoder.encode(sessionId, "UTF-8")
+                    + "/file?path=" + URLEncoder.encode(filePath, "UTF-8");
+                JSONObject obj = getJson(path);
+                FilePreview preview = new FilePreview(
+                    obj.optString("path", filePath),
+                    obj.optString("name", "file"),
+                    obj.optLong("size", 0),
+                    obj.optString("mimeType", "application/octet-stream"),
+                    obj.optBoolean("isText", false),
+                    obj.optBoolean("truncated", false),
+                    obj.isNull("content") ? null : obj.optString("content", null),
+                    obj.isNull("imageUrl") ? null : obj.optString("imageUrl", null)
+                );
+                main.post(() -> callback.onSuccess(preview));
+            } catch (Exception e) {
+                postError(callback, e);
+            }
+        });
+    }
+
+    public void downloadSessionFile(@NonNull String sessionId, @NonNull String filePath,
+                                    @NonNull Callback<byte[]> callback) {
+        pool.execute(() -> {
+            try {
+                String path = "/v1/sessions/" + URLEncoder.encode(sessionId, "UTF-8")
+                    + "/file?raw=true&path=" + URLEncoder.encode(filePath, "UTF-8");
+                byte[] bytes = requestBytes(path, "GET", null, null);
+                main.post(() -> callback.onSuccess(bytes));
+            } catch (Exception e) {
+                postError(callback, e);
+            }
+        });
+    }
+
+    public void downloadBytes(@NonNull String relativeUrl, @NonNull Callback<byte[]> callback) {
+        pool.execute(() -> {
+            try {
+                byte[] bytes = requestBytes(relativeUrl, "GET", null, null);
+                main.post(() -> callback.onSuccess(bytes));
+            } catch (Exception e) {
+                postError(callback, e);
+            }
+        });
+    }
+
     public void shutdown() {
         pool.shutdownNow();
     }
