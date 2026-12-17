@@ -147,7 +147,7 @@ public final class ChatOverlayController {
                 ? configuredAccentColor
                 : MaterialColors.getColor(hostFrame, dev.pschmitt.termux.shared.R.attr.termuxUiPrimary);
             int onAccent = configuredAccentColor != null
-                ? (ColorUtils.calculateLuminance(accent) < 0.45 ? Color.WHITE : 0xFF141218)
+                ? (ColorUtils.calculateLuminance(accent) < 0.45 ? android.graphics.Color.WHITE : 0xFF141218)
                 : MaterialColors.getColor(hostFrame, dev.pschmitt.termux.shared.R.attr.termuxUiOnPrimary);
             GradientDrawable fabBg = new GradientDrawable();
             fabBg.setShape(GradientDrawable.OVAL);
