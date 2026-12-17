@@ -393,6 +393,7 @@ public final class TerminalRenderer {
                         measuredWidthForRun = 0.f;
                         lastRunStyle = 0;
                         lastRunInsideCursor = false;
+                        lastRunInsideSelection = false;
                         lastRunStartColumn = column;
                         lastRunStartIndex = currentCharIndex;
                         lastRunFontWidthMismatch = false;
