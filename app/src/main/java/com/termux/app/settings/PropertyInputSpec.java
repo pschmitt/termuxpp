@@ -300,6 +300,15 @@ public final class PropertyInputSpec {
             case TermuxPropertyConstants.KEY_CHAT_MERGE_SESSIONS:
                 return bool(key, "Show TermuxPP terminal sessions directly inside the Chat View Conversations"
                     + " sheet instead of a separate Sessions button.");
+            case TermuxPropertyConstants.KEY_CHAT_ACCENT_COLOR:
+                return "Accent color for Chat View (send button, active conversation highlight, and default user"
+                    + " bubble). Use a hex color like #6E48AA, or leave empty for the theme accent.";
+            case TermuxPropertyConstants.KEY_CHAT_USER_BUBBLE_COLOR:
+                return "Background color for your message bubbles in Chat View. Use a hex color like #5E35B1,"
+                    + " or leave empty to reuse the Chat View accent color.";
+            case TermuxPropertyConstants.KEY_CHAT_USER_TEXT_COLOR:
+                return "Text color for your message bubbles in Chat View. Use a hex color like #FFFFFF,"
+                    + " or leave empty to pick a contrasting color automatically.";
             case TermuxPropertyConstants.KEY_TERMINAL_TMUX_SIDEBAR_STYLE:
                 return "How the current session and the active tmux window are marked in the sidebars and pickers."
                     + " Subtle uses an outlined row with an accent dot. "
@@ -727,6 +736,9 @@ public final class PropertyInputSpec {
             case TermuxPropertyConstants.KEY_EXTRA_KEYS_BUTTON_ACTIVE_TEXT_COLOR:
             case TermuxPropertyConstants.KEY_EXTRA_KEYS_BUTTON_ACTIVE_BACKGROUND_COLOR:
             case TermuxPropertyConstants.KEY_EXTRA_KEYS_ROW_BACKGROUND_COLOR:
+            case TermuxPropertyConstants.KEY_CHAT_ACCENT_COLOR:
+            case TermuxPropertyConstants.KEY_CHAT_USER_BUBBLE_COLOR:
+            case TermuxPropertyConstants.KEY_CHAT_USER_TEXT_COLOR:
                 return ExtraKeysColorParser.parseColor(value) != null ? null
                     : "Expected a color like #RGB, #RRGGBB or #AARRGGBB";
 

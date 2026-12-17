@@ -128,6 +128,9 @@ public final class TermuxConfigSchema {
         add("sessions.chat.font", "chat-font");
         add("sessions.chat.font-size", "chat-font-size");
         add("sessions.chat.merge-sessions", "chat-merge-sessions");
+        add("sessions.chat.colors.accent", "chat-accent-color");
+        add("sessions.chat.colors.user-bubble", "chat-user-bubble-color");
+        add("sessions.chat.colors.user-text", "chat-user-text-color");
         add("sessions.command-context", "gesture-command-context");
         add("sessions.tmpdir-cleanup-days", "delete-tmpdir-files-older-than-x-days-on-exit");
         add("sessions.nix.enabled", "nix-session");

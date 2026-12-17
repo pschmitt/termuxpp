@@ -102,6 +102,9 @@ public final class ChatOverlayController {
     private int reconnectAttempt;
     @Nullable private Typeface configuredTypeface;
     private float configuredFontSizeSp = 16f;
+    @Nullable private Integer configuredAccentColor;
+    @Nullable private Integer configuredUserBubbleColor;
+    @Nullable private Integer configuredUserTextColor;
     private boolean suppressDraftSync;
     private long lastLocalEditAtMs;
     private boolean visible;
@@ -122,6 +125,35 @@ public final class ChatOverlayController {
         if (composerInput != null) {
             composerInput.setTextSize(configuredFontSizeSp);
             if (configuredTypeface != null) composerInput.setTypeface(configuredTypeface);
+        }
+    }
+
+    public void applyColors(@Nullable Integer accentColor,
+                            @Nullable Integer userBubbleColor,
+                            @Nullable Integer userTextColor) {
+        this.configuredAccentColor = accentColor;
+        this.configuredUserBubbleColor = userBubbleColor;
+        this.configuredUserTextColor = userTextColor;
+        applyColorsToViews();
+    }
+
+    private void applyColorsToViews() {
+        Integer effectiveBubble = configuredUserBubbleColor != null ? configuredUserBubbleColor : configuredAccentColor;
+        if (adapter != null) {
+            adapter.setUserBubbleColors(effectiveBubble, configuredUserTextColor);
+        }
+        if (fabActionBtn != null) {
+            int accent = configuredAccentColor != null
+                ? configuredAccentColor
+                : MaterialColors.getColor(hostFrame, dev.pschmitt.termux.shared.R.attr.termuxUiPrimary);
+            int onAccent = configuredAccentColor != null
+                ? (ColorUtils.calculateLuminance(accent) < 0.45 ? Color.WHITE : 0xFF141218)
+                : MaterialColors.getColor(hostFrame, dev.pschmitt.termux.shared.R.attr.termuxUiOnPrimary);
+            GradientDrawable fabBg = new GradientDrawable();
+            fabBg.setShape(GradientDrawable.OVAL);
+            fabBg.setColor(accent);
+            fabActionBtn.setBackground(fabBg);
+            fabActionBtn.setImageTintList(ColorStateList.valueOf(onAccent));
         }
     }
 
@@ -598,6 +630,7 @@ public final class ChatOverlayController {
                     activeSession != null ? activeSession.id : null,
                     activity.isChatMergeSessionsEnabled(),
                     activity.getChatTermuxSessions(),
+                    configuredAccentColor,
                     new ChatConversationsSheet.Listener() {
                         @Override
                         public void onSelect(@NonNull ChatModels.Session session) {
@@ -1178,6 +1211,7 @@ public final class ChatOverlayController {
 
         hostFrame.addView(overlay, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        applyColorsToViews();
     }
 
     private void openAttachmentSheet() {

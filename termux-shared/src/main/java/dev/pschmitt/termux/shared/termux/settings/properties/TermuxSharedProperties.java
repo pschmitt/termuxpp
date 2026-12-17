@@ -428,6 +428,9 @@ public abstract class TermuxSharedProperties {
             case TermuxPropertyConstants.KEY_EXTRA_KEYS_ROW_BACKGROUND_COLOR:
             case TermuxPropertyConstants.KEY_EXTRA_KEYS_BUTTON_ACTIVE_BACKGROUND_COLOR:
             case TermuxPropertyConstants.KEY_EXTRA_KEYS_BUTTON_ACTIVE_TEXT_COLOR:
+            case TermuxPropertyConstants.KEY_CHAT_ACCENT_COLOR:
+            case TermuxPropertyConstants.KEY_CHAT_USER_BUBBLE_COLOR:
+            case TermuxPropertyConstants.KEY_CHAT_USER_TEXT_COLOR:
                 return (Integer) getExtraKeysColorInternalPropertyValueFromValue(key, value);
             case TermuxPropertyConstants.KEY_SHORTCUT_CREATE_SESSION:
             case TermuxPropertyConstants.KEY_SHORTCUT_NEXT_SESSION:
@@ -1020,6 +1023,24 @@ public abstract class TermuxSharedProperties {
     /** Whether TermuxPP sessions are merged directly into the Chat View Conversations sheet. */
     public boolean isChatMergeSessionsEnabled() {
         return (boolean) getInternalPropertyValue(TermuxPropertyConstants.KEY_CHAT_MERGE_SESSIONS, true);
+    }
+
+    /** Optional custom accent color for Chat View. */
+    @Nullable
+    public Integer getChatAccentColor() {
+        return (Integer) getInternalPropertyValue(TermuxPropertyConstants.KEY_CHAT_ACCENT_COLOR, true);
+    }
+
+    /** Optional custom user bubble background color for Chat View. */
+    @Nullable
+    public Integer getChatUserBubbleColor() {
+        return (Integer) getInternalPropertyValue(TermuxPropertyConstants.KEY_CHAT_USER_BUBBLE_COLOR, true);
+    }
+
+    /** Optional custom user bubble text color for Chat View. */
+    @Nullable
+    public Integer getChatUserTextColor() {
+        return (Integer) getInternalPropertyValue(TermuxPropertyConstants.KEY_CHAT_USER_TEXT_COLOR, true);
     }
 
     /** Font choice for Chat View prose: sans, serif, mono, terminal, or path to a custom .ttf/.otf file. */

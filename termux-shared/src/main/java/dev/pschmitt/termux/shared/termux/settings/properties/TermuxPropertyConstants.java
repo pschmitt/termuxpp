@@ -536,6 +536,15 @@ public final class TermuxPropertyConstants {
     /** Merge TermuxPP terminal sessions into the Chat View Conversations sheet instead of showing a separate Sessions button. */
     public static final String KEY_CHAT_MERGE_SESSIONS = "chat-merge-sessions";
 
+    /** Optional hex accent color for Chat View (FAB, active conversation highlight, default user bubble). */
+    public static final String KEY_CHAT_ACCENT_COLOR = "chat-accent-color";
+
+    /** Optional hex background color for user message bubbles in Chat View (defaults to chat accent color). */
+    public static final String KEY_CHAT_USER_BUBBLE_COLOR = "chat-user-bubble-color";
+
+    /** Optional hex text color for user message bubbles in Chat View (auto-contrasts when unset). */
+    public static final String KEY_CHAT_USER_TEXT_COLOR = "chat-user-text-color";
+
     /** Where the session picker and the tmux window picker open. */
     public static final String KEY_TERMINAL_PICKER_POSITION = "terminal-picker-position";
     /** At the top of the screen. */
@@ -893,6 +902,9 @@ public final class TermuxPropertyConstants {
         KEY_CHAT_FONT,
         KEY_CHAT_FONT_SIZE,
         KEY_CHAT_MERGE_SESSIONS,
+        KEY_CHAT_ACCENT_COLOR,
+        KEY_CHAT_USER_BUBBLE_COLOR,
+        KEY_CHAT_USER_TEXT_COLOR,
         KEY_TMUX_RIGHT_SIDEBAR,
         KEY_SIDEBAR_LEFT_SESSIONS,
         KEY_SIDEBAR_LEFT_TMUX_WINDOWS,

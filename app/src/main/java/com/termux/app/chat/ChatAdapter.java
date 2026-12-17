@@ -88,6 +88,8 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
     @Nullable private ChatClient client;
     @Nullable private Typeface proseTypeface;
     private float fontSizeSp = 16f;
+    @Nullable private Integer customUserBubbleColor;
+    @Nullable private Integer customUserTextColor;
     private final List<ChatModels.Item> rawItems = new ArrayList<>();
     private final List<DisplayRow> rows = new ArrayList<>();
     private final Set<String> expandedIds = new HashSet<>();
@@ -147,6 +149,12 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
     void setTypography(@Nullable Typeface typeface, float fontSizeSp) {
         this.proseTypeface = typeface;
         this.fontSizeSp = Math.max(11f, Math.min(28f, fontSizeSp));
+        notifyDataSetChanged();
+    }
+
+    void setUserBubbleColors(@Nullable Integer bubbleColor, @Nullable Integer textColor) {
+        this.customUserBubbleColor = bubbleColor;
+        this.customUserTextColor = textColor;
         notifyDataSetChanged();
     }
 
@@ -317,8 +325,17 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         int fg = ContextCompat.getColor(context, R.color.ui_on_surface);
         int muted = ContextCompat.getColor(context, R.color.ui_on_surface_variant);
         int shelf = ContextCompat.getColor(context, R.color.ui_session_shelf);
-        int accent = MaterialColors.getColor(root, dev.pschmitt.termux.shared.R.attr.termuxUiPrimary);
-        int onAccent = MaterialColors.getColor(root, dev.pschmitt.termux.shared.R.attr.termuxUiOnPrimary);
+        int accent = customUserBubbleColor != null
+            ? customUserBubbleColor
+            : MaterialColors.getColor(root, dev.pschmitt.termux.shared.R.attr.termuxUiPrimary);
+        int onAccent;
+        if (customUserTextColor != null) {
+            onAccent = customUserTextColor;
+        } else if (customUserBubbleColor != null) {
+            onAccent = ColorUtils.calculateLuminance(accent) < 0.45 ? Color.WHITE : 0xFF141218;
+        } else {
+            onAccent = MaterialColors.getColor(root, dev.pschmitt.termux.shared.R.attr.termuxUiOnPrimary);
+        }
 
         if (row.single != null) {
             root.setPadding(dp(18), dp(6), dp(18), dp(6));

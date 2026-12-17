@@ -570,6 +570,8 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         String token = mProperties != null ? mProperties.getChatToken() : null;
         if (mProperties != null) {
             chatOverlay.applyTypography(mProperties.getChatFont(), mProperties.getChatFontSize());
+            chatOverlay.applyColors(mProperties.getChatAccentColor(),
+                mProperties.getChatUserBubbleColor(), mProperties.getChatUserTextColor());
         }
         chatOverlay.showForSession(url, token, chatSessionId, windowId);
     }
@@ -1852,6 +1854,8 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         String token = mProperties != null ? mProperties.getChatToken() : null;
         if (mProperties != null) {
             chatOverlay.applyTypography(mProperties.getChatFont(), mProperties.getChatFontSize());
+            chatOverlay.applyColors(mProperties.getChatAccentColor(),
+                mProperties.getChatUserBubbleColor(), mProperties.getChatUserTextColor());
         }
         chatOverlay.toggle(url, token, activeWindowId);
     }

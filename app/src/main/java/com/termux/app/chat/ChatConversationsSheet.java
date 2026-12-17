@@ -70,6 +70,7 @@ public final class ChatConversationsSheet {
                      @Nullable String activeSessionId,
                      boolean mergeTermuxSessions,
                      @NonNull List<TermuxSessionEntry> termuxSessions,
+                     @Nullable Integer customAccent,
                      @NonNull Listener listener) {
         AppCompatDialog dialog = new AppCompatDialog(context);
         dialog.supportRequestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -78,7 +79,9 @@ public final class ChatConversationsSheet {
         int shelf = ContextCompat.getColor(context, R.color.ui_session_shelf);
         int fg = ContextCompat.getColor(context, R.color.ui_on_surface);
         int muted = ContextCompat.getColor(context, R.color.ui_on_surface_variant);
-        int accent = MaterialColors.getColor(themeAnchor, dev.pschmitt.termux.shared.R.attr.termuxUiPrimary);
+        int accent = customAccent != null
+            ? customAccent
+            : MaterialColors.getColor(themeAnchor, dev.pschmitt.termux.shared.R.attr.termuxUiPrimary);
 
         LinearLayout sheet = new LinearLayout(context);
         sheet.setOrientation(LinearLayout.VERTICAL);
