@@ -778,7 +778,7 @@ public final class ChatOverlayController {
         composerInput.setHint("Message agent…");
         composerInput.setHintTextColor(muted);
         composerInput.setTextColor(fg);
-        composerInput.setTextSize(15);
+        composerInput.setTextSize(16);
         composerInput.setMaxLines(5);
         composerInput.setBackground(null);
         composerInput.setPadding(0, dp(8), dp(6), dp(8));
