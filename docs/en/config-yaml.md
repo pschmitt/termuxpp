@@ -154,6 +154,7 @@ session.
 | `left.show-tmux-windows`, `right.show-tmux-windows` | bool | `true` / `true` | List tmux windows. |
 | `left.show-new-session`, `right.show-new-session` | bool | `true` / `false` | Show the **New session** button. |
 | `left.show-keyboard-button`, `right.show-keyboard-button` | bool | `true` / `false` | Show the **Keyboard** button. |
+| `left.show-chat-button`, `right.show-chat-button` | bool | `false` / `false` | Show the **Chat** button to toggle Chat View. |
 
 ## keyboard
 

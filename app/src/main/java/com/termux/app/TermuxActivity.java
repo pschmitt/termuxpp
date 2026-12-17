@@ -205,6 +205,8 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
     static final String EXTRA_AGENT_WINDOW = TermuxConstants.TERMUX_PACKAGE_NAME + ".app.agent_window";
     private static final int REQUEST_CHAT_IMAGE_PICK = 4107;
     @Nullable private ChatOverlayController chatOverlay;
+    private int savedToolbarVisibility = View.GONE;
+    private int savedBubbleVisibility = View.GONE;
 
     /**
      * If onResume() was called after onCreate().
@@ -1798,6 +1800,24 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         chatOverlay.toggle(url, token, activeWindowId);
     }
 
+    public void onChatViewVisibilityChanged(boolean visible) {
+        View toolbar = findViewById(R.id.terminal_toolbar_view_pager);
+        View bubble = findViewById(R.id.extra_keys_bubble);
+        if (visible) {
+            if (toolbar != null) {
+                savedToolbarVisibility = toolbar.getVisibility();
+                toolbar.setVisibility(View.GONE);
+            }
+            if (bubble != null) {
+                savedBubbleVisibility = bubble.getVisibility();
+                bubble.setVisibility(View.GONE);
+            }
+        } else {
+            if (toolbar != null) toolbar.setVisibility(savedToolbarVisibility);
+            if (bubble != null) bubble.setVisibility(savedBubbleVisibility);
+        }
+    }
+
     public void launchChatImagePicker() {
         Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
         intent.setType("image/*");
@@ -1854,6 +1874,13 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
                 toggleTerminalToolbar();
                 return true;
             });
+            View chat = panel.findViewById(R.id.toggle_chat_button);
+            if (chat != null) {
+                chat.setOnClickListener(v -> {
+                    getDrawer().closeDrawers();
+                    toggleChatView();
+                });
+            }
         }
 
         void bindSessions() {
@@ -1911,6 +1938,8 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
                 : TermuxPropertyConstants.KEY_SIDEBAR_LEFT_NEW_SESSION);
             boolean showKeyboard = sidebarSetting(right ? TermuxPropertyConstants.KEY_SIDEBAR_RIGHT_KEYBOARD
                 : TermuxPropertyConstants.KEY_SIDEBAR_LEFT_KEYBOARD);
+            boolean showChat = sidebarSetting(right ? TermuxPropertyConstants.KEY_SIDEBAR_RIGHT_CHAT
+                : TermuxPropertyConstants.KEY_SIDEBAR_LEFT_CHAT);
             View keyboard = panel.findViewById(R.id.toggle_keyboard_button);
             keyboard.setVisibility(showKeyboard ? View.VISIBLE : View.GONE);
             LinearLayout.LayoutParams keyboardParams = (LinearLayout.LayoutParams) keyboard.getLayoutParams();
@@ -1919,8 +1948,19 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
                 keyboardParams.setMarginStart(keyboardMargin);
                 keyboard.setLayoutParams(keyboardParams);
             }
+            View chat = panel.findViewById(R.id.toggle_chat_button);
+            if (chat != null) {
+                chat.setVisibility(showChat ? View.VISIBLE : View.GONE);
+                LinearLayout.LayoutParams chatParams = (LinearLayout.LayoutParams) chat.getLayoutParams();
+                int chatMargin = (showCreate || showKeyboard) ? sidebarDp(8) : 0;
+                if (chatParams.getMarginStart() != chatMargin) {
+                    chatParams.setMarginStart(chatMargin);
+                    chat.setLayoutParams(chatParams);
+                }
+            }
             panel.findViewById(R.id.new_session_button).setVisibility(showCreate ? View.VISIBLE : View.GONE);
-            panel.findViewById(R.id.sidebar_actions).setVisibility(showCreate || showKeyboard ? View.VISIBLE : View.GONE);
+            panel.findViewById(R.id.sidebar_actions).setVisibility(
+                showCreate || showKeyboard || showChat ? View.VISIBLE : View.GONE);
 
             int windowTitle = mTermuxService != null && mTermuxService.hasZellijTabs(getCurrentSession())
                 ? R.string.ui_zellij_tabs : R.string.ui_tmux_switcher_title;

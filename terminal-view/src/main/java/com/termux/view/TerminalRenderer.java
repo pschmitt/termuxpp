@@ -243,16 +243,41 @@ public final class TerminalRenderer {
                 final long style = lineObject.getStyle(column);
                 if (TextStyle.isTerminalBitmap(style)) {
                     leftPlaceholder = null;
-                    Bitmap bitmap = screen.getSixelBitmap(style);
+                    TerminalBitmap tb = screen.getTerminalBitmap(style);
+                    Bitmap bitmap = tb != null ? tb.getActiveBitmap() : null;
+                    int runStartCol = column;
+                    int bitmapNum = TextStyle.getTerminalBitmapNum(style);
+                    int bitmapY = TextStyle.getTerminalBitmapY(style);
+                    int bitmapStartX = TextStyle.getTerminalBitmapX(style);
+                    int bitmapEndX = bitmapStartX;
+
+                    column += 1;
+                    currentCharIndex += charsForCodePoint;
+
+                    // Batch contiguous cells belonging to the same bitmap row into one drawBitmap() op
+                    // (adapted from upstream termux/termux-app#5375).
+                    while (column < columns) {
+                        long nextStyle = lineObject.getStyle(column);
+                        if (!TextStyle.isTerminalBitmap(nextStyle)
+                            || TextStyle.getTerminalBitmapNum(nextStyle) != bitmapNum
+                            || TextStyle.getTerminalBitmapY(nextStyle) != bitmapY
+                            || TextStyle.getTerminalBitmapX(nextStyle) != bitmapEndX + 1) {
+                            break;
+                        }
+                        bitmapEndX += 1;
+                        currentCharIndex += Character.isHighSurrogate(line[currentCharIndex]) ? 2 : 1;
+                        column += 1;
+                    }
+
                     if (bitmap != null) {
-                        TerminalBitmap tb = screen.getTerminalBitmap(style);
-                        int zIndex = tb != null ? tb.getKittyZIndex() : 0;
-                        int offsetX = tb != null ? tb.getKittyOffsetX() : 0;
-                        int offsetY = tb != null ? tb.getKittyOffsetY() : 0;
-                        float left = column * mFontWidth + offsetX;
+                        int zIndex = tb.getKittyZIndex();
+                        int offsetX = tb.getKittyOffsetX();
+                        int offsetY = tb.getKittyOffsetY();
+                        int runCells = column - runStartCol;
+                        float left = runStartCol * mFontWidth + offsetX;
                         float top = heightOffset - mFontLineSpacing + offsetY;
-                        Rect bitmapSrcRect = screen.getSixelRect(style);
-                        RectF bitmapDestRect = new RectF(left, top, left + mFontWidth, top + mFontLineSpacing);
+                        Rect bitmapSrcRect = screen.getSixelRect(tb, bitmapStartX, bitmapEndX, bitmapY);
+                        RectF bitmapDestRect = new RectF(left, top, left + runCells * mFontWidth, top + mFontLineSpacing);
                         BitmapDrawOp op = new BitmapDrawOp(bitmap, bitmapSrcRect, bitmapDestRect, zIndex);
                         if (zIndex < 0) {
                             if (backgroundBitmaps == null) backgroundBitmaps = new ArrayList<>();
@@ -262,8 +287,6 @@ public final class TerminalRenderer {
                             foregroundBitmaps.add(op);
                         }
                     }
-                    column += 1;
-                    currentCharIndex += charsForCodePoint;
                     continue;
                 } else if (codePoint == KITTY_UNICODE_PLACEHOLDER) {
                     float left = column * mFontWidth;

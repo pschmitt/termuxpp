@@ -79,6 +79,7 @@ public final class SettingTitles {
             title("sidebar." + side + ".show-tmux-windows", name + ": tmux windows");
             title("sidebar." + side + ".show-new-session", name + ": New session button");
             title("sidebar." + side + ".show-keyboard-button", name + ": Keyboard button");
+            title("sidebar." + side + ".show-chat-button", name + ": Chat button");
         }
 
         title("keyboard.back-key", "Back button");

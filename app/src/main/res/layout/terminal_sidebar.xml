@@ -127,5 +127,16 @@
             android:layout_weight="1"
             android:text="@string/action_toggle_soft_keyboard"
             app:icon="@drawable/ui_ic_keyboard" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/toggle_chat_button"
+            style="@style/Widget.TermuxPP.Button.Tonal"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginStart="8dp"
+            android:layout_weight="1"
+            android:text="Chat"
+            android:visibility="gone"
+            app:icon="@drawable/ui_ic_program_agent" />
     </LinearLayout>
 </LinearLayout>

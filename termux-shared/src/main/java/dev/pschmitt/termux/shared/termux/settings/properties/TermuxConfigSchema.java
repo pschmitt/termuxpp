@@ -133,7 +133,7 @@ public final class TermuxConfigSchema {
         add("sidebar.style", "terminal-tmux-sidebar-style");
         for (String side : new String[] {"left", "right"}) {
             if (side.equals("right")) add("sidebar.right.enabled", "tmux-right-sidebar");
-            for (String item : new String[] {"sessions", "tmux-windows", "new-session", "keyboard-button"})
+            for (String item : new String[] {"sessions", "tmux-windows", "new-session", "keyboard-button", "chat-button"})
                 add("sidebar." + side + ".show-" + item, "sidebar-" + side + "-show-" + item);
         }
 

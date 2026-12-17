@@ -146,6 +146,8 @@ public final class PropertyInputSpec {
                 return bool(key, "Show the New session button in the left sidebar.");
             case TermuxPropertyConstants.KEY_SIDEBAR_LEFT_KEYBOARD:
                 return bool(key, "Show the Keyboard button in the left sidebar.");
+            case TermuxPropertyConstants.KEY_SIDEBAR_LEFT_CHAT:
+                return bool(key, "Show the Chat button in the left sidebar to toggle Chat View.");
             case TermuxPropertyConstants.KEY_SIDEBAR_RIGHT_SESSIONS:
                 return bool(key, "Show terminal sessions in the right sidebar.");
             case TermuxPropertyConstants.KEY_SIDEBAR_RIGHT_TMUX_WINDOWS:
@@ -154,6 +156,8 @@ public final class PropertyInputSpec {
                 return bool(key, "Show the New session button in the right sidebar.");
             case TermuxPropertyConstants.KEY_SIDEBAR_RIGHT_KEYBOARD:
                 return bool(key, "Show the Keyboard button in the right sidebar.");
+            case TermuxPropertyConstants.KEY_SIDEBAR_RIGHT_CHAT:
+                return bool(key, "Show the Chat button in the right sidebar to toggle Chat View.");
             case TermuxPropertyConstants.KEY_TMUX_RIGHT_SIDEBAR:
                 return bool(key, "Enable the right sidebar, which opens with a swipe from the right edge of the"
                     + " screen. The other sidebar.right settings choose what it shows.");

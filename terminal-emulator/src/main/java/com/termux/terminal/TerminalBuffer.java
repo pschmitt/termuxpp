@@ -861,10 +861,14 @@ public final class TerminalBuffer {
 
         int x = TextStyle.getTerminalBitmapX(style);
         int y = TextStyle.getTerminalBitmapY(style);
+        return getSixelRect(terminalBitmap, x, x, y);
+    }
+
+    public Rect getSixelRect(TerminalBitmap terminalBitmap, int startX, int endX, int y) {
         return new Rect(
-            x * terminalBitmap.mCellWidth,
+            startX * terminalBitmap.mCellWidth,
             y * terminalBitmap.mCellHeight,
-            (x + 1) * terminalBitmap.mCellWidth,
+            (endX + 1) * terminalBitmap.mCellWidth,
             (y + 1) * terminalBitmap.mCellHeight);
     }
 

@@ -2,6 +2,8 @@ package com.termux.app.chat;
 
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.net.LocalSocket;
+import android.net.LocalSocketAddress;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.LruCache;
@@ -48,12 +50,17 @@ public final class ChatClient {
     public static final class StreamHandle {
         private final AtomicBoolean cancelled = new AtomicBoolean(false);
         private volatile HttpURLConnection connection;
+        private volatile LocalSocket unixSocket;
 
         public void cancel() {
             cancelled.set(true);
             HttpURLConnection conn = connection;
             if (conn != null) {
                 try { conn.disconnect(); } catch (Exception ignored) { }
+            }
+            LocalSocket sock = unixSocket;
+            if (sock != null) {
+                try { sock.close(); } catch (Exception ignored) { }
             }
         }
 
@@ -63,13 +70,21 @@ public final class ChatClient {
     }
 
     private final String baseUrl;
+    @Nullable private final String unixSocketPath;
     @Nullable private final String token;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService pool = Executors.newCachedThreadPool();
     private final LruCache<String, Bitmap> imageCache;
 
     public ChatClient(@NonNull String baseUrl, @Nullable String token) {
-        this.baseUrl = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
+        String trimmed = baseUrl.trim();
+        if (trimmed.startsWith("unix://")) {
+            this.unixSocketPath = trimmed.substring("unix://".length());
+            this.baseUrl = trimmed;
+        } else {
+            this.unixSocketPath = null;
+            this.baseUrl = trimmed.endsWith("/") ? trimmed.substring(0, trimmed.length() - 1) : trimmed;
+        }
         this.token = (token == null || token.trim().isEmpty()) ? null : token.trim();
         int maxKb = (int) (Runtime.getRuntime().maxMemory() / 1024 / 8);
         this.imageCache = new LruCache<String, Bitmap>(Math.max(4096, maxKb)) {
@@ -151,13 +166,21 @@ public final class ChatClient {
             try {
                 String path = "/v1/sessions/" + URLEncoder.encode(sessionId, "UTF-8")
                     + "/events?offset=" + byteOffset;
-                HttpURLConnection conn = open(path, "GET", SSE_READ_TIMEOUT_MS);
-                conn.setRequestProperty("Accept", "text/event-stream");
-                handle.connection = conn;
-                int code = conn.getResponseCode();
-                if (code != 200) throw new IOException("HTTP " + code);
+                InputStream stream;
+                if (unixSocketPath != null) {
+                    LocalSocket sock = openUnixStream(path, "GET", "text/event-stream", null, null, SSE_READ_TIMEOUT_MS);
+                    handle.unixSocket = sock;
+                    stream = sock.getInputStream();
+                } else {
+                    HttpURLConnection conn = open(path, "GET", SSE_READ_TIMEOUT_MS);
+                    conn.setRequestProperty("Accept", "text/event-stream");
+                    handle.connection = conn;
+                    int code = conn.getResponseCode();
+                    if (code != 200) throw new IOException("HTTP " + code);
+                    stream = conn.getInputStream();
+                }
                 try (BufferedReader reader = new BufferedReader(
-                    new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
+                    new InputStreamReader(stream, StandardCharsets.UTF_8))) {
                     String eventType = "message";
                     StringBuilder data = new StringBuilder();
                     String line;
@@ -213,10 +236,7 @@ public final class ChatClient {
         pool.execute(() -> {
             try {
                 String path = maxWidth > 0 ? relativeUrl + "?w=" + maxWidth : relativeUrl;
-                HttpURLConnection conn = open(path, "GET", READ_TIMEOUT_MS);
-                int code = conn.getResponseCode();
-                if (code != 200) throw new IOException("HTTP " + code);
-                byte[] bytes = readAll(conn.getInputStream());
+                byte[] bytes = requestBytes(path, "GET", null, null);
                 Bitmap bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
                 if (bitmap == null) throw new IOException("Invalid image data");
                 imageCache.put(key, bitmap);
@@ -232,15 +252,8 @@ public final class ChatClient {
         pool.execute(() -> {
             try {
                 String path = "/v1/sessions/" + URLEncoder.encode(sessionId, "UTF-8") + "/upload";
-                HttpURLConnection conn = open(path, "POST", READ_TIMEOUT_MS);
-                conn.setDoOutput(true);
-                conn.setRequestProperty("Content-Type", mimeType);
-                try (OutputStream out = conn.getOutputStream()) {
-                    out.write(bytes);
-                }
-                int code = conn.getResponseCode();
-                if (code < 200 || code >= 300) throw new IOException("Upload HTTP " + code);
-                JSONObject obj = new JSONObject(new String(readAll(conn.getInputStream()), StandardCharsets.UTF_8));
+                byte[] resp = requestBytes(path, "POST", mimeType, bytes);
+                JSONObject obj = new JSONObject(new String(resp, StandardCharsets.UTF_8));
                 String id = obj.getString("id");
                 main.post(() -> callback.onSuccess(id));
             } catch (Exception e) {
@@ -286,22 +299,85 @@ public final class ChatClient {
     }
 
     private JSONObject getJson(String path) throws Exception {
-        HttpURLConnection conn = open(path, "GET", READ_TIMEOUT_MS);
-        int code = conn.getResponseCode();
-        if (code < 200 || code >= 300) throw new IOException("HTTP " + code);
-        return new JSONObject(new String(readAll(conn.getInputStream()), StandardCharsets.UTF_8));
+        byte[] bytes = requestBytes(path, "GET", null, null);
+        return new JSONObject(new String(bytes, StandardCharsets.UTF_8));
     }
 
     private void postJson(String path, JSONObject body) throws Exception {
-        HttpURLConnection conn = open(path, "POST", READ_TIMEOUT_MS);
-        conn.setDoOutput(true);
-        conn.setRequestProperty("Content-Type", "application/json");
         byte[] payload = body.toString().getBytes(StandardCharsets.UTF_8);
-        try (OutputStream out = conn.getOutputStream()) {
-            out.write(payload);
+        requestBytes(path, "POST", "application/json", payload);
+    }
+
+    private byte[] requestBytes(String path, String method, @Nullable String contentType, @Nullable byte[] body)
+        throws IOException {
+        if (unixSocketPath != null) {
+            try (LocalSocket sock = openUnixStream(path, method, null, contentType, body, READ_TIMEOUT_MS)) {
+                return readAll(sock.getInputStream());
+            }
+        }
+        HttpURLConnection conn = open(path, method, READ_TIMEOUT_MS);
+        if (body != null) {
+            conn.setDoOutput(true);
+            if (contentType != null) conn.setRequestProperty("Content-Type", contentType);
+            try (OutputStream out = conn.getOutputStream()) {
+                out.write(body);
+            }
         }
         int code = conn.getResponseCode();
         if (code < 200 || code >= 300) throw new IOException("HTTP " + code);
+        if (code == 204) return new byte[0];
+        return readAll(conn.getInputStream());
+    }
+
+    private LocalSocket openUnixStream(String path, String method, @Nullable String accept,
+                                       @Nullable String contentType, @Nullable byte[] body, int timeoutMs)
+        throws IOException {
+        LocalSocket sock = new LocalSocket();
+        sock.connect(new LocalSocketAddress(unixSocketPath, LocalSocketAddress.Namespace.FILESYSTEM));
+        sock.setSoTimeout(timeoutMs);
+        StringBuilder req = new StringBuilder();
+        req.append(method).append(' ').append(path).append(" HTTP/1.1\r\n");
+        req.append("Host: localhost\r\n");
+        req.append("Connection: close\r\n");
+        if (token != null) req.append("Authorization: Bearer ").append(token).append("\r\n");
+        if (accept != null) req.append("Accept: ").append(accept).append("\r\n");
+        if (contentType != null) req.append("Content-Type: ").append(contentType).append("\r\n");
+        if (body != null) req.append("Content-Length: ").append(body.length).append("\r\n");
+        req.append("\r\n");
+        OutputStream out = sock.getOutputStream();
+        out.write(req.toString().getBytes(StandardCharsets.US_ASCII));
+        if (body != null) out.write(body);
+        out.flush();
+        // Consume HTTP status line and response headers.
+        InputStream in = sock.getInputStream();
+        String statusLine = readAsciiLine(in);
+        if (statusLine == null || !statusLine.startsWith("HTTP/1.")) {
+            sock.close();
+            throw new IOException("Invalid HTTP response over Unix socket");
+        }
+        String[] parts = statusLine.split(" ");
+        int code = parts.length >= 2 ? Integer.parseInt(parts[1]) : 500;
+        String headerLine;
+        while ((headerLine = readAsciiLine(in)) != null && !headerLine.isEmpty()) {
+            // Skip response headers.
+        }
+        if (code < 200 || code >= 300) {
+            sock.close();
+            throw new IOException("HTTP " + code);
+        }
+        return sock;
+    }
+
+    @Nullable
+    private static String readAsciiLine(InputStream in) throws IOException {
+        ByteArrayOutputStream buf = new ByteArrayOutputStream();
+        int b;
+        while ((b = in.read()) != -1) {
+            if (b == '\n') break;
+            if (b != '\r') buf.write(b);
+        }
+        if (b == -1 && buf.size() == 0) return null;
+        return buf.toString(StandardCharsets.US_ASCII.name());
     }
 
     private HttpURLConnection open(String path, String method, int readTimeoutMs) throws IOException {

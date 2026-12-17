@@ -492,10 +492,12 @@ public final class TermuxPropertyConstants {
     public static final String KEY_SIDEBAR_LEFT_TMUX_WINDOWS = "sidebar-left-show-tmux-windows";
     public static final String KEY_SIDEBAR_LEFT_NEW_SESSION = "sidebar-left-show-new-session";
     public static final String KEY_SIDEBAR_LEFT_KEYBOARD = "sidebar-left-show-keyboard-button";
+    public static final String KEY_SIDEBAR_LEFT_CHAT = "sidebar-left-show-chat-button";
     public static final String KEY_SIDEBAR_RIGHT_SESSIONS = "sidebar-right-show-sessions";
     public static final String KEY_SIDEBAR_RIGHT_TMUX_WINDOWS = "sidebar-right-show-tmux-windows";
     public static final String KEY_SIDEBAR_RIGHT_NEW_SESSION = "sidebar-right-show-new-session";
     public static final String KEY_SIDEBAR_RIGHT_KEYBOARD = "sidebar-right-show-keyboard-button";
+    public static final String KEY_SIDEBAR_RIGHT_CHAT = "sidebar-right-show-chat-button";
 
     public static final String KEY_TMUX_RIGHT_SIDEBAR = "tmux-right-sidebar";
 
@@ -879,10 +881,12 @@ public final class TermuxPropertyConstants {
         KEY_SIDEBAR_LEFT_TMUX_WINDOWS,
         KEY_SIDEBAR_LEFT_NEW_SESSION,
         KEY_SIDEBAR_LEFT_KEYBOARD,
+        KEY_SIDEBAR_LEFT_CHAT,
         KEY_SIDEBAR_RIGHT_SESSIONS,
         KEY_SIDEBAR_RIGHT_TMUX_WINDOWS,
         KEY_SIDEBAR_RIGHT_NEW_SESSION,
         KEY_SIDEBAR_RIGHT_KEYBOARD,
+        KEY_SIDEBAR_RIGHT_CHAT,
         KEY_TERMINAL_PICKER_POSITION,
         KEY_STARTUP_COMMAND,
         KEY_PICKER_FULLSCREEN,
@@ -954,6 +958,8 @@ public final class TermuxPropertyConstants {
         KEY_SIDEBAR_RIGHT_SESSIONS,
         KEY_SIDEBAR_RIGHT_NEW_SESSION,
         KEY_SIDEBAR_RIGHT_KEYBOARD,
+        KEY_SIDEBAR_LEFT_CHAT,
+        KEY_SIDEBAR_RIGHT_CHAT,
         KEY_WAKE_LOCK_WIFI,
         KEY_TMUX_RIGHT_SIDEBAR,
         KEY_DISABLE_FILE_SHARE_RECEIVER,

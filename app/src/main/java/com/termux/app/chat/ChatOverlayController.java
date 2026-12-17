@@ -101,13 +101,16 @@ public final class ChatOverlayController {
         ensureClient(url, token);
         visible = true;
         if (overlay != null) overlay.setVisibility(View.VISIBLE);
+        activity.onChatViewVisibilityChanged(true);
         attachToWindow(activeWindowId);
     }
 
     public void hide() {
+        boolean wasVisible = visible;
         visible = false;
         stopStream();
         if (overlay != null) overlay.setVisibility(View.GONE);
+        if (wasVisible) activity.onChatViewVisibilityChanged(false);
     }
 
     public void onWindowChanged(@Nullable String activeWindowId) {
