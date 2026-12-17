@@ -1215,7 +1215,7 @@ public final class ChatOverlayController {
     }
 
     private void openAttachmentSheet() {
-        ChatAttachmentSheet.show(activity, hostFrame, new ChatAttachmentSheet.Listener() {
+        ChatAttachmentSheet.show(activity, hostFrame, configuredAccentColor, new ChatAttachmentSheet.Listener() {
             @Override
             public void onTakePhoto() {
                 activity.launchChatCameraCapture();

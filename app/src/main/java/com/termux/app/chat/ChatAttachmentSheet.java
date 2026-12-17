@@ -38,7 +38,8 @@ final class ChatAttachmentSheet {
 
     private ChatAttachmentSheet() { }
 
-    static void show(@NonNull Context context, @NonNull View themeAnchor, @NonNull Listener listener) {
+    static void show(@NonNull Context context, @NonNull View themeAnchor,
+                     @androidx.annotation.Nullable Integer customAccent, @NonNull Listener listener) {
         AppCompatDialog dialog = new AppCompatDialog(context);
         dialog.supportRequestWindowFeature(Window.FEATURE_NO_TITLE);
 
@@ -46,7 +47,9 @@ final class ChatAttachmentSheet {
         int shelf = ContextCompat.getColor(context, R.color.ui_session_shelf);
         int fg = ContextCompat.getColor(context, R.color.ui_on_surface);
         int muted = ContextCompat.getColor(context, R.color.ui_on_surface_variant);
-        int accent = MaterialColors.getColor(themeAnchor, dev.pschmitt.termux.shared.R.attr.termuxUiPrimary);
+        int accent = customAccent != null
+            ? customAccent
+            : MaterialColors.getColor(themeAnchor, dev.pschmitt.termux.shared.R.attr.termuxUiPrimary);
 
         LinearLayout sheet = new LinearLayout(context);
         sheet.setOrientation(LinearLayout.VERTICAL);
@@ -73,6 +76,7 @@ final class ChatAttachmentSheet {
         LinearLayout row = new LinearLayout(context);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER);
+        row.setBaselineAligned(false);
 
         row.addView(makeTile(context, R.drawable.ui_ic_camera, "Camera", 0xFF7AA2F7, shelf, fg, v -> {
             dialog.dismiss();
@@ -84,7 +88,7 @@ final class ChatAttachmentSheet {
             listener.onChoosePhoto();
         }), makeTileLp(context, false));
 
-        row.addView(makeTile(context, R.drawable.ui_ic_program_files, "File", 0xFFA3BE8C, shelf, fg, v -> {
+        row.addView(makeTile(context, R.drawable.ui_ic_program_files, "Files", 0xFFA3BE8C, shelf, fg, v -> {
             dialog.dismiss();
             listener.onAttachFile();
         }), makeTileLp(context, true));
@@ -126,14 +130,18 @@ final class ChatAttachmentSheet {
         FrameLayout circle = new FrameLayout(context);
         GradientDrawable circleBg = new GradientDrawable();
         circleBg.setShape(GradientDrawable.OVAL);
-        circleBg.setColor(ColorUtils.setAlphaComponent(tint, 34));
+        circleBg.setColor(ColorUtils.setAlphaComponent(tint, 38));
         circle.setBackground(circleBg);
 
         ImageView iv = new ImageView(context);
         iv.setImageResource(iconRes);
         iv.setImageTintList(ColorStateList.valueOf(tint));
-        circle.addView(iv, new FrameLayout.LayoutParams(dp(context, 22), dp(context, 22), Gravity.CENTER));
-        LinearLayout.LayoutParams circleLp = new LinearLayout.LayoutParams(dp(context, 44), dp(context, 44));
+        iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        FrameLayout.LayoutParams ivLp = new FrameLayout.LayoutParams(dp(context, 22), dp(context, 22));
+        ivLp.gravity = Gravity.CENTER;
+        circle.addView(iv, ivLp);
+        LinearLayout.LayoutParams circleLp = new LinearLayout.LayoutParams(dp(context, 48), dp(context, 48));
+        circleLp.gravity = Gravity.CENTER_HORIZONTAL;
         circleLp.bottomMargin = dp(context, 8);
         tile.addView(circle, circleLp);
 
@@ -141,8 +149,11 @@ final class ChatAttachmentSheet {
         tv.setText(label);
         tv.setTextColor(fg);
         tv.setTextSize(13);
+        tv.setGravity(Gravity.CENTER);
         tv.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
-        tile.addView(tv);
+        LinearLayout.LayoutParams tvLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tile.addView(tv, tvLp);
 
         tile.setOnClickListener(onClick);
         return tile;
