@@ -44,6 +44,7 @@ public final class ChatClient {
     public interface StreamListener {
         void onItem(@NonNull ChatModels.Item item);
         void onState(@Nullable String state, @Nullable String prompt);
+        void onDraft(@NonNull String text);
         void onDisconnected(@NonNull String reason);
     }
 
@@ -225,6 +226,10 @@ public final class ChatClient {
                 String state = obj.isNull("state") ? null : obj.optString("state", null);
                 String prompt = obj.isNull("prompt") ? null : obj.optString("prompt", null);
                 main.post(() -> listener.onState(state, prompt));
+            } else if ("draft".equals(eventType)) {
+                JSONObject obj = new JSONObject(payload);
+                String text = obj.isNull("text") ? "" : obj.optString("text", "");
+                main.post(() -> listener.onDraft(text));
             }
         } catch (Exception ignored) { }
     }

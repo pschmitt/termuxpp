@@ -256,12 +256,9 @@ final class ChatConversationsSheet {
         avatarLp.setMarginEnd(dp(context, 11));
         card.addView(avatar, avatarLp);
 
-        // Center column: title + tags, subtitle, optional waiting prompt
+        // Center column: title, subtitle, optional waiting prompt
         LinearLayout info = new LinearLayout(context);
         info.setOrientation(LinearLayout.VERTICAL);
-
-        LinearLayout titleRow = new LinearLayout(context);
-        titleRow.setGravity(Gravity.CENTER_VERTICAL);
 
         TextView nameView = new TextView(context);
         String titleText = !s.windowName.isEmpty() ? s.windowName : s.agent;
@@ -271,29 +268,7 @@ final class ChatConversationsSheet {
         nameView.setTypeface(Typeface.SANS_SERIF, active ? Typeface.BOLD : Typeface.NORMAL);
         nameView.setSingleLine();
         nameView.setEllipsize(TextUtils.TruncateAt.END);
-        titleRow.addView(nameView, new LinearLayout.LayoutParams(
-            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-
-        // Compact window/pane tag (shows pane id too when multiple agents share one tmux window)
-        String tagText = sharedWindow && !s.paneId.isEmpty()
-            ? "#" + s.windowIndex + " · " + s.paneId
-            : "#" + s.windowIndex;
-        TextView tag = new TextView(context);
-        tag.setText(tagText);
-        tag.setTextColor(muted);
-        tag.setTextSize(10.5f);
-        tag.setTypeface(Typeface.MONOSPACE);
-        tag.setPadding(dp(context, 6), dp(context, 1), dp(context, 6), dp(context, 1));
-        GradientDrawable tagBg = new GradientDrawable();
-        tagBg.setCornerRadius(dp(context, 6));
-        tagBg.setColor(ColorUtils.setAlphaComponent(muted, 24));
-        tag.setBackground(tagBg);
-        LinearLayout.LayoutParams tagLp = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        tagLp.setMarginStart(dp(context, 6));
-        titleRow.addView(tag, tagLp);
-
-        info.addView(titleRow, new LinearLayout.LayoutParams(
+        info.addView(nameView, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         String project = basename(s.cwd);
@@ -319,25 +294,45 @@ final class ChatConversationsSheet {
 
         card.addView(info, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
 
-        // Right: live agent state badge (or subtle idle dot)
+        // Aligned right metadata: window/pane pill + fixed-width status slot
+        String tagText = sharedWindow && !s.paneId.isEmpty()
+            ? "#" + s.windowIndex + " · " + s.paneId
+            : "#" + s.windowIndex;
+        TextView tag = new TextView(context);
+        tag.setText(tagText);
+        tag.setTextColor(muted);
+        tag.setTextSize(10.5f);
+        tag.setTypeface(Typeface.MONOSPACE);
+        tag.setPadding(dp(context, 6), dp(context, 2), dp(context, 6), dp(context, 2));
+        GradientDrawable tagBg = new GradientDrawable();
+        tagBg.setCornerRadius(dp(context, 6));
+        tagBg.setColor(ColorUtils.setAlphaComponent(muted, 24));
+        tag.setBackground(tagBg);
+        LinearLayout.LayoutParams tagLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tagLp.setMarginStart(dp(context, 8));
+        card.addView(tag, tagLp);
+
+        FrameLayout statusSlot = new FrameLayout(context);
         TmuxAgentStateIcon stateIcon = TmuxAgentStateIcon.forState(s.state);
         if (stateIcon != null) {
             ImageView badge = new ImageView(context);
             badge.setImageResource(stateIcon.drawable);
             badge.setImageTintList(ColorStateList.valueOf(TmuxAgentStateIcon.tint(stateIcon, fg, shelf)));
-            LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(dp(context, 16), dp(context, 16));
-            badgeLp.setMarginStart(dp(context, 10));
-            card.addView(badge, badgeLp);
+            statusSlot.addView(badge, new FrameLayout.LayoutParams(
+                dp(context, 16), dp(context, 16), Gravity.CENTER));
         } else if (active) {
             View dot = new View(context);
             GradientDrawable circle = new GradientDrawable();
             circle.setShape(GradientDrawable.OVAL);
             circle.setColor(accent);
             dot.setBackground(circle);
-            LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dp(context, 7), dp(context, 7));
-            dotLp.setMarginStart(dp(context, 10));
-            card.addView(dot, dotLp);
+            statusSlot.addView(dot, new FrameLayout.LayoutParams(
+                dp(context, 7), dp(context, 7), Gravity.CENTER));
         }
+        LinearLayout.LayoutParams slotLp = new LinearLayout.LayoutParams(dp(context, 22), dp(context, 22));
+        slotLp.setMarginStart(dp(context, 8));
+        card.addView(statusSlot, slotLp);
 
         LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
