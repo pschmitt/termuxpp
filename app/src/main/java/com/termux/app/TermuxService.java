@@ -117,6 +117,7 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
     });
     private static final String AGENT_NOTIFICATION_CHANNEL_ID = "termuxpp_agent_notification_channel";
     private static final int AGENT_NOTIFICATION_ID = 1341;
+    @Nullable private AgentLiveNotification agentLiveNotification;
     private final AgentNotifications agentNotifications = new AgentNotifications(new AgentNotifications.Poster() {
         @Override
         public void post(String terminal, JSONObject window, String state) {
@@ -281,6 +282,10 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
         if (permissionStatePublisher != null) {
             permissionStatePublisher.stop();
             permissionStatePublisher = null;
+        }
+        if (agentLiveNotification != null) {
+            agentLiveNotification.cancel();
+            agentLiveNotification = null;
         }
         NixppRuntimeRecovery.stopWatchdog();
 
@@ -1208,8 +1213,16 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
             : mProperties.getAgentNotificationsMode();
         boolean onScreen = mTermuxTerminalSessionActivityClient != null
             && mTermuxTerminalSessionActivityClient.isOnScreen(session);
-        agentNotifications.update(session.mHandle, getTmuxWindows(session), AgentNotifications.statesFor(mode),
+        JSONArray windows = getTmuxWindows(session);
+        agentNotifications.update(session.mHandle, windows, AgentNotifications.statesFor(mode),
             onScreen);
+        if (agentLiveNotification == null) {
+            agentLiveNotification = new AgentLiveNotification(this);
+        }
+        boolean liveEnabled = !TermuxPropertyConstants.AGENT_NOTIFICATIONS_OFF.equals(mode);
+        String chatUrl = mProperties != null ? mProperties.getChatUrl() : TermuxPropertyConstants.DEFAULT_CHAT_URL;
+        String chatToken = mProperties != null ? mProperties.getChatToken() : null;
+        agentLiveNotification.update(session.mHandle, windows, liveEnabled, chatUrl, chatToken);
     }
 
     private static String agentNotificationTag(String terminal, String windowId) {

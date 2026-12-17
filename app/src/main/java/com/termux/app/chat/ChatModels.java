@@ -16,6 +16,34 @@ import java.util.Objects;
 public final class ChatModels {
     private ChatModels() { }
 
+    public static final class QuickOption {
+        @NonNull public final String label;
+        @NonNull public final String action;
+        @NonNull public final String value;
+
+        public QuickOption(@NonNull String label, @NonNull String action, @NonNull String value) {
+            this.label = label;
+            this.action = action;
+            this.value = value;
+        }
+
+        @NonNull
+        public static List<QuickOption> listFromJson(@Nullable JSONArray arr) {
+            if (arr == null || arr.length() == 0) return Collections.emptyList();
+            List<QuickOption> list = new ArrayList<>(arr.length());
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.optJSONObject(i);
+                if (o == null) continue;
+                String label = o.optString("label");
+                String action = o.optString("action", "send");
+                String value = o.optString("value");
+                if (label.isEmpty() || value.isEmpty()) continue;
+                list.add(new QuickOption(label, action, value));
+            }
+            return list;
+        }
+    }
+
     public static final class Session {
         @NonNull public final String id;
         @NonNull public final String agent;
@@ -27,11 +55,24 @@ public final class ChatModels {
         @NonNull public final String cwd;
         @Nullable public final String state;
         @Nullable public final String prompt;
+        @Nullable public final String title;
+        @Nullable public final String lastSnippet;
+        @NonNull public final List<QuickOption> options;
 
         public Session(@NonNull String id, @NonNull String agent, @NonNull String tmuxSession,
                        @NonNull String windowId, int windowIndex, @NonNull String windowName,
                        @NonNull String paneId, @NonNull String cwd,
                        @Nullable String state, @Nullable String prompt) {
+            this(id, agent, tmuxSession, windowId, windowIndex, windowName, paneId, cwd, state, prompt,
+                null, null, Collections.emptyList());
+        }
+
+        public Session(@NonNull String id, @NonNull String agent, @NonNull String tmuxSession,
+                       @NonNull String windowId, int windowIndex, @NonNull String windowName,
+                       @NonNull String paneId, @NonNull String cwd,
+                       @Nullable String state, @Nullable String prompt,
+                       @Nullable String title, @Nullable String lastSnippet,
+                       @NonNull List<QuickOption> options) {
             this.id = id;
             this.agent = agent;
             this.tmuxSession = tmuxSession;
@@ -42,6 +83,9 @@ public final class ChatModels {
             this.cwd = cwd;
             this.state = state;
             this.prompt = prompt;
+            this.title = title;
+            this.lastSnippet = lastSnippet;
+            this.options = options;
         }
 
         @NonNull
@@ -56,7 +100,10 @@ public final class ChatModels {
                 obj.optString("paneId", ""),
                 obj.optString("cwd", ""),
                 optNonEmpty(obj, "state"),
-                optNonEmpty(obj, "prompt")
+                optNonEmpty(obj, "prompt"),
+                optNonEmpty(obj, "title"),
+                optNonEmpty(obj, "lastSnippet"),
+                QuickOption.listFromJson(obj.optJSONArray("options"))
             );
         }
     }

@@ -203,6 +203,8 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
     /** Extras of an agent notification's intent: the session handle and the tmux window to show. */
     static final String EXTRA_AGENT_SESSION = TermuxConstants.TERMUX_PACKAGE_NAME + ".app.agent_session";
     static final String EXTRA_AGENT_WINDOW = TermuxConstants.TERMUX_PACKAGE_NAME + ".app.agent_window";
+    static final String EXTRA_AGENT_OPEN_CHAT = TermuxConstants.TERMUX_PACKAGE_NAME + ".app.agent_open_chat";
+    static final String EXTRA_AGENT_CHAT_ID = TermuxConstants.TERMUX_PACKAGE_NAME + ".app.agent_chat_id";
     private static final int REQUEST_CHAT_IMAGE_PICK = 4107;
     private static final int REQUEST_CHAT_FILE_PICK = 4108;
     private static final int REQUEST_CHAT_VOICE_INPUT = 4109;
@@ -540,13 +542,34 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         if (intent == null || mTermuxService == null) return;
         String handle = intent.getStringExtra(EXTRA_AGENT_SESSION);
         String window = intent.getStringExtra(EXTRA_AGENT_WINDOW);
+        boolean openChat = intent.getBooleanExtra(EXTRA_AGENT_OPEN_CHAT, false);
+        String chatId = intent.getStringExtra(EXTRA_AGENT_CHAT_ID);
         if (handle == null) return;
         TerminalSession session = mTermuxService.getTerminalSessionForHandle(handle);
-        if (session == null) return;
-        // onStart, which follows when the app was in the background, restores the stored session.
-        mTermuxTerminalSessionActivityClient.setCurrentSession(session);
-        mTermuxTerminalSessionActivityClient.setCurrentStoredSession();
-        if (window != null) mTermuxService.selectTmuxWindow(session, window);
+        if (session != null) {
+            // onStart, which follows when the app was in the background, restores the stored session.
+            mTermuxTerminalSessionActivityClient.setCurrentSession(session);
+            mTermuxTerminalSessionActivityClient.setCurrentStoredSession();
+            if (window != null) mTermuxService.selectTmuxWindow(session, window);
+        }
+        if (openChat) {
+            openChatViewForSession(chatId, window);
+        }
+    }
+
+    public void openChatViewForSession(@Nullable String chatSessionId, @Nullable String windowId) {
+        if (mIsInvalidState || isFinishing() || isDestroyed()) return;
+        if (chatOverlay == null) {
+            android.widget.FrameLayout frame = findViewById(R.id.terminal_content_frame);
+            if (frame == null) return;
+            chatOverlay = new ChatOverlayController(this, frame);
+        }
+        String url = mProperties != null ? mProperties.getChatUrl() : TermuxPropertyConstants.DEFAULT_CHAT_URL;
+        String token = mProperties != null ? mProperties.getChatToken() : null;
+        if (mProperties != null) {
+            chatOverlay.applyTypography(mProperties.getChatFont(), mProperties.getChatFontSize());
+        }
+        chatOverlay.showForSession(url, token, chatSessionId, windowId);
     }
 
     @Override
@@ -1125,8 +1148,16 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
             requestStoragePermission(true);
         }
         if ((requestCode == REQUEST_CHAT_IMAGE_PICK || requestCode == REQUEST_CHAT_FILE_PICK)
-            && resultCode == RESULT_OK && data != null && data.getData() != null && chatOverlay != null) {
-            chatOverlay.onFilePicked(data.getData());
+            && resultCode == RESULT_OK && data != null && chatOverlay != null) {
+            android.content.ClipData clip = data.getClipData();
+            if (clip != null && clip.getItemCount() > 0) {
+                for (int i = 0; i < clip.getItemCount(); i++) {
+                    android.net.Uri uri = clip.getItemAt(i).getUri();
+                    if (uri != null) chatOverlay.onFilePicked(uri);
+                }
+            } else if (data.getData() != null) {
+                chatOverlay.onFilePicked(data.getData());
+            }
         }
         if (requestCode == REQUEST_CHAT_CAMERA_CAPTURE && resultCode == RESULT_OK && chatOverlay != null) {
             android.net.Uri captured = pendingChatCameraUri;
@@ -1851,18 +1882,22 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
             intent = new Intent(android.provider.MediaStore.ACTION_PICK_IMAGES);
             intent.setType("image/*");
+            intent.putExtra(android.provider.MediaStore.EXTRA_PICK_IMAGES_MAX,
+                android.provider.MediaStore.getPickImagesMaxLimit());
             startActivityForResult(intent, REQUEST_CHAT_IMAGE_PICK);
         } else {
             intent = new Intent(Intent.ACTION_GET_CONTENT);
             intent.setType("image/*");
+            intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
             intent.addCategory(Intent.CATEGORY_OPENABLE);
-            startActivityForResult(Intent.createChooser(intent, "Choose photo"), REQUEST_CHAT_IMAGE_PICK);
+            startActivityForResult(Intent.createChooser(intent, "Choose photos"), REQUEST_CHAT_IMAGE_PICK);
         }
     }
 
     public void launchChatFilePicker() {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.setType("*/*");
+        intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         startActivityForResult(intent, REQUEST_CHAT_FILE_PICK);
     }

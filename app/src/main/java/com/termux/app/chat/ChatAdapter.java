@@ -209,7 +209,12 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
             int searchFloor = Math.max(0, rawItems.size() - 6);
             for (int i = rawItems.size() - 1; i >= searchFloor; i--) {
                 ChatModels.Item existing = rawItems.get(i);
-                if (existing.id.startsWith("optimistic-") && existing.text.trim().equals(trimmed)) {
+                if (!existing.id.startsWith("optimistic-")) continue;
+                String existingText = existing.text.trim();
+                boolean matches = existingText.equals(trimmed)
+                    || (!existingText.isEmpty() && trimmed.endsWith(existingText))
+                    || existingText.isEmpty();
+                if (matches) {
                     rawItems.set(i, item);
                     int oldRowCount = rows.size();
                     rebuildRows();

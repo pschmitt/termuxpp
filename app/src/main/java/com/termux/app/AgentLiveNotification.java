@@ -1,0 +1,480 @@
+package com.termux.app;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.RemoteInput;
+import android.content.Context;
+import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.drawable.Drawable;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.SystemClock;
+
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+import androidx.core.content.ContextCompat;
+import androidx.core.graphics.drawable.DrawableCompat;
+
+import com.termux.R;
+import com.termux.app.chat.ChatClient;
+import com.termux.app.chat.ChatModels;
+import com.termux.app.terminal.TmuxProgramIcon;
+
+import dev.pschmitt.termux.shared.notification.NotificationUtils;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Manages the Android 16+ Live Update status-bar chip and rich interactive agent notification
+ * (inline reply + quick-answer / approval buttons).
+ */
+final class AgentLiveNotification {
+    static final String CHANNEL_ID = "termuxpp_agent_live_channel";
+    static final int NOTIFICATION_ID = 1342;
+    private static final String EXTRA_REQUEST_PROMOTED_ONGOING = "android.requestPromotedOngoing";
+    private static final long SUMMARY_FETCH_DEBOUNCE_MS = 1200L;
+
+    static final class Snapshot {
+        @NonNull final String terminal;
+        @NonNull final String windowId;
+        @NonNull final String windowName;
+        @NonNull final String state;
+        @Nullable final String prompt;
+        @Nullable final String chatSessionId;
+        @NonNull final String agent;
+        @Nullable final String title;
+        @Nullable final String snippet;
+        @NonNull final List<ChatModels.QuickOption> options;
+
+        Snapshot(@NonNull String terminal, @NonNull String windowId, @NonNull String windowName,
+                 @NonNull String state, @Nullable String prompt, @Nullable String chatSessionId,
+                 @NonNull String agent, @Nullable String title, @Nullable String snippet,
+                 @NonNull List<ChatModels.QuickOption> options) {
+            this.terminal = terminal;
+            this.windowId = windowId;
+            this.windowName = windowName;
+            this.state = state;
+            this.prompt = prompt;
+            this.chatSessionId = chatSessionId;
+            this.agent = agent;
+            this.title = title;
+            this.snippet = snippet;
+            this.options = options;
+        }
+    }
+
+    private final Context context;
+    /** Dismissed state per "terminal:windowId" so a dismissed Done chip stays hidden until state changes. */
+    private static final Map<String, String> dismissedStates = new HashMap<>();
+    /** Cached summaries from tpp-chatd keyed by tmux windowId. */
+    private final Map<String, ChatModels.Session> cachedSessions = new HashMap<>();
+    @Nullable private ChatClient chatClient;
+    @Nullable private String chatUrl;
+    @Nullable private String chatToken;
+    private long lastSummaryFetchMs;
+    private boolean summaryFetchInFlight;
+    @Nullable private Snapshot lastPosted;
+
+    AgentLiveNotification(@NonNull Context context) {
+        this.context = context.getApplicationContext();
+    }
+
+    static void markDismissed(@Nullable String terminal, @Nullable String windowId, @Nullable String state) {
+        if (terminal == null || windowId == null || state == null) return;
+        synchronized (dismissedStates) {
+            dismissedStates.put(terminal + ":" + windowId, state);
+        }
+    }
+
+    static boolean isDismissed(@NonNull String terminal, @NonNull String windowId, @NonNull String state) {
+        synchronized (dismissedStates) {
+            return state.equals(dismissedStates.get(terminal + ":" + windowId));
+        }
+    }
+
+    static void clearDismissed(@NonNull String terminal, @NonNull String windowId) {
+        synchronized (dismissedStates) {
+            dismissedStates.remove(terminal + ":" + windowId);
+        }
+    }
+
+    void update(@NonNull String terminal, @NonNull JSONArray windows, boolean enabled,
+                @Nullable String url, @Nullable String token) {
+        if (!enabled || windows.length() == 0) {
+            cancel();
+            return;
+        }
+        ensureClient(url, token);
+
+        JSONObject best = pickBestWindow(terminal, windows);
+        if (best == null) {
+            cancel();
+            return;
+        }
+
+        String windowId = best.optString("id");
+        String windowName = best.optString("name", windowId);
+        String state = best.optString("agent");
+        String prompt = best.optString("agentPrompt", null);
+        if (prompt != null && prompt.trim().isEmpty()) prompt = null;
+        String program = best.optString("program", "");
+
+        // Clear any stale dismissal once the window transitions to a different state.
+        synchronized (dismissedStates) {
+            String dismissed = dismissedStates.get(terminal + ":" + windowId);
+            if (dismissed != null && !dismissed.equals(state)) {
+                dismissedStates.remove(terminal + ":" + windowId);
+            }
+        }
+
+        ChatModels.Session enriched = cachedSessions.get(windowId);
+        Snapshot snap = buildSnapshot(terminal, windowId, windowName, state, prompt, program, enriched);
+        post(snap, url, token);
+
+        maybeRefreshSummaries(terminal, windows, url, token);
+    }
+
+    void cancel() {
+        lastPosted = null;
+        NotificationManager manager = NotificationUtils.getNotificationManager(context);
+        if (manager != null) manager.cancel(NOTIFICATION_ID);
+    }
+
+    /** Immediately show optimistic feedback in the Live Update after a notification reply or option tap. */
+    static void postOptimisticReply(@NonNull Context context, @NonNull String terminal, @NonNull String windowId,
+                                    @NonNull String windowName, @Nullable String sessionId, @NonNull String agent,
+                                    @Nullable String title, @NonNull String replyText,
+                                    @Nullable String chatUrl, @Nullable String chatToken) {
+        clearDismissed(terminal, windowId);
+        Snapshot snap = new Snapshot(
+            terminal, windowId, windowName, "working", null, sessionId, agent, title,
+            "You: " + replyText, Collections.emptyList()
+        );
+        postNotification(context.getApplicationContext(), snap, chatUrl, chatToken);
+    }
+
+    private void ensureClient(@Nullable String url, @Nullable String token) {
+        String resolvedUrl = (url == null || url.trim().isEmpty()) ? "http://127.0.0.1:7502" : url.trim();
+        String resolvedToken = (token == null || token.trim().isEmpty()) ? null : token.trim();
+        boolean sameUrl = resolvedUrl.equals(chatUrl);
+        boolean sameToken = (resolvedToken == null ? chatToken == null : resolvedToken.equals(chatToken));
+        if (chatClient != null && sameUrl && sameToken) return;
+        chatUrl = resolvedUrl;
+        chatToken = resolvedToken;
+        chatClient = new ChatClient(resolvedUrl, resolvedToken);
+    }
+
+    private void maybeRefreshSummaries(@NonNull String terminal, @NonNull JSONArray windows,
+                                       @Nullable String url, @Nullable String token) {
+        if (chatClient == null || summaryFetchInFlight) return;
+        long now = SystemClock.elapsedRealtime();
+        if (now - lastSummaryFetchMs < SUMMARY_FETCH_DEBOUNCE_MS) return;
+        lastSummaryFetchMs = now;
+        summaryFetchInFlight = true;
+        chatClient.listSessions(true, new ChatClient.Callback<List<ChatModels.Session>>() {
+            @Override
+            public void onSuccess(List<ChatModels.Session> sessions) {
+                summaryFetchInFlight = false;
+                cachedSessions.clear();
+                for (ChatModels.Session s : sessions) {
+                    if (!s.windowId.isEmpty()) {
+                        ChatModels.Session existing = cachedSessions.get(s.windowId);
+                        if (existing == null || statePriority(s.state) > statePriority(existing.state)) {
+                            cachedSessions.put(s.windowId, s);
+                        }
+                    }
+                }
+                // Re-post with enriched title, snippet, session ID, and quick options.
+                JSONObject best = pickBestWindow(terminal, windows);
+                if (best != null) {
+                    String wid = best.optString("id");
+                    String wname = best.optString("name", wid);
+                    String st = best.optString("agent");
+                    String pr = best.optString("agentPrompt", null);
+                    if (pr != null && pr.trim().isEmpty()) pr = null;
+                    String prog = best.optString("program", "");
+                    Snapshot snap = buildSnapshot(terminal, wid, wname, st, pr, prog, cachedSessions.get(wid));
+                    post(snap, url, token);
+                }
+            }
+
+            @Override
+            public void onError(@NonNull String message) {
+                summaryFetchInFlight = false;
+            }
+        });
+    }
+
+    @Nullable
+    private JSONObject pickBestWindow(@NonNull String terminal, @NonNull JSONArray windows) {
+        JSONObject best = null;
+        int bestScore = 0;
+        for (int i = 0; i < windows.length(); i++) {
+            JSONObject w = windows.optJSONObject(i);
+            if (w == null) continue;
+            String wid = w.optString("id");
+            String state = w.optString("agent");
+            int score = statePriority(state);
+            if (score <= 0) continue;
+            if (isDismissed(terminal, wid, state)) continue;
+            if (score > bestScore) {
+                bestScore = score;
+                best = w;
+            }
+        }
+        return best;
+    }
+
+    private static int statePriority(@Nullable String state) {
+        if ("waiting".equals(state)) return 4;
+        if ("error".equals(state)) return 3;
+        if ("working".equals(state)) return 2;
+        if ("done".equals(state)) return 1;
+        return 0;
+    }
+
+    @NonNull
+    private Snapshot buildSnapshot(@NonNull String terminal, @NonNull String windowId, @NonNull String windowName,
+                                   @NonNull String state, @Nullable String prompt, @NonNull String program,
+                                   @Nullable ChatModels.Session enriched) {
+        String agent = enriched != null && !enriched.agent.isEmpty() ? enriched.agent : guessAgent(program);
+        String title = (enriched != null && enriched.title != null && !enriched.title.isEmpty())
+            ? enriched.title : windowName;
+        String snippet = prompt;
+        if (snippet == null && enriched != null && enriched.lastSnippet != null) {
+            snippet = enriched.lastSnippet;
+        }
+        if (snippet == null) {
+            snippet = defaultSnippetForState(state, windowName);
+        }
+        List<ChatModels.QuickOption> options = enriched != null ? enriched.options : Collections.emptyList();
+        if (options.isEmpty() && "waiting".equals(state)) {
+            options = java.util.Arrays.asList(
+                new ChatModels.QuickOption("Approve", "respond", "approve"),
+                new ChatModels.QuickOption("Deny", "respond", "deny")
+            );
+        }
+        return new Snapshot(
+            terminal,
+            windowId,
+            windowName,
+            state,
+            prompt,
+            enriched != null ? enriched.id : null,
+            agent,
+            title,
+            snippet,
+            options
+        );
+    }
+
+    @NonNull
+    private static String guessAgent(@Nullable String program) {
+        if (program == null) return "agent";
+        String lower = program.toLowerCase();
+        if (lower.contains("agy") || lower.contains("antigravity")) return "agy";
+        if (lower.contains("codex")) return "codex";
+        if (lower.contains("claude") || lower.matches("[0-9]+\\.[0-9]+\\.[0-9]+")) return "claude";
+        return lower.isEmpty() ? "agent" : lower;
+    }
+
+    @NonNull
+    private static String defaultSnippetForState(@NonNull String state, @NonNull String windowName) {
+        switch (state) {
+            case "waiting": return "Waiting for your input in " + windowName;
+            case "error": return "Hit an error in " + windowName;
+            case "working": return "Working in " + windowName + "…";
+            default: return "Finished in " + windowName;
+        }
+    }
+
+    private void post(@NonNull Snapshot snap, @Nullable String url, @Nullable String token) {
+        lastPosted = snap;
+        postNotification(context, snap, url, token);
+    }
+
+    private static void postNotification(@NonNull Context context, @NonNull Snapshot snap,
+                                         @Nullable String url, @Nullable String token) {
+        NotificationManager manager = NotificationUtils.getNotificationManager(context);
+        if (manager == null) return;
+        ensureChannel(context, manager);
+
+        String shortStatus = shortStatusText(snap.state);
+        String subtitle = snap.agent + " · " + snap.windowName;
+
+        Intent open = TermuxActivity.newInstance(context)
+            .putExtra(TermuxActivity.EXTRA_AGENT_SESSION, snap.terminal)
+            .putExtra(TermuxActivity.EXTRA_AGENT_WINDOW, snap.windowId)
+            .putExtra(TermuxActivity.EXTRA_AGENT_OPEN_CHAT, true);
+        if (snap.chatSessionId != null) {
+            open.putExtra(TermuxActivity.EXTRA_AGENT_CHAT_ID, snap.chatSessionId);
+        }
+        int immutableFlags = PendingIntent.FLAG_UPDATE_CURRENT
+            | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
+        PendingIntent contentIntent = PendingIntent.getActivity(
+            context, NOTIFICATION_ID, open, immutableFlags);
+
+        Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+            ? new Notification.Builder(context, CHANNEL_ID)
+            : new Notification.Builder(context);
+
+        builder.setSmallIcon(R.drawable.ic_service_notification)
+            .setLargeIcon(renderAgentBadge(context, snap.agent))
+            .setContentTitle(snap.title != null ? snap.title : snap.windowName)
+            .setContentText(snap.snippet)
+            .setSubText(subtitle)
+            .setContentIntent(contentIntent)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setShowWhen(false)
+            .setCategory(Notification.CATEGORY_STATUS)
+            .setVisibility(Notification.VISIBILITY_PUBLIC);
+
+        if (Build.VERSION.SDK_INT >= 36) {
+            builder.setShortCriticalText(shortStatus);
+            Bundle extras = new Bundle();
+            extras.putBoolean(EXTRA_REQUEST_PROMOTED_ONGOING, true);
+            builder.addExtras(extras);
+
+            Notification.ProgressStyle progressStyle = new Notification.ProgressStyle();
+            if ("working".equals(snap.state)) {
+                progressStyle.addProgressSegment(new Notification.ProgressStyle.Segment(65).setColor(0xFF6FA8FF));
+                progressStyle.addProgressSegment(new Notification.ProgressStyle.Segment(35).setColor(0xFF3A3F4B));
+                progressStyle.setProgress(65);
+            } else if ("waiting".equals(snap.state)) {
+                progressStyle.addProgressSegment(new Notification.ProgressStyle.Segment(80).setColor(0xFFFFB74D));
+                progressStyle.addProgressSegment(new Notification.ProgressStyle.Segment(20).setColor(0xFF3A3F4B));
+                progressStyle.setProgress(80);
+            } else if ("error".equals(snap.state)) {
+                progressStyle.addProgressSegment(new Notification.ProgressStyle.Segment(100).setColor(0xFFEF5350));
+                progressStyle.setProgress(100);
+            } else {
+                progressStyle.addProgressSegment(new Notification.ProgressStyle.Segment(100).setColor(0xFF6FA8FF));
+                progressStyle.setProgress(100);
+            }
+            builder.setStyle(progressStyle);
+        } else {
+            builder.setStyle(new Notification.BigTextStyle().bigText(snap.snippet));
+        }
+
+        // Action 0: Inline Reply (RemoteInput) directly from the notification shade.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            Intent replyIntent = baseActionIntent(context, AgentNotificationActionReceiver.ACTION_REPLY,
+                snap, url, token);
+            int mutableFlags = PendingIntent.FLAG_UPDATE_CURRENT
+                | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ? PendingIntent.FLAG_MUTABLE : 0);
+            PendingIntent replyPi = PendingIntent.getBroadcast(
+                context, NOTIFICATION_ID + 1, replyIntent, mutableFlags);
+            RemoteInput remoteInput = new RemoteInput.Builder(AgentNotificationActionReceiver.KEY_REPLY_TEXT)
+                .setLabel("Reply to " + snap.agent + "…")
+                .build();
+            Notification.Action replyAction = new Notification.Action.Builder(
+                R.drawable.ic_service_notification, "Reply", replyPi)
+                .addRemoteInput(remoteInput)
+                .setAllowGeneratedReplies(true)
+                .build();
+            builder.addAction(replyAction);
+        }
+
+        // Actions 1..2: Quick options / Approve & Deny, or Dismiss when done/error.
+        int addedOptions = 0;
+        for (ChatModels.QuickOption opt : snap.options) {
+            if (addedOptions >= 2) break;
+            Intent optIntent = baseActionIntent(context, AgentNotificationActionReceiver.ACTION_OPTION,
+                snap, url, token)
+                .putExtra(AgentNotificationActionReceiver.EXTRA_OPTION_ACTION, opt.action)
+                .putExtra(AgentNotificationActionReceiver.EXTRA_OPTION_VALUE, opt.value);
+            PendingIntent optPi = PendingIntent.getBroadcast(
+                context, NOTIFICATION_ID + 10 + addedOptions, optIntent, immutableFlags);
+            builder.addAction(new Notification.Action.Builder(
+                R.drawable.ic_service_notification, opt.label, optPi).build());
+            addedOptions++;
+        }
+
+        if (addedOptions == 0 && ("done".equals(snap.state) || "error".equals(snap.state))) {
+            Intent dismissIntent = baseActionIntent(context, AgentNotificationActionReceiver.ACTION_DISMISS,
+                snap, url, token)
+                .putExtra(AgentNotificationActionReceiver.EXTRA_STATE, snap.state);
+            PendingIntent dismissPi = PendingIntent.getBroadcast(
+                context, NOTIFICATION_ID + 20, dismissIntent, immutableFlags);
+            builder.addAction(new Notification.Action.Builder(
+                R.drawable.ic_service_notification, "Dismiss", dismissPi).build());
+        }
+
+        manager.notify(NOTIFICATION_ID, builder.build());
+    }
+
+    @NonNull
+    private static Intent baseActionIntent(@NonNull Context context, @NonNull String action,
+                                           @NonNull Snapshot snap, @Nullable String url, @Nullable String token) {
+        Intent intent = new Intent(context, AgentNotificationActionReceiver.class)
+            .setAction(action)
+            .putExtra(AgentNotificationActionReceiver.EXTRA_TERMINAL, snap.terminal)
+            .putExtra(AgentNotificationActionReceiver.EXTRA_WINDOW_ID, snap.windowId)
+            .putExtra(AgentNotificationActionReceiver.EXTRA_WINDOW_NAME, snap.windowName)
+            .putExtra(AgentNotificationActionReceiver.EXTRA_AGENT, snap.agent)
+            .putExtra(AgentNotificationActionReceiver.EXTRA_TITLE, snap.title);
+        if (snap.chatSessionId != null) {
+            intent.putExtra(AgentNotificationActionReceiver.EXTRA_SESSION_ID, snap.chatSessionId);
+        }
+        if (url != null) intent.putExtra(AgentNotificationActionReceiver.EXTRA_CHAT_URL, url);
+        if (token != null) intent.putExtra(AgentNotificationActionReceiver.EXTRA_CHAT_TOKEN, token);
+        return intent;
+    }
+
+    @NonNull
+    private static String shortStatusText(@NonNull String state) {
+        switch (state) {
+            case "working": return "Working";
+            case "waiting": return "Waiting";
+            case "error": return "Error";
+            default: return "Done";
+        }
+    }
+
+    private static void ensureChannel(@NonNull Context context, @NonNull NotificationManager manager) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
+        NotificationChannel existing = manager.getNotificationChannel(CHANNEL_ID);
+        if (existing != null) return;
+        NotificationChannel ch = new NotificationChannel(
+            CHANNEL_ID,
+            context.getString(R.string.notification_channel_agents_live),
+            NotificationManager.IMPORTANCE_LOW
+        );
+        ch.setShowBadge(false);
+        ch.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+        manager.createNotificationChannel(ch);
+    }
+
+    @Nullable
+    private static Bitmap renderAgentBadge(@NonNull Context context, @NonNull String agent) {
+        TmuxProgramIcon iconInfo = TmuxProgramIcon.forCommand(agent);
+        Drawable drawable = ContextCompat.getDrawable(context, iconInfo.drawable);
+        if (drawable == null) return null;
+        int size = 128;
+        Bitmap bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(bmp);
+        Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG);
+        bg.setColor(0xFF1B1E28);
+        canvas.drawCircle(size / 2f, size / 2f, size / 2f, bg);
+
+        Drawable wrapped = DrawableCompat.wrap(drawable.mutate());
+        int tint = iconInfo.color != TmuxProgramIcon.TEXT_COLOR ? iconInfo.color : 0xFFE6EBF5;
+        DrawableCompat.setTint(wrapped, tint);
+        int pad = size / 4;
+        wrapped.setBounds(pad, pad, size - pad, size - pad);
+        wrapped.draw(canvas);
+        return bmp;
+    }
+}

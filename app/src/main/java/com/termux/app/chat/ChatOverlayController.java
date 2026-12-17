@@ -177,6 +177,38 @@ public final class ChatOverlayController {
         attachToWindow(activeWindowId);
     }
 
+    public void showForSession(@NonNull String url, @Nullable String token,
+                               @Nullable String sessionId, @Nullable String activeWindowId) {
+        ensureViews();
+        ensureClient(url, token);
+        visible = true;
+        if (overlay != null) overlay.setVisibility(View.VISIBLE);
+        activity.onChatViewVisibilityChanged(true);
+        if (sessionId == null || sessionId.isEmpty() || client == null) {
+            attachToWindow(activeWindowId);
+            return;
+        }
+        stopStream();
+        setStatus("Connecting to " + configuredUrl + "…");
+        client.listSessions(new ChatClient.Callback<List<ChatModels.Session>>() {
+            @Override
+            public void onSuccess(List<ChatModels.Session> sessions) {
+                for (ChatModels.Session s : sessions) {
+                    if (sessionId.equals(s.id)) {
+                        loadSession(s);
+                        return;
+                    }
+                }
+                attachToWindow(activeWindowId);
+            }
+
+            @Override
+            public void onError(@NonNull String message) {
+                attachToWindow(activeWindowId);
+            }
+        });
+    }
+
     public void hide() {
         boolean wasVisible = visible;
         transferDraftToTerminalIfEdited();

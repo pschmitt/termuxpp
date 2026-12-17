@@ -99,9 +99,13 @@ public final class ChatClient {
     }
 
     public void listSessions(@NonNull Callback<List<ChatModels.Session>> callback) {
+        listSessions(false, callback);
+    }
+
+    public void listSessions(boolean includeSummary, @NonNull Callback<List<ChatModels.Session>> callback) {
         pool.execute(() -> {
             try {
-                JSONObject obj = getJson("/v1/sessions");
+                JSONObject obj = getJson(includeSummary ? "/v1/sessions?summary=1" : "/v1/sessions");
                 JSONArray arr = obj.optJSONArray("sessions");
                 List<ChatModels.Session> sessions = new ArrayList<>();
                 if (arr != null) {
