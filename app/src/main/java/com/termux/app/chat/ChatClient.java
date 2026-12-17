@@ -457,6 +457,73 @@ public final class ChatClient {
         });
     }
 
+    public static final class DirEntry {
+        @NonNull public final String name;
+        @NonNull public final String path;
+        public final boolean isGitRepo;
+
+        DirEntry(@NonNull String name, @NonNull String path, boolean isGitRepo) {
+            this.name = name;
+            this.path = path;
+            this.isGitRepo = isGitRepo;
+        }
+    }
+
+    public static final class DirListing {
+        @NonNull public final String current;
+        @NonNull public final String displayPath;
+        @Nullable public final String parent;
+        @NonNull public final List<DirEntry> entries;
+
+        DirListing(@NonNull String current, @NonNull String displayPath,
+                   @Nullable String parent, @NonNull List<DirEntry> entries) {
+            this.current = current;
+            this.displayPath = displayPath;
+            this.parent = parent;
+            this.entries = entries;
+        }
+    }
+
+    public void listDirs(@Nullable String path, @Nullable String query, @NonNull Callback<DirListing> callback) {
+        pool.execute(() -> {
+            try {
+                StringBuilder url = new StringBuilder("/v1/dirs?");
+                boolean needAmp = false;
+                if (path != null && !path.trim().isEmpty()) {
+                    url.append("path=").append(URLEncoder.encode(path.trim(), "UTF-8"));
+                    needAmp = true;
+                }
+                if (query != null && !query.trim().isEmpty()) {
+                    if (needAmp) url.append('&');
+                    url.append("q=").append(URLEncoder.encode(query.trim(), "UTF-8"));
+                }
+                JSONObject obj = getJson(url.toString());
+                JSONArray arr = obj.optJSONArray("entries");
+                List<DirEntry> entries = new ArrayList<>();
+                if (arr != null) {
+                    for (int i = 0; i < arr.length(); i++) {
+                        JSONObject e = arr.optJSONObject(i);
+                        if (e == null) continue;
+                        entries.add(new DirEntry(
+                            e.optString("name", ""),
+                            e.optString("path", ""),
+                            e.optBoolean("isGitRepo", false)
+                        ));
+                    }
+                }
+                DirListing listing = new DirListing(
+                    obj.optString("current", "~"),
+                    obj.optString("displayPath", "~"),
+                    obj.isNull("parent") ? null : obj.optString("parent", null),
+                    entries
+                );
+                main.post(() -> callback.onSuccess(listing));
+            } catch (Exception e) {
+                postError(callback, e);
+            }
+        });
+    }
+
     public void createSession(@NonNull String agent, @Nullable String cwd, @Nullable String tmuxSession,
                               @NonNull Callback<ChatModels.Session> callback) {
         pool.execute(() -> {

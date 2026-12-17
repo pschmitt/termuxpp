@@ -6,17 +6,21 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
+import android.text.Editable;
 import android.text.InputType;
 import android.text.TextUtils;
+import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
@@ -35,8 +39,8 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * Bottom sheet for starting a brand-new coding agent session (Claude, Codex, Agy, or OpenCode)
- * in a chosen working directory on the remote/local host.
+ * Modern bottom sheet for starting a brand-new coding agent session (Claude, Codex, Agy, or OpenCode)
+ * with a visual directory card, quick recent-project pills, and an inline interactive folder browser.
  */
 final class ChatNewSessionSheet {
     interface Listener {
@@ -54,6 +58,7 @@ final class ChatNewSessionSheet {
 
     static void show(@NonNull Context context,
                      @NonNull View themeAnchor,
+                     @Nullable ChatClient client,
                      @Nullable String defaultAgent,
                      @Nullable String defaultCwd,
                      @NonNull List<ChatModels.Session> existingSessions,
@@ -74,6 +79,11 @@ final class ChatNewSessionSheet {
         final String[] selectedAgent = {
             defaultAgent != null && !defaultAgent.isEmpty() ? defaultAgent : "claude"
         };
+        final String[] selectedDir = {
+            defaultCwd != null && !defaultCwd.isEmpty() ? defaultCwd : "~"
+        };
+        final boolean[] browserOpen = {false};
+        final String[] browserParent = {null};
 
         LinearLayout sheet = new LinearLayout(context);
         sheet.setOrientation(LinearLayout.VERTICAL);
@@ -99,14 +109,14 @@ final class ChatNewSessionSheet {
         TextView title = new TextView(context);
         title.setText("New conversation");
         title.setTextColor(fg);
-        title.setTextSize(16);
+        title.setTextSize(16.5f);
         title.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
         LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         titleLp.bottomMargin = dp(context, 14);
         sheet.addView(title, titleLp);
 
-        // Agent picker row (4 equal tiles)
+        // Agent picker row (4 equal branded tiles)
         LinearLayout agentRow = new LinearLayout(context);
         agentRow.setOrientation(LinearLayout.HORIZONTAL);
         agentRow.setBaselineAligned(false);
@@ -171,73 +181,276 @@ final class ChatNewSessionSheet {
         agentRowLp.bottomMargin = dp(context, 14);
         sheet.addView(agentRow, agentRowLp);
 
-        // Working directory input
+        // Selected working directory card (modern tappable surface card)
         TextView dirLabel = new TextView(context);
-        dirLabel.setText("Working directory");
+        dirLabel.setText("Workspace");
         dirLabel.setTextColor(muted);
-        dirLabel.setTextSize(12);
+        dirLabel.setTextSize(11.5f);
         dirLabel.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
         LinearLayout.LayoutParams dirLabelLp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         dirLabelLp.bottomMargin = dp(context, 6);
         sheet.addView(dirLabel, dirLabelLp);
 
-        EditText cwdInput = new EditText(context);
-        cwdInput.setText(defaultCwd != null && !defaultCwd.isEmpty() ? defaultCwd : "~");
-        cwdInput.setHint("~/path/to/project");
-        cwdInput.setHintTextColor(muted);
-        cwdInput.setTextColor(fg);
-        cwdInput.setTextSize(14);
-        cwdInput.setSingleLine(true);
-        cwdInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        cwdInput.setPadding(dp(context, 12), dp(context, 10), dp(context, 12), dp(context, 10));
-        GradientDrawable inputBg = new GradientDrawable();
-        inputBg.setCornerRadius(dp(context, 12));
-        inputBg.setColor(shelf);
-        inputBg.setStroke(dp(context, 1), ColorUtils.setAlphaComponent(muted, 42));
-        cwdInput.setBackground(inputBg);
-        LinearLayout.LayoutParams inputLp = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        inputLp.bottomMargin = dp(context, 10);
-        sheet.addView(cwdInput, inputLp);
+        LinearLayout dirCard = new LinearLayout(context);
+        dirCard.setGravity(Gravity.CENTER_VERTICAL);
+        dirCard.setPadding(dp(context, 12), dp(context, 10), dp(context, 12), dp(context, 10));
+        GradientDrawable cardBg = new GradientDrawable();
+        cardBg.setCornerRadius(dp(context, 14));
+        cardBg.setColor(ColorUtils.setAlphaComponent(shelf, 215));
+        cardBg.setStroke(dp(context, 1), ColorUtils.setAlphaComponent(muted, 36));
+        dirCard.setBackground(cardBg);
 
-        // Quick directory chips from existing sessions
-        Set<String> dirs = new LinkedHashSet<>();
+        FrameLayout dirBadge = new FrameLayout(context);
+        GradientDrawable dirBadgeBg = new GradientDrawable();
+        dirBadgeBg.setShape(GradientDrawable.OVAL);
+        dirBadgeBg.setColor(ColorUtils.setAlphaComponent(accent, 34));
+        dirBadge.setBackground(dirBadgeBg);
+        ImageView dirIcon = new ImageView(context);
+        dirIcon.setImageResource(R.drawable.ui_ic_program_files);
+        dirIcon.setImageTintList(ColorStateList.valueOf(accent));
+        dirIcon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        dirBadge.addView(dirIcon, new FrameLayout.LayoutParams(dp(context, 17), dp(context, 17), Gravity.CENTER));
+        LinearLayout.LayoutParams dirBadgeLp = new LinearLayout.LayoutParams(dp(context, 36), dp(context, 36));
+        dirBadgeLp.setMarginEnd(dp(context, 12));
+        dirCard.addView(dirBadge, dirBadgeLp);
+
+        LinearLayout dirTextCol = new LinearLayout(context);
+        dirTextCol.setOrientation(LinearLayout.VERTICAL);
+        TextView dirNameView = new TextView(context);
+        dirNameView.setTextColor(fg);
+        dirNameView.setTextSize(14);
+        dirNameView.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
+        dirNameView.setSingleLine(true);
+        dirNameView.setEllipsize(TextUtils.TruncateAt.END);
+        dirTextCol.addView(dirNameView);
+
+        TextView dirPathView = new TextView(context);
+        dirPathView.setTextColor(muted);
+        dirPathView.setTextSize(11.5f);
+        dirPathView.setSingleLine(true);
+        dirPathView.setEllipsize(TextUtils.TruncateAt.START);
+        dirTextCol.addView(dirPathView);
+        dirCard.addView(dirTextCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+
+        TextView browsePill = new TextView(context);
+        browsePill.setText("Browse");
+        browsePill.setTextColor(fg);
+        browsePill.setTextSize(11.5f);
+        browsePill.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
+        browsePill.setPadding(dp(context, 10), dp(context, 5), dp(context, 10), dp(context, 5));
+        GradientDrawable browseBg = new GradientDrawable();
+        browseBg.setCornerRadius(dp(context, 12));
+        browseBg.setColor(ColorUtils.setAlphaComponent(muted, 28));
+        browsePill.setBackground(browseBg);
+        LinearLayout.LayoutParams browseLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        browseLp.setMarginStart(dp(context, 8));
+        dirCard.addView(browsePill, browseLp);
+
+        LinearLayout.LayoutParams dirCardLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        dirCardLp.bottomMargin = dp(context, 10);
+        sheet.addView(dirCard, dirCardLp);
+
+        // Quick recent-project pills
+        Set<String> quickDirs = new LinkedHashSet<>();
+        if (defaultCwd != null && !defaultCwd.isEmpty()) quickDirs.add(defaultCwd);
         for (ChatModels.Session s : existingSessions) {
-            if (!s.cwd.isEmpty()) dirs.add(s.cwd);
+            if (!s.cwd.isEmpty()) quickDirs.add(s.cwd);
         }
-        dirs.add("~");
-        if (!dirs.isEmpty()) {
-            HorizontalScrollView chipScroll = new HorizontalScrollView(context);
-            chipScroll.setHorizontalScrollBarEnabled(false);
-            LinearLayout chipRow = new LinearLayout(context);
-            chipRow.setOrientation(LinearLayout.HORIZONTAL);
-            for (String dir : dirs) {
-                TextView chip = new TextView(context);
-                chip.setText(shortDirName(dir));
-                chip.setTextColor(muted);
-                chip.setTextSize(12);
-                chip.setPadding(dp(context, 10), dp(context, 5), dp(context, 10), dp(context, 5));
-                GradientDrawable chipBg = new GradientDrawable();
-                chipBg.setCornerRadius(dp(context, 12));
-                chipBg.setColor(shelf);
-                chipBg.setStroke(dp(context, 1), ColorUtils.setAlphaComponent(muted, 32));
-                chip.setBackground(chipBg);
-                chip.setOnClickListener(v -> {
-                    cwdInput.setText(dir);
-                    cwdInput.setSelection(dir.length());
-                });
-                LinearLayout.LayoutParams chipLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                chipLp.setMarginEnd(dp(context, 6));
-                chipRow.addView(chip, chipLp);
+        quickDirs.add("~");
+        List<String> quickDirList = new ArrayList<>(quickDirs);
+        List<TextView> quickChips = new ArrayList<>();
+
+        Runnable refreshDirCardAndChips = () -> {
+            dirNameView.setText(shortDirName(selectedDir[0]));
+            dirPathView.setText(shortenHome(selectedDir[0]));
+            for (int i = 0; i < quickChips.size(); i++) {
+                boolean active = quickDirList.get(i).equals(selectedDir[0]);
+                TextView chip = quickChips.get(i);
+                GradientDrawable cbg = new GradientDrawable();
+                cbg.setCornerRadius(dp(context, 14));
+                if (active) {
+                    cbg.setColor(ColorUtils.setAlphaComponent(accent, 34));
+                    cbg.setStroke(dp(context, 1), accent);
+                    chip.setTextColor(fg);
+                } else {
+                    cbg.setColor(shelf);
+                    cbg.setStroke(dp(context, 1), ColorUtils.setAlphaComponent(muted, 30));
+                    chip.setTextColor(muted);
+                }
+                chip.setBackground(cbg);
             }
-            chipScroll.addView(chipRow);
-            LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            scrollLp.bottomMargin = dp(context, 16);
-            sheet.addView(chipScroll, scrollLp);
+        };
+
+        HorizontalScrollView chipScroll = new HorizontalScrollView(context);
+        chipScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout chipRow = new LinearLayout(context);
+        chipRow.setOrientation(LinearLayout.HORIZONTAL);
+        for (String dir : quickDirList) {
+            TextView chip = new TextView(context);
+            chip.setText(shortDirName(dir));
+            chip.setTextSize(12);
+            chip.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
+            chip.setPadding(dp(context, 11), dp(context, 6), dp(context, 11), dp(context, 6));
+            chip.setOnClickListener(v -> {
+                selectedDir[0] = dir;
+                refreshDirCardAndChips.run();
+            });
+            quickChips.add(chip);
+            LinearLayout.LayoutParams chipLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            chipLp.setMarginEnd(dp(context, 6));
+            chipRow.addView(chip, chipLp);
         }
+        chipScroll.addView(chipRow);
+        LinearLayout.LayoutParams chipScrollLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        chipScrollLp.bottomMargin = dp(context, 12);
+        sheet.addView(chipScroll, chipScrollLp);
+
+        // Expandable inline interactive directory browser
+        LinearLayout browserPanel = new LinearLayout(context);
+        browserPanel.setOrientation(LinearLayout.VERTICAL);
+        browserPanel.setVisibility(View.GONE);
+        GradientDrawable browserBg = new GradientDrawable();
+        browserBg.setCornerRadius(dp(context, 14));
+        browserBg.setColor(ColorUtils.setAlphaComponent(shelf, 185));
+        browserBg.setStroke(dp(context, 1), ColorUtils.setAlphaComponent(muted, 30));
+        browserPanel.setBackground(browserBg);
+        browserPanel.setPadding(dp(context, 10), dp(context, 10), dp(context, 10), dp(context, 8));
+
+        // Search + Up row inside browser
+        LinearLayout browserTop = new LinearLayout(context);
+        browserTop.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams browserTopLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        browserTopLp.bottomMargin = dp(context, 8);
+
+        TextView upBtn = new TextView(context);
+        upBtn.setText("↑ Up");
+        upBtn.setTextColor(fg);
+        upBtn.setTextSize(12);
+        upBtn.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
+        upBtn.setPadding(dp(context, 10), dp(context, 7), dp(context, 10), dp(context, 7));
+        GradientDrawable upBg = new GradientDrawable();
+        upBg.setCornerRadius(dp(context, 10));
+        upBg.setColor(ColorUtils.setAlphaComponent(muted, 26));
+        upBtn.setBackground(upBg);
+        LinearLayout.LayoutParams upLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        upLp.setMarginEnd(dp(context, 8));
+        browserTop.addView(upBtn, upLp);
+
+        EditText filterInput = new EditText(context);
+        filterInput.setHint("Filter folders…");
+        filterInput.setHintTextColor(muted);
+        filterInput.setTextColor(fg);
+        filterInput.setTextSize(13);
+        filterInput.setSingleLine(true);
+        filterInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        filterInput.setPadding(dp(context, 10), dp(context, 6), dp(context, 10), dp(context, 6));
+        GradientDrawable filterBg = new GradientDrawable();
+        filterBg.setCornerRadius(dp(context, 10));
+        filterBg.setColor(surface);
+        filterBg.setStroke(dp(context, 1), ColorUtils.setAlphaComponent(muted, 36));
+        filterInput.setBackground(filterBg);
+        browserTop.addView(filterInput, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        browserPanel.addView(browserTop, browserTopLp);
+
+        ScrollView dirScroll = new ScrollView(context);
+        LinearLayout dirList = new LinearLayout(context);
+        dirList.setOrientation(LinearLayout.VERTICAL);
+        dirScroll.addView(dirList, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        browserPanel.addView(dirScroll, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(context, 210)));
+
+        LinearLayout.LayoutParams browserPanelLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        browserPanelLp.bottomMargin = dp(context, 14);
+        sheet.addView(browserPanel, browserPanelLp);
+
+        final Runnable[] loadBrowser = new Runnable[1];
+        loadBrowser[0] = () -> {
+            if (client == null) return;
+            dirList.removeAllViews();
+            TextView loading = new TextView(context);
+            loading.setText("Loading folders…");
+            loading.setTextColor(muted);
+            loading.setTextSize(12.5f);
+            loading.setPadding(dp(context, 8), dp(context, 12), dp(context, 8), dp(context, 12));
+            dirList.addView(loading);
+            String q = filterInput.getText().toString().trim();
+            client.listDirs(selectedDir[0], q.isEmpty() ? null : q, new ChatClient.Callback<ChatClient.DirListing>() {
+                @Override
+                public void onSuccess(ChatClient.DirListing listing) {
+                    selectedDir[0] = listing.current;
+                    browserParent[0] = listing.parent;
+                    upBtn.setAlpha(listing.parent != null ? 1f : 0.35f);
+                    upBtn.setEnabled(listing.parent != null);
+                    refreshDirCardAndChips.run();
+
+                    dirList.removeAllViews();
+                    if (listing.entries.isEmpty()) {
+                        TextView empty = new TextView(context);
+                        empty.setText("No subfolders");
+                        empty.setTextColor(muted);
+                        empty.setTextSize(12.5f);
+                        empty.setGravity(Gravity.CENTER);
+                        empty.setPadding(dp(context, 8), dp(context, 20), dp(context, 8), dp(context, 20));
+                        dirList.addView(empty);
+                        return;
+                    }
+                    for (ChatClient.DirEntry entry : listing.entries) {
+                        dirList.addView(buildDirEntryRow(context, entry, fg, muted, surface, accent, v -> {
+                            selectedDir[0] = entry.path;
+                            filterInput.setText("");
+                            refreshDirCardAndChips.run();
+                            loadBrowser[0].run();
+                        }));
+                    }
+                }
+
+                @Override
+                public void onError(@NonNull String message) {
+                    dirList.removeAllViews();
+                    TextView err = new TextView(context);
+                    err.setText("Could not list folders: " + message);
+                    err.setTextColor(muted);
+                    err.setTextSize(12);
+                    err.setPadding(dp(context, 8), dp(context, 12), dp(context, 8), dp(context, 12));
+                    dirList.addView(err);
+                }
+            });
+        };
+
+        upBtn.setOnClickListener(v -> {
+            if (browserParent[0] != null) {
+                selectedDir[0] = browserParent[0];
+                filterInput.setText("");
+                refreshDirCardAndChips.run();
+                loadBrowser[0].run();
+            }
+        });
+
+        filterInput.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) { }
+            @Override public void afterTextChanged(Editable s) {
+                if (browserOpen[0]) loadBrowser[0].run();
+            }
+        });
+
+        dirCard.setOnClickListener(v -> {
+            browserOpen[0] = !browserOpen[0];
+            browserPanel.setVisibility(browserOpen[0] ? View.VISIBLE : View.GONE);
+            browsePill.setText(browserOpen[0] ? "Done" : "Browse");
+            if (browserOpen[0]) loadBrowser[0].run();
+        });
+
+        refreshDirCardAndChips.run();
 
         // Start button
         TextView startBtn = new TextView(context);
@@ -252,9 +465,8 @@ final class ChatNewSessionSheet {
         btnBg.setColor(accent);
         startBtn.setBackground(btnBg);
         startBtn.setOnClickListener(v -> {
-            String dir = cwdInput.getText().toString().trim();
             dialog.dismiss();
-            listener.onCreate(selectedAgent[0], dir.isEmpty() ? "~" : dir);
+            listener.onCreate(selectedAgent[0], selectedDir[0]);
         });
         sheet.addView(startBtn, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -273,11 +485,66 @@ final class ChatNewSessionSheet {
         dialog.show();
     }
 
+    private static View buildDirEntryRow(@NonNull Context context,
+                                         @NonNull ChatClient.DirEntry entry,
+                                         int fg,
+                                         int muted,
+                                         int rowBgColor,
+                                         int accent,
+                                         @NonNull View.OnClickListener onClick) {
+        LinearLayout row = new LinearLayout(context);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(context, 10), dp(context, 9), dp(context, 10), dp(context, 9));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(context, 10));
+        bg.setColor(ColorUtils.setAlphaComponent(rowBgColor, 170));
+        row.setBackground(bg);
+
+        ImageView icon = new ImageView(context);
+        icon.setImageResource(entry.isGitRepo ? R.drawable.ui_ic_program_git : R.drawable.ui_ic_program_files);
+        icon.setImageTintList(ColorStateList.valueOf(entry.isGitRepo ? 0xFFF15A24 : muted));
+        icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(dp(context, 18), dp(context, 18));
+        iconLp.setMarginEnd(dp(context, 10));
+        row.addView(icon, iconLp);
+
+        TextView name = new TextView(context);
+        name.setText(entry.name);
+        name.setTextColor(fg);
+        name.setTextSize(13.5f);
+        name.setTypeface(Typeface.SANS_SERIF, entry.isGitRepo ? Typeface.BOLD : Typeface.NORMAL);
+        name.setSingleLine(true);
+        name.setEllipsize(TextUtils.TruncateAt.END);
+        row.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+
+        ImageView chevron = new ImageView(context);
+        chevron.setImageResource(R.drawable.ui_ic_chevron_right);
+        chevron.setImageTintList(ColorStateList.valueOf(ColorUtils.setAlphaComponent(muted, 160)));
+        chevron.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        row.addView(chevron, new LinearLayout.LayoutParams(dp(context, 16), dp(context, 16)));
+
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(context, 5);
+        row.setLayoutParams(lp);
+        row.setOnClickListener(onClick);
+        return row;
+    }
+
     private static String shortDirName(@NonNull String path) {
         if ("~".equals(path) || "/".equals(path)) return path;
         String trimmed = path.endsWith("/") ? path.substring(0, path.length() - 1) : path;
         int slash = trimmed.lastIndexOf('/');
         return slash >= 0 && slash + 1 < trimmed.length() ? trimmed.substring(slash + 1) : trimmed;
+    }
+
+    private static String shortenHome(@NonNull String path) {
+        if (path.startsWith("/home/")) {
+            int second = path.indexOf('/', 6);
+            if (second > 0) return "~" + path.substring(second);
+            return "~";
+        }
+        return path;
     }
 
     private static int dp(Context context, int v) {

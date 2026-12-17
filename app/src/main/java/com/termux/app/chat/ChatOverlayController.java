@@ -779,7 +779,7 @@ public final class ChatOverlayController {
         String defaultCwd = activeSession != null && !activeSession.cwd.isEmpty() ? activeSession.cwd : "~";
         String tmuxSession = activeSession != null && !activeSession.tmuxSession.isEmpty()
             ? activeSession.tmuxSession : null;
-        ChatNewSessionSheet.show(activity, hostFrame, defaultAgent, defaultCwd, existingSessions,
+        ChatNewSessionSheet.show(activity, hostFrame, client, defaultAgent, defaultCwd, existingSessions,
             configuredAccentColor, (agent, cwd) -> {
                 setStatus("Starting " + agent + "…");
                 client.createSession(agent, cwd, tmuxSession, new ChatClient.Callback<ChatModels.Session>() {
