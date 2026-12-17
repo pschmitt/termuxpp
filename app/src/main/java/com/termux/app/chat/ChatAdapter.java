@@ -182,20 +182,84 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         notifyDataSetChanged();
     }
 
+    void addOptimisticUser(@NonNull String text) {
+        String trimmed = text.trim();
+        if (trimmed.isEmpty()) return;
+        ChatModels.Item item = new ChatModels.Item(
+            "optimistic-" + System.nanoTime(),
+            ChatModels.Kind.USER,
+            null,
+            trimmed,
+            null,
+            null,
+            null,
+            null,
+            null,
+            java.util.Collections.emptyList()
+        );
+        rawItems.add(item);
+        rows.add(DisplayRow.single(item));
+        notifyItemInserted(rows.size() - 1);
+    }
+
     void upsert(@NonNull ChatModels.Item item) {
-        boolean replaced = false;
+        // 1. Reconcile matching optimistic local user message in-place (zero duplicate bubble!).
+        if (item.kind == ChatModels.Kind.USER) {
+            String trimmed = item.text.trim();
+            int searchFloor = Math.max(0, rawItems.size() - 6);
+            for (int i = rawItems.size() - 1; i >= searchFloor; i--) {
+                ChatModels.Item existing = rawItems.get(i);
+                if (existing.id.startsWith("optimistic-") && existing.text.trim().equals(trimmed)) {
+                    rawItems.set(i, item);
+                    int oldRowCount = rows.size();
+                    rebuildRows();
+                    if (rows.size() == oldRowCount && !rows.isEmpty()) {
+                        for (int r = rows.size() - 1; r >= 0; r--) {
+                            if (item.id.equals(rows.get(r).id)) {
+                                notifyItemChanged(r);
+                                return;
+                            }
+                        }
+                    }
+                    notifyDataSetChanged();
+                    return;
+                }
+            }
+        }
+
+        // 2. Update existing item by id.
         for (int i = rawItems.size() - 1; i >= 0; i--) {
             if (rawItems.get(i).id.equals(item.id)) {
                 rawItems.set(i, item);
-                replaced = true;
-                break;
+                int oldRowCount = rows.size();
+                rebuildRows();
+                if (rows.size() == oldRowCount && !rows.isEmpty()) {
+                    notifyItemChanged(rows.size() - 1);
+                } else {
+                    notifyDataSetChanged();
+                }
+                return;
             }
         }
-        if (!replaced) {
-            rawItems.add(item);
+
+        // 3. Fast-path append at tail (avoids rebinding the entire RecyclerView!).
+        int prevRowCount = rows.size();
+        rawItems.add(item);
+        if (!isActivityKind(item.kind)) {
+            rows.add(DisplayRow.single(item));
+            notifyItemInserted(rows.size() - 1);
+        } else if (!rows.isEmpty() && rows.get(rows.size() - 1).activity != null) {
+            rows.get(rows.size() - 1).activity.add(item);
+            notifyItemChanged(rows.size() - 1);
+        } else {
+            List<ChatModels.Item> run = new ArrayList<>();
+            run.add(item);
+            rows.add(DisplayRow.activity(run));
+            notifyItemInserted(rows.size() - 1);
         }
-        rebuildRows();
-        notifyDataSetChanged();
+        if (prevRowCount > rows.size()) {
+            notifyDataSetChanged();
+        }
     }
 
     private void rebuildRows() {
@@ -252,14 +316,14 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         int onAccent = MaterialColors.getColor(root, dev.pschmitt.termux.shared.R.attr.termuxUiOnPrimary);
 
         if (row.single != null) {
-            root.setPadding(dp(14), dp(6), dp(14), dp(6));
+            root.setPadding(dp(18), dp(6), dp(18), dp(6));
             if (row.single.kind == ChatModels.Kind.USER) {
                 bindUser(root, row.single, accent, onAccent);
             } else {
                 bindAssistant(root, row.single, fg);
             }
         } else if (row.activity != null) {
-            root.setPadding(dp(14), dp(2), dp(14), dp(2));
+            root.setPadding(dp(18), dp(2), dp(18), dp(2));
             bindActivityGroup(root, row.id, row.activity, fg, muted, shelf, position);
         }
     }

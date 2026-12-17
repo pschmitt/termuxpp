@@ -206,6 +206,8 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
     private static final int REQUEST_CHAT_IMAGE_PICK = 4107;
     private static final int REQUEST_CHAT_FILE_PICK = 4108;
     private static final int REQUEST_CHAT_VOICE_INPUT = 4109;
+    private static final int REQUEST_CHAT_CAMERA_CAPTURE = 4110;
+    @Nullable private android.net.Uri pendingChatCameraUri;
     @Nullable private ChatOverlayController chatOverlay;
 
     /**
@@ -1126,6 +1128,11 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
             && resultCode == RESULT_OK && data != null && data.getData() != null && chatOverlay != null) {
             chatOverlay.onFilePicked(data.getData());
         }
+        if (requestCode == REQUEST_CHAT_CAMERA_CAPTURE && resultCode == RESULT_OK && chatOverlay != null) {
+            android.net.Uri captured = pendingChatCameraUri;
+            pendingChatCameraUri = null;
+            if (captured != null) chatOverlay.onFilePicked(captured);
+        }
         if (requestCode == REQUEST_CHAT_VOICE_INPUT && resultCode == RESULT_OK && data != null && chatOverlay != null) {
             java.util.ArrayList<String> results = data.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS);
             if (results != null && !results.isEmpty() && results.get(0) != null) {
@@ -1821,18 +1828,43 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         applyTerminalToolbarVisibility();
     }
 
+    public void launchChatCameraCapture() {
+        try {
+            java.io.File dir = new java.io.File(getCacheDir(), "chat_captures");
+            if (!dir.exists()) dir.mkdirs();
+            java.io.File outFile = new java.io.File(dir, "photo-" + System.currentTimeMillis() + ".jpg");
+            android.net.Uri uri = androidx.core.content.FileProvider.getUriForFile(
+                this, getPackageName() + ".chat.fileprovider", outFile);
+            pendingChatCameraUri = uri;
+            Intent intent = new Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE);
+            intent.putExtra(android.provider.MediaStore.EXTRA_OUTPUT, uri);
+            intent.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivityForResult(intent, REQUEST_CHAT_CAMERA_CAPTURE);
+        } catch (Exception e) {
+            pendingChatCameraUri = null;
+            launchChatImagePicker();
+        }
+    }
+
     public void launchChatImagePicker() {
-        Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
-        intent.setType("image/*");
-        intent.addCategory(Intent.CATEGORY_OPENABLE);
-        startActivityForResult(Intent.createChooser(intent, "Attach image"), REQUEST_CHAT_IMAGE_PICK);
+        Intent intent;
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            intent = new Intent(android.provider.MediaStore.ACTION_PICK_IMAGES);
+            intent.setType("image/*");
+            startActivityForResult(intent, REQUEST_CHAT_IMAGE_PICK);
+        } else {
+            intent = new Intent(Intent.ACTION_GET_CONTENT);
+            intent.setType("image/*");
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            startActivityForResult(Intent.createChooser(intent, "Choose photo"), REQUEST_CHAT_IMAGE_PICK);
+        }
     }
 
     public void launchChatFilePicker() {
-        Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.setType("*/*");
         intent.addCategory(Intent.CATEGORY_OPENABLE);
-        startActivityForResult(Intent.createChooser(intent, "Attach file"), REQUEST_CHAT_FILE_PICK);
+        startActivityForResult(intent, REQUEST_CHAT_FILE_PICK);
     }
 
     public void launchChatVoiceInput() {

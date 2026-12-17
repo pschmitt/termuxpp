@@ -2,6 +2,7 @@ package com.termux.app.chat;
 
 import android.content.ContentValues;
 import android.content.Context;
+import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -11,19 +12,25 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
 import android.provider.MediaStore;
+import android.view.GestureDetector;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.widget.FrameLayout;
+import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.annotation.DrawableRes;
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatDialog;
+
+import com.termux.R;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -31,7 +38,10 @@ import java.io.OutputStream;
 import java.util.Collections;
 import java.util.List;
 
-/** Full-screen modal image viewer with prev/next navigation and download support. */
+/**
+ * Modern full-screen media viewer with translucent gradient chrome, tap-to-hide controls,
+ * swipe + chevron prev/next navigation, dot indicators, and Downloads saving.
+ */
 final class ChatImageViewerDialog {
     private ChatImageViewerDialog() { }
 
@@ -43,15 +53,16 @@ final class ChatImageViewerDialog {
                      @NonNull List<String> imageUrls, int initialIndex) {
         if (imageUrls.isEmpty()) return;
         final int[] index = {Math.max(0, Math.min(initialIndex, imageUrls.size() - 1))};
+        final boolean[] chromeVisible = {true};
 
         AppCompatDialog dialog = new AppCompatDialog(context, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+
         FrameLayout root = new FrameLayout(context);
         root.setBackgroundColor(Color.BLACK);
 
         ImageView imageView = new ImageView(context);
         imageView.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        imageView.setOnClickListener(v -> dialog.dismiss());
         root.addView(imageView, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
@@ -59,59 +70,89 @@ final class ChatImageViewerDialog {
         root.addView(progress, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
 
-        // Top-right action bar (Download + Close)
-        LinearLayout topActions = new LinearLayout(context);
-        topActions.setGravity(Gravity.CENTER_VERTICAL);
-        TextView downloadBtn = makeCircleButton(context, "↓", 18);
-        TextView closeBtn = makeCircleButton(context, "×", 22);
-        LinearLayout.LayoutParams dlLp = new LinearLayout.LayoutParams(dp(context, 40), dp(context, 40));
-        dlLp.setMarginEnd(dp(context, 10));
-        topActions.addView(downloadBtn, dlLp);
-        topActions.addView(closeBtn, new LinearLayout.LayoutParams(dp(context, 40), dp(context, 40)));
-        FrameLayout.LayoutParams topLp = new FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
-        topLp.topMargin = dp(context, 28);
-        topLp.setMarginEnd(dp(context, 16));
-        root.addView(topActions, topLp);
-        closeBtn.setOnClickListener(v -> dialog.dismiss());
+        // Top translucent gradient bar: ← Back on left, counter next to it, Download icon on right
+        LinearLayout topBar = new LinearLayout(context);
+        topBar.setGravity(Gravity.CENTER_VERTICAL);
+        topBar.setPadding(dp(context, 8), dp(context, 34), dp(context, 12), dp(context, 18));
+        GradientDrawable topScrim = new GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            new int[] {0xD8000000, 0x77000000, 0x00000000});
+        topBar.setBackground(topScrim);
 
-        // Left / Right navigation buttons + bottom counter (shown when >1 image)
-        TextView prevBtn = makeCircleButton(context, "‹", 26);
-        TextView nextBtn = makeCircleButton(context, "›", 26);
-        TextView counter = new TextView(context);
-        counter.setTextColor(Color.WHITE);
-        counter.setTextSize(13);
-        counter.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
-        counter.setPadding(dp(context, 12), dp(context, 5), dp(context, 12), dp(context, 5));
-        GradientDrawable counterBg = new GradientDrawable();
-        counterBg.setCornerRadius(dp(context, 14));
-        counterBg.setColor(0x88000000);
-        counter.setBackground(counterBg);
+        ImageButton backBtn = makeChromeIconButton(context, R.drawable.ui_ic_arrow_back, "Close");
+        backBtn.setOnClickListener(v -> dialog.dismiss());
+        topBar.addView(backBtn, new LinearLayout.LayoutParams(dp(context, 44), dp(context, 44)));
+
+        TextView counterView = new TextView(context);
+        counterView.setTextColor(0xEEFFFFFF);
+        counterView.setTextSize(15);
+        counterView.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
+        LinearLayout.LayoutParams counterLp = new LinearLayout.LayoutParams(
+            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+        counterLp.setMarginStart(dp(context, 8));
+        topBar.addView(counterView, counterLp);
+
+        ImageButton downloadBtn = makeChromeIconButton(context, R.drawable.ui_ic_download, "Download image");
+        topBar.addView(downloadBtn, new LinearLayout.LayoutParams(dp(context, 44), dp(context, 44)));
+
+        root.addView(topBar, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
+
+        // Pixel-centered vector chevrons for Prev / Next
+        ImageButton prevBtn = makeNavChevronButton(context, R.drawable.ui_ic_chevron_left, "Previous image");
+        ImageButton nextBtn = makeNavChevronButton(context, R.drawable.ui_ic_chevron_right, "Next image");
+
+        // Bottom dot indicator strip (when 2..8 images)
+        LinearLayout dotsRow = new LinearLayout(context);
+        dotsRow.setGravity(Gravity.CENTER);
+        dotsRow.setPadding(dp(context, 12), dp(context, 10), dp(context, 12), dp(context, 28));
+        GradientDrawable botScrim = new GradientDrawable(
+            GradientDrawable.Orientation.BOTTOM_TOP,
+            new int[] {0xAA000000, 0x00000000});
+        dotsRow.setBackground(botScrim);
 
         if (imageUrls.size() > 1) {
             FrameLayout.LayoutParams prevLp = new FrameLayout.LayoutParams(
-                dp(context, 44), dp(context, 44), Gravity.START | Gravity.CENTER_VERTICAL);
-            prevLp.setMarginStart(dp(context, 12));
+                dp(context, 42), dp(context, 42), Gravity.START | Gravity.CENTER_VERTICAL);
+            prevLp.setMarginStart(dp(context, 10));
             root.addView(prevBtn, prevLp);
 
             FrameLayout.LayoutParams nextLp = new FrameLayout.LayoutParams(
-                dp(context, 44), dp(context, 44), Gravity.END | Gravity.CENTER_VERTICAL);
-            nextLp.setMarginEnd(dp(context, 12));
+                dp(context, 42), dp(context, 42), Gravity.END | Gravity.CENTER_VERTICAL);
+            nextLp.setMarginEnd(dp(context, 10));
             root.addView(nextBtn, nextLp);
 
-            FrameLayout.LayoutParams counterLp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-            counterLp.bottomMargin = dp(context, 28);
-            root.addView(counter, counterLp);
+            if (imageUrls.size() <= 10) {
+                root.addView(dotsRow, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
+            }
         }
+
+        Runnable updateDots = () -> {
+            if (imageUrls.size() <= 1 || imageUrls.size() > 10) return;
+            dotsRow.removeAllViews();
+            for (int i = 0; i < imageUrls.size(); i++) {
+                boolean active = i == index[0];
+                View dot = new View(context);
+                GradientDrawable d = new GradientDrawable();
+                d.setShape(GradientDrawable.OVAL);
+                d.setColor(active ? Color.WHITE : 0x55FFFFFF);
+                dot.setBackground(d);
+                int sz = dp(context, active ? 7 : 5);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(sz, sz);
+                lp.setMarginStart(dp(context, 4));
+                lp.setMarginEnd(dp(context, 4));
+                dotsRow.addView(dot, lp);
+            }
+        };
 
         Runnable loadCurrent = () -> {
             int i = index[0];
             String url = imageUrls.get(i);
-            counter.setText((i + 1) + " / " + imageUrls.size());
-            prevBtn.setAlpha(i > 0 ? 1f : 0.35f);
-            nextBtn.setAlpha(i < imageUrls.size() - 1 ? 1f : 0.35f);
+            counterView.setText(imageUrls.size() > 1 ? (i + 1) + " of " + imageUrls.size() : "");
+            prevBtn.setVisibility(imageUrls.size() > 1 && i > 0 ? View.VISIBLE : View.GONE);
+            nextBtn.setVisibility(imageUrls.size() > 1 && i < imageUrls.size() - 1 ? View.VISIBLE : View.GONE);
+            updateDots.run();
             progress.setVisibility(View.VISIBLE);
             imageView.setImageDrawable(null);
             client.loadBitmap(url, 0, new ChatClient.Callback<Bitmap>() {
@@ -130,6 +171,49 @@ final class ChatImageViewerDialog {
                 }
             });
         };
+
+        Runnable toggleChrome = () -> {
+            chromeVisible[0] = !chromeVisible[0];
+            float target = chromeVisible[0] ? 1f : 0f;
+            topBar.animate().alpha(target).setDuration(180).start();
+            prevBtn.animate().alpha(target).setDuration(180).start();
+            nextBtn.animate().alpha(target).setDuration(180).start();
+            dotsRow.animate().alpha(target).setDuration(180).start();
+            topBar.setClickable(chromeVisible[0]);
+            prevBtn.setEnabled(chromeVisible[0]);
+            nextBtn.setEnabled(chromeVisible[0]);
+        };
+
+        GestureDetector detector = new GestureDetector(context, new GestureDetector.SimpleOnGestureListener() {
+            @Override
+            public boolean onSingleTapConfirmed(@NonNull MotionEvent e) {
+                toggleChrome.run();
+                return true;
+            }
+
+            @Override
+            public boolean onFling(MotionEvent e1, @NonNull MotionEvent e2, float vx, float vy) {
+                if (e1 == null || imageUrls.size() <= 1) return false;
+                float dx = e2.getX() - e1.getX();
+                if (Math.abs(dx) > dp(context, 48) && Math.abs(dx) > Math.abs(e2.getY() - e1.getY())) {
+                    if (dx < 0 && index[0] < imageUrls.size() - 1) {
+                        index[0]++;
+                        loadCurrent.run();
+                        return true;
+                    } else if (dx > 0 && index[0] > 0) {
+                        index[0]--;
+                        loadCurrent.run();
+                        return true;
+                    }
+                }
+                return false;
+            }
+        });
+        imageView.setClickable(true);
+        imageView.setOnTouchListener((v, event) -> {
+            detector.onTouchEvent(event);
+            return true;
+        });
 
         prevBtn.setOnClickListener(v -> {
             if (index[0] > 0) {
@@ -197,17 +281,28 @@ final class ChatImageViewerDialog {
         }
     }
 
-    private static TextView makeCircleButton(Context context, String label, float textSizeSp) {
-        TextView btn = new TextView(context);
-        btn.setText(label);
-        btn.setTextColor(Color.WHITE);
-        btn.setTextSize(textSizeSp);
-        btn.setGravity(Gravity.CENTER);
+    private static ImageButton makeChromeIconButton(Context context, @DrawableRes int iconRes, String desc) {
+        ImageButton btn = new ImageButton(context);
+        btn.setImageResource(iconRes);
+        btn.setImageTintList(ColorStateList.valueOf(Color.WHITE));
+        btn.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        btn.setPadding(dp(context, 10), dp(context, 10), dp(context, 10), dp(context, 10));
+        btn.setBackground(null);
+        btn.setContentDescription(desc);
+        return btn;
+    }
+
+    private static ImageButton makeNavChevronButton(Context context, @DrawableRes int iconRes, String desc) {
+        ImageButton btn = new ImageButton(context);
+        btn.setImageResource(iconRes);
+        btn.setImageTintList(ColorStateList.valueOf(0xEEFFFFFF));
+        btn.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        btn.setPadding(dp(context, 8), dp(context, 8), dp(context, 8), dp(context, 8));
         GradientDrawable bg = new GradientDrawable();
         bg.setShape(GradientDrawable.OVAL);
-        bg.setColor(0x99181820);
-        bg.setStroke(dp(context, 1), 0x44FFFFFF);
+        bg.setColor(0x66121218);
         btn.setBackground(bg);
+        btn.setContentDescription(desc);
         return btn;
     }
 

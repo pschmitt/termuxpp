@@ -42,9 +42,11 @@ public final class ChatClient {
     }
 
     public interface StreamListener {
-        void onItem(@NonNull ChatModels.Item item);
+        void onOpen();
+        void onReady(long byteOffset);
+        void onItem(@NonNull ChatModels.Item item, long byteOffset);
         void onState(@Nullable String state, @Nullable String prompt);
-        void onDraft(@NonNull String text);
+        void onDraft(@NonNull String text, @NonNull List<ChatModels.PendingAttachment> attachments);
         void onDisconnected(@NonNull String reason);
     }
 
@@ -154,8 +156,10 @@ public final class ChatClient {
                 long byteOffset = obj.optLong("byteOffset", 0);
                 String pendingPrompt = obj.isNull("pendingPrompt") ? null : obj.optString("pendingPrompt", "");
                 if (pendingPrompt != null && pendingPrompt.isEmpty()) pendingPrompt = null;
+                List<ChatModels.PendingAttachment> pendingAttachments =
+                    ChatModels.PendingAttachment.listFromJson(obj.optJSONArray("pendingAttachments"));
                 ChatModels.MessagesPage page = new ChatModels.MessagesPage(
-                    session, items, nextCursor, byteOffset, pendingPrompt);
+                    session, items, nextCursor, byteOffset, pendingPrompt, pendingAttachments);
                 main.post(() -> callback.onSuccess(page));
             } catch (Exception e) {
                 postError(callback, e);
@@ -223,18 +227,24 @@ public final class ChatClient {
         }
         ChatWebSocket ws = new ChatWebSocket(baseUrl, unixSocketPath, token, path, new ChatWebSocket.Listener() {
             @Override
-            public void onOpen() { }
+            public void onOpen() {
+                main.post(listener::onOpen);
+            }
 
             @Override
             public void onText(@NonNull String payload) {
                 try {
                     JSONObject obj = new JSONObject(payload);
                     String type = obj.optString("type", "");
-                    if ("item".equals(type)) {
+                    if ("ready".equals(type)) {
+                        long offset = obj.optLong("byteOffset", -1);
+                        main.post(() -> listener.onReady(offset));
+                    } else if ("item".equals(type)) {
                         JSONObject itemObj = obj.optJSONObject("item");
+                        long offset = obj.optLong("byteOffset", -1);
                         if (itemObj != null) {
                             ChatModels.Item item = ChatModels.Item.fromJson(itemObj);
-                            if (item != null) main.post(() -> listener.onItem(item));
+                            if (item != null) main.post(() -> listener.onItem(item, offset));
                         }
                     } else if ("state".equals(type)) {
                         String state = obj.isNull("state") ? null : obj.optString("state", null);
@@ -242,7 +252,9 @@ public final class ChatClient {
                         main.post(() -> listener.onState(state, prompt));
                     } else if ("draft".equals(type)) {
                         String text = obj.isNull("text") ? "" : obj.optString("text", "");
-                        main.post(() -> listener.onDraft(text));
+                        List<ChatModels.PendingAttachment> attachments =
+                            ChatModels.PendingAttachment.listFromJson(obj.optJSONArray("attachments"));
+                        main.post(() -> listener.onDraft(text, attachments));
                     }
                 } catch (Exception ignored) { }
             }
@@ -312,7 +324,7 @@ public final class ChatClient {
         try {
             if ("item".equals(eventType)) {
                 ChatModels.Item item = ChatModels.Item.fromJson(new JSONObject(payload));
-                if (item != null) main.post(() -> listener.onItem(item));
+                if (item != null) main.post(() -> listener.onItem(item, -1));
             } else if ("state".equals(eventType)) {
                 JSONObject obj = new JSONObject(payload);
                 String state = obj.isNull("state") ? null : obj.optString("state", null);
@@ -321,7 +333,9 @@ public final class ChatClient {
             } else if ("draft".equals(eventType)) {
                 JSONObject obj = new JSONObject(payload);
                 String text = obj.isNull("text") ? "" : obj.optString("text", "");
-                main.post(() -> listener.onDraft(text));
+                List<ChatModels.PendingAttachment> attachments =
+                    ChatModels.PendingAttachment.listFromJson(obj.optJSONArray("attachments"));
+                main.post(() -> listener.onDraft(text, attachments));
             }
         } catch (Exception ignored) { }
     }

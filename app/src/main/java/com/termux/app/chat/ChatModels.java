@@ -179,21 +179,50 @@ public final class ChatModels {
         }
     }
 
+    public static final class PendingAttachment {
+        @NonNull public final String label;
+        @Nullable public final String mimeType;
+        @Nullable public final String imageUrl;
+
+        public PendingAttachment(@NonNull String label, @Nullable String mimeType, @Nullable String imageUrl) {
+            this.label = label;
+            this.mimeType = mimeType;
+            this.imageUrl = imageUrl;
+        }
+
+        @NonNull
+        public static List<PendingAttachment> listFromJson(@Nullable JSONArray arr) {
+            if (arr == null || arr.length() == 0) return Collections.emptyList();
+            List<PendingAttachment> list = new ArrayList<>(arr.length());
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.optJSONObject(i);
+                if (o == null) continue;
+                String label = o.optString("label", "");
+                if (label.isEmpty()) continue;
+                list.add(new PendingAttachment(label, optNonEmpty(o, "mimeType"), optNonEmpty(o, "imageUrl")));
+            }
+            return list;
+        }
+    }
+
     public static final class MessagesPage {
         @NonNull public final Session session;
         @NonNull public final List<Item> items;
         @Nullable public final Integer nextCursor;
         public final long byteOffset;
         @Nullable public final String pendingPrompt;
+        @NonNull public final List<PendingAttachment> pendingAttachments;
 
         public MessagesPage(@NonNull Session session, @NonNull List<Item> items,
                             @Nullable Integer nextCursor, long byteOffset,
-                            @Nullable String pendingPrompt) {
+                            @Nullable String pendingPrompt,
+                            @NonNull List<PendingAttachment> pendingAttachments) {
             this.session = session;
             this.items = items;
             this.nextCursor = nextCursor;
             this.byteOffset = byteOffset;
             this.pendingPrompt = pendingPrompt;
+            this.pendingAttachments = pendingAttachments;
         }
     }
 

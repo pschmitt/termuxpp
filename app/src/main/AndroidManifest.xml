@@ -213,6 +213,16 @@
             android:grantUriPermissions="true"
             android:permission="${TERMUX_PACKAGE_NAME}.permission.RUN_COMMAND" />
 
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${TERMUX_PACKAGE_NAME}.chat.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/chat_file_paths" />
+        </provider>
+
         <!-- Binder hand-over for Shizuku; only the system and Shizuku (INTERACT_ACROSS_USERS_FULL) can reach it. -->
         <provider
             android:name="rikka.shizuku.ShizukuProvider"

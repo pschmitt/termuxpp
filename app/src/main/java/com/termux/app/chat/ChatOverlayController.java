@@ -91,12 +91,15 @@ public final class ChatOverlayController {
     @Nullable private ImageButton pillMicBtn;
     @Nullable private ImageButton pillAddBtn;
     @Nullable private ImageButton fabActionBtn;
-    @Nullable private TextView scrollToBottomBtn;
+    @Nullable private ImageButton scrollToBottomBtn;
     private final List<StagedAttachment> stagedAttachments = new ArrayList<>();
+    private final List<ChatModels.PendingAttachment> terminalPendingAttachments = new ArrayList<>();
     private final Map<String, String> sessionDrafts = new HashMap<>();
     private final Map<String, String> terminalDrafts = new HashMap<>();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     @Nullable private Runnable pendingReconnect;
+    private long lastByteOffset;
+    private int reconnectAttempt;
     @Nullable private Typeface configuredTypeface;
     private float configuredFontSizeSp = 16f;
     private boolean suppressDraftSync;
@@ -198,12 +201,12 @@ public final class ChatOverlayController {
         String draft = composerInput.getText().toString().trim();
         String sid = activeSession.id;
         String fromTerm = terminalDrafts.get(sid);
-        if (draft.isEmpty()) {
+        List<StagedAttachment> localFiles = new ArrayList<>(stagedAttachments);
+        if (draft.isEmpty() && localFiles.isEmpty()) {
             sessionDrafts.remove(sid);
             return;
         }
-        if (draft.equals(fromTerm)) {
-            // Unchanged from what's already sitting in the terminal prompt box.
+        if (localFiles.isEmpty() && draft.equals(fromTerm)) {
             setComposerTextProgrammatically("");
             sessionDrafts.remove(sid);
             updateComposerMode();
@@ -211,10 +214,14 @@ public final class ChatOverlayController {
         }
         boolean clearFirst = fromTerm != null && !fromTerm.isEmpty();
         setComposerTextProgrammatically("");
+        stagedAttachments.clear();
+        refreshStagedAttachments();
         sessionDrafts.remove(sid);
-        terminalDrafts.put(sid, draft);
+        if (!draft.isEmpty()) terminalDrafts.put(sid, draft);
         updateComposerMode();
-        if (sessionSocket != null && sessionSocket.isOpen()) {
+        if (!localFiles.isEmpty()) {
+            uploadAndSend(sid, draft, localFiles, 0, new ArrayList<>(), clearFirst, false);
+        } else if (sessionSocket != null && sessionSocket.isOpen()) {
             sessionSocket.sendDraft(draft, clearFirst);
         } else {
             client.sendMessage(sid, draft, Collections.emptyList(), false, clearFirst, new ChatClient.Callback<Void>() {
@@ -362,6 +369,9 @@ public final class ChatOverlayController {
                 } else {
                     terminalDrafts.remove(page.session.id);
                 }
+                terminalPendingAttachments.clear();
+                terminalPendingAttachments.addAll(page.pendingAttachments);
+                refreshStagedAttachments();
                 if (composerInput != null) {
                     String draft = sessionDrafts.get(page.session.id);
                     if (draft == null || draft.isEmpty()) {
@@ -370,7 +380,9 @@ public final class ChatOverlayController {
                     setComposerTextProgrammatically(draft != null ? draft : "");
                     updateComposerMode();
                 }
-                startStream(page.session.id, page.byteOffset);
+                lastByteOffset = page.byteOffset;
+                reconnectAttempt = 0;
+                startStream(page.session.id, lastByteOffset);
             }
 
             @Override
@@ -385,7 +397,19 @@ public final class ChatOverlayController {
         if (client == null) return;
         sessionSocket = client.connectSessionSocket(sessionId, byteOffset, new ChatClient.StreamListener() {
             @Override
-            public void onItem(@NonNull ChatModels.Item item) {
+            public void onOpen() {
+                reconnectAttempt = 0;
+                if (statusView != null) statusView.setVisibility(View.GONE);
+            }
+
+            @Override
+            public void onReady(long offset) {
+                if (offset >= 0) lastByteOffset = Math.max(lastByteOffset, offset);
+            }
+
+            @Override
+            public void onItem(@NonNull ChatModels.Item item, long offset) {
+                if (offset >= 0) lastByteOffset = Math.max(lastByteOffset, offset);
                 if (adapter == null) return;
                 boolean atBottom = isAtBottom();
                 adapter.upsert(item);
@@ -403,13 +427,16 @@ public final class ChatOverlayController {
             }
 
             @Override
-            public void onDraft(@NonNull String text) {
+            public void onDraft(@NonNull String text, @NonNull List<ChatModels.PendingAttachment> attachments) {
                 if (activeSession == null || !activeSession.id.equals(sessionId)) return;
                 if (text.isEmpty()) {
                     terminalDrafts.remove(sessionId);
                 } else {
                     terminalDrafts.put(sessionId, text);
                 }
+                terminalPendingAttachments.clear();
+                terminalPendingAttachments.addAll(attachments);
+                refreshStagedAttachments();
                 if (!visible || composerInput == null) return;
                 if (SystemClock.uptimeMillis() - lastLocalEditAtMs < 1500) return;
                 String current = composerInput.getText().toString().trim();
@@ -422,18 +449,20 @@ public final class ChatOverlayController {
             public void onDisconnected(@NonNull String reason) {
                 if (!visible) return;
                 setStatus("Reconnecting…");
-                scheduleReconnect(sessionId, byteOffset);
+                scheduleReconnect(sessionId);
             }
         });
     }
 
-    private void scheduleReconnect(String sessionId, long byteOffset) {
+    private void scheduleReconnect(String sessionId) {
         cancelReconnect();
+        long delayMs = Math.min(4000L, 500L << Math.min(reconnectAttempt, 3));
+        reconnectAttempt++;
         pendingReconnect = () -> {
             if (!visible || activeSession == null || !activeSession.id.equals(sessionId)) return;
-            startStream(sessionId, byteOffset);
+            startStream(sessionId, lastByteOffset);
         };
-        mainHandler.postDelayed(pendingReconnect, 1500);
+        mainHandler.postDelayed(pendingReconnect, delayMs);
     }
 
     private void cancelReconnect() {
@@ -554,11 +583,17 @@ public final class ChatOverlayController {
         stagedAttachments.clear();
         refreshStagedAttachments();
         updateComposerMode();
-        uploadAndSend(sid, text, toUpload, 0, new ArrayList<>(), clearFirst);
+        if (adapter != null && !text.isEmpty()) {
+            adapter.addOptimisticUser(text);
+            if (recyclerView != null && adapter.getItemCount() > 0) {
+                recyclerView.scrollToPosition(adapter.getItemCount() - 1);
+            }
+        }
+        uploadAndSend(sid, text, toUpload, 0, new ArrayList<>(), clearFirst, true);
     }
 
     private void uploadAndSend(String sessionId, String text, List<StagedAttachment> toUpload,
-                               int index, List<String> uploadedIds, boolean clearFirst) {
+                               int index, List<String> uploadedIds, boolean clearFirst, boolean submit) {
         if (client == null) return;
         if (index < toUpload.size()) {
             StagedAttachment item = toUpload.get(index);
@@ -566,7 +601,7 @@ public final class ChatOverlayController {
                 @Override
                 public void onSuccess(String id) {
                     uploadedIds.add(id);
-                    uploadAndSend(sessionId, text, toUpload, index + 1, uploadedIds, clearFirst);
+                    uploadAndSend(sessionId, text, toUpload, index + 1, uploadedIds, clearFirst, submit);
                 }
 
                 @Override
@@ -576,10 +611,10 @@ public final class ChatOverlayController {
             });
             return;
         }
-        if (sessionSocket != null && sessionSocket.isOpen()) {
+        if (submit && sessionSocket != null && sessionSocket.isOpen()) {
             sessionSocket.sendMessage(text, uploadedIds, clearFirst);
         } else {
-            client.sendMessage(sessionId, text, uploadedIds, true, clearFirst, new ChatClient.Callback<Void>() {
+            client.sendMessage(sessionId, text, uploadedIds, submit, clearFirst, new ChatClient.Callback<Void>() {
                 @Override
                 public void onSuccess(Void result) { }
 
@@ -614,9 +649,66 @@ public final class ChatOverlayController {
     private void refreshStagedAttachments() {
         if (stagedAttachmentsRow == null) return;
         stagedAttachmentsRow.removeAllViews();
-        stagedAttachmentsRow.setVisibility(stagedAttachments.isEmpty() ? View.GONE : View.VISIBLE);
+        boolean any = !stagedAttachments.isEmpty() || !terminalPendingAttachments.isEmpty();
+        stagedAttachmentsRow.setVisibility(any ? View.VISIBLE : View.GONE);
+        if (!any) return;
         int fg = ContextCompat.getColor(activity, R.color.ui_on_surface);
-        int surface = ContextCompat.getColor(activity, R.color.ui_surface);
+        int muted = ContextCompat.getColor(activity, R.color.ui_on_surface_variant);
+        int shelf = ContextCompat.getColor(activity, R.color.ui_session_shelf);
+
+        for (ChatModels.PendingAttachment remote : terminalPendingAttachments) {
+            if (remote.imageUrl != null && client != null) {
+                ImageView iv = new ImageView(activity);
+                iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                iv.setClipToOutline(true);
+                GradientDrawable frame = new GradientDrawable();
+                frame.setCornerRadius(dp(10));
+                frame.setColor(shelf);
+                iv.setBackground(frame);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(56), dp(56));
+                lp.setMarginEnd(dp(8));
+                iv.setOnClickListener(v -> ChatImageViewerDialog.show(activity, client, remote.imageUrl));
+                stagedAttachmentsRow.addView(iv, lp);
+                client.loadBitmap(remote.imageUrl, 240, new ChatClient.Callback<Bitmap>() {
+                    @Override
+                    public void onSuccess(Bitmap result) { iv.setImageBitmap(result); }
+                    @Override
+                    public void onError(@NonNull String message) { }
+                });
+            } else {
+                LinearLayout chip = new LinearLayout(activity);
+                chip.setGravity(Gravity.CENTER_VERTICAL);
+                chip.setPadding(dp(10), dp(6), dp(10), dp(6));
+                GradientDrawable bg = new GradientDrawable();
+                bg.setCornerRadius(dp(14));
+                bg.setColor(shelf);
+                bg.setStroke(dp(1), ColorUtils.setAlphaComponent(muted, 48));
+                chip.setBackground(bg);
+
+                ImageView icon = new ImageView(activity);
+                boolean isImg = remote.mimeType != null && remote.mimeType.startsWith("image/");
+                icon.setImageResource(isImg ? R.drawable.ui_ic_photo_library : R.drawable.ui_ic_program_files);
+                icon.setImageTintList(ColorStateList.valueOf(0xFF7AA2F7));
+                LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(dp(15), dp(15));
+                iconLp.setMarginEnd(dp(6));
+                chip.addView(icon, iconLp);
+
+                TextView label = new TextView(activity);
+                label.setText(remote.label);
+                label.setTextColor(fg);
+                label.setTextSize(12);
+                label.setSingleLine();
+                label.setMaxWidth(dp(220));
+                label.setEllipsize(TextUtils.TruncateAt.END);
+                chip.addView(label);
+
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                lp.setMarginEnd(dp(8));
+                stagedAttachmentsRow.addView(chip, lp);
+            }
+        }
+
         for (int i = 0; i < stagedAttachments.size(); i++) {
             final int idx = i;
             StagedAttachment item = stagedAttachments.get(i);
@@ -642,7 +734,7 @@ public final class ChatOverlayController {
                 chip.setPadding(dp(10), dp(6), dp(10), dp(6));
                 GradientDrawable bg = new GradientDrawable();
                 bg.setCornerRadius(dp(14));
-                bg.setColor(surface);
+                bg.setColor(shelf);
                 chip.setBackground(bg);
 
                 ImageView icon = new ImageView(activity);
@@ -787,16 +879,17 @@ public final class ChatOverlayController {
         listFrame.addView(recyclerView, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        scrollToBottomBtn = new TextView(activity);
-        scrollToBottomBtn.setText("↓");
-        scrollToBottomBtn.setTextColor(fg);
-        scrollToBottomBtn.setTextSize(18);
-        scrollToBottomBtn.setGravity(Gravity.CENTER);
+        scrollToBottomBtn = new ImageButton(activity);
+        scrollToBottomBtn.setImageResource(R.drawable.ui_ic_arrow_down);
+        scrollToBottomBtn.setImageTintList(ColorStateList.valueOf(fg));
+        scrollToBottomBtn.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        scrollToBottomBtn.setPadding(dp(9), dp(9), dp(9), dp(9));
         scrollToBottomBtn.setElevation(dp(4));
+        scrollToBottomBtn.setContentDescription("Scroll to bottom");
         scrollToBottomBtn.setVisibility(View.GONE);
         GradientDrawable stbBg = new GradientDrawable();
         stbBg.setShape(GradientDrawable.OVAL);
-        stbBg.setColor(ColorUtils.setAlphaComponent(shelf, 235));
+        stbBg.setColor(ColorUtils.setAlphaComponent(shelf, 240));
         stbBg.setStroke(dp(1), ColorUtils.setAlphaComponent(muted, 65));
         scrollToBottomBtn.setBackground(stbBg);
         scrollToBottomBtn.setOnClickListener(v -> {
@@ -879,13 +972,13 @@ public final class ChatOverlayController {
         });
         pill.addView(composerInput, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
 
-        pillCameraBtn = makePillIcon(R.drawable.ui_ic_camera, fg, "Attach image", v -> activity.launchChatImagePicker());
+        pillCameraBtn = makePillIcon(R.drawable.ui_ic_camera, fg, "Take photo", v -> activity.launchChatCameraCapture());
         pill.addView(pillCameraBtn, new LinearLayout.LayoutParams(dp(36), dp(36)));
 
         pillMicBtn = makePillIcon(R.drawable.ui_ic_mic, fg, "Voice input", v -> activity.launchChatVoiceInput());
         pill.addView(pillMicBtn, new LinearLayout.LayoutParams(dp(36), dp(36)));
 
-        pillAddBtn = makePillIcon(R.drawable.ui_ic_add, fg, "Attach file", v -> activity.launchChatFilePicker());
+        pillAddBtn = makePillIcon(R.drawable.ui_ic_add, fg, "Attach", v -> openAttachmentSheet());
         pillAddBtn.setVisibility(View.GONE);
         pill.addView(pillAddBtn, new LinearLayout.LayoutParams(dp(36), dp(36)));
 
@@ -902,12 +995,12 @@ public final class ChatOverlayController {
         fabBg.setShape(GradientDrawable.OVAL);
         fabBg.setColor(accent);
         fabActionBtn.setBackground(fabBg);
-        fabActionBtn.setContentDescription("Attach file");
+        fabActionBtn.setContentDescription("Attach");
         fabActionBtn.setOnClickListener(v -> {
             if (isComposing()) {
                 sendComposer();
             } else {
-                activity.launchChatFilePicker();
+                openAttachmentSheet();
             }
         });
         composer.addView(fabActionBtn, new LinearLayout.LayoutParams(dp(44), dp(44)));
@@ -917,6 +1010,25 @@ public final class ChatOverlayController {
 
         hostFrame.addView(overlay, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    private void openAttachmentSheet() {
+        ChatAttachmentSheet.show(activity, hostFrame, new ChatAttachmentSheet.Listener() {
+            @Override
+            public void onTakePhoto() {
+                activity.launchChatCameraCapture();
+            }
+
+            @Override
+            public void onChoosePhoto() {
+                activity.launchChatImagePicker();
+            }
+
+            @Override
+            public void onAttachFile() {
+                activity.launchChatFilePicker();
+            }
+        });
     }
 
     private ImageButton makePillIcon(int drawableRes, int tint, String desc, View.OnClickListener listener) {
