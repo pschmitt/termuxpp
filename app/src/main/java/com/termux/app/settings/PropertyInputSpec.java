@@ -297,6 +297,9 @@ public final class PropertyInputSpec {
                     + " font.ttf), or a path to any custom .ttf/.otf font file.";
             case TermuxPropertyConstants.KEY_CHAT_FONT_SIZE:
                 return "Base prose font size in sp for Chat View (11 to 28). Default: 16.";
+            case TermuxPropertyConstants.KEY_CHAT_MERGE_SESSIONS:
+                return bool(key, "Show TermuxPP terminal sessions directly inside the Chat View Conversations"
+                    + " sheet instead of a separate Sessions button.");
             case TermuxPropertyConstants.KEY_TERMINAL_TMUX_SIDEBAR_STYLE:
                 return "How the current session and the active tmux window are marked in the sidebars and pickers."
                     + " Subtle uses an outlined row with an accent dot. "

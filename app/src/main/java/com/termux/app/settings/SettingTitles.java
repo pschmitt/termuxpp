@@ -61,6 +61,7 @@ public final class SettingTitles {
         title("sessions.agent-live-notifications", "Agent live status chip");
         title("sessions.chat.url", "Chat View daemon URL");
         title("sessions.chat.token", "Chat View bearer token");
+        title("sessions.chat.merge-sessions", "Show TermuxPP sessions in Conversations");
         title("gestures.feedback.pills", "Pill names and icons");
         title("gestures.extra-keys.long-swipe.distance", "Long swipe distance");
         title("gestures.extra-keys.key-weight", "Key weight in a fling");

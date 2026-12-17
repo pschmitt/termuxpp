@@ -533,6 +533,9 @@ public final class TermuxPropertyConstants {
     public static final String KEY_CHAT_FONT_SIZE = "chat-font-size";
     public static final int DEFAULT_CHAT_FONT_SIZE = 16;
 
+    /** Merge TermuxPP terminal sessions into the Chat View Conversations sheet instead of showing a separate Sessions button. */
+    public static final String KEY_CHAT_MERGE_SESSIONS = "chat-merge-sessions";
+
     /** Where the session picker and the tmux window picker open. */
     public static final String KEY_TERMINAL_PICKER_POSITION = "terminal-picker-position";
     /** At the top of the screen. */
@@ -889,6 +892,7 @@ public final class TermuxPropertyConstants {
         KEY_CHAT_TOKEN,
         KEY_CHAT_FONT,
         KEY_CHAT_FONT_SIZE,
+        KEY_CHAT_MERGE_SESSIONS,
         KEY_TMUX_RIGHT_SIDEBAR,
         KEY_SIDEBAR_LEFT_SESSIONS,
         KEY_SIDEBAR_LEFT_TMUX_WINDOWS,
@@ -1014,7 +1018,8 @@ public final class TermuxPropertyConstants {
         KEY_NIX_SESSION,
         KEY_START_AT_BOOT,
         KEY_RUN_TERMUX_AM_SOCKET_SERVER,
-        KEY_AGENT_LIVE_NOTIFICATIONS
+        KEY_AGENT_LIVE_NOTIFICATIONS,
+        KEY_CHAT_MERGE_SESSIONS
     ));
 
     /** Defines the set for keys loaded by termux that have default inverted boolean behaviour with false as default.

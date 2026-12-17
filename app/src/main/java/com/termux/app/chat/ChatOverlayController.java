@@ -596,10 +596,18 @@ public final class ChatOverlayController {
                     hostFrame,
                     sessions,
                     activeSession != null ? activeSession.id : null,
+                    activity.isChatMergeSessionsEnabled(),
+                    activity.getChatTermuxSessions(),
                     new ChatConversationsSheet.Listener() {
                         @Override
                         public void onSelect(@NonNull ChatModels.Session session) {
                             loadSession(session);
+                        }
+
+                        @Override
+                        public void onSelectTermuxSession(@NonNull String handle) {
+                            hideWithoutFocusing();
+                            activity.switchToTermuxSessionByHandle(handle);
                         }
 
                         @Override

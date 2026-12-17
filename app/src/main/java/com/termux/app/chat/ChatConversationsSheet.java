@@ -41,8 +41,23 @@ import java.util.Map;
  * agent panes in the same tmux window) and returning to the terminal view.
  */
 final class ChatConversationsSheet {
+    public static final class TermuxSessionEntry {
+        @NonNull public final String handle;
+        public final int number;
+        @NonNull public final String title;
+        public final boolean active;
+
+        public TermuxSessionEntry(@NonNull String handle, int number, @NonNull String title, boolean active) {
+            this.handle = handle;
+            this.number = number;
+            this.title = title;
+            this.active = active;
+        }
+    }
+
     interface Listener {
         void onSelect(@NonNull ChatModels.Session session);
+        void onSelectTermuxSession(@NonNull String handle);
         void onSwitchSession();
         void onReturnToTerminal();
     }
@@ -53,6 +68,8 @@ final class ChatConversationsSheet {
                      @NonNull View themeAnchor,
                      @NonNull List<ChatModels.Session> rawSessions,
                      @Nullable String activeSessionId,
+                     boolean mergeTermuxSessions,
+                     @NonNull List<TermuxSessionEntry> termuxSessions,
                      @NonNull Listener listener) {
         AppCompatDialog dialog = new AppCompatDialog(context);
         dialog.supportRequestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -116,16 +133,18 @@ final class ChatConversationsSheet {
         View spacer = new View(context);
         header.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1));
 
-        LinearLayout sessionsPill = buildHeaderPill(context, shelf, fg, muted,
-            R.drawable.ui_ic_action_switch, "Sessions");
-        sessionsPill.setOnClickListener(v -> {
-            dialog.dismiss();
-            listener.onSwitchSession();
-        });
-        LinearLayout.LayoutParams sessionsLp = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        sessionsLp.setMarginEnd(dp(context, 8));
-        header.addView(sessionsPill, sessionsLp);
+        if (!mergeTermuxSessions) {
+            LinearLayout sessionsPill = buildHeaderPill(context, shelf, fg, muted,
+                R.drawable.ui_ic_action_switch, "Sessions");
+            sessionsPill.setOnClickListener(v -> {
+                dialog.dismiss();
+                listener.onSwitchSession();
+            });
+            LinearLayout.LayoutParams sessionsLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            sessionsLp.setMarginEnd(dp(context, 8));
+            header.addView(sessionsPill, sessionsLp);
+        }
 
         LinearLayout termPill = buildHeaderPill(context, shelf, fg, muted,
             R.drawable.ui_ic_terminal, "Terminal");
@@ -170,6 +189,23 @@ final class ChatConversationsSheet {
                 list.addView(buildSessionRow(context, s, active, sharedWindow, fg, muted, shelf, accent, v -> {
                     dialog.dismiss();
                     listener.onSelect(s);
+                }));
+            }
+        }
+
+        if (mergeTermuxSessions && !termuxSessions.isEmpty()) {
+            TextView sectionLabel = new TextView(context);
+            sectionLabel.setText("TermuxPP sessions");
+            sectionLabel.setTextColor(muted);
+            sectionLabel.setTextSize(11.5f);
+            sectionLabel.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
+            sectionLabel.setPadding(dp(context, 4), dp(context, 10), dp(context, 4), dp(context, 6));
+            list.addView(sectionLabel, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            for (TermuxSessionEntry entry : termuxSessions) {
+                list.addView(buildTermuxSessionRow(context, entry, fg, muted, shelf, accent, v -> {
+                    dialog.dismiss();
+                    listener.onSelectTermuxSession(entry.handle);
                 }));
             }
         }
@@ -339,6 +375,78 @@ final class ChatConversationsSheet {
             ? path.substring(0, path.length() - 1) : path;
         int slash = trimmed.lastIndexOf('/');
         return slash >= 0 && slash + 1 < trimmed.length() ? trimmed.substring(slash + 1) : trimmed;
+    }
+
+    private static View buildTermuxSessionRow(Context context,
+                                              TermuxSessionEntry entry,
+                                              int fg,
+                                              int muted,
+                                              int shelf,
+                                              int accent,
+                                              View.OnClickListener onClick) {
+        LinearLayout card = new LinearLayout(context);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setPadding(dp(context, 12), dp(context, 9), dp(context, 12), dp(context, 9));
+
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(context, 14));
+        if (entry.active) {
+            bg.setColor(ColorUtils.setAlphaComponent(accent, 26));
+            bg.setStroke(dp(context, 1), ColorUtils.setAlphaComponent(accent, 110));
+        } else {
+            bg.setColor(ColorUtils.setAlphaComponent(shelf, 195));
+            bg.setStroke(dp(context, 1), ColorUtils.setAlphaComponent(muted, 24));
+        }
+        card.setBackground(bg);
+
+        FrameLayout badge = new FrameLayout(context);
+        GradientDrawable badgeBg = new GradientDrawable();
+        badgeBg.setShape(GradientDrawable.OVAL);
+        badgeBg.setColor(entry.active
+            ? ColorUtils.setAlphaComponent(accent, 50)
+            : ColorUtils.setAlphaComponent(muted, 30));
+        badge.setBackground(badgeBg);
+
+        ImageView icon = new ImageView(context);
+        icon.setImageResource(R.drawable.ui_ic_terminal);
+        icon.setImageTintList(ColorStateList.valueOf(entry.active ? accent : fg));
+        FrameLayout.LayoutParams iconLp = new FrameLayout.LayoutParams(dp(context, 16), dp(context, 16), Gravity.CENTER);
+        badge.addView(icon, iconLp);
+
+        LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(dp(context, 34), dp(context, 34));
+        badgeLp.setMarginEnd(dp(context, 12));
+        card.addView(badge, badgeLp);
+
+        TextView titleView = new TextView(context);
+        titleView.setText(entry.title);
+        titleView.setTextColor(fg);
+        titleView.setTextSize(14);
+        titleView.setTypeface(Typeface.SANS_SERIF, entry.active ? Typeface.BOLD : Typeface.NORMAL);
+        titleView.setSingleLine(true);
+        titleView.setEllipsize(TextUtils.TruncateAt.END);
+        card.addView(titleView, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+
+        TextView numPill = new TextView(context);
+        numPill.setText("#" + entry.number);
+        numPill.setTextColor(entry.active ? accent : muted);
+        numPill.setTextSize(11);
+        numPill.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        numPill.setPadding(dp(context, 7), dp(context, 2), dp(context, 7), dp(context, 2));
+        GradientDrawable pillBg = new GradientDrawable();
+        pillBg.setCornerRadius(dp(context, 8));
+        pillBg.setColor(ColorUtils.setAlphaComponent(muted, 26));
+        numPill.setBackground(pillBg);
+        LinearLayout.LayoutParams numLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        numLp.setMarginStart(dp(context, 8));
+        card.addView(numPill, numLp);
+
+        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rowLp.bottomMargin = dp(context, 7);
+        card.setLayoutParams(rowLp);
+        card.setOnClickListener(onClick);
+        return card;
     }
 
     @NonNull

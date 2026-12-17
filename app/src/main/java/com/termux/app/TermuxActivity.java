@@ -1860,6 +1860,38 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         return chatOverlay != null && chatOverlay.isVisible();
     }
 
+    public boolean isChatMergeSessionsEnabled() {
+        return mProperties == null || mProperties.isChatMergeSessionsEnabled();
+    }
+
+    @NonNull
+    public java.util.List<com.termux.app.chat.ChatConversationsSheet.TermuxSessionEntry> getChatTermuxSessions() {
+        java.util.List<com.termux.app.chat.ChatConversationsSheet.TermuxSessionEntry> out = new java.util.ArrayList<>();
+        if (mTermuxService == null) return out;
+        TerminalSession current = getCurrentSession();
+        int count = mTermuxService.getTermuxSessionsSize();
+        for (int i = 0; i < count; i++) {
+            TermuxSession ts = mTermuxService.getTermuxSession(i);
+            TerminalSession s = ts == null ? null : ts.getTerminalSession();
+            if (s == null) continue;
+            String title = s.getTitle();
+            if (title == null || title.trim().isEmpty()) {
+                title = "Session " + (i + 1);
+            }
+            out.add(new com.termux.app.chat.ChatConversationsSheet.TermuxSessionEntry(
+                s.mHandle, i + 1, title, s == current));
+        }
+        return out;
+    }
+
+    public void switchToTermuxSessionByHandle(@NonNull String handle) {
+        if (mTermuxService == null || mTermuxTerminalSessionActivityClient == null) return;
+        TerminalSession target = mTermuxService.getTerminalSessionForHandle(handle);
+        if (target != null) {
+            mTermuxTerminalSessionActivityClient.setCurrentSession(target);
+        }
+    }
+
     public void onChatViewVisibilityChanged(boolean visible) {
         applyTerminalToolbarVisibility();
     }

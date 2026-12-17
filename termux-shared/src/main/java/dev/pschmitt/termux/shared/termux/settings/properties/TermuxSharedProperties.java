@@ -1017,6 +1017,11 @@ public abstract class TermuxSharedProperties {
         return null;
     }
 
+    /** Whether TermuxPP sessions are merged directly into the Chat View Conversations sheet. */
+    public boolean isChatMergeSessionsEnabled() {
+        return (boolean) getInternalPropertyValue(TermuxPropertyConstants.KEY_CHAT_MERGE_SESSIONS, true);
+    }
+
     /** Font choice for Chat View prose: sans, serif, mono, terminal, or path to a custom .ttf/.otf file. */
     @Nullable
     public String getChatFont() {
