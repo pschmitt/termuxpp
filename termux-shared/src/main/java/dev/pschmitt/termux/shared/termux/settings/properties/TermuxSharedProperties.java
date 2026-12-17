@@ -1051,6 +1051,14 @@ public abstract class TermuxSharedProperties {
         return null;
     }
 
+    /** Optional JSON array configuring static server hosts for Chat View's New Session sheet. */
+    @Nullable
+    public String getChatHostsJson() {
+        Object value = getInternalPropertyValue(TermuxPropertyConstants.KEY_CHAT_HOSTS, true);
+        if (value instanceof String && !((String) value).trim().isEmpty()) return ((String) value).trim();
+        return null;
+    }
+
     /** Font choice for Chat View prose: sans, serif, mono, terminal, or path to a custom .ttf/.otf file. */
     @Nullable
     public String getChatFont() {

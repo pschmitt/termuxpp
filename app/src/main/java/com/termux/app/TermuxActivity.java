@@ -1873,6 +1873,10 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         return mProperties != null ? mProperties.getChatAgentsJson() : null;
     }
 
+    public String getChatHostsJson() {
+        return mProperties != null ? mProperties.getChatHostsJson() : null;
+    }
+
     @NonNull
     public java.util.List<com.termux.app.chat.ChatConversationsSheet.TermuxSessionEntry> getChatTermuxSessions() {
         java.util.List<com.termux.app.chat.ChatConversationsSheet.TermuxSessionEntry> out = new java.util.ArrayList<>();

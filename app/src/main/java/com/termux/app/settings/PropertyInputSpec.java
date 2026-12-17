@@ -312,7 +312,11 @@ public final class PropertyInputSpec {
             case TermuxPropertyConstants.KEY_CHAT_AGENTS:
                 return "JSON/YAML list of custom or disabled agents for Chat View's New Session sheet."
                     + " Each entry has id and optional label, command, kind (claude/codex/agy/opencode), icon,"
-                    + " and enabled (set false to hide a built-in agent).";
+                    + " color, usage-command, and enabled (set false to hide a built-in agent).";
+            case TermuxPropertyConstants.KEY_CHAT_HOSTS:
+                return "JSON/YAML list of static server hosts shown in Chat View's New Session sheet alongside"
+                    + " currently connected hosts (deduplicated). Entries can be host names (e.g. fnuc, gk4)"
+                    + " or objects with name and optional url.";
             case TermuxPropertyConstants.KEY_TERMINAL_TMUX_SIDEBAR_STYLE:
                 return "How the current session and the active tmux window are marked in the sidebars and pickers."
                     + " Subtle uses an outlined row with an accent dot. "

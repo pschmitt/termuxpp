@@ -71,8 +71,88 @@ final class ChatNewSessionSheet {
         }
     }
 
+    static final class HostOption {
+        @NonNull final String name;
+        @Nullable final String endpointUrl;
+        final boolean connected;
+
+        HostOption(@NonNull String name, @Nullable String endpointUrl, boolean connected) {
+            this.name = name;
+            this.endpointUrl = endpointUrl;
+            this.connected = connected;
+        }
+    }
+
+    interface ClientResolver {
+        @Nullable ChatClient resolve(@Nullable String endpointUrl);
+    }
+
     interface Listener {
-        void onCreate(@NonNull AgentOption agent, @NonNull String cwd);
+        void onCreate(@NonNull HostOption host, @NonNull AgentOption agent, @NonNull String cwd);
+    }
+
+    @NonNull
+    static List<HostOption> resolveHosts(@NonNull List<ChatModels.Session> existingSessions,
+                                         @Nullable String activeHost,
+                                         @Nullable String activeEndpoint,
+                                         @Nullable String hostsJson) {
+        Map<String, HostOption> byLower = new LinkedHashMap<>();
+        for (ChatModels.Session s : existingSessions) {
+            if (s.host == null || s.host.trim().isEmpty()) continue;
+            String name = s.host.trim();
+            String key = name.toLowerCase();
+            if (!byLower.containsKey(key)) {
+                byLower.put(key, new HostOption(name, s.endpointUrl, true));
+            }
+        }
+        if (activeHost != null && !activeHost.trim().isEmpty()) {
+            String name = activeHost.trim();
+            String key = name.toLowerCase();
+            if (!byLower.containsKey(key)) {
+                byLower.put(key, new HostOption(name, activeEndpoint, activeEndpoint != null));
+            }
+        }
+        for (String url : ChatClient.discoverEndpoints("")) {
+            if (!url.startsWith("unix://")) continue;
+            String path = url.substring("unix://".length());
+            int slash = path.lastIndexOf('/');
+            String fname = slash >= 0 ? path.substring(slash + 1) : path;
+            if (fname.startsWith("tpp-chatd-") && fname.endsWith(".sock")) {
+                String name = fname.substring("tpp-chatd-".length(), fname.length() - ".sock".length());
+                String key = name.toLowerCase();
+                if (!name.isEmpty() && !byLower.containsKey(key)) {
+                    byLower.put(key, new HostOption(name, url, true));
+                }
+            }
+        }
+        if (hostsJson != null && !hostsJson.trim().isEmpty()) {
+            try {
+                JSONArray arr = new JSONArray(hostsJson);
+                for (int i = 0; i < arr.length(); i++) {
+                    Object raw = arr.opt(i);
+                    String name = null;
+                    String url = null;
+                    if (raw instanceof String) {
+                        name = ((String) raw).trim();
+                    } else if (raw instanceof JSONObject) {
+                        JSONObject o = (JSONObject) raw;
+                        name = o.optString("name", "").trim();
+                        if (name.isEmpty()) name = o.optString("host", "").trim();
+                        String u = o.optString("url", "").trim();
+                        if (!u.isEmpty()) url = u;
+                    }
+                    if (name == null || name.isEmpty()) continue;
+                    String key = name.toLowerCase();
+                    if (!byLower.containsKey(key)) {
+                        byLower.put(key, new HostOption(name, url, url != null));
+                    }
+                }
+            } catch (Exception ignored) { }
+        }
+        if (byLower.isEmpty() && activeEndpoint != null) {
+            byLower.put("local", new HostOption("local", activeEndpoint, true));
+        }
+        return new ArrayList<>(byLower.values());
     }
 
     private ChatNewSessionSheet() { }
@@ -159,8 +239,12 @@ final class ChatNewSessionSheet {
 
     static void show(@NonNull Context context,
                      @NonNull View themeAnchor,
-                     @Nullable ChatClient client,
+                     @Nullable ChatClient initialClient,
+                     @NonNull ClientResolver clientResolver,
                      @Nullable String agentsJson,
+                     @Nullable String hostsJson,
+                     @Nullable String activeHost,
+                     @Nullable String activeEndpoint,
                      @Nullable String defaultAgent,
                      @Nullable String defaultCwd,
                      @NonNull List<ChatModels.Session> existingSessions,
@@ -170,6 +254,22 @@ final class ChatNewSessionSheet {
         if (agents.isEmpty()) {
             agents.add(new AgentOption("claude", "Claude", "claude", "claude", "claude", 0xFFF5A582, null));
         }
+        List<HostOption> hosts = resolveHosts(existingSessions, activeHost, activeEndpoint, hostsJson);
+        HostOption initialHost = hosts.isEmpty()
+            ? new HostOption(activeHost != null && !activeHost.isEmpty() ? activeHost : "local", activeEndpoint, true)
+            : hosts.get(0);
+        if (activeHost != null && !activeHost.isEmpty()) {
+            for (HostOption h : hosts) {
+                if (h.name.equalsIgnoreCase(activeHost)) {
+                    initialHost = h;
+                    break;
+                }
+            }
+        }
+        final HostOption[] selectedHost = { initialHost };
+        final ChatClient[] activeClient = {
+            initialHost.endpointUrl != null ? clientResolver.resolve(initialHost.endpointUrl) : initialClient
+        };
         AppCompatDialog dialog = new AppCompatDialog(context);
         dialog.supportRequestWindowFeature(Window.FEATURE_NO_TITLE);
 
@@ -226,8 +326,79 @@ final class ChatNewSessionSheet {
         title.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
         LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        titleLp.bottomMargin = dp(context, 14);
+        titleLp.bottomMargin = dp(context, 12);
         sheet.addView(title, titleLp);
+
+        final Runnable[] reloadUsage = new Runnable[1];
+        final Runnable[] loadBrowser = new Runnable[1];
+
+        // Server / host selector pill row (connected + static hosts, deduplicated)
+        if (hosts.size() > 1 || (!hosts.isEmpty() && !hosts.get(0).name.equals("local"))) {
+            HorizontalScrollView hostScroll = new HorizontalScrollView(context);
+            hostScroll.setHorizontalScrollBarEnabled(false);
+            LinearLayout hostRow = new LinearLayout(context);
+            hostRow.setOrientation(LinearLayout.HORIZONTAL);
+            List<LinearLayout> hostPills = new ArrayList<>();
+            Runnable refreshHostPills = () -> {
+                for (int i = 0; i < hostPills.size(); i++) {
+                    HostOption h = hosts.get(i);
+                    boolean active = h.name.equalsIgnoreCase(selectedHost[0].name);
+                    GradientDrawable bg = new GradientDrawable();
+                    bg.setCornerRadius(dp(context, 14));
+                    if (active) {
+                        bg.setColor(ColorUtils.setAlphaComponent(accent, 34));
+                        bg.setStroke(dp(context, 1), accent);
+                    } else {
+                        bg.setColor(ColorUtils.setAlphaComponent(shelf, 200));
+                        bg.setStroke(dp(context, 1), ColorUtils.setAlphaComponent(muted, 28));
+                    }
+                    hostPills.get(i).setBackground(bg);
+                }
+            };
+            for (int i = 0; i < hosts.size(); i++) {
+                final HostOption h = hosts.get(i);
+                LinearLayout pill = new LinearLayout(context);
+                pill.setOrientation(LinearLayout.HORIZONTAL);
+                pill.setGravity(Gravity.CENTER_VERTICAL);
+                pill.setPadding(dp(context, 10), dp(context, 6), dp(context, 12), dp(context, 6));
+
+                View dot = new View(context);
+                GradientDrawable dotBg = new GradientDrawable();
+                dotBg.setShape(GradientDrawable.OVAL);
+                dotBg.setColor(h.connected ? 0xFFA3BE8C : 0xFF6C7086);
+                dot.setBackground(dotBg);
+                LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dp(context, 7), dp(context, 7));
+                dotLp.setMarginEnd(dp(context, 6));
+                pill.addView(dot, dotLp);
+
+                TextView htv = new TextView(context);
+                htv.setText(h.name);
+                htv.setTextColor(h.connected ? fg : muted);
+                htv.setTextSize(12);
+                htv.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
+                htv.setSingleLine(true);
+                pill.addView(htv);
+
+                pill.setOnClickListener(v -> {
+                    selectedHost[0] = h;
+                    activeClient[0] = h.endpointUrl != null ? clientResolver.resolve(h.endpointUrl) : null;
+                    refreshHostPills.run();
+                    if (reloadUsage[0] != null) reloadUsage[0].run();
+                    if (browserOpen[0] && loadBrowser[0] != null) loadBrowser[0].run();
+                });
+                hostPills.add(pill);
+                LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                if (i < hosts.size() - 1) pillLp.setMarginEnd(dp(context, 8));
+                hostRow.addView(pill, pillLp);
+            }
+            refreshHostPills.run();
+            hostScroll.addView(hostRow);
+            LinearLayout.LayoutParams hostScrollLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            hostScrollLp.bottomMargin = dp(context, 12);
+            sheet.addView(hostScroll, hostScrollLp);
+        }
 
         // Agent picker row (horizontal scrollable branded tiles so 4, 5, 6+ custom agents never squish)
         HorizontalScrollView agentScroll = new HorizontalScrollView(context);
@@ -327,16 +498,26 @@ final class ChatNewSessionSheet {
             agentRow.addView(tile, lp);
         }
         refreshTiles.run();
-        if (client != null) {
-            Map<String, String> customUsageCmds = new LinkedHashMap<>();
-            for (AgentOption opt : agents) {
-                if (opt.usageCommand != null && !opt.usageCommand.isEmpty()) {
-                    customUsageCmds.put(opt.id, opt.usageCommand);
-                }
+        Map<String, String> customUsageCmds = new LinkedHashMap<>();
+        for (AgentOption opt : agents) {
+            if (opt.usageCommand != null && !opt.usageCommand.isEmpty()) {
+                customUsageCmds.put(opt.id, opt.usageCommand);
             }
-            client.fetchUsage(customUsageCmds, new ChatClient.Callback<Map<String, ChatClient.AgentUsage>>() {
+        }
+        reloadUsage[0] = () -> {
+            for (AgentOption opt : agents) {
+                TextView utv = usageLabels.get(opt.id);
+                FrameLayout track = usageTracks.get(opt.id);
+                if (utv != null) utv.setVisibility(View.INVISIBLE);
+                if (track != null) track.setVisibility(View.INVISIBLE);
+            }
+            ChatClient c = activeClient[0];
+            if (c == null) return;
+            HostOption requestedHost = selectedHost[0];
+            c.fetchUsage(customUsageCmds, new ChatClient.Callback<Map<String, ChatClient.AgentUsage>>() {
                 @Override
                 public void onSuccess(Map<String, ChatClient.AgentUsage> usageMap) {
+                    if (selectedHost[0] != requestedHost) return;
                     for (AgentOption opt : agents) {
                         ChatClient.AgentUsage u = usageMap.get(opt.id);
                         if (u == null) continue;
@@ -370,7 +551,8 @@ final class ChatNewSessionSheet {
                 @Override
                 public void onError(@NonNull String message) { }
             });
-        }
+        };
+        reloadUsage[0].run();
         agentScroll.addView(agentRow);
         LinearLayout.LayoutParams agentRowLp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -568,9 +750,18 @@ final class ChatNewSessionSheet {
         browserPanelLp.bottomMargin = dp(context, 14);
         sheet.addView(browserPanel, browserPanelLp);
 
-        final Runnable[] loadBrowser = new Runnable[1];
         loadBrowser[0] = () -> {
-            if (client == null) return;
+            ChatClient c = activeClient[0];
+            if (c == null) {
+                dirList.removeAllViews();
+                TextView offline = new TextView(context);
+                offline.setText("Not connected to " + selectedHost[0].name);
+                offline.setTextColor(muted);
+                offline.setTextSize(12);
+                offline.setPadding(dp(context, 8), dp(context, 12), dp(context, 8), dp(context, 12));
+                dirList.addView(offline);
+                return;
+            }
             dirList.removeAllViews();
             TextView loading = new TextView(context);
             loading.setText("Loading folders…");
@@ -579,7 +770,7 @@ final class ChatNewSessionSheet {
             loading.setPadding(dp(context, 8), dp(context, 12), dp(context, 8), dp(context, 12));
             dirList.addView(loading);
             String q = filterInput.getText().toString().trim();
-            client.listDirs(selectedDir[0], q.isEmpty() ? null : q, new ChatClient.Callback<ChatClient.DirListing>() {
+            c.listDirs(selectedDir[0], q.isEmpty() ? null : q, new ChatClient.Callback<ChatClient.DirListing>() {
                 @Override
                 public void onSuccess(ChatClient.DirListing listing) {
                     selectedDir[0] = listing.current;
@@ -661,8 +852,16 @@ final class ChatNewSessionSheet {
         btnBg.setColor(accent);
         startBtn.setBackground(btnBg);
         startBtn.setOnClickListener(v -> {
+            HostOption chosenHost = selectedHost[0];
+            if (chosenHost.endpointUrl == null) {
+                android.widget.Toast.makeText(context,
+                    "Connect to " + chosenHost.name + " over SSH first",
+                    android.widget.Toast.LENGTH_SHORT).show();
+                return;
+            }
+            String cwd = selectedDir[0].trim();
             dialog.dismiss();
-            listener.onCreate(selectedAgent[0], selectedDir[0]);
+            listener.onCreate(chosenHost, selectedAgent[0], cwd.isEmpty() ? "~" : cwd);
         });
         sheet.addView(startBtn, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));

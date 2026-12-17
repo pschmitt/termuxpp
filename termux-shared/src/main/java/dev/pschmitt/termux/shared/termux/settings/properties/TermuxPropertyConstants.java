@@ -548,6 +548,9 @@ public final class TermuxPropertyConstants {
     /** Optional JSON array of custom/disabled agent entries for Chat View's New Session sheet. */
     public static final String KEY_CHAT_AGENTS = "chat-agents";
 
+    /** Optional JSON array of static server hosts for Chat View's New Session sheet. */
+    public static final String KEY_CHAT_HOSTS = "chat-hosts";
+
     /** Where the session picker and the tmux window picker open. */
     public static final String KEY_TERMINAL_PICKER_POSITION = "terminal-picker-position";
     /** At the top of the screen. */
@@ -909,6 +912,7 @@ public final class TermuxPropertyConstants {
         KEY_CHAT_USER_BUBBLE_COLOR,
         KEY_CHAT_USER_TEXT_COLOR,
         KEY_CHAT_AGENTS,
+        KEY_CHAT_HOSTS,
         KEY_TMUX_RIGHT_SIDEBAR,
         KEY_SIDEBAR_LEFT_SESSIONS,
         KEY_SIDEBAR_LEFT_TMUX_WINDOWS,

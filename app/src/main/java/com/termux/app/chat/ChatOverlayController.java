@@ -845,26 +845,28 @@ public final class ChatOverlayController {
         if (client == null) return;
         String defaultAgent = activeSession != null ? activeSession.agent : "claude";
         String defaultCwd = activeSession != null && !activeSession.cwd.isEmpty() ? activeSession.cwd : "~";
-        String tmuxSession = activeSession != null && !activeSession.tmuxSession.isEmpty()
-            ? activeSession.tmuxSession : null;
         String activeHost = activeSession != null ? activeSession.host : null;
         String activeEndpoint = activeSession != null ? activeSession.endpointUrl : client.getBaseUrl();
-        ChatClient targetClient = client;
-        ChatNewSessionSheet.show(activity, hostFrame, targetClient, activity.getChatAgentsJson(),
+        ChatNewSessionSheet.show(activity, hostFrame, client, this::getClientFor,
+            activity.getChatAgentsJson(), activity.getChatHostsJson(),
+            activeHost, activeEndpoint,
             defaultAgent, defaultCwd, existingSessions,
-            configuredAccentColor, (agent, cwd) -> {
-                setStatus("Starting " + agent.label + "…");
-                targetClient.createSession(agent.kind, agent.command, cwd, tmuxSession,
+            configuredAccentColor, (host, agent, cwd) -> {
+                ChatClient targetClient = getClientFor(host.endpointUrl);
+                String targetTmux = (activeSession != null && host.name.equalsIgnoreCase(activeSession.host)
+                    && !activeSession.tmuxSession.isEmpty()) ? activeSession.tmuxSession : null;
+                setStatus("Starting " + agent.label + " on " + host.name + "…");
+                targetClient.createSession(agent.kind, agent.command, cwd, targetTmux,
                     new ChatClient.Callback<ChatModels.Session>() {
                         @Override
                         public void onSuccess(ChatModels.Session created) {
-                            loadSession(created.withEndpoint(activeHost, activeEndpoint));
+                            loadSession(created.withEndpoint(host.name, host.endpointUrl));
                         }
 
                         @Override
                         public void onError(@NonNull String message) {
                             setStatus(null);
-                            Toast.makeText(activity, "Failed to start " + agent.label + ": " + message,
+                            Toast.makeText(activity, "Failed to start " + agent.label + " on " + host.name + ": " + message,
                                 Toast.LENGTH_LONG).show();
                         }
                     });
