@@ -174,11 +174,12 @@ public final class ChatClient {
             return ws.isOpen();
         }
 
-        public void sendDraft(@NonNull String text) {
+        public void sendDraft(@NonNull String text, boolean clearFirst) {
             try {
                 JSONObject obj = new JSONObject();
                 obj.put("type", "draft");
                 obj.put("text", text);
+                obj.put("clearFirst", clearFirst);
                 ws.sendText(obj.toString());
             } catch (Exception ignored) { }
         }

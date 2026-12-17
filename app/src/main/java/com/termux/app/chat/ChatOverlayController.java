@@ -8,8 +8,6 @@ import android.graphics.BitmapFactory;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
-import android.os.Handler;
-import android.os.Looper;
 import android.os.SystemClock;
 import android.provider.OpenableColumns;
 import android.text.Editable;
@@ -93,11 +91,8 @@ public final class ChatOverlayController {
     private final List<StagedAttachment> stagedAttachments = new ArrayList<>();
     private final Map<String, String> sessionDrafts = new HashMap<>();
     private final Map<String, String> terminalDrafts = new HashMap<>();
-    private final Handler mainHandler = new Handler(Looper.getMainLooper());
-    private final Runnable pushDraftRunnable = this::pushLiveDraftToTerminal;
     private boolean suppressDraftSync;
     private long lastLocalEditAtMs;
-    @Nullable private String lastPushedDraft;
     private boolean visible;
     @Nullable private String configuredUrl;
     @Nullable private String configuredToken;
@@ -148,7 +143,6 @@ public final class ChatOverlayController {
     }
 
     private void transferDraftToTerminalIfEdited() {
-        mainHandler.removeCallbacks(pushDraftRunnable);
         if (client == null || activeSession == null || composerInput == null) return;
         String draft = composerInput.getText().toString().trim();
         String sid = activeSession.id;
@@ -164,42 +158,15 @@ public final class ChatOverlayController {
             updateComposerMode();
             return;
         }
-        boolean clearFirst = fromTerm != null;
+        boolean clearFirst = fromTerm != null && !fromTerm.isEmpty();
         setComposerTextProgrammatically("");
         sessionDrafts.remove(sid);
         terminalDrafts.put(sid, draft);
-        lastPushedDraft = draft;
         updateComposerMode();
         if (sessionSocket != null && sessionSocket.isOpen()) {
-            sessionSocket.sendDraft(draft);
+            sessionSocket.sendDraft(draft, clearFirst);
         } else {
             client.sendMessage(sid, draft, Collections.emptyList(), false, clearFirst, new ChatClient.Callback<Void>() {
-                @Override
-                public void onSuccess(Void result) { }
-                @Override
-                public void onError(@NonNull String message) { }
-            });
-        }
-    }
-
-    private void pushLiveDraftToTerminal() {
-        if (!visible || client == null || activeSession == null || composerInput == null) return;
-        String sid = activeSession.id;
-        String draft = composerInput.getText().toString().trim();
-        String currentTerm = terminalDrafts.get(sid);
-        if (draft.equals(currentTerm != null ? currentTerm : "") || draft.equals(lastPushedDraft)) {
-            return;
-        }
-        lastPushedDraft = draft;
-        if (draft.isEmpty()) {
-            terminalDrafts.remove(sid);
-        } else {
-            terminalDrafts.put(sid, draft);
-        }
-        if (sessionSocket != null && sessionSocket.isOpen()) {
-            sessionSocket.sendDraft(draft);
-        } else {
-            client.sendMessage(sid, draft, Collections.emptyList(), false, true, new ChatClient.Callback<Void>() {
                 @Override
                 public void onSuccess(Void result) { }
                 @Override
@@ -348,7 +315,6 @@ public final class ChatOverlayController {
                     if (draft == null || draft.isEmpty()) {
                         draft = page.pendingPrompt;
                     }
-                    lastPushedDraft = page.pendingPrompt;
                     setComposerTextProgrammatically(draft != null ? draft : "");
                     updateComposerMode();
                 }
@@ -391,7 +357,6 @@ public final class ChatOverlayController {
                 }
                 if (!visible || composerInput == null) return;
                 if (SystemClock.uptimeMillis() - lastLocalEditAtMs < 1500) return;
-                if (text.equals(lastPushedDraft)) return;
                 String current = composerInput.getText().toString().trim();
                 if (text.equals(current)) return;
                 setComposerTextProgrammatically(text);
@@ -406,7 +371,6 @@ public final class ChatOverlayController {
     }
 
     private void stopStream() {
-        mainHandler.removeCallbacks(pushDraftRunnable);
         if (sessionSocket != null) {
             sessionSocket.close();
             sessionSocket = null;
@@ -499,12 +463,11 @@ public final class ChatOverlayController {
 
     private void sendComposer() {
         if (client == null || activeSession == null || composerInput == null) return;
-        mainHandler.removeCallbacks(pushDraftRunnable);
         String text = composerInput.getText().toString().trim();
         if (text.isEmpty() && stagedAttachments.isEmpty()) return;
         String sid = activeSession.id;
-        boolean clearFirst = terminalDrafts.remove(sid) != null || (lastPushedDraft != null && !lastPushedDraft.isEmpty());
-        lastPushedDraft = null;
+        String fromTerm = terminalDrafts.remove(sid);
+        boolean clearFirst = fromTerm != null && !fromTerm.isEmpty();
         sessionDrafts.remove(sid);
         setComposerTextProgrammatically("");
         List<StagedAttachment> toUpload = new ArrayList<>(stagedAttachments);
@@ -791,8 +754,6 @@ public final class ChatOverlayController {
                 updateComposerMode();
                 if (!suppressDraftSync && visible && activeSession != null) {
                     lastLocalEditAtMs = SystemClock.uptimeMillis();
-                    mainHandler.removeCallbacks(pushDraftRunnable);
-                    mainHandler.postDelayed(pushDraftRunnable, 60);
                 }
             }
         });
