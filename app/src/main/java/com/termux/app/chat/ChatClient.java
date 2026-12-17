@@ -351,7 +351,8 @@ public final class ChatClient {
             try {
                 String path = maxWidth > 0 ? relativeUrl + "?w=" + maxWidth : relativeUrl;
                 byte[] bytes = requestBytes(path, "GET", null, null);
-                Bitmap bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+                int targetMax = maxWidth > 0 ? Math.min(maxWidth, 2048) : 2048;
+                Bitmap bitmap = decodeDownsampled(bytes, targetMax);
                 if (bitmap == null) throw new IOException("Invalid image data");
                 imageCache.put(key, bitmap);
                 main.post(() -> callback.onSuccess(bitmap));
@@ -359,6 +360,24 @@ public final class ChatClient {
                 postError(callback, e);
             }
         });
+    }
+
+    @Nullable
+    static Bitmap decodeDownsampled(@NonNull byte[] bytes, int maxDimPx) {
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.length, bounds);
+        int w = bounds.outWidth;
+        int h = bounds.outHeight;
+        if (w <= 0 || h <= 0) return null;
+        int sample = 1;
+        int limit = Math.max(64, maxDimPx);
+        while ((w / sample) > limit || (h / sample) > limit) {
+            sample *= 2;
+        }
+        BitmapFactory.Options opts = new BitmapFactory.Options();
+        opts.inSampleSize = sample;
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.length, opts);
     }
 
     public void uploadFile(@NonNull String sessionId, @NonNull String mimeType,

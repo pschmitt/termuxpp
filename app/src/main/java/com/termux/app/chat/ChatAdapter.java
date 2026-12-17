@@ -101,8 +101,8 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         int shelf = ContextCompat.getColor(context, R.color.ui_session_shelf);
         int codeFg = 0xFF7AA2F7;
         int codeBg = 0x267AA2F7;
-        float pillRadius = dp(6);
-        float pillPadH = dp(5);
+        float pillRadius = dp(5);
+        float pillPadH = dp(4);
         this.markwon = Markwon.builder(context)
             .usePlugin(StrikethroughPlugin.create())
             .usePlugin(LinkifyPlugin.create())
@@ -731,28 +731,44 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
             paint.setTextSize(paint.getTextSize() * 0.90f);
         }
 
+        private static int trimStart(CharSequence text, int start, int end) {
+            int s = start;
+            while (s < end && (text.charAt(s) == '\u00a0' || text.charAt(s) == ' ')) s++;
+            return s;
+        }
+
+        private static int trimEnd(CharSequence text, int start, int end) {
+            int e = end;
+            while (e > start && (text.charAt(e - 1) == '\u00a0' || text.charAt(e - 1) == ' ')) e--;
+            return e;
+        }
+
         @Override
         public int getSize(@NonNull Paint paint, CharSequence text, int start, int end,
                            @Nullable Paint.FontMetricsInt fm) {
+            int s = trimStart(text, start, end);
+            int e = trimEnd(text, s, end);
             Paint measure = new Paint(paint);
             configurePaint(measure);
-            return Math.round(measure.measureText(text, start, end) + padH * 2f);
+            return Math.round(measure.measureText(text, s, e) + padH * 2f);
         }
 
         @Override
         public void draw(@NonNull Canvas canvas, CharSequence text, int start, int end,
                          float x, int top, int y, int bottom, @NonNull Paint paint) {
+            int s = trimStart(text, start, end);
+            int e = trimEnd(text, s, end);
             Paint p = new Paint(paint);
             configurePaint(p);
-            float textWidth = p.measureText(text, start, end);
+            float textWidth = p.measureText(text, s, e);
             Paint.FontMetrics fm = p.getFontMetrics();
-            float rectTop = y + fm.ascent - 3f;
-            float rectBottom = y + fm.descent + 3f;
+            float rectTop = y + fm.ascent - 1.5f;
+            float rectBottom = y + fm.descent + 1.5f;
             RectF rect = new RectF(x, rectTop, x + textWidth + padH * 2f, rectBottom);
             p.setColor(bgColor);
             canvas.drawRoundRect(rect, radius, radius, p);
             p.setColor(textColor);
-            canvas.drawText(text, start, end, x + padH, y, p);
+            canvas.drawText(text, s, e, x + padH, y, p);
         }
     }
 }

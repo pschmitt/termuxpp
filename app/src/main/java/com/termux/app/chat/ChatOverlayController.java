@@ -264,7 +264,7 @@ public final class ChatOverlayController {
                 bytes = out.toByteArray();
             }
             Bitmap thumb = mime.startsWith("image/")
-                ? BitmapFactory.decodeByteArray(bytes, 0, bytes.length) : null;
+                ? ChatClient.decodeDownsampled(bytes, 256) : null;
             stagedAttachments.add(new StagedAttachment(bytes, mime, filename, thumb));
             refreshStagedAttachments();
             updateComposerMode();
