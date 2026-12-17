@@ -1,0 +1,361 @@
+package com.termux.app.chat;
+
+import android.content.Context;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.GradientDrawable;
+import android.text.TextUtils;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+import androidx.appcompat.app.AppCompatDialog;
+import androidx.core.content.ContextCompat;
+import androidx.core.graphics.ColorUtils;
+
+import com.google.android.material.color.MaterialColors;
+import com.termux.R;
+import com.termux.app.terminal.TmuxAgentStateIcon;
+import com.termux.app.terminal.TmuxProgramIcon;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Dedicated bottom sheet for switching between live AI conversations (including multiple
+ * agent panes in the same tmux window) and returning to the terminal view.
+ */
+final class ChatConversationsSheet {
+    interface Listener {
+        void onSelect(@NonNull ChatModels.Session session);
+        void onReturnToTerminal();
+    }
+
+    private ChatConversationsSheet() { }
+
+    static void show(@NonNull Context context,
+                     @NonNull View themeAnchor,
+                     @NonNull List<ChatModels.Session> rawSessions,
+                     @Nullable String activeSessionId,
+                     @NonNull Listener listener) {
+        AppCompatDialog dialog = new AppCompatDialog(context);
+        dialog.supportRequestWindowFeature(Window.FEATURE_NO_TITLE);
+
+        int surface = ContextCompat.getColor(context, R.color.ui_surface);
+        int shelf = ContextCompat.getColor(context, R.color.ui_session_shelf);
+        int fg = ContextCompat.getColor(context, R.color.ui_on_surface);
+        int muted = ContextCompat.getColor(context, R.color.ui_on_surface_variant);
+        int accent = MaterialColors.getColor(themeAnchor, dev.pschmitt.termux.shared.R.attr.termuxUiPrimary);
+
+        LinearLayout sheet = new LinearLayout(context);
+        sheet.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable sheetBg = new GradientDrawable();
+        float r = dp(context, 22);
+        sheetBg.setCornerRadii(new float[] {r, r, r, r, 0f, 0f, 0f, 0f});
+        sheetBg.setColor(surface);
+        sheetBg.setStroke(dp(context, 1), ColorUtils.setAlphaComponent(muted, 28));
+        sheet.setBackground(sheetBg);
+        sheet.setPadding(dp(context, 16), dp(10), dp(16), dp(18));
+
+        // Top drag handle pill
+        View handle = new View(context);
+        GradientDrawable handleBg = new GradientDrawable();
+        handleBg.setCornerRadius(dp(context, 2));
+        handleBg.setColor(ColorUtils.setAlphaComponent(muted, 95));
+        handle.setBackground(handleBg);
+        LinearLayout.LayoutParams handleLp = new LinearLayout.LayoutParams(dp(context, 36), dp(4));
+        handleLp.gravity = Gravity.CENTER_HORIZONTAL;
+        handleLp.bottomMargin = dp(context, 12);
+        sheet.addView(handle, handleLp);
+
+        // Header row: "Conversations" + count badge on left, "Terminal" pill on right
+        LinearLayout header = new LinearLayout(context);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(dp(context, 2), 0, dp(context, 2), dp(context, 12));
+
+        TextView title = new TextView(context);
+        title.setText("Conversations");
+        title.setTextColor(fg);
+        title.setTextSize(16);
+        title.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
+        header.addView(title);
+
+        if (!rawSessions.isEmpty()) {
+            TextView count = new TextView(context);
+            count.setText(String.valueOf(rawSessions.size()));
+            count.setTextColor(muted);
+            count.setTextSize(11);
+            count.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
+            count.setPadding(dp(context, 7), dp(2), dp(context, 7), dp(2));
+            GradientDrawable countBg = new GradientDrawable();
+            countBg.setCornerRadius(dp(context, 10));
+            countBg.setColor(shelf);
+            count.setBackground(countBg);
+            LinearLayout.LayoutParams countLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            countLp.setMarginStart(dp(context, 8));
+            header.addView(count, countLp);
+        }
+
+        View spacer = new View(context);
+        header.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1));
+
+        LinearLayout termPill = new LinearLayout(context);
+        termPill.setGravity(Gravity.CENTER_VERTICAL);
+        termPill.setPadding(dp(context, 11), dp(6), dp(12), dp(6));
+        GradientDrawable termBg = new GradientDrawable();
+        termBg.setCornerRadius(dp(context, 16));
+        termBg.setColor(shelf);
+        termBg.setStroke(dp(context, 1), ColorUtils.setAlphaComponent(muted, 42));
+        termPill.setBackground(termBg);
+
+        ImageView termIcon = new ImageView(context);
+        termIcon.setImageResource(R.drawable.ui_ic_terminal);
+        termIcon.setImageTintList(ColorStateList.valueOf(fg));
+        LinearLayout.LayoutParams termIconLp = new LinearLayout.LayoutParams(dp(context, 15), dp(context, 15));
+        termIconLp.setMarginEnd(dp(context, 6));
+        termPill.addView(termIcon, termIconLp);
+
+        TextView termLabel = new TextView(context);
+        termLabel.setText("Terminal");
+        termLabel.setTextColor(fg);
+        termLabel.setTextSize(12.5f);
+        termLabel.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
+        termPill.addView(termLabel);
+
+        termPill.setOnClickListener(v -> {
+            dialog.dismiss();
+            listener.onReturnToTerminal();
+        });
+        header.addView(termPill);
+        sheet.addView(header, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        // Sort sessions by tmux window index, then pane id
+        List<ChatModels.Session> sessions = new ArrayList<>(rawSessions);
+        Collections.sort(sessions, Comparator
+            .comparingInt((ChatModels.Session s) -> s.windowIndex)
+            .thenComparing(s -> s.paneId));
+
+        Map<Integer, Integer> perWindowCount = new HashMap<>();
+        for (ChatModels.Session s : sessions) {
+            Integer prev = perWindowCount.get(s.windowIndex);
+            perWindowCount.put(s.windowIndex, prev == null ? 1 : prev + 1);
+        }
+
+        ScrollView scroll = new ScrollView(context);
+        scroll.setVerticalScrollBarEnabled(false);
+        LinearLayout list = new LinearLayout(context);
+        list.setOrientation(LinearLayout.VERTICAL);
+
+        if (sessions.isEmpty()) {
+            TextView empty = new TextView(context);
+            empty.setText("No active AI conversations found");
+            empty.setTextColor(muted);
+            empty.setTextSize(13);
+            empty.setGravity(Gravity.CENTER);
+            empty.setPadding(dp(context, 16), dp(context, 24), dp(context, 16), dp(context, 24));
+            list.addView(empty, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        } else {
+            for (ChatModels.Session s : sessions) {
+                boolean active = s.id.equals(activeSessionId);
+                boolean sharedWindow = perWindowCount.getOrDefault(s.windowIndex, 0) > 1;
+                list.addView(buildSessionRow(context, s, active, sharedWindow, fg, muted, shelf, accent, v -> {
+                    dialog.dismiss();
+                    listener.onSelect(s);
+                }));
+            }
+        }
+
+        scroll.addView(list, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        int maxListHeight = (int) (context.getResources().getDisplayMetrics().heightPixels * 0.62f);
+        LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sheet.addView(scroll, scrollLp);
+        scroll.post(() -> {
+            if (scroll.getHeight() > maxListHeight) {
+                ViewGroup.LayoutParams lp = scroll.getLayoutParams();
+                lp.height = maxListHeight;
+                scroll.setLayoutParams(lp);
+            }
+        });
+
+        dialog.setContentView(sheet);
+        Window window = dialog.getWindow();
+        if (window != null) {
+            window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            window.setGravity(Gravity.BOTTOM);
+            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            WindowManager.LayoutParams lp = window.getAttributes();
+            lp.dimAmount = 0.55f;
+            window.setAttributes(lp);
+            window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+        }
+        dialog.show();
+    }
+
+    private static View buildSessionRow(Context context,
+                                        ChatModels.Session s,
+                                        boolean active,
+                                        boolean sharedWindow,
+                                        int fg,
+                                        int muted,
+                                        int shelf,
+                                        int accent,
+                                        View.OnClickListener onClick) {
+        LinearLayout card = new LinearLayout(context);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setPadding(dp(context, 12), dp(context, 10), dp(context, 12), dp(context, 10));
+
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(context, 14));
+        if (active) {
+            bg.setColor(ColorUtils.setAlphaComponent(accent, 30));
+            bg.setStroke(dp(context, 1), ColorUtils.setAlphaComponent(accent, 120));
+        } else {
+            bg.setColor(ColorUtils.setAlphaComponent(shelf, 195));
+        }
+        card.setBackground(bg);
+
+        // Circular agent logo badge
+        TmuxProgramIcon programIcon = TmuxProgramIcon.forCommand(s.agent);
+        int iconTint = programIcon != null ? TmuxProgramIcon.tint(programIcon, fg, shelf) : fg;
+
+        FrameLayout avatar = new FrameLayout(context);
+        GradientDrawable avatarBg = new GradientDrawable();
+        avatarBg.setShape(GradientDrawable.OVAL);
+        avatarBg.setColor(ColorUtils.setAlphaComponent(iconTint, 30));
+        avatar.setBackground(avatarBg);
+
+        ImageView logo = new ImageView(context);
+        logo.setImageResource(programIcon != null ? programIcon.drawable : R.drawable.ui_ic_program_agent);
+        logo.setImageTintList(ColorStateList.valueOf(iconTint));
+        FrameLayout.LayoutParams logoLp = new FrameLayout.LayoutParams(
+            dp(context, 18), dp(context, 18), Gravity.CENTER);
+        avatar.addView(logo, logoLp);
+
+        LinearLayout.LayoutParams avatarLp = new LinearLayout.LayoutParams(dp(context, 34), dp(context, 34));
+        avatarLp.setMarginEnd(dp(context, 11));
+        card.addView(avatar, avatarLp);
+
+        // Center column: title + tags, subtitle, optional waiting prompt
+        LinearLayout info = new LinearLayout(context);
+        info.setOrientation(LinearLayout.VERTICAL);
+
+        LinearLayout titleRow = new LinearLayout(context);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView nameView = new TextView(context);
+        String titleText = !s.windowName.isEmpty() ? s.windowName : s.agent;
+        nameView.setText(titleText);
+        nameView.setTextColor(fg);
+        nameView.setTextSize(14);
+        nameView.setTypeface(Typeface.SANS_SERIF, active ? Typeface.BOLD : Typeface.NORMAL);
+        nameView.setSingleLine();
+        nameView.setEllipsize(TextUtils.TruncateAt.END);
+        titleRow.addView(nameView, new LinearLayout.LayoutParams(
+            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+
+        // Compact window/pane tag (shows pane id too when multiple agents share one tmux window)
+        String tagText = sharedWindow && !s.paneId.isEmpty()
+            ? "#" + s.windowIndex + " · " + s.paneId
+            : "#" + s.windowIndex;
+        TextView tag = new TextView(context);
+        tag.setText(tagText);
+        tag.setTextColor(muted);
+        tag.setTextSize(10.5f);
+        tag.setTypeface(Typeface.MONOSPACE);
+        tag.setPadding(dp(context, 6), dp(context, 1), dp(context, 6), dp(context, 1));
+        GradientDrawable tagBg = new GradientDrawable();
+        tagBg.setCornerRadius(dp(context, 6));
+        tagBg.setColor(ColorUtils.setAlphaComponent(muted, 24));
+        tag.setBackground(tagBg);
+        LinearLayout.LayoutParams tagLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tagLp.setMarginStart(dp(context, 6));
+        titleRow.addView(tag, tagLp);
+
+        info.addView(titleRow, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        String project = basename(s.cwd);
+        String sub = project.isEmpty() ? s.agent : s.agent + " · " + project;
+        TextView subView = new TextView(context);
+        subView.setText(sub);
+        subView.setTextColor(muted);
+        subView.setTextSize(11.5f);
+        subView.setSingleLine();
+        subView.setEllipsize(TextUtils.TruncateAt.END);
+        info.addView(subView);
+
+        if ("waiting".equals(s.state) && s.prompt != null && !s.prompt.isEmpty()) {
+            TextView promptView = new TextView(context);
+            promptView.setText(s.prompt);
+            promptView.setTextColor(0xFFEBCB8B);
+            promptView.setTextSize(11.5f);
+            promptView.setSingleLine();
+            promptView.setEllipsize(TextUtils.TruncateAt.END);
+            promptView.setPadding(0, dp(context, 2), 0, 0);
+            info.addView(promptView);
+        }
+
+        card.addView(info, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+
+        // Right: live agent state badge (or subtle idle dot)
+        TmuxAgentStateIcon stateIcon = TmuxAgentStateIcon.forState(s.state);
+        if (stateIcon != null) {
+            ImageView badge = new ImageView(context);
+            badge.setImageResource(stateIcon.drawable);
+            badge.setImageTintList(ColorStateList.valueOf(TmuxAgentStateIcon.tint(stateIcon, fg, shelf)));
+            LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(dp(context, 16), dp(context, 16));
+            badgeLp.setMarginStart(dp(context, 10));
+            card.addView(badge, badgeLp);
+        } else if (active) {
+            View dot = new View(context);
+            GradientDrawable circle = new GradientDrawable();
+            circle.setShape(GradientDrawable.OVAL);
+            circle.setColor(accent);
+            dot.setBackground(circle);
+            LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dp(context, 7), dp(context, 7));
+            dotLp.setMarginStart(dp(context, 10));
+            card.addView(dot, dotLp);
+        }
+
+        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rowLp.bottomMargin = dp(context, 7);
+        card.setLayoutParams(rowLp);
+        card.setOnClickListener(onClick);
+        return card;
+    }
+
+    private static String basename(@Nullable String path) {
+        if (path == null || path.isEmpty()) return "";
+        String trimmed = path.endsWith("/") && path.length() > 1
+            ? path.substring(0, path.length() - 1) : path;
+        int slash = trimmed.lastIndexOf('/');
+        return slash >= 0 && slash + 1 < trimmed.length() ? trimmed.substring(slash + 1) : trimmed;
+    }
+
+    private static int dp(Context context, int v) {
+        return Math.round(v * context.getResources().getDisplayMetrics().density);
+    }
+}

@@ -18,6 +18,7 @@ public class TmuxProgramIconTest {
         assertEquals(R.drawable.ui_ic_program_claude, TmuxProgramIcon.forCommand("claude").drawable);
         assertEquals(R.drawable.ui_ic_program_codex, TmuxProgramIcon.forCommand("codex").drawable);
         assertEquals(R.drawable.ui_ic_program_gemini, TmuxProgramIcon.forCommand("gemini").drawable);
+        assertEquals(R.drawable.ui_ic_program_agy, TmuxProgramIcon.forCommand("agy").drawable);
         assertEquals(R.drawable.ui_ic_program_agent, TmuxProgramIcon.forCommand("aider").drawable);
     }
 

@@ -46,7 +46,8 @@ public final class TmuxProgramIcon {
         add(R.drawable.ui_ic_program_gemini, 0xFF3186FF, "gemini");
         add(R.drawable.ui_ic_program_copilot, TEXT_COLOR, "copilot");
         add(R.drawable.ui_ic_program_opencode, TEXT_COLOR, "opencode");
-        add(R.drawable.ui_ic_program_agent, TEXT_COLOR, "aider", "mimo", "agy");
+        add(R.drawable.ui_ic_program_agy, 0xFF4285F4, "agy", "antigravity");
+        add(R.drawable.ui_ic_program_agent, TEXT_COLOR, "aider", "mimo");
         // Editors
         add(R.drawable.ui_ic_program_neovim, 0xFF57A143, "nvim");
         add(R.drawable.ui_ic_program_vim, 0xFF019733, "vim", "vi");

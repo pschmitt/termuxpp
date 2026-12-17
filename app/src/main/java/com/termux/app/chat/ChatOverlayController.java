@@ -339,10 +339,34 @@ public final class ChatOverlayController {
         }
     }
 
-    private void openSessionSidebar() {
-        if (!activity.openSidebar(true)) {
-            activity.openSidebar(false);
-        }
+    private void openConversationsSheet() {
+        if (client == null) return;
+        client.listSessions(new ChatClient.Callback<List<ChatModels.Session>>() {
+            @Override
+            public void onSuccess(List<ChatModels.Session> sessions) {
+                ChatConversationsSheet.show(
+                    activity,
+                    hostFrame,
+                    sessions,
+                    activeSession != null ? activeSession.id : null,
+                    new ChatConversationsSheet.Listener() {
+                        @Override
+                        public void onSelect(@NonNull ChatModels.Session session) {
+                            loadSession(session);
+                        }
+
+                        @Override
+                        public void onReturnToTerminal() {
+                            hide();
+                        }
+                    });
+            }
+
+            @Override
+            public void onError(@NonNull String message) {
+                Toast.makeText(activity, "Error: " + message, Toast.LENGTH_SHORT).show();
+            }
+        });
     }
 
     private void sendComposer() {
@@ -510,7 +534,7 @@ public final class ChatOverlayController {
 
         LinearLayout titleCol = new LinearLayout(activity);
         titleCol.setOrientation(LinearLayout.VERTICAL);
-        titleCol.setOnClickListener(v -> openSessionSidebar());
+        titleCol.setOnClickListener(v -> openConversationsSheet());
         titleView = new TextView(activity);
         titleView.setText("Chat View ▾");
         titleView.setTextColor(fg);
