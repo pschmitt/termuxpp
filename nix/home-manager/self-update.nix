@@ -17,18 +17,20 @@ let
   };
 in
 {
-  home.file.".local/libexec/tpp/plugins/app.actions".text = ''
-    update
-    update check
-    update status
-    update cancel
-    restart
-  '';
-  home.file.".local/libexec/tpp/plugins/app".source = "${app}/bin/app";
-  home.file.".local/libexec/tpp/plugins/update.actions".text = ''
-    check
-    status
-    cancel
-  '';
-  home.file.".local/libexec/tpp/plugins/update".source = "${update}/bin/update";
+  home.file = {
+    ".local/libexec/tpp/plugins/app.actions".text = ''
+      update
+      update check
+      update status
+      update cancel
+      restart
+    '';
+    ".local/libexec/tpp/plugins/app".source = "${app}/bin/app";
+    ".local/libexec/tpp/plugins/update.actions".text = ''
+      check
+      status
+      cancel
+    '';
+    ".local/libexec/tpp/plugins/update".source = "${update}/bin/update";
+  };
 }
