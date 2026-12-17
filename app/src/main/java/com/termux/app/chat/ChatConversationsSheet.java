@@ -40,7 +40,7 @@ import java.util.Map;
  * Dedicated bottom sheet for switching between live AI conversations (including multiple
  * agent panes in the same tmux window) and returning to the terminal view.
  */
-final class ChatConversationsSheet {
+public final class ChatConversationsSheet {
     public static final class TermuxSessionEntry {
         @NonNull public final String handle;
         public final int number;
