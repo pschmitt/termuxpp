@@ -279,6 +279,12 @@ public final class PropertyInputSpec {
                 return "Notify when a coding agent in a tmux window needs you (off, attention: needs you or failed,"
                     + " all: also finished), unless the window is on screen. Needs tmux-agentbar and the"
                     + " TermuxPP tmux plugin on the host. Default: attention.";
+            case TermuxPropertyConstants.KEY_CHAT_URL:
+                return "Base URL of the tpp-chatd daemon for Chat View (for example http://127.0.0.1:7502 for the"
+                    + " local Nix guest or http://fnuc:7502 over the mesh). Default: http://127.0.0.1:7502.";
+            case TermuxPropertyConstants.KEY_CHAT_TOKEN:
+                return "Optional shared bearer token sent to tpp-chatd in the Authorization header when connecting"
+                    + " over the mesh.";
             case TermuxPropertyConstants.KEY_TERMINAL_TMUX_SIDEBAR_STYLE:
                 return "How the current session and the active tmux window are marked in the sidebars and pickers."
                     + " Subtle uses an outlined row with an accent dot. "

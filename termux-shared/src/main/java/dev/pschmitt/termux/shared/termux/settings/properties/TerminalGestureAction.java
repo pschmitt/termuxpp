@@ -94,6 +94,9 @@ public enum TerminalGestureAction {
     /** Open the shortcuts picker: the scripts in {@code ~/.config/termuxpp/shortcuts}. */
     OPEN_SHORTCUTS("open-shortcuts"),
 
+    /** Toggle the native Chat View overlay for the active coding agent. */
+    TOGGLE_CHAT_VIEW("toggle-chat-view"),
+
     /** Increase the font size of the terminal by one step, like pinching out does. */
     FONT_SIZE_UP("font-size-up"),
 
@@ -185,6 +188,7 @@ public enum TerminalGestureAction {
             case OPEN_MENU: return "Menu";
             case OPEN_PALETTE: return "Command palette";
             case OPEN_SHORTCUTS: return "Shortcuts";
+            case TOGGLE_CHAT_VIEW: return "Chat view";
             case FONT_SIZE_UP: return "Larger text";
             case FONT_SIZE_DOWN: return "Smaller text";
             case VOICE_INPUT: return "Voice input";

@@ -1,0 +1,581 @@
+package com.termux.app.chat;
+
+import android.content.ContentResolver;
+import android.content.res.ColorStateList;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.text.InputType;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageButton;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+import androidx.core.content.ContextCompat;
+import androidx.core.graphics.ColorUtils;
+import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
+
+import com.google.android.material.color.MaterialColors;
+import com.termux.R;
+import com.termux.app.TermuxActivity;
+import com.termux.app.terminal.TmuxAgentStateIcon;
+import com.termux.app.terminal.TmuxProgramIcon;
+
+import dev.pschmitt.termux.shared.interact.DialogUtils;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Native Moshi-style Chat View overlay controller embedded in {@link TermuxActivity}.
+ * Connects to {@code tpp-chatd} (local guest or mesh host), streams live transcript updates over SSE,
+ * supports inline/attached images, and relays prompts and approvals to the active tmux pane.
+ */
+public final class ChatOverlayController {
+    private static final class StagedImage {
+        final byte[] bytes;
+        final String mimeType;
+        final Bitmap thumb;
+        StagedImage(byte[] bytes, String mimeType, Bitmap thumb) {
+            this.bytes = bytes;
+            this.mimeType = mimeType;
+            this.thumb = thumb;
+        }
+    }
+
+    private final TermuxActivity activity;
+    private final FrameLayout hostFrame;
+    @Nullable private LinearLayout overlay;
+    @Nullable private ChatClient client;
+    @Nullable private ChatClient.StreamHandle streamHandle;
+    @Nullable private ChatModels.Session activeSession;
+    @Nullable private ChatAdapter adapter;
+    @Nullable private RecyclerView recyclerView;
+    @Nullable private LinearLayoutManager layoutManager;
+    @Nullable private ImageView agentLogoView;
+    @Nullable private TextView titleView;
+    @Nullable private TextView statusView;
+    @Nullable private ImageView stateBadgeView;
+    @Nullable private LinearLayout approvalBar;
+    @Nullable private TextView approvalPromptView;
+    @Nullable private LinearLayout stagedImagesRow;
+    @Nullable private EditText composerInput;
+    private final List<StagedImage> stagedImages = new ArrayList<>();
+    private boolean visible;
+    @Nullable private String configuredUrl;
+    @Nullable private String configuredToken;
+
+    public ChatOverlayController(@NonNull TermuxActivity activity, @NonNull FrameLayout hostFrame) {
+        this.activity = activity;
+        this.hostFrame = hostFrame;
+    }
+
+    public boolean isVisible() {
+        return visible;
+    }
+
+    public void toggle(@NonNull String url, @Nullable String token, @Nullable String activeWindowId) {
+        if (visible) {
+            hide();
+        } else {
+            show(url, token, activeWindowId);
+        }
+    }
+
+    public void show(@NonNull String url, @Nullable String token, @Nullable String activeWindowId) {
+        ensureViews();
+        ensureClient(url, token);
+        visible = true;
+        if (overlay != null) overlay.setVisibility(View.VISIBLE);
+        attachToWindow(activeWindowId);
+    }
+
+    public void hide() {
+        visible = false;
+        stopStream();
+        if (overlay != null) overlay.setVisibility(View.GONE);
+    }
+
+    public void onWindowChanged(@Nullable String activeWindowId) {
+        if (!visible || client == null) return;
+        attachToWindow(activeWindowId);
+    }
+
+    public void onImagePicked(@NonNull Uri uri) {
+        try {
+            ContentResolver cr = activity.getContentResolver();
+            String mime = cr.getType(uri);
+            if (mime == null || !mime.startsWith("image/")) mime = "image/png";
+            byte[] bytes;
+            try (InputStream in = cr.openInputStream(uri);
+                 ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+                if (in == null) return;
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
+                bytes = out.toByteArray();
+            }
+            Bitmap thumb = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+            if (thumb == null) return;
+            stagedImages.add(new StagedImage(bytes, mime, thumb));
+            refreshStagedImages();
+        } catch (Exception e) {
+            Toast.makeText(activity, "Failed to read image", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    public void destroy() {
+        stopStream();
+        if (client != null) {
+            client.shutdown();
+            client = null;
+        }
+    }
+
+    private void ensureClient(String url, @Nullable String token) {
+        if (client != null && url.equals(configuredUrl)
+            && ((token == null && configuredToken == null) || (token != null && token.equals(configuredToken)))) {
+            return;
+        }
+        stopStream();
+        if (client != null) client.shutdown();
+        configuredUrl = url;
+        configuredToken = token;
+        client = new ChatClient(url, token);
+        if (adapter != null) adapter.setClient(client);
+    }
+
+    private void attachToWindow(@Nullable String windowId) {
+        if (client == null) return;
+        stopStream();
+        setStatus("Connecting to " + configuredUrl + "…");
+        client.locateSession(windowId, new ChatClient.Callback<ChatModels.Session>() {
+            @Override
+            public void onSuccess(ChatModels.Session session) {
+                loadSession(session);
+            }
+
+            @Override
+            public void onError(@NonNull String message) {
+                // Fallback: list sessions and pick the first one if no window matched.
+                client.listSessions(new ChatClient.Callback<List<ChatModels.Session>>() {
+                    @Override
+                    public void onSuccess(List<ChatModels.Session> sessions) {
+                        if (sessions.isEmpty()) {
+                            setStatus("No active coding agent found on " + configuredUrl);
+                            if (adapter != null) adapter.submitList(new ArrayList<>());
+                        } else {
+                            loadSession(sessions.get(0));
+                        }
+                    }
+
+                    @Override
+                    public void onError(@NonNull String err) {
+                        setStatus("Cannot reach tpp-chatd (" + err + ")");
+                    }
+                });
+            }
+        });
+    }
+
+    private void loadSession(@NonNull ChatModels.Session session) {
+        if (client == null) return;
+        activeSession = session;
+        updateHeader(session, session.state, session.prompt);
+        client.fetchMessages(session.id, 60, null, new ChatClient.Callback<ChatModels.MessagesPage>() {
+            @Override
+            public void onSuccess(ChatModels.MessagesPage page) {
+                activeSession = page.session;
+                updateHeader(page.session, page.session.state, page.session.prompt);
+                if (adapter != null) {
+                    adapter.submitList(page.items);
+                    if (recyclerView != null && !page.items.isEmpty()) {
+                        recyclerView.scrollToPosition(page.items.size() - 1);
+                    }
+                }
+                startStream(page.session.id, page.byteOffset);
+            }
+
+            @Override
+            public void onError(@NonNull String message) {
+                setStatus("Load failed: " + message);
+            }
+        });
+    }
+
+    private void startStream(String sessionId, long byteOffset) {
+        stopStream();
+        if (client == null) return;
+        streamHandle = client.streamEvents(sessionId, byteOffset, new ChatClient.StreamListener() {
+            @Override
+            public void onItem(@NonNull ChatModels.Item item) {
+                if (adapter == null) return;
+                boolean atBottom = isAtBottom();
+                adapter.upsert(item);
+                if (atBottom && recyclerView != null) {
+                    recyclerView.scrollToPosition(Math.max(0, adapter.getItemCount() - 1));
+                }
+            }
+
+            @Override
+            public void onState(@Nullable String state, @Nullable String prompt) {
+                if (activeSession != null) updateHeader(activeSession, state, prompt);
+            }
+
+            @Override
+            public void onDisconnected(@NonNull String reason) {
+                if (visible) setStatus("Disconnected (" + reason + ") · tap title to reconnect");
+            }
+        });
+    }
+
+    private void stopStream() {
+        if (streamHandle != null) {
+            streamHandle.cancel();
+            streamHandle = null;
+        }
+    }
+
+    private boolean isAtBottom() {
+        if (layoutManager == null || adapter == null || adapter.getItemCount() == 0) return true;
+        return layoutManager.findLastVisibleItemPosition() >= adapter.getItemCount() - 2;
+    }
+
+    private void updateHeader(@NonNull ChatModels.Session session, @Nullable String state, @Nullable String prompt) {
+        if (titleView != null) {
+            String name = !session.windowName.isEmpty() ? session.windowName : session.agent;
+            titleView.setText(session.windowIndex + " · " + name);
+        }
+        if (statusView != null) {
+            String sub = session.agent + (state != null ? " · " + state : "");
+            statusView.setText(sub);
+        }
+        if (agentLogoView != null) {
+            TmuxProgramIcon icon = TmuxProgramIcon.forCommand(session.agent);
+            if (icon != null) {
+                agentLogoView.setVisibility(View.VISIBLE);
+                agentLogoView.setImageResource(icon.drawable);
+                int fg = ContextCompat.getColor(activity, R.color.ui_on_surface);
+                int shelf = ContextCompat.getColor(activity, R.color.ui_session_shelf);
+                agentLogoView.setImageTintList(ColorStateList.valueOf(TmuxProgramIcon.tint(icon, fg, shelf)));
+            } else {
+                agentLogoView.setVisibility(View.GONE);
+            }
+        }
+        if (stateBadgeView != null) {
+            TmuxAgentStateIcon badge = TmuxAgentStateIcon.forState(state);
+            if (badge != null) {
+                stateBadgeView.setVisibility(View.VISIBLE);
+                stateBadgeView.setImageResource(badge.drawable);
+                int fg = ContextCompat.getColor(activity, R.color.ui_on_surface);
+                int shelf = ContextCompat.getColor(activity, R.color.ui_session_shelf);
+                stateBadgeView.setImageTintList(ColorStateList.valueOf(TmuxAgentStateIcon.tint(badge, fg, shelf)));
+            } else {
+                stateBadgeView.setVisibility(View.GONE);
+            }
+        }
+        if (approvalBar != null) {
+            boolean waiting = "waiting".equals(state);
+            approvalBar.setVisibility(waiting ? View.VISIBLE : View.GONE);
+            if (waiting && approvalPromptView != null) {
+                approvalPromptView.setText(prompt != null && !prompt.isEmpty()
+                    ? prompt : "Agent is waiting for approval");
+            }
+        }
+    }
+
+    private void setStatus(String text) {
+        if (statusView != null) statusView.setText(text);
+    }
+
+    private void openSessionPicker() {
+        if (client == null) return;
+        client.listSessions(new ChatClient.Callback<List<ChatModels.Session>>() {
+            @Override
+            public void onSuccess(List<ChatModels.Session> sessions) {
+                if (sessions.isEmpty()) {
+                    Toast.makeText(activity, "No active agent sessions", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                String[] labels = new String[sessions.size()];
+                for (int i = 0; i < sessions.size(); i++) {
+                    ChatModels.Session s = sessions.get(i);
+                    labels[i] = s.windowIndex + " · " + s.windowName + " (" + s.agent
+                        + (s.state != null ? ", " + s.state : "") + ")";
+                }
+                DialogUtils.builder(activity)
+                    .setTitle("Agent sessions")
+                    .setItems(labels, (d, which) -> loadSession(sessions.get(which)))
+                    .show();
+            }
+
+            @Override
+            public void onError(@NonNull String message) {
+                Toast.makeText(activity, "Error: " + message, Toast.LENGTH_SHORT).show();
+            }
+        });
+    }
+
+    private void sendComposer() {
+        if (client == null || activeSession == null || composerInput == null) return;
+        String text = composerInput.getText().toString().trim();
+        if (text.isEmpty() && stagedImages.isEmpty()) return;
+        composerInput.setText("");
+        List<StagedImage> toUpload = new ArrayList<>(stagedImages);
+        stagedImages.clear();
+        refreshStagedImages();
+        uploadAndSend(activeSession.id, text, toUpload, 0, new ArrayList<>());
+    }
+
+    private void uploadAndSend(String sessionId, String text, List<StagedImage> toUpload,
+                               int index, List<String> uploadedIds) {
+        if (client == null) return;
+        if (index < toUpload.size()) {
+            StagedImage img = toUpload.get(index);
+            client.uploadImage(sessionId, img.mimeType, img.bytes, new ChatClient.Callback<String>() {
+                @Override
+                public void onSuccess(String id) {
+                    uploadedIds.add(id);
+                    uploadAndSend(sessionId, text, toUpload, index + 1, uploadedIds);
+                }
+
+                @Override
+                public void onError(@NonNull String message) {
+                    Toast.makeText(activity, "Image upload failed: " + message, Toast.LENGTH_SHORT).show();
+                }
+            });
+            return;
+        }
+        client.sendMessage(sessionId, text, uploadedIds, new ChatClient.Callback<Void>() {
+            @Override
+            public void onSuccess(Void result) { }
+
+            @Override
+            public void onError(@NonNull String message) {
+                Toast.makeText(activity, "Send failed: " + message, Toast.LENGTH_SHORT).show();
+            }
+        });
+    }
+
+    private void sendApproval(String action) {
+        if (client == null || activeSession == null) return;
+        client.sendResponse(activeSession.id, action, null, new ChatClient.Callback<Void>() {
+            @Override
+            public void onSuccess(Void result) {
+                if (approvalBar != null) approvalBar.setVisibility(View.GONE);
+            }
+
+            @Override
+            public void onError(@NonNull String message) {
+                Toast.makeText(activity, "Action failed: " + message, Toast.LENGTH_SHORT).show();
+            }
+        });
+    }
+
+    private void refreshStagedImages() {
+        if (stagedImagesRow == null) return;
+        stagedImagesRow.removeAllViews();
+        stagedImagesRow.setVisibility(stagedImages.isEmpty() ? View.GONE : View.VISIBLE);
+        for (int i = 0; i < stagedImages.size(); i++) {
+            final int idx = i;
+            StagedImage img = stagedImages.get(i);
+            ImageView iv = new ImageView(activity);
+            iv.setImageBitmap(img.thumb);
+            iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(56), dp(56));
+            lp.setMarginEnd(dp(8));
+            iv.setOnClickListener(v -> {
+                stagedImages.remove(idx);
+                refreshStagedImages();
+            });
+            stagedImagesRow.addView(iv, lp);
+        }
+    }
+
+    private void ensureViews() {
+        if (overlay != null) return;
+        int surface = ContextCompat.getColor(activity, R.color.ui_surface);
+        int shelf = ContextCompat.getColor(activity, R.color.ui_session_shelf);
+        int fg = ContextCompat.getColor(activity, R.color.ui_on_surface);
+        int muted = ContextCompat.getColor(activity, R.color.ui_on_surface_variant);
+        int accent = MaterialColors.getColor(hostFrame, dev.pschmitt.termux.shared.R.attr.termuxUiPrimary);
+        int onAccent = MaterialColors.getColor(hostFrame, dev.pschmitt.termux.shared.R.attr.termuxUiOnPrimary);
+
+        overlay = new LinearLayout(activity);
+        overlay.setOrientation(LinearLayout.VERTICAL);
+        overlay.setBackgroundColor(surface);
+        overlay.setClickable(true);
+        overlay.setVisibility(View.GONE);
+
+        // Top bar
+        LinearLayout topBar = new LinearLayout(activity);
+        topBar.setGravity(Gravity.CENTER_VERTICAL);
+        topBar.setBackgroundColor(shelf);
+        topBar.setPadding(dp(14), dp(10), dp(10), dp(10));
+
+        agentLogoView = new ImageView(activity);
+        LinearLayout.LayoutParams logoLp = new LinearLayout.LayoutParams(dp(20), dp(20));
+        logoLp.setMarginEnd(dp(10));
+        topBar.addView(agentLogoView, logoLp);
+
+        LinearLayout titleCol = new LinearLayout(activity);
+        titleCol.setOrientation(LinearLayout.VERTICAL);
+        titleCol.setOnClickListener(v -> openSessionPicker());
+        titleView = new TextView(activity);
+        titleView.setText("Chat View");
+        titleView.setTextColor(fg);
+        titleView.setTextSize(15);
+        titleView.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
+        titleCol.addView(titleView);
+        statusView = new TextView(activity);
+        statusView.setTextColor(muted);
+        statusView.setTextSize(11);
+        titleCol.addView(statusView);
+        topBar.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+
+        stateBadgeView = new ImageView(activity);
+        stateBadgeView.setVisibility(View.GONE);
+        LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(dp(18), dp(18));
+        badgeLp.setMarginEnd(dp(10));
+        topBar.addView(stateBadgeView, badgeLp);
+
+        ImageButton terminalBtn = new ImageButton(activity);
+        terminalBtn.setImageResource(R.drawable.ui_ic_terminal);
+        terminalBtn.setImageTintList(ColorStateList.valueOf(fg));
+        terminalBtn.setBackground(null);
+        terminalBtn.setContentDescription("Switch to terminal");
+        terminalBtn.setOnClickListener(v -> hide());
+        topBar.addView(terminalBtn, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        overlay.addView(topBar, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        // Message list
+        recyclerView = new RecyclerView(activity);
+        layoutManager = new LinearLayoutManager(activity);
+        layoutManager.setStackFromEnd(true);
+        recyclerView.setLayoutManager(layoutManager);
+        adapter = new ChatAdapter(activity, url -> {
+            if (client != null) ChatImageViewerDialog.show(activity, client, url);
+        });
+        recyclerView.setAdapter(adapter);
+        overlay.addView(recyclerView, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+
+        // Approval banner (shown when agent state == waiting)
+        approvalBar = new LinearLayout(activity);
+        approvalBar.setOrientation(LinearLayout.VERTICAL);
+        approvalBar.setBackgroundColor(ColorUtils.setAlphaComponent(0xFFBF616A, 32));
+        approvalBar.setPadding(dp(14), dp(8), dp(14), dp(8));
+        approvalBar.setVisibility(View.GONE);
+        approvalPromptView = new TextView(activity);
+        approvalPromptView.setTextColor(fg);
+        approvalPromptView.setTextSize(12);
+        approvalPromptView.setMaxLines(2);
+        approvalBar.addView(approvalPromptView);
+        LinearLayout btnRow = new LinearLayout(activity);
+        btnRow.setPadding(0, dp(6), 0, 0);
+        btnRow.addView(makeActionChip("Approve", 0xFFA3BE8C, 0xFF1B1F23, v -> sendApproval("approve")));
+        btnRow.addView(makeActionChip("Deny", 0xFFBF616A, 0xFFFFFFFF, v -> sendApproval("deny")));
+        btnRow.addView(makeActionChip("Esc", shelf, fg, v -> sendApproval("escape")));
+        approvalBar.addView(btnRow);
+        overlay.addView(approvalBar, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        // Staged image strip
+        stagedImagesRow = new LinearLayout(activity);
+        stagedImagesRow.setOrientation(LinearLayout.HORIZONTAL);
+        stagedImagesRow.setBackgroundColor(shelf);
+        stagedImagesRow.setPadding(dp(12), dp(6), dp(12), dp(2));
+        stagedImagesRow.setVisibility(View.GONE);
+        overlay.addView(stagedImagesRow, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        // Bottom composer
+        LinearLayout composer = new LinearLayout(activity);
+        composer.setGravity(Gravity.CENTER_VERTICAL);
+        composer.setBackgroundColor(shelf);
+        composer.setPadding(dp(8), dp(8), dp(8), dp(8));
+
+        ImageButton attachBtn = new ImageButton(activity);
+        attachBtn.setImageResource(R.drawable.ui_ic_add);
+        attachBtn.setImageTintList(ColorStateList.valueOf(fg));
+        attachBtn.setBackground(null);
+        attachBtn.setContentDescription("Attach image");
+        attachBtn.setOnClickListener(v -> activity.launchChatImagePicker());
+        composer.addView(attachBtn, new LinearLayout.LayoutParams(dp(40), dp(40)));
+
+        composerInput = new EditText(activity);
+        composerInput.setHint("Message agent…");
+        composerInput.setHintTextColor(muted);
+        composerInput.setTextColor(fg);
+        composerInput.setTextSize(14);
+        composerInput.setMaxLines(5);
+        composerInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        GradientDrawable inputBg = new GradientDrawable();
+        inputBg.setCornerRadius(dp(20));
+        inputBg.setColor(surface);
+        composerInput.setBackground(inputBg);
+        composerInput.setPadding(dp(14), dp(8), dp(14), dp(8));
+        LinearLayout.LayoutParams inputLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+        inputLp.setMarginStart(dp(4));
+        inputLp.setMarginEnd(dp(8));
+        composer.addView(composerInput, inputLp);
+
+        ImageButton sendBtn = new ImageButton(activity);
+        sendBtn.setImageResource(R.drawable.ui_ic_action_next);
+        sendBtn.setImageTintList(ColorStateList.valueOf(onAccent));
+        GradientDrawable sendBg = new GradientDrawable();
+        sendBg.setShape(GradientDrawable.OVAL);
+        sendBg.setColor(accent);
+        sendBtn.setBackground(sendBg);
+        sendBtn.setContentDescription("Send message");
+        sendBtn.setOnClickListener(v -> sendComposer());
+        composer.addView(sendBtn, new LinearLayout.LayoutParams(dp(40), dp(40)));
+
+        overlay.addView(composer, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        hostFrame.addView(overlay, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    private Button makeActionChip(String label, int bgColor, int textColor, View.OnClickListener listener) {
+        Button btn = new Button(activity);
+        btn.setText(label);
+        btn.setAllCaps(false);
+        btn.setTextColor(textColor);
+        btn.setTextSize(12);
+        btn.setMinHeight(0);
+        btn.setMinimumHeight(0);
+        btn.setPadding(dp(14), dp(6), dp(14), dp(6));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(16));
+        bg.setColor(bgColor);
+        btn.setBackground(bg);
+        btn.setOnClickListener(listener);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMarginEnd(dp(8));
+        btn.setLayoutParams(lp);
+        return btn;
+    }
+
+    private int dp(int value) {
+        return Math.round(value * activity.getResources().getDisplayMetrics().density);
+    }
+}

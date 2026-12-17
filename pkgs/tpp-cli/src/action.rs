@@ -30,6 +30,7 @@ pub const ACTIONS: &[&str] = &[
     "open-menu",
     "open-palette",
     "open-shortcuts",
+    "toggle-chat-view",
     "font-size-up",
     "font-size-down",
     "voice-input",

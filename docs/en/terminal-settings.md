@@ -452,6 +452,7 @@ The gesture keys are independent and active at the same time. Valid values, case
 | `new-tmux-window` | Create a window in the current terminal’s tmux attachment. Needs the current [tmux plugin](tmux-plugin.md) or `tpp tmux attach` on the host. |
 | `open-palette` | Open the command palette: search actions, sessions, tmux windows and settings. |
 | `open-shortcuts` | Open the shortcuts picker: run a script of `~/.config/termuxpp/shortcuts/`. |
+| `toggle-chat-view` | Toggle the native Chat View overlay for the active coding agent (`tpp-chatd`). |
 | `open-menu` | Open the terminal menu, the bottom sheet that a long press on the terminal and then "More..." opens (Extract URL, Share transcript, Autofill, Reset, Kill process, Style, Settings and so on). It never touches the soft keyboard. |
 | `minimize-extra-keys` | Minimize the extra keys into a floating bubble at the bottom right of the terminal. Drag the bubble to move it; it settles on the nearer side edge and keeps its place. A tap brings the extra keys back, together with the soft keyboard when `extra-keys.auto-hide` shows them only with it. |
 | `font-size-up` | Increase the terminal font size by one step, like pinching out. It never touches the soft keyboard. |
@@ -653,7 +654,7 @@ the same file:
 The two buttons are independent. Valid values of the action keys, case-insensitive, are `modifier`
 and every action of the table above except `run-command` (`none`, `show-keyboard`, `toggle-keyboard`,
 `hide-keyboard`, `show-extra-keys`, `hide-extra-keys`, `toggle-extra-keys`, `minimize-extra-keys`,
-`next-session`, `previous-session`, `open-left-sidebar`, `open-right-sidebar`, `open-session-switcher`, `open-tmux-switcher`, `next-tmux-window`, `previous-tmux-window`, `new-tmux-window`, `open-menu`, `open-palette`, `open-shortcuts`, `font-size-up`, `font-size-down`,
+`next-session`, `previous-session`, `open-left-sidebar`, `open-right-sidebar`, `open-session-switcher`, `open-tmux-switcher`, `next-tmux-window`, `previous-tmux-window`, `new-tmux-window`, `open-menu`, `open-palette`, `open-shortcuts`, `toggle-chat-view`, `font-size-up`, `font-size-down`,
 `voice-input`, `send-keys`).
 The `*-keys` keys are written as described in "Sending keys".
 

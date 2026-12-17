@@ -54,6 +54,9 @@ public final class GestureActionDispatcher {
 
         void openShortcuts();
 
+        /** Toggle the native Chat View overlay for the active coding agent. */
+        void toggleChatView();
+
         /** Open the terminal menu (the bottom sheet), the same one that the long press opens. */
         void openMenu();
 
@@ -187,6 +190,10 @@ public final class GestureActionDispatcher {
 
             case OPEN_SHORTCUTS:
                 target.openShortcuts();
+                break;
+
+            case TOGGLE_CHAT_VIEW:
+                target.toggleChatView();
                 break;
 
             case VOICE_INPUT:

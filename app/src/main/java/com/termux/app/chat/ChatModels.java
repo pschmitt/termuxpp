@@ -1,0 +1,203 @@
+package com.termux.app.chat;
+
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Objects;
+
+/** Immutable models for TermuxPP Chat View, matching {@code tpp-chatd}'s {@code /v1/} JSON API. */
+public final class ChatModels {
+    private ChatModels() { }
+
+    public static final class Session {
+        @NonNull public final String id;
+        @NonNull public final String agent;
+        @NonNull public final String tmuxSession;
+        @NonNull public final String windowId;
+        public final int windowIndex;
+        @NonNull public final String windowName;
+        @NonNull public final String paneId;
+        @NonNull public final String cwd;
+        @Nullable public final String state;
+        @Nullable public final String prompt;
+
+        public Session(@NonNull String id, @NonNull String agent, @NonNull String tmuxSession,
+                       @NonNull String windowId, int windowIndex, @NonNull String windowName,
+                       @NonNull String paneId, @NonNull String cwd,
+                       @Nullable String state, @Nullable String prompt) {
+            this.id = id;
+            this.agent = agent;
+            this.tmuxSession = tmuxSession;
+            this.windowId = windowId;
+            this.windowIndex = windowIndex;
+            this.windowName = windowName;
+            this.paneId = paneId;
+            this.cwd = cwd;
+            this.state = state;
+            this.prompt = prompt;
+        }
+
+        @NonNull
+        public static Session fromJson(@NonNull JSONObject obj) throws JSONException {
+            return new Session(
+                obj.getString("id"),
+                obj.optString("agent", "claude"),
+                obj.optString("tmuxSession", ""),
+                obj.optString("windowId", ""),
+                obj.optInt("windowIndex", 0),
+                obj.optString("windowName", ""),
+                obj.optString("paneId", ""),
+                obj.optString("cwd", ""),
+                optNonEmpty(obj, "state"),
+                optNonEmpty(obj, "prompt")
+            );
+        }
+    }
+
+    public static final class ImageRef {
+        @NonNull public final String id;
+        @NonNull public final String url;
+        @NonNull public final String mimeType;
+        @Nullable public final String alt;
+
+        public ImageRef(@NonNull String id, @NonNull String url, @NonNull String mimeType, @Nullable String alt) {
+            this.id = id;
+            this.url = url;
+            this.mimeType = mimeType;
+            this.alt = alt;
+        }
+
+        @NonNull
+        public static List<ImageRef> listFromJson(@Nullable JSONArray arr) {
+            if (arr == null || arr.length() == 0) return Collections.emptyList();
+            List<ImageRef> list = new ArrayList<>(arr.length());
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.optJSONObject(i);
+                if (o == null) continue;
+                String id = o.optString("id");
+                String url = o.optString("url");
+                if (id.isEmpty() || url.isEmpty()) continue;
+                list.add(new ImageRef(id, url, o.optString("mimeType", "image/png"), optNonEmpty(o, "alt")));
+            }
+            return list;
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            if (!(o instanceof ImageRef)) return false;
+            ImageRef other = (ImageRef) o;
+            return id.equals(other.id) && url.equals(other.url);
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(id, url);
+        }
+    }
+
+    public enum Kind { USER, ASSISTANT, THINKING, TOOL_CALL, DIFF }
+
+    public static final class Item {
+        @NonNull public final String id;
+        @NonNull public final Kind kind;
+        @Nullable public final String timestamp;
+        @NonNull public final String text;
+        @Nullable public final String name;
+        @Nullable public final String summary;
+        @Nullable public final String input;
+        @Nullable public final String output;
+        @Nullable public final String status;
+        @NonNull public final List<ImageRef> images;
+
+        public Item(@NonNull String id, @NonNull Kind kind, @Nullable String timestamp, @NonNull String text,
+                    @Nullable String name, @Nullable String summary, @Nullable String input,
+                    @Nullable String output, @Nullable String status, @NonNull List<ImageRef> images) {
+            this.id = id;
+            this.kind = kind;
+            this.timestamp = timestamp;
+            this.text = text;
+            this.name = name;
+            this.summary = summary;
+            this.input = input;
+            this.output = output;
+            this.status = status;
+            this.images = images;
+        }
+
+        @Nullable
+        public static Item fromJson(@NonNull JSONObject obj) {
+            String id = obj.optString("id");
+            String kindStr = obj.optString("kind");
+            if (id.isEmpty() || kindStr.isEmpty()) return null;
+            String ts = optNonEmpty(obj, "timestamp");
+            List<ImageRef> images = ImageRef.listFromJson(obj.optJSONArray("images"));
+            switch (kindStr) {
+                case "user":
+                    return new Item(id, Kind.USER, ts, obj.optString("text", ""),
+                        null, null, null, null, null, images);
+                case "assistant":
+                    return new Item(id, Kind.ASSISTANT, ts, obj.optString("markdown", ""),
+                        null, null, null, null, null, images);
+                case "thinking":
+                    return new Item(id, Kind.THINKING, ts, obj.optString("text", ""),
+                        null, null, null, null, null, Collections.emptyList());
+                case "tool_call":
+                    return new Item(id, Kind.TOOL_CALL, ts, "",
+                        obj.optString("name", "tool"),
+                        obj.optString("summary", obj.optString("name", "tool")),
+                        optNonEmpty(obj, "input"),
+                        optNonEmpty(obj, "output"),
+                        obj.optString("status", "running"),
+                        images);
+                case "diff":
+                    return new Item(id, Kind.DIFF, ts, obj.optString("diff", ""),
+                        obj.optString("path", "file"),
+                        obj.optString("path", "file"),
+                        null, null,
+                        obj.optString("status", "ok"),
+                        Collections.emptyList());
+                default:
+                    return null;
+            }
+        }
+
+        public boolean contentEquals(@NonNull Item other) {
+            return id.equals(other.id)
+                && kind == other.kind
+                && text.equals(other.text)
+                && Objects.equals(summary, other.summary)
+                && Objects.equals(output, other.output)
+                && Objects.equals(status, other.status)
+                && images.equals(other.images);
+        }
+    }
+
+    public static final class MessagesPage {
+        @NonNull public final Session session;
+        @NonNull public final List<Item> items;
+        @Nullable public final Integer nextCursor;
+        public final long byteOffset;
+
+        public MessagesPage(@NonNull Session session, @NonNull List<Item> items,
+                            @Nullable Integer nextCursor, long byteOffset) {
+            this.session = session;
+            this.items = items;
+            this.nextCursor = nextCursor;
+            this.byteOffset = byteOffset;
+        }
+    }
+
+    @Nullable
+    private static String optNonEmpty(@NonNull JSONObject obj, @NonNull String key) {
+        if (obj.isNull(key)) return null;
+        String value = obj.optString(key, "");
+        return value.isEmpty() ? null : value;
+    }
+}

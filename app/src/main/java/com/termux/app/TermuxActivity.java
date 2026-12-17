@@ -51,6 +51,7 @@ import com.termux.app.terminal.TerminalContextMenu;
 import com.termux.app.terminal.TermuxActivityRootView;
 import com.termux.app.terminal.TermuxContextMenuSheet;
 import com.termux.app.terminal.TermuxTerminalSessionActivityClient;
+import com.termux.app.chat.ChatOverlayController;
 import com.termux.app.terminal.TmuxAgentStateIcon;
 import com.termux.app.terminal.TmuxProgramIcon;
 import com.termux.app.terminal.io.ExtraKeysSwipeDetector;
@@ -202,6 +203,8 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
     /** Extras of an agent notification's intent: the session handle and the tmux window to show. */
     static final String EXTRA_AGENT_SESSION = TermuxConstants.TERMUX_PACKAGE_NAME + ".app.agent_session";
     static final String EXTRA_AGENT_WINDOW = TermuxConstants.TERMUX_PACKAGE_NAME + ".app.agent_window";
+    private static final int REQUEST_CHAT_IMAGE_PICK = 4107;
+    @Nullable private ChatOverlayController chatOverlay;
 
     /**
      * If onResume() was called after onCreate().
@@ -427,6 +430,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
     @Override
     public void onDestroy() {
         if (tmuxSwitcher != null) tmuxSwitcher.dismiss();
+        if (chatOverlay != null) chatOverlay.destroy();
         if (mContextSheetDialog != null) mContextSheetDialog.dismiss();
         leftSidebar.dismissDialogs();
         rightSidebar.dismissDialogs();
@@ -1112,6 +1116,10 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         if (requestCode == PermissionUtils.REQUEST_GRANT_STORAGE_PERMISSION) {
             requestStoragePermission(true);
         }
+        if (requestCode == REQUEST_CHAT_IMAGE_PICK && resultCode == RESULT_OK && data != null && data.getData() != null
+            && chatOverlay != null) {
+            chatOverlay.onImagePicked(data.getData());
+        }
     }
 
     @Override
@@ -1224,6 +1232,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         if (palette != null) palette.dismiss();
         dismissSessionSwitcher();
         if (tmuxSwitcher != null) tmuxSwitcher.dismiss();
+        if (chatOverlay != null) chatOverlay.destroy();
         if (mContextSheetDialog != null) mContextSheetDialog.dismiss();
     }
 
@@ -1759,7 +1768,41 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         if (picker != null) picker.dismiss();
         DrawerLayout drawer = getDrawer();
         drawer.closeDrawers();
-        drawer.post(() -> requestTmuxWindowSwitch(session, id));
+        drawer.post(() -> {
+            requestTmuxWindowSwitch(session, id);
+            if (chatOverlay != null && chatOverlay.isVisible()) chatOverlay.onWindowChanged(id);
+        });
+    }
+
+    public void toggleChatView() {
+        if (mIsInvalidState || isFinishing() || isDestroyed()) return;
+        if (chatOverlay == null) {
+            android.widget.FrameLayout frame = findViewById(R.id.terminal_content_frame);
+            if (frame == null) return;
+            chatOverlay = new ChatOverlayController(this, frame);
+        }
+        String activeWindowId = null;
+        TerminalSession session = getCurrentSession();
+        if (session != null && mTermuxService != null) {
+            JSONArray windows = mTermuxService.getTmuxWindows(session);
+            for (int i = 0; i < windows.length(); i++) {
+                JSONObject w = windows.optJSONObject(i);
+                if (w != null && w.optBoolean("active")) {
+                    activeWindowId = w.optString("id", null);
+                    break;
+                }
+            }
+        }
+        String url = mProperties != null ? mProperties.getChatUrl() : TermuxPropertyConstants.DEFAULT_CHAT_URL;
+        String token = mProperties != null ? mProperties.getChatToken() : null;
+        chatOverlay.toggle(url, token, activeWindowId);
+    }
+
+    public void launchChatImagePicker() {
+        Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
+        intent.setType("image/*");
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        startActivityForResult(Intent.createChooser(intent, "Attach image"), REQUEST_CHAT_IMAGE_PICK);
     }
 
     private void requestTmuxWindowSwitch(TerminalSession session, String id) {

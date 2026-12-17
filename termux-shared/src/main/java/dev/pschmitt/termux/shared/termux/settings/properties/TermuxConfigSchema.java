@@ -122,6 +122,8 @@ public final class TermuxConfigSchema {
             add("sessions.tmux-window-fallback." + direction + ".action", "tmux-" + direction + "-window-fallback-action");
         add("sessions.create-tmux-window-on-single-window-switch", "create-tmux-window-on-single-window-switch");
         add("sessions.agent-notifications", "agent-notifications");
+        add("sessions.chat.url", "chat-url");
+        add("sessions.chat.token", "chat-token");
         add("sessions.command-context", "gesture-command-context");
         add("sessions.tmpdir-cleanup-days", "delete-tmpdir-files-older-than-x-days-on-exit");
         add("sessions.nix.enabled", "nix-session");

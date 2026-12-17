@@ -1,0 +1,329 @@
+package com.termux.app.chat;
+
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.LruCache;
+
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/** HTTP + SSE client for {@code tpp-chatd}, using built-in {@link HttpURLConnection} and an in-memory bitmap cache. */
+public final class ChatClient {
+    private static final int CONNECT_TIMEOUT_MS = 6000;
+    private static final int READ_TIMEOUT_MS = 15000;
+    private static final int SSE_READ_TIMEOUT_MS = 45000;
+
+    public interface Callback<T> {
+        void onSuccess(T result);
+        void onError(@NonNull String message);
+    }
+
+    public interface StreamListener {
+        void onItem(@NonNull ChatModels.Item item);
+        void onState(@Nullable String state, @Nullable String prompt);
+        void onDisconnected(@NonNull String reason);
+    }
+
+    public static final class StreamHandle {
+        private final AtomicBoolean cancelled = new AtomicBoolean(false);
+        private volatile HttpURLConnection connection;
+
+        public void cancel() {
+            cancelled.set(true);
+            HttpURLConnection conn = connection;
+            if (conn != null) {
+                try { conn.disconnect(); } catch (Exception ignored) { }
+            }
+        }
+
+        boolean isCancelled() {
+            return cancelled.get();
+        }
+    }
+
+    private final String baseUrl;
+    @Nullable private final String token;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final ExecutorService pool = Executors.newCachedThreadPool();
+    private final LruCache<String, Bitmap> imageCache;
+
+    public ChatClient(@NonNull String baseUrl, @Nullable String token) {
+        this.baseUrl = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
+        this.token = (token == null || token.trim().isEmpty()) ? null : token.trim();
+        int maxKb = (int) (Runtime.getRuntime().maxMemory() / 1024 / 8);
+        this.imageCache = new LruCache<String, Bitmap>(Math.max(4096, maxKb)) {
+            @Override
+            protected int sizeOf(@NonNull String key, @NonNull Bitmap bitmap) {
+                return Math.max(1, bitmap.getByteCount() / 1024);
+            }
+        };
+    }
+
+    public void listSessions(@NonNull Callback<List<ChatModels.Session>> callback) {
+        pool.execute(() -> {
+            try {
+                JSONObject obj = getJson("/v1/sessions");
+                JSONArray arr = obj.optJSONArray("sessions");
+                List<ChatModels.Session> sessions = new ArrayList<>();
+                if (arr != null) {
+                    for (int i = 0; i < arr.length(); i++) {
+                        JSONObject s = arr.optJSONObject(i);
+                        if (s != null) sessions.add(ChatModels.Session.fromJson(s));
+                    }
+                }
+                main.post(() -> callback.onSuccess(sessions));
+            } catch (Exception e) {
+                postError(callback, e);
+            }
+        });
+    }
+
+    public void locateSession(@Nullable String windowId, @NonNull Callback<ChatModels.Session> callback) {
+        pool.execute(() -> {
+            try {
+                String path = windowId != null && !windowId.isEmpty()
+                    ? "/v1/locate?window=" + URLEncoder.encode(windowId, "UTF-8")
+                    : "/v1/locate";
+                ChatModels.Session session = ChatModels.Session.fromJson(getJson(path));
+                main.post(() -> callback.onSuccess(session));
+            } catch (Exception e) {
+                postError(callback, e);
+            }
+        });
+    }
+
+    public void fetchMessages(@NonNull String sessionId, int limit, @Nullable Integer before,
+                              @NonNull Callback<ChatModels.MessagesPage> callback) {
+        pool.execute(() -> {
+            try {
+                StringBuilder path = new StringBuilder("/v1/sessions/")
+                    .append(URLEncoder.encode(sessionId, "UTF-8"))
+                    .append("/messages?limit=").append(limit);
+                if (before != null) path.append("&before=").append(before);
+                JSONObject obj = getJson(path.toString());
+                ChatModels.Session session = ChatModels.Session.fromJson(obj.getJSONObject("session"));
+                JSONArray arr = obj.optJSONArray("items");
+                List<ChatModels.Item> items = new ArrayList<>();
+                if (arr != null) {
+                    for (int i = 0; i < arr.length(); i++) {
+                        JSONObject itemJson = arr.optJSONObject(i);
+                        if (itemJson != null) {
+                            ChatModels.Item item = ChatModels.Item.fromJson(itemJson);
+                            if (item != null) items.add(item);
+                        }
+                    }
+                }
+                Integer nextCursor = obj.isNull("nextCursor") ? null : obj.optInt("nextCursor");
+                long byteOffset = obj.optLong("byteOffset", 0);
+                ChatModels.MessagesPage page = new ChatModels.MessagesPage(session, items, nextCursor, byteOffset);
+                main.post(() -> callback.onSuccess(page));
+            } catch (Exception e) {
+                postError(callback, e);
+            }
+        });
+    }
+
+    @NonNull
+    public StreamHandle streamEvents(@NonNull String sessionId, long byteOffset, @NonNull StreamListener listener) {
+        StreamHandle handle = new StreamHandle();
+        pool.execute(() -> {
+            try {
+                String path = "/v1/sessions/" + URLEncoder.encode(sessionId, "UTF-8")
+                    + "/events?offset=" + byteOffset;
+                HttpURLConnection conn = open(path, "GET", SSE_READ_TIMEOUT_MS);
+                conn.setRequestProperty("Accept", "text/event-stream");
+                handle.connection = conn;
+                int code = conn.getResponseCode();
+                if (code != 200) throw new IOException("HTTP " + code);
+                try (BufferedReader reader = new BufferedReader(
+                    new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
+                    String eventType = "message";
+                    StringBuilder data = new StringBuilder();
+                    String line;
+                    while (!handle.isCancelled() && (line = reader.readLine()) != null) {
+                        if (line.isEmpty()) {
+                            if (data.length() > 0) {
+                                dispatchSse(eventType, data.toString(), listener);
+                                data.setLength(0);
+                            }
+                            eventType = "message";
+                        } else if (line.startsWith("event:")) {
+                            eventType = line.substring(6).trim();
+                        } else if (line.startsWith("data:")) {
+                            if (data.length() > 0) data.append('\n');
+                            data.append(line.substring(5).trim());
+                        }
+                    }
+                }
+                if (!handle.isCancelled()) {
+                    main.post(() -> listener.onDisconnected("Stream closed"));
+                }
+            } catch (Exception e) {
+                if (!handle.isCancelled()) {
+                    String msg = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+                    main.post(() -> listener.onDisconnected(msg));
+                }
+            }
+        });
+        return handle;
+    }
+
+    private void dispatchSse(String eventType, String payload, StreamListener listener) {
+        try {
+            if ("item".equals(eventType)) {
+                ChatModels.Item item = ChatModels.Item.fromJson(new JSONObject(payload));
+                if (item != null) main.post(() -> listener.onItem(item));
+            } else if ("state".equals(eventType)) {
+                JSONObject obj = new JSONObject(payload);
+                String state = obj.isNull("state") ? null : obj.optString("state", null);
+                String prompt = obj.isNull("prompt") ? null : obj.optString("prompt", null);
+                main.post(() -> listener.onState(state, prompt));
+            }
+        } catch (Exception ignored) { }
+    }
+
+    public void loadBitmap(@NonNull String relativeUrl, int maxWidth, @NonNull Callback<Bitmap> callback) {
+        String key = relativeUrl + "?w=" + maxWidth;
+        Bitmap cached = imageCache.get(key);
+        if (cached != null) {
+            callback.onSuccess(cached);
+            return;
+        }
+        pool.execute(() -> {
+            try {
+                String path = maxWidth > 0 ? relativeUrl + "?w=" + maxWidth : relativeUrl;
+                HttpURLConnection conn = open(path, "GET", READ_TIMEOUT_MS);
+                int code = conn.getResponseCode();
+                if (code != 200) throw new IOException("HTTP " + code);
+                byte[] bytes = readAll(conn.getInputStream());
+                Bitmap bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+                if (bitmap == null) throw new IOException("Invalid image data");
+                imageCache.put(key, bitmap);
+                main.post(() -> callback.onSuccess(bitmap));
+            } catch (Exception e) {
+                postError(callback, e);
+            }
+        });
+    }
+
+    public void uploadImage(@NonNull String sessionId, @NonNull String mimeType, @NonNull byte[] bytes,
+                            @NonNull Callback<String> callback) {
+        pool.execute(() -> {
+            try {
+                String path = "/v1/sessions/" + URLEncoder.encode(sessionId, "UTF-8") + "/upload";
+                HttpURLConnection conn = open(path, "POST", READ_TIMEOUT_MS);
+                conn.setDoOutput(true);
+                conn.setRequestProperty("Content-Type", mimeType);
+                try (OutputStream out = conn.getOutputStream()) {
+                    out.write(bytes);
+                }
+                int code = conn.getResponseCode();
+                if (code < 200 || code >= 300) throw new IOException("Upload HTTP " + code);
+                JSONObject obj = new JSONObject(new String(readAll(conn.getInputStream()), StandardCharsets.UTF_8));
+                String id = obj.getString("id");
+                main.post(() -> callback.onSuccess(id));
+            } catch (Exception e) {
+                postError(callback, e);
+            }
+        });
+    }
+
+    public void sendMessage(@NonNull String sessionId, @NonNull String text, @NonNull List<String> imageIds,
+                            @NonNull Callback<Void> callback) {
+        pool.execute(() -> {
+            try {
+                JSONObject body = new JSONObject();
+                body.put("text", text);
+                JSONArray imgs = new JSONArray();
+                for (String id : imageIds) imgs.put(id);
+                body.put("images", imgs);
+                postJson("/v1/sessions/" + URLEncoder.encode(sessionId, "UTF-8") + "/send", body);
+                main.post(() -> callback.onSuccess(null));
+            } catch (Exception e) {
+                postError(callback, e);
+            }
+        });
+    }
+
+    public void sendResponse(@NonNull String sessionId, @NonNull String action, @Nullable String text,
+                             @NonNull Callback<Void> callback) {
+        pool.execute(() -> {
+            try {
+                JSONObject body = new JSONObject();
+                body.put("action", action);
+                if (text != null) body.put("text", text);
+                postJson("/v1/sessions/" + URLEncoder.encode(sessionId, "UTF-8") + "/respond", body);
+                main.post(() -> callback.onSuccess(null));
+            } catch (Exception e) {
+                postError(callback, e);
+            }
+        });
+    }
+
+    public void shutdown() {
+        pool.shutdownNow();
+    }
+
+    private JSONObject getJson(String path) throws Exception {
+        HttpURLConnection conn = open(path, "GET", READ_TIMEOUT_MS);
+        int code = conn.getResponseCode();
+        if (code < 200 || code >= 300) throw new IOException("HTTP " + code);
+        return new JSONObject(new String(readAll(conn.getInputStream()), StandardCharsets.UTF_8));
+    }
+
+    private void postJson(String path, JSONObject body) throws Exception {
+        HttpURLConnection conn = open(path, "POST", READ_TIMEOUT_MS);
+        conn.setDoOutput(true);
+        conn.setRequestProperty("Content-Type", "application/json");
+        byte[] payload = body.toString().getBytes(StandardCharsets.UTF_8);
+        try (OutputStream out = conn.getOutputStream()) {
+            out.write(payload);
+        }
+        int code = conn.getResponseCode();
+        if (code < 200 || code >= 300) throw new IOException("HTTP " + code);
+    }
+
+    private HttpURLConnection open(String path, String method, int readTimeoutMs) throws IOException {
+        HttpURLConnection conn = (HttpURLConnection) new URL(baseUrl + path).openConnection();
+        conn.setRequestMethod(method);
+        conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
+        conn.setReadTimeout(readTimeoutMs);
+        if (token != null) conn.setRequestProperty("Authorization", "Bearer " + token);
+        return conn;
+    }
+
+    private static byte[] readAll(InputStream in) throws IOException {
+        try (InputStream stream = in; ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = stream.read(buf)) != -1) out.write(buf, 0, n);
+            return out.toByteArray();
+        }
+    }
+
+    private <T> void postError(Callback<T> callback, Exception e) {
+        String msg = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+        main.post(() -> callback.onError(msg));
+    }
+}

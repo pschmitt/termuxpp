@@ -47,6 +47,7 @@ public class GestureActionDispatcherTest {
         }
         @Override public void openPalette() { calls.add("palette"); }
         @Override public void openShortcuts() { calls.add("shortcuts"); }
+        @Override public void toggleChatView() { calls.add("chat-view"); }
         @Override public void openMenu() { calls.add("menu"); }
         @Override public void toggleVoiceInput() { calls.add("voice"); }
         @Override public void changeFontSize(boolean increase) { calls.add(increase ? "fontUp" : "fontDown"); }

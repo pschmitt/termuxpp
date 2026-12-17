@@ -264,6 +264,7 @@ public class ExtraKeyButton {
             case OPEN_MENU: return "⋮";
             case OPEN_PALETTE: return "⌕";
             case OPEN_SHORTCUTS: return "⚡";
+            case TOGGLE_CHAT_VIEW: return "✦";
             case FONT_SIZE_UP: return "A+";
             case FONT_SIZE_DOWN: return "A−";
             default: return action.getValue();

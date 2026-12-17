@@ -996,6 +996,22 @@ public abstract class TermuxSharedProperties {
         return (String) getInternalPropertyValue(TermuxPropertyConstants.KEY_AGENT_NOTIFICATIONS, true);
     }
 
+    /** Base URL of {@code tpp-chatd} for Chat View. */
+    @NonNull
+    public String getChatUrl() {
+        Object value = getInternalPropertyValue(TermuxPropertyConstants.KEY_CHAT_URL, true);
+        if (value instanceof String && !((String) value).trim().isEmpty()) return ((String) value).trim();
+        return TermuxPropertyConstants.DEFAULT_CHAT_URL;
+    }
+
+    /** Optional bearer token for {@code tpp-chatd}. */
+    @Nullable
+    public String getChatToken() {
+        Object value = getInternalPropertyValue(TermuxPropertyConstants.KEY_CHAT_TOKEN, true);
+        if (value instanceof String && !((String) value).trim().isEmpty()) return ((String) value).trim();
+        return null;
+    }
+
     public boolean shouldCreateTmuxWindowOnSingleWindowSwitch() {
         return (boolean) getInternalPropertyValue(TermuxPropertyConstants.KEY_CREATE_TMUX_WINDOW_ON_SINGLE_WINDOW_SWITCH, true);
     }

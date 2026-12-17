@@ -514,6 +514,13 @@ public final class TermuxPropertyConstants {
     public static final String AGENT_NOTIFICATIONS_ALL = "all";
     public static final String DEFAULT_AGENT_NOTIFICATIONS = AGENT_NOTIFICATIONS_ATTENTION;
 
+    /** Base URL of the {@code tpp-chatd} daemon used by Chat View (loopback or mesh host). */
+    public static final String KEY_CHAT_URL = "chat-url";
+    public static final String DEFAULT_CHAT_URL = "http://127.0.0.1:7502";
+
+    /** Optional shared bearer token for {@code tpp-chatd} when connecting over the mesh. */
+    public static final String KEY_CHAT_TOKEN = "chat-token";
+
     /** Where the session picker and the tmux window picker open. */
     public static final String KEY_TERMINAL_PICKER_POSITION = "terminal-picker-position";
     /** At the top of the screen. */
@@ -865,6 +872,8 @@ public final class TermuxPropertyConstants {
         KEY_TERMINAL_TMUX_SIDEBAR_LAYOUT,
         KEY_TERMINAL_TMUX_SIDEBAR_STYLE,
         KEY_AGENT_NOTIFICATIONS,
+        KEY_CHAT_URL,
+        KEY_CHAT_TOKEN,
         KEY_TMUX_RIGHT_SIDEBAR,
         KEY_SIDEBAR_LEFT_SESSIONS,
         KEY_SIDEBAR_LEFT_TMUX_WINDOWS,
