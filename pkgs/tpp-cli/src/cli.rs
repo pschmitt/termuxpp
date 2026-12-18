@@ -1367,7 +1367,7 @@ fn run_entry(e: &Entry, args: Vec<OsString>, json: bool) -> i32 {
         return command_error("usage: tpp nfc write --text TEXT", 2, json);
     }
     fixed.extend(args);
-    if (e.imp == "notification" && fixed.first().is_some_and(|arg| is(arg, "--help-actions"))) {
+    if e.imp == "notification" && fixed.first().is_some_and(|arg| is(arg, "--help-actions")) {
         let mut output = Vec::new();
         let status = api::run_to(&e.imp, &fixed, &mut output, false);
         write_help(&public_help(e, &String::from_utf8_lossy(&output)));
