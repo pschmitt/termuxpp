@@ -51,13 +51,8 @@
           "termuxpp-outer-bootstrap"
         ]
         // adbShellFor nixpkgs.legacyPackages.aarch64-linux
-        // chatDaemonFor nixpkgs.legacyPackages.aarch64-linux
         // tmuxPluginFor nixpkgs.legacyPackages.aarch64-linux
         // zellijPluginFor nixpkgs.legacyPackages.aarch64-linux;
-      # Host daemon streaming coding agent transcripts to TermuxPP Chat View.
-      chatDaemonFor = pkgs: {
-        tpp-chatd = pkgs.callPackage ./pkgs/tpp-chatd { };
-      };
       # The tmux plugin that reports windows to the app, for any host running tmux.
       tmuxPluginFor = pkgs: {
         tmux-termuxpp = pkgs.callPackage ./pkgs/tmux-termuxpp { };
@@ -309,7 +304,6 @@
           nixppFor pkgs
         )
         // adbShellFor pkgs
-        // chatDaemonFor pkgs
         // tmuxPluginFor pkgs
         // zellijPluginFor pkgs
         // {

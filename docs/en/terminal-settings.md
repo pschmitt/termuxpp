@@ -452,7 +452,7 @@ The gesture keys are independent and active at the same time. Valid values, case
 | `new-tmux-window` | Create a window in the current terminal’s tmux attachment. Needs the current [tmux plugin](tmux-plugin.md) or `tpp tmux attach` on the host. |
 | `open-palette` | Open the command palette: search actions, sessions, tmux windows and settings. |
 | `open-shortcuts` | Open the shortcuts picker: run a script of `~/.config/termuxpp/shortcuts/`. |
-| `toggle-chat-view` | Toggle the native Chat View overlay for the active coding agent (`tpp-chatd`). |
+| `toggle-chat-view` | Toggle the native Chat View overlay for the active coding agent (served by [tmux-harnessd](https://github.com/pschmitt/tmux-harness)). |
 | `open-menu` | Open the terminal menu, the bottom sheet that a long press on the terminal and then "More..." opens (Extract URL, Share transcript, Autofill, Reset, Kill process, Style, Settings and so on). It never touches the soft keyboard. |
 | `minimize-extra-keys` | Minimize the extra keys into a floating bubble at the bottom right of the terminal. Drag the bubble to move it; it settles on the nearer side edge and keeps its place. A tap brings the extra keys back, together with the soft keyboard when `extra-keys.auto-hide` shows them only with it. |
 | `font-size-up` | Increase the terminal font size by one step, like pinching out. It never touches the soft keyboard. |

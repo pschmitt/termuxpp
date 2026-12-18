@@ -28,12 +28,13 @@ add the shorter command too.
 
 ## Chat view and tmux-harness
 
-`pkgs/tpp-chatd` is moving to [tmux-harness](https://github.com/pschmitt/tmux-harness), a daemon per
-tmux server on the host that takes over both its agent layer (finding agent panes, transcripts,
-states, sending input and approvals) and its phone-facing parts (authentication, uploads,
-directories, files, usage). Read its
-[design](https://github.com/pschmitt/tmux-harness/blob/main/docs/design.md) before changing
-`tpp-chatd`, and put new host-side chat work there rather than in `tpp-chatd`.
+The Chat View's host side is [tmux-harness](https://github.com/pschmitt/tmux-harness) (it
+replaced `tpp-chatd`): `tmux-harnessd`, one daemon per tmux server on the host, finds the agent
+panes, follows transcripts and states, sends input and approvals, and serves uploads, directories,
+files and usage. It listens on a Unix socket only, which the phone's ssh configuration forwards to
+`$PREFIX/tmp/tpp-chatd-<host>.sock`, where the app finds it. Read its
+[design](https://github.com/pschmitt/tmux-harness/blob/main/docs/design.md) before changing the
+chat protocol, and put host-side chat work there.
 
 ## Rust formatting
 
