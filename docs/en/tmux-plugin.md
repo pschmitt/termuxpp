@@ -48,9 +48,27 @@ configuration is reloaded, replaces its hooks and keys instead of adding them tw
 
 ## Agent notifications
 
-tmux-agentbar's agent hooks record each agent's state in pane options; the plugin sets tmux-agentbar's
-`@agb-on-state-change` option so that every state change sends a report, unless that option already holds
-a command of your own. Wire the agent hooks as the
+The state of each agent comes from one of two sources, per pane. With
+[tmux-harness](https://github.com/pschmitt/tmux-harness) on the host, `tmux-harnessd` writes the pane
+options `@harness_state`, `@harness_since` and `@harness_prompt` and runs the global tmux option
+`@harness-on-state-change` on every state change. Without it, or for a pane it does not know,
+tmux-agentbar's agent hooks record the state in `@agb_state` and `@agb_prompt` and run
+`@agb-on-state-change`. The report uses the `@harness_*` options of a pane when `@harness_state` is set and the
+`@agb_*` options otherwise. Of several panes in a window in the same state, the one that entered it last
+(`@harness_since`) wins.
+
+The plugin sets both change options so that every state change sends a report, unless an option already
+holds a command of your own. To set the harness option by hand, use this line, with the path of the plugin's
+`scripts/notify.sh`:
+
+```tmux
+set-option -g @harness-on-state-change "run-shell -b \"'/PATH/TO/scripts/notify.sh' report '#{session_id}'\""
+```
+
+The daemon runs the option as a tmux command with the agent's pane as target, after it wrote the pane's
+options, so `#{session_id}` is the session of that pane. Keep tmux-agentbar's own hook in the agents' hook
+configuration: its sidebar depends on it, and it keeps the notifications working on hosts without the daemon.
+Wire the agent hooks as the
 [tmux-agentbar documentation](https://github.com/pschmitt/tmux-agentbar/blob/main/docs/agents.md) describes.
 
 The app notifies when a window's agent enters a state that `sessions.agent-notifications` selects:
@@ -95,8 +113,8 @@ WINDOW_ID  INDEX  ACTIVE  COMMAND  AGENT    PROMPT         NAME
 
 `WINDOW_ID` is `@` and digits, `ACTIVE` is `0` or `1`, `COMMAND` is the active pane's
 `pane_current_command` (may be empty) and `NAME` is the window name, which may contain spaces but not tabs.
-`AGENT` is the most urgent tmux-agentbar state (`@agb_state`) of the window's panes, in the order
-`waiting`, `error`, `done`, `working`, `idle`, and `PROMPT` that pane's last prompt (`@agb_prompt`), tabs
+`AGENT` is the most urgent agent state (`@harness_state`, else `@agb_state`) of the window's panes, in the order
+`waiting`, `error`, `done`, `working`, `idle`, and `PROMPT` that pane's last prompt (`@harness_prompt`, else `@agb_prompt`), tabs
 replaced by spaces; both are empty without an agent, and the app ignores a state it does not know.
 Version 2, which plugins before the file paths send and the app still reads, has the window lines only,
 without `H`. Version 1, which plugins before the agent states send and the app still reads, also has no

@@ -653,7 +653,8 @@ typing a key the plugin binds. Hosts need only the plugin; the `tpp tmux attach`
 for hosts without it. When both report windows for the same terminal, the plugin handles switches until
 the terminal clears its plugin attachment. Upstream Termux has no tmux integration.
 
-With [tmux-agentbar](https://github.com/pschmitt/tmux-agentbar) on the host, the plugin's reports also
+With [tmux-harness](https://github.com/pschmitt/tmux-harness) or
+[tmux-agentbar](https://github.com/pschmitt/tmux-agentbar) on the host, the plugin's reports also
 carry the state of the coding agents in each window: the sidebar and window picker show a state icon
 (needs you, error, working, done; nothing while idle) beside the window name, and the app posts
 [agent notifications](tmux-plugin.md#agent-notifications) on its own "Coding agents" channel

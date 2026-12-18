@@ -1,0 +1,187 @@
+package com.termux.app.chat;
+
+import android.os.Handler;
+import android.os.Looper;
+
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+
+/**
+ * One {@code /v1/events} stream per forwarded daemon socket ({@code $PREFIX/tmp/tpp-chatd-HOST.sock}) while the
+ * activity is visible. Each stream feeds a {@link HostSessionList}, so the sessions of a host and their states are
+ * known without asking. A stream reconnects with backoff, and a host whose socket disappears is dropped. A host
+ * whose daemon has no {@code /v1/events} never becomes live; callers then ask {@code /v1/sessions} as before.
+ */
+public final class ChatSessionHub {
+    public interface Listener {
+        /** The live sessions of some host changed, or a host became live or stopped being live. Main thread. */
+        void onSessionsChanged();
+    }
+
+    private static final String EVENTS_PATH = "/v1/events";
+    private static final String UNIX_PREFIX = "unix://";
+    private static final long RESCAN_MS = 5000;
+    private static final long BACKOFF_START_MS = 1000;
+    private static final long BACKOFF_MAX_MS = 30000;
+
+    private static final ChatSessionHub INSTANCE = new ChatSessionHub();
+
+    @NonNull
+    public static ChatSessionHub get() {
+        return INSTANCE;
+    }
+
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final Map<String, Feed> feeds = new ConcurrentHashMap<>();
+    private final List<Listener> listeners = new CopyOnWriteArrayList<>();
+    private String defaultUrl = "";
+    @Nullable private String token;
+    private boolean started;
+
+    private final Runnable rescan = new Runnable() {
+        @Override
+        public void run() {
+            if (!started) return;
+            reconcile();
+            main.postDelayed(this, RESCAN_MS);
+        }
+    };
+
+    private ChatSessionHub() { }
+
+    public void addListener(@NonNull Listener listener) {
+        listeners.add(listener);
+    }
+
+    public void removeListener(@NonNull Listener listener) {
+        listeners.remove(listener);
+    }
+
+    /** Opens a stream per host socket and keeps looking for new ones. Call on the main thread. */
+    public void start(@NonNull String defaultUrl, @Nullable String token) {
+        this.defaultUrl = defaultUrl;
+        this.token = token;
+        if (started) {
+            main.removeCallbacks(rescan);
+        }
+        started = true;
+        rescan.run();
+    }
+
+    /** Closes every stream. Call on the main thread. */
+    public void stop() {
+        started = false;
+        main.removeCallbacks(rescan);
+        for (Feed feed : feeds.values()) feed.close();
+        feeds.clear();
+    }
+
+    private void reconcile() {
+        Map<String, String> wanted = new LinkedHashMap<>();
+        for (String url : ChatClient.discoverEndpoints(defaultUrl)) {
+            if (url.startsWith(UNIX_PREFIX)) wanted.put(url, url.substring(UNIX_PREFIX.length()));
+        }
+        boolean dropped = false;
+        for (String url : new ArrayList<>(feeds.keySet())) {
+            if (!wanted.containsKey(url)) {
+                Feed feed = feeds.remove(url);
+                if (feed != null) {
+                    dropped |= feed.list.isLive();
+                    feed.close();
+                }
+            }
+        }
+        for (Map.Entry<String, String> e : wanted.entrySet()) {
+            if (!feeds.containsKey(e.getKey())) {
+                Feed feed = new Feed(e.getKey(), e.getValue());
+                feeds.put(e.getKey(), feed);
+                feed.connect();
+            }
+        }
+        if (dropped) notifyChanged();
+    }
+
+    private void notifyChanged() {
+        for (Listener l : listeners) l.onSessionsChanged();
+    }
+
+    /** The live sessions of an endpoint, or null when it has no live stream. Safe from any thread. */
+    @Nullable
+    public List<ChatModels.Session> liveSessions(@NonNull String endpointUrl) {
+        Feed feed = feeds.get(endpointUrl);
+        if (feed == null || !feed.list.isLive()) return null;
+        return feed.list.sessions(endpointUrl);
+    }
+
+    /** The host name of a live endpoint, or null. */
+    @Nullable
+    public String liveHost(@NonNull String endpointUrl) {
+        Feed feed = feeds.get(endpointUrl);
+        return feed == null || !feed.list.isLive() ? null : feed.list.host();
+    }
+
+    private final class Feed {
+        final String url;
+        final String socketPath;
+        final HostSessionList list = new HostSessionList();
+        @Nullable private ChatWebSocket ws;
+        private boolean closed;
+        private long backoffMs = BACKOFF_START_MS;
+        private final Runnable reconnect = this::connect;
+
+        Feed(String url, String socketPath) {
+            this.url = url;
+            this.socketPath = socketPath;
+        }
+
+        void connect() {
+            if (closed) return;
+            ChatWebSocket[] self = new ChatWebSocket[1];
+            self[0] = new ChatWebSocket(url, socketPath, token, EVENTS_PATH, new ChatWebSocket.Listener() {
+                @Override
+                public void onOpen() { }
+
+                @Override
+                public void onText(@NonNull String text) {
+                    main.post(() -> {
+                        if (closed || ws != self[0]) return;
+                        boolean wasLive = list.isLive();
+                        boolean changed = list.apply(text);
+                        if (list.isLive() && !wasLive) backoffMs = BACKOFF_START_MS;
+                        if (changed) notifyChanged();
+                    });
+                }
+
+                @Override
+                public void onClosed(@NonNull String reason) {
+                    main.post(() -> {
+                        if (closed || ws != self[0]) return;
+                        boolean wasLive = list.isLive();
+                        list.reset();
+                        ws = null;
+                        main.postDelayed(reconnect, backoffMs);
+                        backoffMs = Math.min(BACKOFF_MAX_MS, backoffMs * 2);
+                        if (wasLive) notifyChanged();
+                    });
+                }
+            });
+            ws = self[0];
+        }
+
+        void close() {
+            closed = true;
+            main.removeCallbacks(reconnect);
+            ChatWebSocket current = ws;
+            ws = null;
+            if (current != null) current.close();
+            list.reset();
+        }
+    }
+}

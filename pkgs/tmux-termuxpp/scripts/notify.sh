@@ -24,11 +24,14 @@ context() {
 }
 
 # One line per window: ID, index, active flag, the active pane's command, the agent state and prompt, and
-# the name, tab-separated. The agent state is the most urgent tmux-agentbar state (@agb_state) of the
-# window's panes, with that pane's last prompt; both are empty without an agent.
+# the name, tab-separated. The agent state is the most urgent state of the window's panes (the most recently
+# entered one among equals), with that pane's last prompt; both are empty without an agent. A pane's state
+# is the one tmux-harnessd wrote (@harness_state, @harness_since, @harness_prompt), or, on a host without
+# the daemon (or for a pane it does not know), the one tmux-agentbar wrote (@agb_state, @agb_prompt).
 windows() {
   {
-    tmux list-panes -s -t "$1" -F 'P	#{window_id}	#{@agb_state}	#{@agb_prompt}'
+    tmux list-panes -s -t "$1" -F \
+      'P	#{window_id}	#{?@harness_state,#{@harness_state},#{@agb_state}}	#{?@harness_state,#{?@harness_since,#{@harness_since},0},0}	#{?@harness_state,#{@harness_prompt},#{@agb_prompt}}'
     tmux list-windows -t "$1" -F \
       'W	#{window_id}	#{window_index}	#{window_active}	#{pane_current_command}	#{window_name}'
   } 2>/dev/null | awk -F '\t' '
@@ -37,10 +40,10 @@ windows() {
       rank["idle"] = 1; rank["working"] = 2; rank["done"] = 3; rank["error"] = 4; rank["waiting"] = 5
     }
     $1 == "P" {
-      prompt = $4
-      for (i = 5; i <= NF; i++) prompt = prompt " " $i
-      if (($3 in rank) && rank[$3] > best[$2] + 0) {
-        best[$2] = rank[$3]; state[$2] = $3; text[$2] = prompt
+      prompt = $5
+      for (i = 6; i <= NF; i++) prompt = prompt " " $i
+      if (($3 in rank) && (rank[$3] > best[$2] + 0 || (rank[$3] == best[$2] + 0 && $4 + 0 > since[$2] + 0))) {
+        best[$2] = rank[$3]; state[$2] = $3; since[$2] = $4; text[$2] = prompt
       }
       next
     }

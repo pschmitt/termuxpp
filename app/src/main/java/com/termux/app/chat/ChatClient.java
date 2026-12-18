@@ -165,15 +165,40 @@ public final class ChatClient {
             main.post(() -> callback.onSuccess(new DiscoveryResult(Collections.emptyList(), Collections.emptyMap())));
             return;
         }
+        // Hosts with a live /v1/events stream answer from memory. The stream has no summaries, and the legacy
+        // fallback URL is not asked while a host socket is live.
+        Map<String, List<ChatModels.Session>> perEndpoint = Collections.synchronizedMap(new LinkedHashMap<>());
+        Map<String, String> endpointToHost = Collections.synchronizedMap(new LinkedHashMap<>());
+        if (!includeSummary) {
+            ChatSessionHub hub = ChatSessionHub.get();
+            for (String url : endpoints) {
+                List<ChatModels.Session> live = hub.liveSessions(url);
+                if (live == null) continue;
+                perEndpoint.put(url, live);
+                String liveHost = hub.liveHost(url);
+                if (liveHost != null) endpointToHost.put(url, liveHost);
+            }
+        }
+        List<String> remote = new ArrayList<>();
+        for (String url : endpoints) {
+            if (perEndpoint.containsKey(url)) continue;
+            if (!perEndpoint.isEmpty() && !url.startsWith("unix://")) continue;
+            remote.add(url);
+        }
+        if (remote.isEmpty()) {
+            Map<String, String> hosts = new LinkedHashMap<>();
+            Map<String, ChatModels.Session> deduped = new LinkedHashMap<>();
+            mergeEndpoints(endpoints, perEndpoint, endpointToHost, hosts, deduped);
+            main.post(() -> callback.onSuccess(new DiscoveryResult(new ArrayList<>(deduped.values()), hosts)));
+            return;
+        }
         ExecutorService exec = Executors.newCachedThreadPool();
         exec.execute(() -> {
-            CountDownLatch latch = new CountDownLatch(endpoints.size());
-            Map<String, List<ChatModels.Session>> perEndpoint = Collections.synchronizedMap(new LinkedHashMap<>());
-            Map<String, String> endpointToHost = Collections.synchronizedMap(new LinkedHashMap<>());
-            AtomicBoolean anySuccess = new AtomicBoolean(false);
+            CountDownLatch latch = new CountDownLatch(remote.size());
+            AtomicBoolean anySuccess = new AtomicBoolean(!perEndpoint.isEmpty());
             AtomicReference<String> lastError = new AtomicReference<>("No tpp-chatd endpoint reachable");
 
-            for (String url : endpoints) {
+            for (String url : remote) {
                 exec.execute(() -> {
                     ChatClient c = new ChatClient(url, token);
                     try {
@@ -219,27 +244,37 @@ public final class ChatClient {
                 return;
             }
 
-            // Preserve endpoint order (unix:// sockets before TCP fallback) and deduplicate by host
             Map<String, String> connectedHosts = new LinkedHashMap<>();
             Map<String, ChatModels.Session> deduped = new LinkedHashMap<>();
-            for (String url : endpoints) {
-                String host = endpointToHost.get(url);
-                if (host != null && !connectedHosts.containsKey(host)) {
-                    connectedHosts.put(host, url);
-                }
-                List<ChatModels.Session> list = perEndpoint.get(url);
-                if (list == null) continue;
-                for (ChatModels.Session s : list) {
-                    String hostKey = s.host != null ? s.host : "";
-                    String key = hostKey + "\0" + s.id;
-                    if (!deduped.containsKey(key)) {
-                        deduped.put(key, s);
-                    }
-                }
-            }
+            mergeEndpoints(endpoints, perEndpoint, endpointToHost, connectedHosts, deduped);
             List<ChatModels.Session> merged = new ArrayList<>(deduped.values());
             main.post(() -> callback.onSuccess(new DiscoveryResult(merged, connectedHosts)));
         });
+    }
+
+    /**
+     * Preserves endpoint order (unix:// sockets before the TCP fallback) and deduplicates by host and session ID.
+     */
+    private static void mergeEndpoints(@NonNull List<String> endpoints,
+                                       @NonNull Map<String, List<ChatModels.Session>> perEndpoint,
+                                       @NonNull Map<String, String> endpointToHost,
+                                       @NonNull Map<String, String> connectedHosts,
+                                       @NonNull Map<String, ChatModels.Session> deduped) {
+        for (String url : endpoints) {
+            String host = endpointToHost.get(url);
+            if (host != null && !connectedHosts.containsKey(host)) {
+                connectedHosts.put(host, url);
+            }
+            List<ChatModels.Session> list = perEndpoint.get(url);
+            if (list == null) continue;
+            for (ChatModels.Session s : list) {
+                String hostKey = s.host != null ? s.host : "";
+                String key = hostKey + "\0" + s.id;
+                if (!deduped.containsKey(key)) {
+                    deduped.put(key, s);
+                }
+            }
+        }
     }
 
     public static void listAllSessions(@NonNull String defaultUrl,

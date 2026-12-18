@@ -1,0 +1,119 @@
+package com.termux.app.chat;
+
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * The agent sessions of one host, kept up to date from the frames of the daemon's {@code /v1/events} stream:
+ * {@code snapshot} (all sessions, on connect and after the daemon dropped events), {@code session.added} and
+ * {@code session.updated} (upserts), {@code session.removed}. Other frames and unknown fields are ignored.
+ * The list is not live before the first snapshot and after {@link #reset()}.
+ */
+final class HostSessionList {
+    private final Map<String, ChatModels.Session> sessions = new LinkedHashMap<>();
+    @Nullable private String host;
+    private boolean live;
+
+    /** Applies one text frame; true if the list or the host changed. */
+    synchronized boolean apply(@NonNull String frame) {
+        JSONObject obj;
+        try {
+            obj = new JSONObject(frame);
+        } catch (Exception e) {
+            return false;
+        }
+        switch (obj.optString("type", "")) {
+            case "snapshot": {
+                Map<String, ChatModels.Session> fresh = new LinkedHashMap<>();
+                JSONArray arr = obj.optJSONArray("sessions");
+                if (arr != null) {
+                    for (int i = 0; i < arr.length(); i++) {
+                        ChatModels.Session s = parse(arr.optJSONObject(i));
+                        if (s != null) fresh.put(s.id, s);
+                    }
+                }
+                String newHost = obj.optString("host", "").trim();
+                if (newHost.isEmpty()) newHost = null;
+                boolean changed = !live || !sameSessions(fresh) || !java.util.Objects.equals(host, newHost);
+                sessions.clear();
+                sessions.putAll(fresh);
+                host = newHost;
+                live = true;
+                return changed;
+            }
+            case "session.added":
+            case "session.updated": {
+                ChatModels.Session s = parse(obj.optJSONObject("session"));
+                if (s == null) return false;
+                ChatModels.Session old = sessions.put(s.id, s);
+                return old == null || !same(old, s);
+            }
+            case "session.removed": {
+                String id = obj.optString("id", "");
+                if (!id.isEmpty()) return sessions.remove(id) != null;
+                String paneId = obj.optString("paneId", "");
+                if (paneId.isEmpty()) return false;
+                return sessions.values().removeIf(s -> paneId.equals(s.paneId));
+            }
+            default:
+                return false;
+        }
+    }
+
+    /** The stream ended: the list is stale. */
+    synchronized void reset() {
+        sessions.clear();
+        live = false;
+    }
+
+    synchronized boolean isLive() {
+        return live;
+    }
+
+    @Nullable
+    synchronized String host() {
+        return host;
+    }
+
+    /** The sessions, tagged with the host and the endpoint they come from. */
+    @NonNull
+    synchronized List<ChatModels.Session> sessions(@Nullable String endpointUrl) {
+        List<ChatModels.Session> list = new ArrayList<>(sessions.size());
+        for (ChatModels.Session s : sessions.values()) list.add(s.withEndpoint(host, endpointUrl));
+        return list;
+    }
+
+    @Nullable
+    private static ChatModels.Session parse(@Nullable JSONObject obj) {
+        if (obj == null) return null;
+        try {
+            return ChatModels.Session.fromJson(obj);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private boolean sameSessions(Map<String, ChatModels.Session> other) {
+        if (other.size() != sessions.size()) return false;
+        for (Map.Entry<String, ChatModels.Session> e : other.entrySet()) {
+            ChatModels.Session mine = sessions.get(e.getKey());
+            if (mine == null || !same(mine, e.getValue())) return false;
+        }
+        return true;
+    }
+
+    private static boolean same(ChatModels.Session a, ChatModels.Session b) {
+        return a.agent.equals(b.agent) && a.tmuxSession.equals(b.tmuxSession) && a.windowId.equals(b.windowId)
+            && a.windowIndex == b.windowIndex && a.windowName.equals(b.windowName) && a.paneId.equals(b.paneId)
+            && a.cwd.equals(b.cwd) && java.util.Objects.equals(a.state, b.state)
+            && java.util.Objects.equals(a.prompt, b.prompt) && java.util.Objects.equals(a.title, b.title);
+    }
+}

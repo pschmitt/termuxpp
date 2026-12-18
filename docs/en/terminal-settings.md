@@ -141,6 +141,12 @@ A unique beginning of the name is enough (`tpp action minimize`). `tpp tmux next
 `tpp tmux new` run `next-tmux-window`, `previous-tmux-window` and `new-tmux-window`. `tpp action next-conversation`
 and `tpp action previous-conversation` switch the Chat View to the next or previous agent conversation. TermuxPP must be on screen.
 
+While TermuxPP is on screen it keeps one `/v1/events` stream open to each forwarded `tmux-harnessd` socket and
+lists the agent conversations of a host from that stream, so the Chat View, the conversation switch and the
+conversations list need no request. A host whose daemon has no event stream, or whose stream is down, is
+asked with `GET /v1/sessions` instead. The command palette and the agent Live Update notification still ask,
+because conversation titles and snippets are not part of the stream.
+
 ## Command palette
 
 The command palette searches everything in one place: the actions (the same ones that taps,

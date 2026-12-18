@@ -159,7 +159,26 @@ public final class ChatOverlayController {
     @Nullable private String configuredUrl;
     @Nullable private String configuredToken;
 
+    /** The live host lists changed: keep the conversations the view knows current, without asking the hosts. */
+    private final ChatSessionHub.Listener hubListener = () -> {
+        if (!visible || configuredUrl == null) return;
+        ChatClient.discoverAllSessions(configuredUrl, configuredToken, false,
+            new ChatClient.Callback<ChatClient.DiscoveryResult>() {
+                @Override
+                public void onSuccess(ChatClient.DiscoveryResult result) {
+                    if (!visible) return;
+                    recordConnectedHosts(result);
+                    if (activeSession == null && !result.sessions.isEmpty()) onHostConnected();
+                }
+
+                @Override
+                public void onError(@NonNull String message) {
+                }
+            });
+    };
+
     public ChatOverlayController(@NonNull TermuxActivity activity, @NonNull FrameLayout hostFrame) {
+        ChatSessionHub.get().addListener(hubListener);
         this.activity = activity;
         this.hostFrame = hostFrame;
     }
@@ -572,6 +591,7 @@ public final class ChatOverlayController {
     }
 
     public void destroy() {
+        ChatSessionHub.get().removeListener(hubListener);
         stopStream();
         for (ChatClient c : clientsByUrl.values()) {
             c.shutdown();

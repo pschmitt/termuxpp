@@ -35,6 +35,13 @@ case $(tmux show-options -gqv @agb-on-state-change) in
     tmux set-option -g @agb-on-state-change "run-shell -b \"'$notify' report '#{session_id}'\""
     ;;
 esac
+# tmux-harnessd runs @harness-on-state-change, with the pane as target, after it wrote the pane's
+# @harness_* options: report it the same way.
+case $(tmux show-options -gqv @harness-on-state-change) in
+  '' | *"/notify.sh' report "*)
+    tmux set-option -g @harness-on-state-change "run-shell -b \"'$notify' report '#{session_id}'\""
+    ;;
+esac
 # No report on detach: the app forgets the windows when the tmux client leaves the alternate screen.
 
 # Clients that were attached before the plugin was loaded.

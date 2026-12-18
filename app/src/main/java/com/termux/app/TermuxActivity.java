@@ -53,6 +53,7 @@ import com.termux.app.terminal.TermuxContextMenuSheet;
 import com.termux.app.terminal.TermuxTerminalSessionActivityClient;
 import com.termux.app.chat.ChatClient;
 import com.termux.app.chat.ChatOverlayController;
+import com.termux.app.chat.ChatSessionHub;
 import com.termux.app.terminal.TmuxAgentStateIcon;
 import com.termux.app.terminal.TmuxProgramIcon;
 import com.termux.app.terminal.io.ExtraKeysSwipeDetector;
@@ -360,6 +361,10 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         if (mIsInvalidState) return;
 
         mIsVisible = true;
+        // The live agent session lists of the connected hosts, for the Chat View and the palette.
+        ChatSessionHub.get().start(
+            mProperties != null ? mProperties.getChatUrl() : TermuxPropertyConstants.DEFAULT_CHAT_URL,
+            mProperties != null ? mProperties.getChatToken() : null);
         // Back on screen: the extra keys show and the inactivity timer starts over.
         onExtraKeysActivity();
 
@@ -421,6 +426,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         if (mIsInvalidState) return;
 
         mIsVisible = false;
+        ChatSessionHub.get().stop();
         getWindow().getDecorView().removeCallbacks(mHideIdleExtraKeys);
 
         if (mTermuxTerminalSessionActivityClient != null)
