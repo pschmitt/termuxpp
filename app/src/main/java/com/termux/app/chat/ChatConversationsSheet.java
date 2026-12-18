@@ -202,15 +202,7 @@ public final class ChatConversationsSheet {
         boolean multiHost = hosts.size() > 1;
 
         // Sort sessions by host (alphabetical, with active host first), then tmux window index, then pane id
-        List<ChatModels.Session> sessions = new ArrayList<>(rawSessions);
-        Collections.sort(sessions, Comparator
-            .comparing((ChatModels.Session s) -> {
-                String h = s.host != null ? s.host : "";
-                if (activeHost != null && activeHost.equals(h)) return "";
-                return h;
-            })
-            .thenComparingInt((ChatModels.Session s) -> s.windowIndex)
-            .thenComparing(s -> s.paneId));
+        List<ChatModels.Session> sessions = sorted(rawSessions, activeHost);
 
         Map<String, Integer> perWindowCount = new HashMap<>();
         for (ChatModels.Session s : sessions) {
@@ -325,6 +317,25 @@ public final class ChatConversationsSheet {
             window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
         }
         dialog.show();
+    }
+
+    /**
+     * The sessions in the order of the list: by host (alphabetical, the active host first if there is one), then
+     * tmux window index, then pane id. Without an active host the order does not depend on the shown conversation,
+     * which is what cycling through the conversations needs.
+     */
+    @NonNull
+    static List<ChatModels.Session> sorted(@NonNull List<ChatModels.Session> rawSessions, @Nullable String activeHost) {
+        List<ChatModels.Session> sessions = new ArrayList<>(rawSessions);
+        Collections.sort(sessions, Comparator
+            .comparing((ChatModels.Session s) -> {
+                String h = s.host != null ? s.host : "";
+                if (activeHost != null && activeHost.equals(h)) return "";
+                return h;
+            })
+            .thenComparingInt((ChatModels.Session s) -> s.windowIndex)
+            .thenComparing(s -> s.paneId));
+        return sessions;
     }
 
     private static View buildSessionRow(Context context,

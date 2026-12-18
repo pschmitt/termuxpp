@@ -57,6 +57,9 @@ public final class GestureActionDispatcher {
         /** Toggle the native Chat View overlay for the active coding agent. */
         void toggleChatView();
 
+        /** Switch the Chat View to the next or previous agent conversation, opening it if it is closed. */
+        void switchChatConversation(boolean forward);
+
         /** Open the terminal menu (the bottom sheet), the same one that the long press opens. */
         void openMenu();
 
@@ -194,6 +197,14 @@ public final class GestureActionDispatcher {
 
             case TOGGLE_CHAT_VIEW:
                 target.toggleChatView();
+                break;
+
+            case NEXT_CONVERSATION:
+                target.switchChatConversation(true);
+                break;
+
+            case PREVIOUS_CONVERSATION:
+                target.switchChatConversation(false);
                 break;
 
             case VOICE_INPUT:

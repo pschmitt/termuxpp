@@ -138,7 +138,8 @@ tpp action list
 ```
 
 A unique beginning of the name is enough (`tpp action minimize`). `tpp tmux next`, `tpp tmux previous` and
-`tpp tmux new` run `next-tmux-window`, `previous-tmux-window` and `new-tmux-window`. TermuxPP must be on screen.
+`tpp tmux new` run `next-tmux-window`, `previous-tmux-window` and `new-tmux-window`. `tpp action next-conversation`
+and `tpp action previous-conversation` switch the Chat View to the next or previous agent conversation. TermuxPP must be on screen.
 
 ## Command palette
 
@@ -422,6 +423,8 @@ without an animated effect.
 | `tap.triple.focus-title` | Regular expression for a running session to focus before trying the triple-tap action | unset |
 | `extra-keys.swipe.right.action` | Swipe on the normal extra keys row, finger moving to the right (see below) | `none` |
 | `extra-keys.swipe.left.action` | Swipe on the normal extra keys row, finger moving to the left (see below) | `next-session` |
+| `chat.swipe.left.action` | Swipe over the messages of the Chat View, finger moving to the left (see below) | `next-conversation` |
+| `chat.swipe.right.action` | Swipe over the messages of the Chat View, finger moving to the right (see below) | `previous-conversation` |
 | `extra-keys.long-swipe.right.action` | Longer swipe to the right | `none` |
 | `extra-keys.long-swipe.left.action` | Longer swipe to the left | `none` |
 
@@ -453,6 +456,8 @@ The gesture keys are independent and active at the same time. Valid values, case
 | `open-palette` | Open the command palette: search actions, sessions, tmux windows and settings. |
 | `open-shortcuts` | Open the shortcuts picker: run a script of `~/.config/termuxpp/shortcuts/`. |
 | `toggle-chat-view` | Toggle the native Chat View overlay for the active coding agent (served by [tmux-harnessd](https://github.com/pschmitt/tmux-harness)). |
+| `next-conversation` | Switch the Chat View to the next agent conversation of all connected hosts, in the order of its conversations list (by host, then tmux window), wrapping around. A closed Chat View opens on the conversation after the one it would have opened on. |
+| `previous-conversation` | Switch the Chat View to the previous agent conversation, like `next-conversation`. |
 | `open-menu` | Open the terminal menu, the bottom sheet that a long press on the terminal and then "More..." opens (Extract URL, Share transcript, Autofill, Reset, Kill process, Style, Settings and so on). It never touches the soft keyboard. |
 | `minimize-extra-keys` | Minimize the extra keys into a floating bubble at the bottom right of the terminal. Drag the bubble to move it; it settles on the nearer side edge and keeps its place. A tap brings the extra keys back, together with the soft keyboard when `extra-keys.auto-hide` shows them only with it. |
 | `font-size-up` | Increase the terminal font size by one step, like pinching out. It never touches the soft keyboard. |
@@ -593,6 +598,19 @@ external mouse are never counted, and drop a tap that was waiting. With a termin
 uses the mouse (for example tmux with `mouse on`), every tap is still forwarded to it as a click
 at once, as before, in addition to the configured action.
 
+## Chat View swipe
+
+A clearly horizontal swipe over the messages of the Chat View runs an action, by default the switch to the
+next conversation (finger moving to the left) or the previous one (finger moving to the right), over the
+conversations of all connected hosts and wrapping around. Like the other gestures, the settings take
+any action, with `gestures.chat.swipe.left.keys` and `gestures.chat.swipe.left.command` (and `right`) for
+`send-keys` and `run-command`; `none` turns a direction off.
+
+The action runs when the finger is lifted after moving at least 40 dp sideways, at least twice as far as up or
+down. Vertical scrolling, taps on links and file paths and text selection keep working: a swipe that starts
+on a code block that can still scroll that way scrolls the block, and a gesture held longer than a long
+press is never a swipe.
+
 ## Extra keys swipe
 
 Deliberate swipes over the normal extra keys row run actions in both directions. They are named by
@@ -654,7 +672,7 @@ the same file:
 The two buttons are independent. Valid values of the action keys, case-insensitive, are `modifier`
 and every action of the table above except `run-command` (`none`, `show-keyboard`, `toggle-keyboard`,
 `hide-keyboard`, `show-extra-keys`, `hide-extra-keys`, `toggle-extra-keys`, `minimize-extra-keys`,
-`next-session`, `previous-session`, `open-left-sidebar`, `open-right-sidebar`, `open-session-switcher`, `open-tmux-switcher`, `next-tmux-window`, `previous-tmux-window`, `new-tmux-window`, `open-menu`, `open-palette`, `open-shortcuts`, `toggle-chat-view`, `font-size-up`, `font-size-down`,
+`next-session`, `previous-session`, `open-left-sidebar`, `open-right-sidebar`, `open-session-switcher`, `open-tmux-switcher`, `next-tmux-window`, `previous-tmux-window`, `new-tmux-window`, `open-menu`, `open-palette`, `open-shortcuts`, `toggle-chat-view`, `next-conversation`, `previous-conversation`, `font-size-up`, `font-size-down`,
 `voice-input`, `send-keys`).
 The `*-keys` keys are written as described in "Sending keys".
 

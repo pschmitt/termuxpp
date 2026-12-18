@@ -209,6 +209,8 @@ public final class TermuxConfigSchema {
         // after the toolbar page the swipe goes to, which is the opposite direction.
         binding("gestures.extra-keys.swipe.right", "extra-keys-swipe-left");
         binding("gestures.extra-keys.swipe.left", "extra-keys-swipe-right");
+        binding("gestures.chat.swipe.left", "chat-swipe-left");
+        binding("gestures.chat.swipe.right", "chat-swipe-right");
         add("gestures.extra-keys.long-swipe.distance", "extra-keys-long-swipe-distance");
         add("gestures.extra-keys.key-weight", "extra-keys-key-weight");
         add("gestures.extra-keys.row-weight", "extra-keys-row-weight");

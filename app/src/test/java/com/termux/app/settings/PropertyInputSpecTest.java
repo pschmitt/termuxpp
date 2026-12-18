@@ -274,7 +274,8 @@ public class PropertyInputSpecTest {
     public void gestureActions() {
         String[] keys = {"terminal-single-tap-action", "terminal-double-tap-action",
             "terminal-triple-tap-action", "extra-keys-swipe-left-action", "extra-keys-swipe-right-action",
-            "extra-keys-long-swipe-left-action", "extra-keys-long-swipe-right-action"};
+            "extra-keys-long-swipe-left-action", "extra-keys-long-swipe-right-action",
+            "chat-swipe-left-action", "chat-swipe-right-action"};
         for (String key : keys) {
             valid(key, "none", "show-keyboard", "toggle-keyboard", "next-session", "previous-session",
                 "new-session", "toggle-text-input", "hide-keyboard", "show-extra-keys", "hide-extra-keys",
@@ -296,7 +297,8 @@ public class PropertyInputSpecTest {
     public void keySequences() {
         String[] keys = {"terminal-single-tap-keys", "terminal-double-tap-keys", "terminal-triple-tap-keys",
             "extra-keys-swipe-left-keys", "extra-keys-swipe-right-keys", "extra-keys-long-swipe-left-keys",
-            "extra-keys-long-swipe-right-keys", "volume-up-keys", "volume-down-keys"};
+            "extra-keys-long-swipe-right-keys", "chat-swipe-left-keys", "chat-swipe-right-keys",
+            "volume-up-keys", "volume-down-keys"};
         StringBuilder tooLong = new StringBuilder();
         for (int i = 0; i < 65; i++) tooLong.append("ESC ");
         for (String key : keys) {

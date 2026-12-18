@@ -389,6 +389,12 @@ public final class PropertyInputSpec {
             case TermuxPropertyConstants.KEY_TERMINAL_TRIPLE_TAP_FOCUS_TITLE:
                 return "Focus a running session with a matching terminal title before running the triple-tap action."
                     + " Enter a regular expression. Leave blank to always run the action.";
+            case TermuxPropertyConstants.KEY_CHAT_SWIPE_LEFT_ACTION:
+                return gesture("a swipe over the Chat View messages with the finger moving to the left (switches the conversation)",
+                    TermuxPropertyConstants.KEY_CHAT_SWIPE_LEFT_KEYS, TermuxPropertyConstants.DEFAULT_CHAT_SWIPE_LEFT_ACTION);
+            case TermuxPropertyConstants.KEY_CHAT_SWIPE_RIGHT_ACTION:
+                return gesture("a swipe over the Chat View messages with the finger moving to the right (switches the conversation)",
+                    TermuxPropertyConstants.KEY_CHAT_SWIPE_RIGHT_KEYS, TermuxPropertyConstants.DEFAULT_CHAT_SWIPE_RIGHT_ACTION);
             case TermuxPropertyConstants.KEY_EXTRA_KEYS_SWIPE_LEFT_ACTION:
                 return gesture("a swipe on the extra keys with the finger moving to the right", TermuxPropertyConstants.KEY_EXTRA_KEYS_SWIPE_LEFT_KEYS,
                     TermuxPropertyConstants.DEFAULT_EXTRA_KEYS_SWIPE_LEFT_ACTION);
@@ -434,6 +440,10 @@ public final class PropertyInputSpec {
                 return commandHelp("a double tap");
             case TermuxPropertyConstants.KEY_TERMINAL_TRIPLE_TAP_COMMAND:
                 return commandHelp("a triple tap");
+            case TermuxPropertyConstants.KEY_CHAT_SWIPE_LEFT_COMMAND:
+                return commandHelp("a swipe over the Chat View messages with the finger moving to the left");
+            case TermuxPropertyConstants.KEY_CHAT_SWIPE_RIGHT_COMMAND:
+                return commandHelp("a swipe over the Chat View messages with the finger moving to the right");
             case TermuxPropertyConstants.KEY_EXTRA_KEYS_SWIPE_LEFT_COMMAND:
                 return commandHelp("a swipe on the extra keys with the finger moving to the right");
             case TermuxPropertyConstants.KEY_EXTRA_KEYS_SWIPE_RIGHT_COMMAND:
@@ -456,6 +466,10 @@ public final class PropertyInputSpec {
                 return keySequence("a double tap on the terminal", TermuxPropertyConstants.KEY_TERMINAL_DOUBLE_TAP_ACTION);
             case TermuxPropertyConstants.KEY_TERMINAL_TRIPLE_TAP_KEYS:
                 return keySequence("a triple tap on the terminal", TermuxPropertyConstants.KEY_TERMINAL_TRIPLE_TAP_ACTION);
+            case TermuxPropertyConstants.KEY_CHAT_SWIPE_LEFT_KEYS:
+                return keySequence("a swipe over the Chat View messages with the finger moving to the left", TermuxPropertyConstants.KEY_CHAT_SWIPE_LEFT_ACTION);
+            case TermuxPropertyConstants.KEY_CHAT_SWIPE_RIGHT_KEYS:
+                return keySequence("a swipe over the Chat View messages with the finger moving to the right", TermuxPropertyConstants.KEY_CHAT_SWIPE_RIGHT_ACTION);
             case TermuxPropertyConstants.KEY_EXTRA_KEYS_SWIPE_LEFT_KEYS:
                 return keySequence("a swipe on the extra keys with the finger moving to the right", TermuxPropertyConstants.KEY_EXTRA_KEYS_SWIPE_LEFT_ACTION);
             case TermuxPropertyConstants.KEY_EXTRA_KEYS_SWIPE_RIGHT_KEYS:
@@ -687,6 +701,8 @@ public final class PropertyInputSpec {
             case TermuxPropertyConstants.KEY_EXTRA_KEYS_SWIPE_RIGHT_COMMAND:
             case TermuxPropertyConstants.KEY_EXTRA_KEYS_LONG_SWIPE_LEFT_COMMAND:
             case TermuxPropertyConstants.KEY_EXTRA_KEYS_LONG_SWIPE_RIGHT_COMMAND:
+            case TermuxPropertyConstants.KEY_CHAT_SWIPE_LEFT_COMMAND:
+            case TermuxPropertyConstants.KEY_CHAT_SWIPE_RIGHT_COMMAND:
             case TermuxPropertyConstants.KEY_STARTUP_COMMAND:
                 return value.trim().isEmpty() ? "Command cannot be blank" : null;
 
@@ -754,6 +770,8 @@ public final class PropertyInputSpec {
             case TermuxPropertyConstants.KEY_EXTRA_KEYS_SWIPE_RIGHT_ACTION:
             case TermuxPropertyConstants.KEY_EXTRA_KEYS_LONG_SWIPE_LEFT_ACTION:
             case TermuxPropertyConstants.KEY_EXTRA_KEYS_LONG_SWIPE_RIGHT_ACTION:
+            case TermuxPropertyConstants.KEY_CHAT_SWIPE_LEFT_ACTION:
+            case TermuxPropertyConstants.KEY_CHAT_SWIPE_RIGHT_ACTION:
                 return TerminalGestureAction.parse(value) != null ? null
                     : "Expected one of: " + TerminalGestureAction.getValidValues();
             case TermuxPropertyConstants.KEY_TMUX_NEXT_WINDOW_FALLBACK_ACTION:
@@ -776,6 +794,8 @@ public final class PropertyInputSpec {
             case TermuxPropertyConstants.KEY_EXTRA_KEYS_SWIPE_RIGHT_KEYS:
             case TermuxPropertyConstants.KEY_EXTRA_KEYS_LONG_SWIPE_LEFT_KEYS:
             case TermuxPropertyConstants.KEY_EXTRA_KEYS_LONG_SWIPE_RIGHT_KEYS:
+            case TermuxPropertyConstants.KEY_CHAT_SWIPE_LEFT_KEYS:
+            case TermuxPropertyConstants.KEY_CHAT_SWIPE_RIGHT_KEYS:
             case TermuxPropertyConstants.KEY_VOLUME_UP_KEYS:
             case TermuxPropertyConstants.KEY_VOLUME_DOWN_KEYS: {
                 String error = TerminalKeySequence.getError(value);

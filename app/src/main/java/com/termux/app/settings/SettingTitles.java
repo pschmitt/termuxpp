@@ -149,6 +149,8 @@ public final class SettingTitles {
             for (String direction : new String[] {"up", "down", "left", "right"})
                 binding("gestures.swipe." + fingers + "-finger." + direction, name + direction);
         }
+        binding("gestures.chat.swipe.left", "Chat view swipe left");
+        binding("gestures.chat.swipe.right", "Chat view swipe right");
         binding("gestures.extra-keys.swipe.right", "Extra keys swipe right");
         binding("gestures.extra-keys.swipe.left", "Extra keys swipe left");
         binding("gestures.extra-keys.long-swipe.right", "Extra keys long swipe right");

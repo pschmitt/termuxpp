@@ -43,6 +43,8 @@ import com.termux.app.TermuxActivity;
 import com.termux.app.terminal.TmuxAgentStateIcon;
 import com.termux.app.terminal.TmuxProgramIcon;
 
+import dev.pschmitt.termux.shared.termux.settings.properties.TerminalGestureAction;
+
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.InputStream;
@@ -216,6 +218,11 @@ public final class ChatOverlayController {
     }
 
     public void show(@NonNull String url, @Nullable String token, @Nullable String activeWindowId) {
+        showOverlay(url, token);
+        attachToWindow(activeWindowId);
+    }
+
+    private void showOverlay(@NonNull String url, @Nullable String token) {
         ensureViews();
         ensureClient(url, token);
         visible = true;
@@ -223,7 +230,53 @@ public final class ChatOverlayController {
         updateMenuButtonVisibility();
         activity.onChatViewVisibilityChanged(true);
         focusComposer();
-        attachToWindow(activeWindowId);
+    }
+
+    private static boolean isSameConversation(@Nullable ChatModels.Session a, @NonNull ChatModels.Session b) {
+        return a != null && a.id.equals(b.id) && java.util.Objects.equals(a.host, b.host);
+    }
+
+    /**
+     * Switch to the next or previous conversation of all connected hosts, in the order of the conversations list
+     * (by host, without the shown host first, so that the order stays the same while cycling) and wrapping around.
+     * A closed Chat View opens on the conversation next to the one it would have opened on.
+     */
+    public void switchConversation(@NonNull String url, @Nullable String token, @Nullable String activeWindowId,
+                                   boolean forward) {
+        boolean wasVisible = visible;
+        showOverlay(url, token);
+        if (!wasVisible) {
+            stopStream();
+            setStatus("Connecting…");
+        }
+        ChatClient.discoverAllSessions(url, token, false, new ChatClient.Callback<ChatClient.DiscoveryResult>() {
+            @Override
+            public void onSuccess(ChatClient.DiscoveryResult result) {
+                recordConnectedHosts(result);
+                List<ChatModels.Session> sessions = ChatConversationsSheet.sorted(result.sessions, null);
+                if (sessions.isEmpty()) {
+                    if (!wasVisible) attachToWindow(activeWindowId);
+                    return;
+                }
+                ChatModels.Session current = wasVisible ? activeSession : pickSessionForWindow(sessions, activeWindowId);
+                int index = -1;
+                for (int i = 0; i < sessions.size(); i++) {
+                    if (isSameConversation(current, sessions.get(i))) {
+                        index = i;
+                        break;
+                    }
+                }
+                int count = sessions.size();
+                int target = index < 0 ? (forward ? 0 : count - 1) : (index + (forward ? 1 : count - 1)) % count;
+                if (wasVisible && target == index) return;
+                loadSession(sessions.get(target));
+            }
+
+            @Override
+            public void onError(@NonNull String message) {
+                if (!wasVisible) attachToWindow(activeWindowId);
+            }
+        });
     }
 
     public void showForSession(@NonNull String url, @Nullable String token,
@@ -1553,6 +1606,7 @@ public final class ChatOverlayController {
             });
         adapter.setTypography(configuredTypeface, configuredFontSizeSp);
         recyclerView.setAdapter(adapter);
+        recyclerView.addOnItemTouchListener(new ConversationSwipeListener());
         recyclerView.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override
             public void onScrolled(@NonNull RecyclerView rv, int dx, int dy) {
@@ -1868,6 +1922,97 @@ public final class ChatOverlayController {
         lp.setMarginEnd(dp(8));
         btn.setLayoutParams(lp);
         return btn;
+    }
+
+    /**
+     * Runs the action bound to a horizontal swipe over the messages (gestures.chat.swipe.*). It only claims a
+     * gesture once the finger has moved far enough and clearly more sideways than up or down, before the
+     * list starts to scroll, and never one that began in a view which can still scroll that way (a wide code
+     * block) or that was held long enough to start selecting text. Taps and vertical scrolls are left alone.
+     */
+    private final class ConversationSwipeListener implements RecyclerView.OnItemTouchListener {
+        private float downX;
+        private float downY;
+        private boolean tracking;
+        private boolean claimed;
+
+        @Override
+        public boolean onInterceptTouchEvent(@NonNull RecyclerView rv, @NonNull android.view.MotionEvent e) {
+            switch (e.getActionMasked()) {
+                case android.view.MotionEvent.ACTION_DOWN:
+                    downX = e.getX();
+                    downY = e.getY();
+                    tracking = true;
+                    claimed = false;
+                    break;
+                case android.view.MotionEvent.ACTION_POINTER_DOWN:
+                    tracking = false;
+                    break;
+                case android.view.MotionEvent.ACTION_MOVE:
+                    if (!tracking || claimed) break;
+                    float dx = e.getX() - downX;
+                    float dy = e.getY() - downY;
+                    float slop = android.view.ViewConfiguration.get(activity).getScaledTouchSlop();
+                    if (e.getEventTime() - e.getDownTime() > android.view.ViewConfiguration.getLongPressTimeout()
+                        || (Math.abs(dy) > Math.abs(dx) && Math.abs(dy) > slop)) {
+                        tracking = false;
+                    } else if (Math.abs(dx) > dp(40) && Math.abs(dx) > Math.abs(dy) * 2f) {
+                        boolean right = dx > 0;
+                        if (activity.getChatSwipeAction(right) == TerminalGestureAction.NONE
+                            || startsInScrollableChild(rv, downX, downY, right)) {
+                            tracking = false;
+                            break;
+                        }
+                        claimed = true;
+                        if (rv.getParent() != null) rv.getParent().requestDisallowInterceptTouchEvent(true);
+                        return true;
+                    }
+                    break;
+                case android.view.MotionEvent.ACTION_UP:
+                case android.view.MotionEvent.ACTION_CANCEL:
+                    tracking = false;
+                    break;
+                default:
+                    break;
+            }
+            return false;
+        }
+
+        @Override
+        public void onTouchEvent(@NonNull RecyclerView rv, @NonNull android.view.MotionEvent e) {
+            if (!claimed) return;
+            int action = e.getActionMasked();
+            if (action == android.view.MotionEvent.ACTION_UP) {
+                float dx = e.getX() - downX;
+                claimed = false;
+                if (Math.abs(dx) > dp(40)) activity.performChatSwipe(dx > 0);
+            } else if (action == android.view.MotionEvent.ACTION_CANCEL) {
+                claimed = false;
+            }
+        }
+
+        @Override
+        public void onRequestDisallowInterceptTouchEvent(boolean disallowIntercept) {
+        }
+
+        /** Whether the view under the point, or a parent up to the list, can still scroll sideways in the direction. */
+        private boolean startsInScrollableChild(@NonNull View parent, float x, float y, boolean fingerMovesRight) {
+            if (!(parent instanceof ViewGroup)) return false;
+            ViewGroup group = (ViewGroup) parent;
+            for (int i = group.getChildCount() - 1; i >= 0; i--) {
+                View child = group.getChildAt(i);
+                float cx = x + group.getScrollX() - child.getLeft();
+                float cy = y + group.getScrollY() - child.getTop();
+                if (child.getVisibility() != View.VISIBLE || cx < 0 || cy < 0
+                    || cx >= child.getWidth() || cy >= child.getHeight()) {
+                    continue;
+                }
+                // A finger moving right scrolls the content to the left, toward negative offsets.
+                if (child.canScrollHorizontally(fingerMovesRight ? -1 : 1)) return true;
+                return startsInScrollableChild(child, cx, cy, fingerMovesRight);
+            }
+            return false;
+        }
     }
 
     private int dp(int value) {

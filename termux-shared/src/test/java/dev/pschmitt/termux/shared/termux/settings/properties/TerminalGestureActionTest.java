@@ -199,7 +199,7 @@ public class TerminalGestureActionTest {
 
     @Test
     public void validValuesListsEveryValue() {
-        assertEquals("none, show-keyboard, toggle-keyboard, hide-keyboard, toggle-text-input, show-extra-keys, hide-extra-keys, toggle-extra-keys, minimize-extra-keys, next-session, previous-session, new-session, open-left-sidebar, open-right-sidebar, open-session-switcher, open-tmux-switcher, next-tmux-window, previous-tmux-window, new-tmux-window, open-menu, open-palette, open-shortcuts, toggle-chat-view, font-size-up, font-size-down, voice-input, run-command, send-keys",
+        assertEquals("none, show-keyboard, toggle-keyboard, hide-keyboard, toggle-text-input, show-extra-keys, hide-extra-keys, toggle-extra-keys, minimize-extra-keys, next-session, previous-session, new-session, open-left-sidebar, open-right-sidebar, open-session-switcher, open-tmux-switcher, next-tmux-window, previous-tmux-window, new-tmux-window, open-menu, open-palette, open-shortcuts, toggle-chat-view, next-conversation, previous-conversation, font-size-up, font-size-down, voice-input, run-command, send-keys",
             TerminalGestureAction.getValidValues());
     }
 
@@ -345,6 +345,29 @@ public class TerminalGestureActionTest {
         assertTrue(TermuxPropertyConstants.TERMUX_APP_PROPERTIES_LIST.contains(TermuxPropertyConstants.KEY_TERMINAL_DOUBLE_TAP_ACTION));
         assertTrue(TermuxPropertyConstants.TERMUX_APP_PROPERTIES_LIST.contains(TermuxPropertyConstants.KEY_TERMINAL_TRIPLE_TAP_ACTION));
         assertTrue(TermuxPropertyConstants.TERMUX_APP_PROPERTIES_LIST.contains(TermuxPropertyConstants.KEY_EXTRA_KEYS_SWIPE_LEFT_ACTION));
+    }
+
+    @Test
+    public void chatSwipeKeysDefaultsAndConversationActions() {
+        assertEquals("chat-swipe-left-action", TermuxPropertyConstants.KEY_CHAT_SWIPE_LEFT_ACTION);
+        assertEquals("chat-swipe-right-action", TermuxPropertyConstants.KEY_CHAT_SWIPE_RIGHT_ACTION);
+        assertSame(TerminalGestureAction.NEXT_CONVERSATION, TermuxPropertyConstants.DEFAULT_CHAT_SWIPE_LEFT_ACTION);
+        assertSame(TerminalGestureAction.PREVIOUS_CONVERSATION, TermuxPropertyConstants.DEFAULT_CHAT_SWIPE_RIGHT_ACTION);
+        for (String key : new String[] {TermuxPropertyConstants.KEY_CHAT_SWIPE_LEFT_ACTION,
+            TermuxPropertyConstants.KEY_CHAT_SWIPE_RIGHT_ACTION, TermuxPropertyConstants.KEY_CHAT_SWIPE_LEFT_KEYS,
+            TermuxPropertyConstants.KEY_CHAT_SWIPE_RIGHT_KEYS, TermuxPropertyConstants.KEY_CHAT_SWIPE_LEFT_COMMAND,
+            TermuxPropertyConstants.KEY_CHAT_SWIPE_RIGHT_COMMAND})
+            assertTrue(key, TermuxPropertyConstants.TERMUX_APP_PROPERTIES_LIST.contains(key));
+        assertSame(TerminalGestureAction.NEXT_CONVERSATION, TerminalGestureAction.parse("next-conversation"));
+        assertSame(TerminalGestureAction.PREVIOUS_CONVERSATION, TerminalGestureAction.parse(" Previous-Conversation "));
+        assertEquals("Next conversation", TerminalGestureAction.NEXT_CONVERSATION.getLabel());
+        assertEquals("Previous conversation", TerminalGestureAction.PREVIOUS_CONVERSATION.getLabel());
+        // Need no keys, so they are never turned into none.
+        assertSame(TerminalGestureAction.NEXT_CONVERSATION, TerminalGestureAction.effective(TerminalGestureAction.NEXT_CONVERSATION, false));
+        assertSame(TerminalGestureAction.NONE, TermuxSharedProperties.getGestureActionInternalPropertyValueFromValue(
+            TermuxPropertyConstants.KEY_CHAT_SWIPE_LEFT_ACTION, "none", TerminalGestureAction.NEXT_CONVERSATION));
+        assertSame(TerminalGestureAction.NEXT_CONVERSATION, TermuxSharedProperties.getGestureActionInternalPropertyValueFromValue(
+            TermuxPropertyConstants.KEY_CHAT_SWIPE_LEFT_ACTION, null, TermuxPropertyConstants.DEFAULT_CHAT_SWIPE_LEFT_ACTION));
     }
 
     @Test

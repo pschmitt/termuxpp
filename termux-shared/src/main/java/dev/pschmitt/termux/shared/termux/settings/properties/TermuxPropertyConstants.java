@@ -688,6 +688,16 @@ public final class TermuxPropertyConstants {
     public static final String KEY_EXTRA_KEYS_SWIPE_RIGHT_ACTION =  "extra-keys-swipe-right-action"; // Default: "extra-keys-swipe-right-action"
     public static final TerminalGestureAction DEFAULT_EXTRA_KEYS_SWIPE_RIGHT_ACTION = TerminalGestureAction.NEXT_SESSION;
 
+    /** Defines the key for the {@link TerminalGestureAction} of a swipe over the Chat View messages
+     * with the finger moving to the left. */
+    public static final String KEY_CHAT_SWIPE_LEFT_ACTION =  "chat-swipe-left-action"; // Default: "chat-swipe-left-action"
+    public static final TerminalGestureAction DEFAULT_CHAT_SWIPE_LEFT_ACTION = TerminalGestureAction.NEXT_CONVERSATION;
+
+    /** Defines the key for the {@link TerminalGestureAction} of a swipe over the Chat View messages
+     * with the finger moving to the right. */
+    public static final String KEY_CHAT_SWIPE_RIGHT_ACTION =  "chat-swipe-right-action"; // Default: "chat-swipe-right-action"
+    public static final TerminalGestureAction DEFAULT_CHAT_SWIPE_RIGHT_ACTION = TerminalGestureAction.PREVIOUS_CONVERSATION;
+
     /** Defines the key for the {@link TerminalGestureAction} of a long (further) swipe in the
      * direction of {@link #KEY_EXTRA_KEYS_SWIPE_LEFT_ACTION}. */
     public static final String KEY_EXTRA_KEYS_LONG_SWIPE_LEFT_ACTION =  "extra-keys-long-swipe-left-action"; // Default: "extra-keys-long-swipe-left-action"
@@ -710,6 +720,12 @@ public final class TermuxPropertyConstants {
 
     /** Defines the shell command for a triple terminal tap action. */
     public static final String KEY_TERMINAL_TRIPLE_TAP_COMMAND = "terminal-triple-tap-command";
+
+    /** Defines the shell command for a left swipe over the Chat View messages. */
+    public static final String KEY_CHAT_SWIPE_LEFT_COMMAND = "chat-swipe-left-command";
+
+    /** Defines the shell command for a right swipe over the Chat View messages. */
+    public static final String KEY_CHAT_SWIPE_RIGHT_COMMAND = "chat-swipe-right-command";
 
     /** Defines the shell command for a left swipe on the extra keys row. */
     public static final String KEY_EXTRA_KEYS_SWIPE_LEFT_COMMAND = "extra-keys-swipe-left-command";
@@ -758,6 +774,12 @@ public final class TermuxPropertyConstants {
     /** Defines the key for the keys that {@link TerminalGestureAction#SEND_KEYS} sends for the swipe on
      * the normal extra keys row, see {@link #KEY_EXTRA_KEYS_SWIPE_LEFT_ACTION}. */
     public static final String KEY_EXTRA_KEYS_SWIPE_LEFT_KEYS =  "extra-keys-swipe-left-keys"; // Default: "extra-keys-swipe-left-keys"
+
+    /** Defines the key for the keys that {@link TerminalGestureAction#SEND_KEYS} sends for {@link #KEY_CHAT_SWIPE_LEFT_ACTION}. */
+    public static final String KEY_CHAT_SWIPE_LEFT_KEYS =  "chat-swipe-left-keys"; // Default: "chat-swipe-left-keys"
+
+    /** Defines the key for the keys that {@link TerminalGestureAction#SEND_KEYS} sends for {@link #KEY_CHAT_SWIPE_RIGHT_ACTION}. */
+    public static final String KEY_CHAT_SWIPE_RIGHT_KEYS =  "chat-swipe-right-keys"; // Default: "chat-swipe-right-keys"
 
     /** Defines the key for the keys that {@link TerminalGestureAction#SEND_KEYS} sends for {@link #KEY_EXTRA_KEYS_SWIPE_RIGHT_ACTION}. */
     public static final String KEY_EXTRA_KEYS_SWIPE_RIGHT_KEYS =  "extra-keys-swipe-right-keys"; // Default: "extra-keys-swipe-right-keys"
@@ -935,6 +957,8 @@ public final class TermuxPropertyConstants {
         KEY_EXTRA_KEYS_SWIPE_RIGHT_ACTION,
         KEY_EXTRA_KEYS_LONG_SWIPE_LEFT_ACTION,
         KEY_EXTRA_KEYS_LONG_SWIPE_RIGHT_ACTION,
+        KEY_CHAT_SWIPE_LEFT_ACTION,
+        KEY_CHAT_SWIPE_RIGHT_ACTION,
         KEY_TERMINAL_DOUBLE_TAP_ACTION,
         KEY_TERMINAL_SINGLE_TAP_ACTION,
         KEY_TERMINAL_TRIPLE_TAP_ACTION,
@@ -991,6 +1015,8 @@ public final class TermuxPropertyConstants {
         KEY_EXTRA_KEYS_SWIPE_RIGHT_COMMAND,
         KEY_EXTRA_KEYS_LONG_SWIPE_LEFT_COMMAND,
         KEY_EXTRA_KEYS_LONG_SWIPE_RIGHT_COMMAND,
+        KEY_CHAT_SWIPE_LEFT_COMMAND,
+        KEY_CHAT_SWIPE_RIGHT_COMMAND,
 
         /* Volume key action: VOLUME_KEY_ACTION_MODIFIER or a TerminalGestureAction */
         KEY_VOLUME_DOWN_ACTION,
@@ -1001,6 +1027,8 @@ public final class TermuxPropertyConstants {
         KEY_EXTRA_KEYS_SWIPE_RIGHT_KEYS,
         KEY_EXTRA_KEYS_LONG_SWIPE_LEFT_KEYS,
         KEY_EXTRA_KEYS_LONG_SWIPE_RIGHT_KEYS,
+        KEY_CHAT_SWIPE_LEFT_KEYS,
+        KEY_CHAT_SWIPE_RIGHT_KEYS,
         KEY_TERMINAL_DOUBLE_TAP_KEYS,
         KEY_TERMINAL_SINGLE_TAP_KEYS,
         KEY_TERMINAL_TRIPLE_TAP_KEYS,

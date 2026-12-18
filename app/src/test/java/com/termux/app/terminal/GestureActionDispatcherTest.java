@@ -48,6 +48,7 @@ public class GestureActionDispatcherTest {
         @Override public void openPalette() { calls.add("palette"); }
         @Override public void openShortcuts() { calls.add("shortcuts"); }
         @Override public void toggleChatView() { calls.add("chat-view"); }
+        @Override public void switchChatConversation(boolean forward) { calls.add(forward ? "next-conversation" : "previous-conversation"); }
         @Override public void openMenu() { calls.add("menu"); }
         @Override public void toggleVoiceInput() { calls.add("voice"); }
         @Override public void changeFontSize(boolean increase) { calls.add(increase ? "fontUp" : "fontDown"); }
@@ -135,6 +136,14 @@ public class GestureActionDispatcherTest {
         GestureActionDispatcher.perform(TerminalGestureAction.NEXT_TMUX_WINDOW, mTarget);
         GestureActionDispatcher.perform(TerminalGestureAction.PREVIOUS_TMUX_WINDOW, mTarget);
         assertEquals(java.util.Arrays.asList("nextTmuxWindow", "previousTmuxWindow"), mTarget.calls);
+        assertEquals(0, mTarget.visibilityQueries);
+    }
+
+    @Test
+    public void conversationActionsSwitchTheChatConversation() {
+        GestureActionDispatcher.perform(TerminalGestureAction.NEXT_CONVERSATION, mTarget);
+        GestureActionDispatcher.perform(TerminalGestureAction.PREVIOUS_CONVERSATION, mTarget);
+        assertEquals(java.util.Arrays.asList("next-conversation", "previous-conversation"), mTarget.calls);
         assertEquals(0, mTarget.visibilityQueries);
     }
 

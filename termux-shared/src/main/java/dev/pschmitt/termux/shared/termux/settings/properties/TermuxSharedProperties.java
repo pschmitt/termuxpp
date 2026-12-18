@@ -403,6 +403,10 @@ public abstract class TermuxSharedProperties {
                 return getGestureActionInternalPropertyValueFromValue(key, value, TermuxPropertyConstants.DEFAULT_EXTRA_KEYS_LONG_SWIPE_LEFT_ACTION).getValue();
             case TermuxPropertyConstants.KEY_EXTRA_KEYS_LONG_SWIPE_RIGHT_ACTION:
                 return getGestureActionInternalPropertyValueFromValue(key, value, TermuxPropertyConstants.DEFAULT_EXTRA_KEYS_LONG_SWIPE_RIGHT_ACTION).getValue();
+            case TermuxPropertyConstants.KEY_CHAT_SWIPE_LEFT_ACTION:
+                return getGestureActionInternalPropertyValueFromValue(key, value, TermuxPropertyConstants.DEFAULT_CHAT_SWIPE_LEFT_ACTION).getValue();
+            case TermuxPropertyConstants.KEY_CHAT_SWIPE_RIGHT_ACTION:
+                return getGestureActionInternalPropertyValueFromValue(key, value, TermuxPropertyConstants.DEFAULT_CHAT_SWIPE_RIGHT_ACTION).getValue();
 
             case TermuxPropertyConstants.KEY_TMUX_NEXT_WINDOW_FALLBACK_ACTION:
             case TermuxPropertyConstants.KEY_TMUX_PREVIOUS_WINDOW_FALLBACK_ACTION:
@@ -426,6 +430,8 @@ public abstract class TermuxSharedProperties {
             case TermuxPropertyConstants.KEY_EXTRA_KEYS_SWIPE_RIGHT_KEYS:
             case TermuxPropertyConstants.KEY_EXTRA_KEYS_LONG_SWIPE_LEFT_KEYS:
             case TermuxPropertyConstants.KEY_EXTRA_KEYS_LONG_SWIPE_RIGHT_KEYS:
+            case TermuxPropertyConstants.KEY_CHAT_SWIPE_LEFT_KEYS:
+            case TermuxPropertyConstants.KEY_CHAT_SWIPE_RIGHT_KEYS:
             case TermuxPropertyConstants.KEY_VOLUME_UP_KEYS:
             case TermuxPropertyConstants.KEY_VOLUME_DOWN_KEYS:
                 return getKeySequenceInternalPropertyValueFromValue(key, value);
@@ -438,6 +444,8 @@ public abstract class TermuxSharedProperties {
             case TermuxPropertyConstants.KEY_EXTRA_KEYS_SWIPE_RIGHT_COMMAND:
             case TermuxPropertyConstants.KEY_EXTRA_KEYS_LONG_SWIPE_LEFT_COMMAND:
             case TermuxPropertyConstants.KEY_EXTRA_KEYS_LONG_SWIPE_RIGHT_COMMAND:
+            case TermuxPropertyConstants.KEY_CHAT_SWIPE_LEFT_COMMAND:
+            case TermuxPropertyConstants.KEY_CHAT_SWIPE_RIGHT_COMMAND:
             case TermuxPropertyConstants.KEY_STARTUP_COMMAND:
                 return getGestureCommandInternalPropertyValueFromValue(value);
 
@@ -1252,6 +1260,8 @@ public abstract class TermuxSharedProperties {
             case TermuxPropertyConstants.KEY_EXTRA_KEYS_SWIPE_RIGHT_ACTION: return TermuxPropertyConstants.KEY_EXTRA_KEYS_SWIPE_RIGHT_KEYS;
             case TermuxPropertyConstants.KEY_EXTRA_KEYS_LONG_SWIPE_LEFT_ACTION: return TermuxPropertyConstants.KEY_EXTRA_KEYS_LONG_SWIPE_LEFT_KEYS;
             case TermuxPropertyConstants.KEY_EXTRA_KEYS_LONG_SWIPE_RIGHT_ACTION: return TermuxPropertyConstants.KEY_EXTRA_KEYS_LONG_SWIPE_RIGHT_KEYS;
+            case TermuxPropertyConstants.KEY_CHAT_SWIPE_LEFT_ACTION: return TermuxPropertyConstants.KEY_CHAT_SWIPE_LEFT_KEYS;
+            case TermuxPropertyConstants.KEY_CHAT_SWIPE_RIGHT_ACTION: return TermuxPropertyConstants.KEY_CHAT_SWIPE_RIGHT_KEYS;
             case TermuxPropertyConstants.KEY_VOLUME_UP_ACTION: return TermuxPropertyConstants.KEY_VOLUME_UP_KEYS;
             case TermuxPropertyConstants.KEY_VOLUME_DOWN_ACTION: return TermuxPropertyConstants.KEY_VOLUME_DOWN_KEYS;
             default: return null;
@@ -1272,6 +1282,8 @@ public abstract class TermuxSharedProperties {
             case TermuxPropertyConstants.KEY_EXTRA_KEYS_SWIPE_RIGHT_ACTION: return TermuxPropertyConstants.KEY_EXTRA_KEYS_SWIPE_RIGHT_COMMAND;
             case TermuxPropertyConstants.KEY_EXTRA_KEYS_LONG_SWIPE_LEFT_ACTION: return TermuxPropertyConstants.KEY_EXTRA_KEYS_LONG_SWIPE_LEFT_COMMAND;
             case TermuxPropertyConstants.KEY_EXTRA_KEYS_LONG_SWIPE_RIGHT_ACTION: return TermuxPropertyConstants.KEY_EXTRA_KEYS_LONG_SWIPE_RIGHT_COMMAND;
+            case TermuxPropertyConstants.KEY_CHAT_SWIPE_LEFT_ACTION: return TermuxPropertyConstants.KEY_CHAT_SWIPE_LEFT_COMMAND;
+            case TermuxPropertyConstants.KEY_CHAT_SWIPE_RIGHT_ACTION: return TermuxPropertyConstants.KEY_CHAT_SWIPE_RIGHT_COMMAND;
             default: return null;
         }
     }
@@ -1296,6 +1308,10 @@ public abstract class TermuxSharedProperties {
             return TermuxPropertyConstants.DEFAULT_TERMINAL_SINGLE_TAP_ACTION;
         if (key.equals(TermuxPropertyConstants.KEY_EXTRA_KEYS_SWIPE_RIGHT_ACTION))
             return TermuxPropertyConstants.DEFAULT_EXTRA_KEYS_SWIPE_RIGHT_ACTION;
+        if (key.equals(TermuxPropertyConstants.KEY_CHAT_SWIPE_LEFT_ACTION))
+            return TermuxPropertyConstants.DEFAULT_CHAT_SWIPE_LEFT_ACTION;
+        if (key.equals(TermuxPropertyConstants.KEY_CHAT_SWIPE_RIGHT_ACTION))
+            return TermuxPropertyConstants.DEFAULT_CHAT_SWIPE_RIGHT_ACTION;
         return TermuxPropertyConstants.defaultMultiFingerSwipeAction(key);
     }
 
@@ -1331,6 +1347,8 @@ public abstract class TermuxSharedProperties {
             TermuxPropertyConstants.KEY_EXTRA_KEYS_SWIPE_RIGHT_ACTION,
             TermuxPropertyConstants.KEY_EXTRA_KEYS_LONG_SWIPE_LEFT_ACTION,
             TermuxPropertyConstants.KEY_EXTRA_KEYS_LONG_SWIPE_RIGHT_ACTION,
+            TermuxPropertyConstants.KEY_CHAT_SWIPE_LEFT_ACTION,
+            TermuxPropertyConstants.KEY_CHAT_SWIPE_RIGHT_ACTION,
             TermuxPropertyConstants.KEY_VOLUME_UP_ACTION,
             TermuxPropertyConstants.KEY_VOLUME_DOWN_ACTION
         };
@@ -1352,7 +1370,9 @@ public abstract class TermuxSharedProperties {
             TermuxPropertyConstants.KEY_EXTRA_KEYS_SWIPE_LEFT_ACTION,
             TermuxPropertyConstants.KEY_EXTRA_KEYS_SWIPE_RIGHT_ACTION,
             TermuxPropertyConstants.KEY_EXTRA_KEYS_LONG_SWIPE_LEFT_ACTION,
-            TermuxPropertyConstants.KEY_EXTRA_KEYS_LONG_SWIPE_RIGHT_ACTION
+            TermuxPropertyConstants.KEY_EXTRA_KEYS_LONG_SWIPE_RIGHT_ACTION,
+            TermuxPropertyConstants.KEY_CHAT_SWIPE_LEFT_ACTION,
+            TermuxPropertyConstants.KEY_CHAT_SWIPE_RIGHT_ACTION
         };
         for (String actionKey : commandActionKeys) {
             if (getConfiguredGestureAction(actionKey) != TerminalGestureAction.RUN_COMMAND) continue;
@@ -1553,6 +1573,28 @@ public abstract class TermuxSharedProperties {
     @NonNull
     public TerminalGestureAction getExtraKeysSwipeAction(boolean right, boolean longSwipe) {
         return getGestureAction(getExtraKeysSwipeActionKey(right, longSwipe));
+    }
+
+    /** The action of a swipe over the Chat View messages, see {@link TermuxPropertyConstants#KEY_CHAT_SWIPE_LEFT_ACTION}. */
+    @NonNull
+    public TerminalGestureAction getChatSwipeAction(boolean right) {
+        return getGestureAction(right ? TermuxPropertyConstants.KEY_CHAT_SWIPE_RIGHT_ACTION
+            : TermuxPropertyConstants.KEY_CHAT_SWIPE_LEFT_ACTION);
+    }
+
+    /** The shell command configured for a Chat View swipe, or {@code null} if unset. */
+    @Nullable
+    public String getChatSwipeCommand(boolean right) {
+        Object value = getInternalPropertyValue(getCommandKeyOfGestureActionKey(right
+            ? TermuxPropertyConstants.KEY_CHAT_SWIPE_RIGHT_ACTION : TermuxPropertyConstants.KEY_CHAT_SWIPE_LEFT_ACTION), true);
+        return value instanceof String ? (String) value : null;
+    }
+
+    /** The keys that {@link TerminalGestureAction#SEND_KEYS} sends for a Chat View swipe, or {@code null}. */
+    @Nullable
+    public TerminalKeySequence getChatSwipeKeys(boolean right) {
+        return getKeySequence(getKeysKeyOfGestureActionKey(right
+            ? TermuxPropertyConstants.KEY_CHAT_SWIPE_RIGHT_ACTION : TermuxPropertyConstants.KEY_CHAT_SWIPE_LEFT_ACTION));
     }
 
     public boolean shouldExtraKeysTextBeAllCaps() {
@@ -1917,6 +1959,8 @@ public abstract class TermuxSharedProperties {
             || key.equals(TermuxPropertyConstants.KEY_EXTRA_KEYS_SWIPE_RIGHT_COMMAND)
             || key.equals(TermuxPropertyConstants.KEY_EXTRA_KEYS_LONG_SWIPE_LEFT_COMMAND)
             || key.equals(TermuxPropertyConstants.KEY_EXTRA_KEYS_LONG_SWIPE_RIGHT_COMMAND)
+            || key.equals(TermuxPropertyConstants.KEY_CHAT_SWIPE_LEFT_COMMAND)
+            || key.equals(TermuxPropertyConstants.KEY_CHAT_SWIPE_RIGHT_COMMAND)
             || key.equals(TermuxPropertyConstants.KEY_STARTUP_COMMAND))
             return "[redacted]";
         if (key.equals(TermuxPropertyConstants.KEY_EXTRA_KEYS) && value != null

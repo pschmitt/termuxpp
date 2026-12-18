@@ -97,6 +97,12 @@ public enum TerminalGestureAction {
     /** Toggle the native Chat View overlay for the active coding agent. */
     TOGGLE_CHAT_VIEW("toggle-chat-view"),
 
+    /** Switch the Chat View to the next agent conversation, opening it if it is closed. */
+    NEXT_CONVERSATION("next-conversation"),
+
+    /** Switch the Chat View to the previous agent conversation, opening it if it is closed. */
+    PREVIOUS_CONVERSATION("previous-conversation"),
+
     /** Increase the font size of the terminal by one step, like pinching out does. */
     FONT_SIZE_UP("font-size-up"),
 
@@ -189,6 +195,8 @@ public enum TerminalGestureAction {
             case OPEN_PALETTE: return "Command palette";
             case OPEN_SHORTCUTS: return "Shortcuts";
             case TOGGLE_CHAT_VIEW: return "Chat view";
+            case NEXT_CONVERSATION: return "Next conversation";
+            case PREVIOUS_CONVERSATION: return "Previous conversation";
             case FONT_SIZE_UP: return "Larger text";
             case FONT_SIZE_DOWN: return "Smaller text";
             case VOICE_INPUT: return "Voice input";

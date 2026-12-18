@@ -403,6 +403,8 @@ public final class CommandPalette {
             case OPEN_MENU: return R.drawable.ui_ic_menu_more;
             case OPEN_SHORTCUTS: return R.drawable.ui_ic_bolt;
             case TOGGLE_CHAT_VIEW: return R.drawable.ui_ic_program_agent;
+            case NEXT_CONVERSATION: return R.drawable.ui_ic_action_next;
+            case PREVIOUS_CONVERSATION: return R.drawable.ui_ic_action_previous;
             case FONT_SIZE_UP: return R.drawable.ui_ic_action_zoom_in;
             case FONT_SIZE_DOWN: return R.drawable.ui_ic_action_zoom_out;
             case VOICE_INPUT: return R.drawable.ui_ic_mic;

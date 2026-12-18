@@ -2019,12 +2019,43 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
     }
 
     public void toggleChatView() {
-        if (mIsInvalidState || isFinishing() || isDestroyed()) return;
-        if (chatOverlay == null) {
-            android.widget.FrameLayout frame = findViewById(R.id.terminal_content_frame);
-            if (frame == null) return;
-            chatOverlay = new ChatOverlayController(this, frame);
+        ChatOverlayController overlay = prepareChatOverlay();
+        if (overlay == null) return;
+        String url = mProperties != null ? mProperties.getChatUrl() : TermuxPropertyConstants.DEFAULT_CHAT_URL;
+        String token = mProperties != null ? mProperties.getChatToken() : null;
+        overlay.toggle(url, token, getActiveTmuxWindowId());
+    }
+
+    /** Switch the Chat View to the next or previous agent conversation, opening it if it is closed. */
+    public void switchChatConversation(boolean forward) {
+        ChatOverlayController overlay = prepareChatOverlay();
+        if (overlay == null) return;
+        String url = mProperties != null ? mProperties.getChatUrl() : TermuxPropertyConstants.DEFAULT_CHAT_URL;
+        String token = mProperties != null ? mProperties.getChatToken() : null;
+        overlay.switchConversation(url, token, getActiveTmuxWindowId(), forward);
+    }
+
+    /** The action of a swipe over the Chat View messages, finger moving right or left. */
+    @NonNull
+    public TerminalGestureAction getChatSwipeAction(boolean right) {
+        if (mProperties == null) {
+            return right ? TermuxPropertyConstants.DEFAULT_CHAT_SWIPE_RIGHT_ACTION
+                : TermuxPropertyConstants.DEFAULT_CHAT_SWIPE_LEFT_ACTION;
         }
+        return mProperties.getChatSwipeAction(right);
+    }
+
+    /** Runs the action bound to a swipe over the Chat View messages. */
+    public void performChatSwipe(boolean right) {
+        if (mProperties == null || mTermuxTerminalViewClient == null) return;
+        TerminalGestureAction action = mProperties.getChatSwipeAction(right);
+        if (action == TerminalGestureAction.NONE) return;
+        mTermuxTerminalViewClient.performGestureAction(action, mProperties.getChatSwipeKeys(right),
+            mProperties.getChatSwipeCommand(right), mProperties.getGestureCommandContext());
+    }
+
+    @Nullable
+    private String getActiveTmuxWindowId() {
         String activeWindowId = null;
         TerminalSession session = getCurrentSession();
         if (session != null && mTermuxService != null) {
@@ -2037,14 +2068,24 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
                 }
             }
         }
-        String url = mProperties != null ? mProperties.getChatUrl() : TermuxPropertyConstants.DEFAULT_CHAT_URL;
-        String token = mProperties != null ? mProperties.getChatToken() : null;
+        return activeWindowId;
+    }
+
+    /** The Chat View with the typography and colors of the settings, or null if it cannot be shown now. */
+    @Nullable
+    private ChatOverlayController prepareChatOverlay() {
+        if (mIsInvalidState || isFinishing() || isDestroyed()) return null;
+        if (chatOverlay == null) {
+            android.widget.FrameLayout frame = findViewById(R.id.terminal_content_frame);
+            if (frame == null) return null;
+            chatOverlay = new ChatOverlayController(this, frame);
+        }
         if (mProperties != null) {
             chatOverlay.applyTypography(mProperties.getChatFont(), mProperties.getChatFontSize());
             chatOverlay.applyColors(mProperties.getChatAccentColor(),
                 mProperties.getChatUserBubbleColor(), mProperties.getChatUserTextColor());
         }
-        chatOverlay.toggle(url, token, activeWindowId);
+        return chatOverlay;
     }
 
     public boolean isChatViewVisible() {

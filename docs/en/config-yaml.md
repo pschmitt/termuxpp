@@ -239,6 +239,8 @@ named by the direction the finger moves.
 | `swipe.{two,three}-finger.{up,down,left,right}.{action,keys,command}` | binding | `none`, except `two-finger.down`: `open-tmux-switcher` | Multi-finger swipes on the terminal. |
 | `extra-keys.swipe.right.{action,keys,command}` | binding | `none` | Swipe along the extra keys row, finger moving to the right. |
 | `extra-keys.swipe.left.{action,keys,command}` | binding | `next-session` | Swipe along the row, finger moving to the left. |
+| `chat.swipe.left.{action,keys,command}` | binding | `next-conversation` | Swipe over the Chat View messages, finger moving to the left, see [Chat View swipe](terminal-settings.md#chat-view-swipe). |
+| `chat.swipe.right.{action,keys,command}` | binding | `previous-conversation` | Swipe over the Chat View messages, finger moving to the right. |
 | `feedback.pills` | mapping | unset | Custom names and icons of the gesture pills, see [Pill names and icons](terminal-settings.md#pill-names-and-icons). |
 | `extra-keys.key-weight` | int | `60` | How heavy a key feels when flung left, right or down: the higher, the less it follows the finger (at most 10 dp). `100` keeps keys still. |
 | `extra-keys.row-weight` | int | `0` | How heavy the extra keys row feels when swiped: the higher, the less it follows the finger (up to 24 dp). `100` keeps the row still. |
