@@ -317,6 +317,15 @@ public final class PropertyInputSpec {
                 return "JSON/YAML list of static server hosts shown in Chat View's New Session sheet alongside"
                     + " currently connected hosts (deduplicated). Entries can be host names (e.g. fnuc, gk4)"
                     + " or objects with name and optional url.";
+            case TermuxPropertyConstants.KEY_CHAT_CONVERSATIONS_STYLE:
+                return "How the Chat View conversations picker opens: bottom-sheet (default), dialog,"
+                    + " sidebar (right-docked), sidebar-left, or sidebar-right.";
+            case TermuxPropertyConstants.KEY_CHAT_SIDEBAR_LEFT:
+                return "Left edge sidebar behavior while Chat View is open: default (normal TermuxPP sidebar),"
+                    + " conversations (open AI conversations sidebar), or none (disable swipe). Default: default.";
+            case TermuxPropertyConstants.KEY_CHAT_SIDEBAR_RIGHT:
+                return "Right edge sidebar behavior while Chat View is open: default (normal TermuxPP sidebar),"
+                    + " conversations (open AI conversations sidebar), or none (disable swipe). Default: default.";
             case TermuxPropertyConstants.KEY_TERMINAL_TMUX_SIDEBAR_STYLE:
                 return "How the current session and the active tmux window are marked in the sidebars and pickers."
                     + " Subtle uses an outlined row with an accent dot. "

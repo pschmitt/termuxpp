@@ -551,6 +551,16 @@ public final class TermuxPropertyConstants {
     /** Optional JSON array of static server hosts for Chat View's New Session sheet. */
     public static final String KEY_CHAT_HOSTS = "chat-hosts";
 
+    /** Presentation style for Chat View's conversations switcher: bottom-sheet, dialog, sidebar, sidebar-left, sidebar-right. */
+    public static final String KEY_CHAT_CONVERSATIONS_STYLE = "chat-conversations-style";
+    public static final String DEFAULT_CHAT_CONVERSATIONS_STYLE = "bottom-sheet";
+
+    /** Left sidebar behavior while Chat View is visible: default, conversations, or none. */
+    public static final String KEY_CHAT_SIDEBAR_LEFT = "chat-sidebar-left";
+    /** Right sidebar behavior while Chat View is visible: default, conversations, or none. */
+    public static final String KEY_CHAT_SIDEBAR_RIGHT = "chat-sidebar-right";
+    public static final String DEFAULT_CHAT_SIDEBAR_MODE = "default";
+
     /** Where the session picker and the tmux window picker open. */
     public static final String KEY_TERMINAL_PICKER_POSITION = "terminal-picker-position";
     /** At the top of the screen. */
@@ -913,6 +923,9 @@ public final class TermuxPropertyConstants {
         KEY_CHAT_USER_TEXT_COLOR,
         KEY_CHAT_AGENTS,
         KEY_CHAT_HOSTS,
+        KEY_CHAT_CONVERSATIONS_STYLE,
+        KEY_CHAT_SIDEBAR_LEFT,
+        KEY_CHAT_SIDEBAR_RIGHT,
         KEY_TMUX_RIGHT_SIDEBAR,
         KEY_SIDEBAR_LEFT_SESSIONS,
         KEY_SIDEBAR_LEFT_TMUX_WINDOWS,

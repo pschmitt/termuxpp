@@ -133,6 +133,9 @@ public final class TermuxConfigSchema {
         add("sessions.chat.colors.user-text", "chat-user-text-color");
         add("sessions.chat.agents", "chat-agents");
         add("sessions.chat.hosts", "chat-hosts");
+        add("sessions.chat.conversations-style", "chat-conversations-style");
+        add("sessions.chat.sidebar.left", "chat-sidebar-left");
+        add("sessions.chat.sidebar.right", "chat-sidebar-right");
         add("sessions.command-context", "gesture-command-context");
         add("sessions.tmpdir-cleanup-days", "delete-tmpdir-files-older-than-x-days-on-exit");
         add("sessions.nix.enabled", "nix-session");

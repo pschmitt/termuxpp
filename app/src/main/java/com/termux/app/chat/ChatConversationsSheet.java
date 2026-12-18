@@ -73,9 +73,16 @@ public final class ChatConversationsSheet {
                      boolean mergeTermuxSessions,
                      @NonNull List<TermuxSessionEntry> termuxSessions,
                      @Nullable Integer customAccent,
+                     @NonNull String presentationStyle,
                      @NonNull Listener listener) {
         AppCompatDialog dialog = new AppCompatDialog(context);
         dialog.supportRequestWindowFeature(Window.FEATURE_NO_TITLE);
+
+        String style = presentationStyle.trim().toLowerCase();
+        boolean isSidebarLeft = "sidebar-left".equals(style);
+        boolean isSidebarRight = "sidebar".equals(style) || "sidebar-right".equals(style);
+        boolean isSidebar = isSidebarLeft || isSidebarRight;
+        boolean isDialog = "dialog".equals(style);
 
         int surface = ContextCompat.getColor(context, R.color.ui_surface);
         int shelf = ContextCompat.getColor(context, R.color.ui_session_shelf);
@@ -89,22 +96,37 @@ public final class ChatConversationsSheet {
         sheet.setOrientation(LinearLayout.VERTICAL);
         GradientDrawable sheetBg = new GradientDrawable();
         float r = dp(context, 22);
-        sheetBg.setCornerRadii(new float[] {r, r, r, r, 0f, 0f, 0f, 0f});
+        if (isDialog) {
+            sheetBg.setCornerRadius(r);
+        } else if (isSidebarLeft) {
+            sheetBg.setCornerRadii(new float[] {0f, 0f, r, r, r, r, 0f, 0f});
+        } else if (isSidebarRight) {
+            sheetBg.setCornerRadii(new float[] {r, r, 0f, 0f, 0f, 0f, r, r});
+        } else {
+            sheetBg.setCornerRadii(new float[] {r, r, r, r, 0f, 0f, 0f, 0f});
+        }
         sheetBg.setColor(surface);
         sheetBg.setStroke(dp(context, 1), ColorUtils.setAlphaComponent(muted, 28));
         sheet.setBackground(sheetBg);
-        sheet.setPadding(dp(context, 16), dp(context, 10), dp(context, 16), dp(context, 18));
+        sheet.setPadding(
+            dp(context, 16),
+            isSidebar ? dp(context, 22) : dp(context, isDialog ? 16 : 10),
+            dp(context, 16),
+            dp(context, 18)
+        );
 
-        // Top drag handle pill
-        View handle = new View(context);
-        GradientDrawable handleBg = new GradientDrawable();
-        handleBg.setCornerRadius(dp(context, 2));
-        handleBg.setColor(ColorUtils.setAlphaComponent(muted, 95));
-        handle.setBackground(handleBg);
-        LinearLayout.LayoutParams handleLp = new LinearLayout.LayoutParams(dp(context, 36), dp(context, 4));
-        handleLp.gravity = Gravity.CENTER_HORIZONTAL;
-        handleLp.bottomMargin = dp(context, 12);
-        sheet.addView(handle, handleLp);
+        // Top drag handle pill (bottom sheet only)
+        if (!isSidebar && !isDialog) {
+            View handle = new View(context);
+            GradientDrawable handleBg = new GradientDrawable();
+            handleBg.setCornerRadius(dp(context, 2));
+            handleBg.setColor(ColorUtils.setAlphaComponent(muted, 95));
+            handle.setBackground(handleBg);
+            LinearLayout.LayoutParams handleLp = new LinearLayout.LayoutParams(dp(context, 36), dp(context, 4));
+            handleLp.gravity = Gravity.CENTER_HORIZONTAL;
+            handleLp.bottomMargin = dp(context, 12);
+            sheet.addView(handle, handleLp);
+        }
 
         // Header row: "Conversations" + count badge on left, "Terminal" pill on right
         LinearLayout header = new LinearLayout(context);
@@ -262,24 +284,41 @@ public final class ChatConversationsSheet {
         scroll.addView(list, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        int maxListHeight = (int) (context.getResources().getDisplayMetrics().heightPixels * 0.62f);
-        LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        sheet.addView(scroll, scrollLp);
-        scroll.post(() -> {
-            if (scroll.getHeight() > maxListHeight) {
-                ViewGroup.LayoutParams lp = scroll.getLayoutParams();
-                lp.height = maxListHeight;
-                scroll.setLayoutParams(lp);
-            }
-        });
+        int screenWidth = context.getResources().getDisplayMetrics().widthPixels;
+        int screenHeight = context.getResources().getDisplayMetrics().heightPixels;
+        if (isSidebar) {
+            sheet.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        } else {
+            int maxListHeight = (int) (screenHeight * (isDialog ? 0.58f : 0.62f));
+            LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            sheet.addView(scroll, scrollLp);
+            scroll.post(() -> {
+                if (scroll.getHeight() > maxListHeight) {
+                    ViewGroup.LayoutParams lp = scroll.getLayoutParams();
+                    lp.height = maxListHeight;
+                    scroll.setLayoutParams(lp);
+                }
+            });
+        }
 
         dialog.setContentView(sheet);
         Window window = dialog.getWindow();
         if (window != null) {
             window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            window.setGravity(Gravity.BOTTOM);
-            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (isSidebar) {
+                window.setGravity(isSidebarLeft ? Gravity.START : Gravity.END);
+                int w = Math.min((int) (screenWidth * 0.84f), dp(context, 340));
+                window.setLayout(w, ViewGroup.LayoutParams.MATCH_PARENT);
+            } else if (isDialog) {
+                window.setGravity(Gravity.CENTER);
+                int w = Math.min((int) (screenWidth * 0.92f), dp(context, 420));
+                window.setLayout(w, ViewGroup.LayoutParams.WRAP_CONTENT);
+            } else {
+                window.setGravity(Gravity.BOTTOM);
+                window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            }
             WindowManager.LayoutParams lp = window.getAttributes();
             lp.dimAmount = 0.55f;
             window.setAttributes(lp);

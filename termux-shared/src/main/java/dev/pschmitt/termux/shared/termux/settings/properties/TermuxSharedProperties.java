@@ -1059,6 +1059,43 @@ public abstract class TermuxSharedProperties {
         return null;
     }
 
+    /** Presentation style for Chat View's conversations switcher: bottom-sheet, dialog, sidebar, sidebar-left, sidebar-right. */
+    @NonNull
+    public String getChatConversationsStyle() {
+        Object value = getInternalPropertyValue(TermuxPropertyConstants.KEY_CHAT_CONVERSATIONS_STYLE, true);
+        if (value instanceof String && !((String) value).trim().isEmpty()) {
+            String v = ((String) value).trim().toLowerCase();
+            if ("bottom-sheet".equals(v) || "dialog".equals(v) || "sidebar".equals(v)
+                || "sidebar-left".equals(v) || "sidebar-right".equals(v)) {
+                return v;
+            }
+        }
+        return TermuxPropertyConstants.DEFAULT_CHAT_CONVERSATIONS_STYLE;
+    }
+
+    /** Left sidebar behavior while Chat View is open: default, conversations, or none. */
+    @NonNull
+    public String getChatSidebarLeft() {
+        return parseChatSidebarMode(getInternalPropertyValue(TermuxPropertyConstants.KEY_CHAT_SIDEBAR_LEFT, true));
+    }
+
+    /** Right sidebar behavior while Chat View is open: default, conversations, or none. */
+    @NonNull
+    public String getChatSidebarRight() {
+        return parseChatSidebarMode(getInternalPropertyValue(TermuxPropertyConstants.KEY_CHAT_SIDEBAR_RIGHT, true));
+    }
+
+    @NonNull
+    private static String parseChatSidebarMode(@Nullable Object value) {
+        if (value instanceof String && !((String) value).trim().isEmpty()) {
+            String v = ((String) value).trim().toLowerCase();
+            if ("default".equals(v) || "conversations".equals(v) || "none".equals(v)) {
+                return v;
+            }
+        }
+        return TermuxPropertyConstants.DEFAULT_CHAT_SIDEBAR_MODE;
+    }
+
     /** Font choice for Chat View prose: sans, serif, mono, terminal, or path to a custom .ttf/.otf file. */
     @Nullable
     public String getChatFont() {

@@ -840,7 +840,14 @@ public final class ChatOverlayController {
     }
 
     private void openConversationsSheet() {
+        openConversationsSheet(null);
+    }
+
+    public void openConversationsSheet(@Nullable String styleOverride) {
         if (configuredUrl == null) return;
+        String style = (styleOverride != null && !styleOverride.trim().isEmpty())
+            ? styleOverride.trim()
+            : activity.getChatConversationsStyle();
         ChatClient.discoverAllSessions(configuredUrl, configuredToken, false,
             new ChatClient.Callback<ChatClient.DiscoveryResult>() {
                 @Override
@@ -856,6 +863,7 @@ public final class ChatOverlayController {
                         activity.isChatMergeSessionsEnabled(),
                         activity.getChatTermuxSessions(),
                         configuredAccentColor,
+                        style,
                         new ChatConversationsSheet.Listener() {
                             @Override
                             public void onSelect(@NonNull ChatModels.Session session) {

@@ -1878,6 +1878,27 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
     }
 
     @NonNull
+    public String getChatConversationsStyle() {
+        return mProperties != null
+            ? mProperties.getChatConversationsStyle()
+            : TermuxPropertyConstants.DEFAULT_CHAT_CONVERSATIONS_STYLE;
+    }
+
+    @NonNull
+    public String getChatSidebarLeft() {
+        return mProperties != null
+            ? mProperties.getChatSidebarLeft()
+            : TermuxPropertyConstants.DEFAULT_CHAT_SIDEBAR_MODE;
+    }
+
+    @NonNull
+    public String getChatSidebarRight() {
+        return mProperties != null
+            ? mProperties.getChatSidebarRight()
+            : TermuxPropertyConstants.DEFAULT_CHAT_SIDEBAR_MODE;
+    }
+
+    @NonNull
     public java.util.List<com.termux.app.chat.ChatConversationsSheet.TermuxSessionEntry> getChatTermuxSessions() {
         java.util.List<com.termux.app.chat.ChatConversationsSheet.TermuxSessionEntry> out = new java.util.ArrayList<>();
         if (mTermuxService == null) return out;
@@ -1961,6 +1982,22 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
                 mTerminalView.clearFocus();
             } else {
                 mTerminalView.requestFocus();
+            }
+        }
+        DrawerLayout drawer = getDrawer();
+        if (drawer != null) {
+            if (visible) {
+                String leftMode = getChatSidebarLeft();
+                String rightMode = getChatSidebarRight();
+                drawer.setDrawerLockMode(
+                    "none".equals(leftMode) ? DrawerLayout.LOCK_MODE_LOCKED_CLOSED : DrawerLayout.LOCK_MODE_UNLOCKED,
+                    Gravity.START);
+                drawer.setDrawerLockMode(
+                    "none".equals(rightMode) ? DrawerLayout.LOCK_MODE_LOCKED_CLOSED : DrawerLayout.LOCK_MODE_UNLOCKED,
+                    Gravity.END);
+            } else {
+                drawer.setDrawerLockMode(DrawerLayout.LOCK_MODE_UNLOCKED, Gravity.START);
+                updateRightSidebarLock();
             }
         }
     }
@@ -2272,6 +2309,15 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
 
             @Override
             public void onDrawerOpened(@NonNull View panel) {
+                if (isChatViewVisible() && chatOverlay != null) {
+                    boolean isRight = panel == rightSidebar.panel;
+                    String mode = isRight ? getChatSidebarRight() : getChatSidebarLeft();
+                    if ("conversations".equals(mode)) {
+                        drawer.closeDrawer(panel);
+                        chatOverlay.openConversationsSheet(isRight ? "sidebar-right" : "sidebar-left");
+                        return;
+                    }
+                }
                 if (!(boolean) mProperties.getInternalPropertyValue(
                     TermuxPropertyConstants.KEY_HIDE_SOFT_KEYBOARD_ON_SIDEBAR, true)) return;
 
