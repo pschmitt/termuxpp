@@ -1969,6 +1969,18 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         return mProperties != null ? mProperties.getChatAgentsJson() : null;
     }
 
+    @NonNull
+    public String getChatScrollToBottomButton() {
+        return mProperties != null ? mProperties.getChatScrollToBottomButton()
+            : TermuxPropertyConstants.DEFAULT_CHAT_SCROLL_TO_BOTTOM_BUTTON;
+    }
+
+    @NonNull
+    public String getChatLastPromptButton() {
+        return mProperties != null ? mProperties.getChatLastPromptButton()
+            : TermuxPropertyConstants.DEFAULT_CHAT_LAST_PROMPT_BUTTON;
+    }
+
     public String getChatHostsJson() {
         return mProperties != null ? mProperties.getChatHostsJson() : null;
     }

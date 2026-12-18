@@ -1,5 +1,6 @@
 package com.termux.app.chat;
 
+import dev.pschmitt.termux.shared.termux.settings.properties.TermuxPropertyConstants;
 import android.content.ContentResolver;
 import android.content.res.ColorStateList;
 import android.database.Cursor;
@@ -96,6 +97,8 @@ public final class ChatOverlayController {
     @Nullable private ImageButton pillAddBtn;
     @Nullable private ImageButton fabActionBtn;
     @Nullable private ImageButton scrollToBottomBtn;
+    /** Shown while scrolled away from the bottom: jumps to the last message you sent. */
+    @Nullable private TextView lastPromptBtn;
     private final List<StagedAttachment> stagedAttachments = new ArrayList<>();
     private final List<ChatModels.PendingAttachment> terminalPendingAttachments = new ArrayList<>();
     private final Map<String, String> sessionDrafts = new HashMap<>();
@@ -793,9 +796,26 @@ public final class ChatOverlayController {
     }
 
     private void updateScrollToBottomButton() {
-        if (scrollToBottomBtn == null || recyclerView == null) return;
+        if (recyclerView == null) return;
         boolean canScrollDown = recyclerView.canScrollVertically(1);
-        scrollToBottomBtn.setVisibility(canScrollDown ? View.VISIBLE : View.GONE);
+        if (scrollToBottomBtn != null) scrollToBottomBtn.setVisibility(canScrollDown ? View.VISIBLE : View.GONE);
+        if (lastPromptBtn != null) {
+            // Only useful when the last prompt is not already at the top of the screen.
+            int prompt = adapter != null ? adapter.lastUserPosition() : -1;
+            boolean promptShown = layoutManager != null && prompt >= 0
+                && layoutManager.findFirstCompletelyVisibleItemPosition() == prompt;
+            lastPromptBtn.setVisibility(canScrollDown && prompt >= 0 && !promptShown ? View.VISIBLE : View.GONE);
+        }
+    }
+
+    /** Scroll so that the last message you sent is at the top. */
+    private void jumpToLastPrompt() {
+        if (adapter == null || layoutManager == null || recyclerView == null) return;
+        int prompt = adapter.lastUserPosition();
+        if (prompt < 0) return;
+        recyclerView.stopScroll();
+        layoutManager.scrollToPositionWithOffset(prompt, dp(8));
+        recyclerView.post(this::updateScrollToBottomButton);
     }
 
     private void updateHeader(@NonNull ChatModels.Session session, @Nullable String state, @Nullable String prompt) {
@@ -1446,10 +1466,59 @@ public final class ChatOverlayController {
                 recyclerView.smoothScrollToPosition(adapter.getItemCount() - 1);
             }
         });
+        // sessions.chat.scroll-to-bottom-button: along the bottom edge (center, left, right) or not at all.
+        String scrollPlace = activity.getChatScrollToBottomButton();
+        int scrollGravity = TermuxPropertyConstants.CHAT_SCROLL_TO_BOTTOM_LEFT.equals(scrollPlace) ? Gravity.START
+            : TermuxPropertyConstants.CHAT_SCROLL_TO_BOTTOM_RIGHT.equals(scrollPlace) ? Gravity.END
+            : Gravity.CENTER_HORIZONTAL;
         FrameLayout.LayoutParams stbLp = new FrameLayout.LayoutParams(
-            dp(38), dp(38), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+            dp(38), dp(38), Gravity.BOTTOM | scrollGravity);
         stbLp.bottomMargin = dp(10);
-        listFrame.addView(scrollToBottomBtn, stbLp);
+        if (scrollGravity != Gravity.CENTER_HORIZONTAL) stbLp.setMarginStart(dp(12));
+        if (scrollGravity != Gravity.CENTER_HORIZONTAL) stbLp.setMarginEnd(dp(12));
+        // A bottom "Last prompt" pill sits at the right: move the arrow above it there.
+        if (scrollGravity == Gravity.END && TermuxPropertyConstants.CHAT_LAST_PROMPT_BUTTON_BOTTOM.equals(
+            activity.getChatLastPromptButton())) stbLp.bottomMargin = dp(54);
+        if (TermuxPropertyConstants.CHAT_SCROLL_TO_BOTTOM_OFF.equals(scrollPlace)) {
+            scrollToBottomBtn = null;
+        } else {
+            listFrame.addView(scrollToBottomBtn, stbLp);
+        }
+
+        String lastPromptPlace = activity.getChatLastPromptButton();
+        boolean lastPromptAtBottom = TermuxPropertyConstants.CHAT_LAST_PROMPT_BUTTON_BOTTOM.equals(lastPromptPlace);
+        lastPromptBtn = new TextView(activity);
+        lastPromptBtn.setText("\u2191 Last prompt");
+        lastPromptBtn.setTextColor(fg);
+        lastPromptBtn.setTextSize(12.5f);
+        lastPromptBtn.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
+        lastPromptBtn.setGravity(Gravity.CENTER);
+        lastPromptBtn.setPadding(dp(12), 0, dp(12), 0);
+        lastPromptBtn.setElevation(dp(4));
+        lastPromptBtn.setContentDescription("Jump to your last prompt");
+        lastPromptBtn.setVisibility(View.GONE);
+        GradientDrawable lpBg = new GradientDrawable();
+        lpBg.setCornerRadius(dp(17));
+        lpBg.setColor(ColorUtils.setAlphaComponent(shelf, 240));
+        lpBg.setStroke(dp(1), ColorUtils.setAlphaComponent(muted, 65));
+        lastPromptBtn.setBackground(lpBg);
+        lastPromptBtn.setOnClickListener(v -> jumpToLastPrompt());
+        // sessions.chat.last-prompt-button: at the top (where the prompt lands), at the bottom next to the
+        // scroll-to-bottom arrow, or not at all.
+        FrameLayout.LayoutParams lpLp = lastPromptAtBottom
+            ? new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34), Gravity.BOTTOM | Gravity.END)
+            : new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        if (lastPromptAtBottom) {
+            lpLp.bottomMargin = dp(12);
+            lpLp.setMarginEnd(dp(12));
+        } else {
+            lpLp.topMargin = dp(10);
+        }
+        if (TermuxPropertyConstants.CHAT_LAST_PROMPT_BUTTON_OFF.equals(lastPromptPlace)) {
+            lastPromptBtn = null;
+        } else {
+            listFrame.addView(lastPromptBtn, lpLp);
+        }
 
         overlay.addView(listFrame, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));

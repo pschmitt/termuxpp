@@ -292,6 +292,15 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         }
     }
 
+    /** The position of the last message you sent, or -1 when there is none. */
+    int lastUserPosition() {
+        for (int i = rows.size() - 1; i >= 0; i--) {
+            ChatModels.Item item = rows.get(i).single;
+            if (item != null && item.kind == ChatModels.Kind.USER) return i;
+        }
+        return -1;
+    }
+
     private void rebuildRows() {
         rows.clear();
         List<ChatModels.Item> run = null;

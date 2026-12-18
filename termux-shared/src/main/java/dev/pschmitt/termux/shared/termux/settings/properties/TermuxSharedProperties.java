@@ -316,6 +316,19 @@ public abstract class TermuxSharedProperties {
             case TermuxPropertyConstants.KEY_TMUX_SWITCHER_FULLSCREEN:
             case TermuxPropertyConstants.KEY_SHORTCUTS_FULLSCREEN:
                 return value == null ? null : SharedProperties.getBooleanValueForStringValue(value.trim());
+            case TermuxPropertyConstants.KEY_CHAT_SCROLL_TO_BOTTOM_BUTTON:
+                for (String place : new String[] {TermuxPropertyConstants.CHAT_SCROLL_TO_BOTTOM_CENTER,
+                    TermuxPropertyConstants.CHAT_SCROLL_TO_BOTTOM_LEFT, TermuxPropertyConstants.CHAT_SCROLL_TO_BOTTOM_RIGHT,
+                    TermuxPropertyConstants.CHAT_SCROLL_TO_BOTTOM_OFF}) {
+                    if (value != null && place.equalsIgnoreCase(value.trim())) return place;
+                }
+                return TermuxPropertyConstants.DEFAULT_CHAT_SCROLL_TO_BOTTOM_BUTTON;
+            case TermuxPropertyConstants.KEY_CHAT_LAST_PROMPT_BUTTON:
+                for (String place : new String[] {TermuxPropertyConstants.CHAT_LAST_PROMPT_BUTTON_TOP,
+                    TermuxPropertyConstants.CHAT_LAST_PROMPT_BUTTON_BOTTOM, TermuxPropertyConstants.CHAT_LAST_PROMPT_BUTTON_OFF}) {
+                    if (value != null && place.equalsIgnoreCase(value.trim())) return place;
+                }
+                return TermuxPropertyConstants.DEFAULT_CHAT_LAST_PROMPT_BUTTON;
             case TermuxPropertyConstants.KEY_STARTUP_VIEW:
                 if (value != null && TermuxPropertyConstants.STARTUP_VIEW_CHAT.equalsIgnoreCase(value.trim()))
                     return TermuxPropertyConstants.STARTUP_VIEW_CHAT;
@@ -1564,6 +1577,20 @@ public abstract class TermuxSharedProperties {
         Object own = getInternalPropertyValue(key, true);
         if (own instanceof Boolean) return (Boolean) own;
         return (boolean) getInternalPropertyValue(TermuxPropertyConstants.KEY_PICKER_FULLSCREEN, true);
+    }
+
+    /** Where the Chat View shows its scroll-to-bottom arrow: center, left, right or off. */
+    @NonNull
+    public String getChatScrollToBottomButton() {
+        Object value = getInternalPropertyValue(TermuxPropertyConstants.KEY_CHAT_SCROLL_TO_BOTTOM_BUTTON, true);
+        return value instanceof String ? (String) value : TermuxPropertyConstants.DEFAULT_CHAT_SCROLL_TO_BOTTOM_BUTTON;
+    }
+
+    /** Where the Chat View shows its "Last prompt" button: top, bottom or off. */
+    @NonNull
+    public String getChatLastPromptButton() {
+        Object value = getInternalPropertyValue(TermuxPropertyConstants.KEY_CHAT_LAST_PROMPT_BUTTON, true);
+        return value instanceof String ? (String) value : TermuxPropertyConstants.DEFAULT_CHAT_LAST_PROMPT_BUTTON;
     }
 
     /** Whether the app opens the Chat View when it starts, instead of the terminal. */

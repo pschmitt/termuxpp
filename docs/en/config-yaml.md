@@ -132,6 +132,8 @@ its path and by its key in the former `termux.properties` format.
 | `agent-notifications` | enum: `off`, `attention`, `all` | `attention` | Android notifications for coding agents in tmux windows: `attention` when one needs you or failed, `all` also when one finished. Needs [tmux-agentbar](https://github.com/pschmitt/tmux-agentbar) and the current [tmux plugin](tmux-plugin.md#agent-notifications) on the host. |
 | `chat.url` | string | `http://127.0.0.1:7502` | Base URL of a chat daemon reached over TCP, used by Chat View in addition to the forwarded `$PREFIX/tmp/tpp-chatd-*.sock` sockets. [tmux-harnessd](https://github.com/pschmitt/tmux-harness) listens on a Unix socket only, so with it this is unused. |
 | `chat.token` | string | | Optional bearer token sent with `chat.url` requests; tmux-harnessd needs none. |
+| `chat.last-prompt-button` | string | `top` | Where the Chat View shows the "Last prompt" button while scrolled up: `top`, `bottom` or `off`. |
+| `chat.scroll-to-bottom-button` | string | `center` | Where the Chat View shows the scroll-to-bottom arrow while scrolled up, along the bottom edge: `center`, `left`, `right` or `off`. |
 | `create-on-single-session-switch` | bool | `false` | With only one session open, next/previous session creates a new one. |
 | `command-context` | enum: `session`, `nix`, `outer` | `session` | Where commands run: every `run-command` gesture and every extra key with a `command`. `session` follows `nix.enabled`, `nix` always uses the guest, and `outer` uses the native prefix. |
 | `tmpdir-cleanup-days` | int −1–100000 | `3` | When the last session exits, delete files in `$TMPDIR` that were not used for this many days. `-1` keeps every file and `0` deletes all of them. |

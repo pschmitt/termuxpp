@@ -561,6 +561,21 @@ public final class TermuxPropertyConstants {
     public static final String KEY_CHAT_SIDEBAR_RIGHT = "chat-sidebar-right";
     public static final String DEFAULT_CHAT_SIDEBAR_MODE = "default";
 
+    /** Where the Chat View shows its "Last prompt" button while scrolled up: top, bottom or off. */
+    public static final String KEY_CHAT_LAST_PROMPT_BUTTON = "chat-last-prompt-button";
+    public static final String CHAT_LAST_PROMPT_BUTTON_TOP = "top";
+    public static final String CHAT_LAST_PROMPT_BUTTON_BOTTOM = "bottom";
+    public static final String CHAT_LAST_PROMPT_BUTTON_OFF = "off";
+    public static final String DEFAULT_CHAT_LAST_PROMPT_BUTTON = CHAT_LAST_PROMPT_BUTTON_TOP;
+
+    /** Where the Chat View shows its scroll-to-bottom arrow while scrolled up: center, left, right or off. */
+    public static final String KEY_CHAT_SCROLL_TO_BOTTOM_BUTTON = "chat-scroll-to-bottom-button";
+    public static final String CHAT_SCROLL_TO_BOTTOM_CENTER = "center";
+    public static final String CHAT_SCROLL_TO_BOTTOM_LEFT = "left";
+    public static final String CHAT_SCROLL_TO_BOTTOM_RIGHT = "right";
+    public static final String CHAT_SCROLL_TO_BOTTOM_OFF = "off";
+    public static final String DEFAULT_CHAT_SCROLL_TO_BOTTOM_BUTTON = CHAT_SCROLL_TO_BOTTOM_CENTER;
+
     /** Where the session picker and the tmux window picker open. */
     public static final String KEY_TERMINAL_PICKER_POSITION = "terminal-picker-position";
     /** At the top of the screen. */
@@ -936,6 +951,8 @@ public final class TermuxPropertyConstants {
         KEY_CHAT_AGENTS,
         KEY_CHAT_HOSTS,
         KEY_CHAT_CONVERSATIONS_STYLE,
+        KEY_CHAT_LAST_PROMPT_BUTTON,
+        KEY_CHAT_SCROLL_TO_BOTTOM_BUTTON,
         KEY_CHAT_SIDEBAR_LEFT,
         KEY_CHAT_SIDEBAR_RIGHT,
         KEY_TMUX_RIGHT_SIDEBAR,
