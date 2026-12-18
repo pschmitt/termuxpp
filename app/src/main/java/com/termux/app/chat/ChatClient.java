@@ -57,7 +57,7 @@ public final class ChatClient {
         void onReady(long byteOffset);
         void onItem(@NonNull ChatModels.Item item, long byteOffset);
         void onState(@Nullable String state, @Nullable String prompt, @Nullable String modal,
-                     @Nullable String paneError);
+                     @Nullable String paneError, @Nullable ChatModels.ApprovalDialog dialog);
         void onDraft(@NonNull String text, @NonNull List<ChatModels.PendingAttachment> attachments);
         default void onError(@Nullable String code, @NonNull String message) { }
         void onDisconnected(@NonNull String reason);
@@ -418,7 +418,8 @@ public final class ChatClient {
                         String prompt = obj.isNull("prompt") ? null : obj.optString("prompt", null);
                         String modal = obj.isNull("modal") ? null : obj.optString("modal", null);
                         String paneError = obj.isNull("paneError") ? null : obj.optString("paneError", null);
-                        main.post(() -> listener.onState(state, prompt, modal, paneError));
+                        ChatModels.ApprovalDialog dialog = ChatModels.ApprovalDialog.fromJson(obj.optJSONObject("dialog"));
+                        main.post(() -> listener.onState(state, prompt, modal, paneError, dialog));
                     } else if ("draft".equals(type)) {
                         String text = obj.isNull("text") ? "" : obj.optString("text", "");
                         List<ChatModels.PendingAttachment> attachments =
@@ -504,7 +505,8 @@ public final class ChatClient {
                 String prompt = obj.isNull("prompt") ? null : obj.optString("prompt", null);
                 String modal = obj.isNull("modal") ? null : obj.optString("modal", null);
                 String paneError = obj.isNull("paneError") ? null : obj.optString("paneError", null);
-                main.post(() -> listener.onState(state, prompt, modal, paneError));
+                ChatModels.ApprovalDialog dialog = ChatModels.ApprovalDialog.fromJson(obj.optJSONObject("dialog"));
+                main.post(() -> listener.onState(state, prompt, modal, paneError, dialog));
             } else if ("draft".equals(eventType)) {
                 JSONObject obj = new JSONObject(payload);
                 String text = obj.isNull("text") ? "" : obj.optString("text", "");

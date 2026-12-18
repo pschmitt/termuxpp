@@ -44,6 +44,69 @@ public final class ChatModels {
         }
     }
 
+    /** One numbered option of an approval {@link ApprovalDialog}; answered with the response action {@code option:KEY}. */
+    public static final class ApprovalOption {
+        @NonNull public final String key;
+        @NonNull public final String label;
+        public final boolean selected;
+
+        public ApprovalOption(@NonNull String key, @NonNull String label, boolean selected) {
+            this.key = key;
+            this.label = label;
+            this.selected = selected;
+        }
+
+        /** A "No, ..." option. */
+        public boolean isNegative() {
+            return label.regionMatches(true, 0, "no", 0, 2)
+                && (label.length() == 2 || !Character.isLetterOrDigit(label.charAt(2)));
+        }
+    }
+
+    /**
+     * The approval or choice dialog the daemon read from the agent's pane ({@code dialog} of the state frame):
+     * its question, the command or diff it is about and its numbered options.
+     */
+    public static final class ApprovalDialog {
+        @Nullable public final String title;
+        @NonNull public final String question;
+        @NonNull public final List<String> detail;
+        @NonNull public final List<ApprovalOption> options;
+
+        public ApprovalDialog(@Nullable String title, @NonNull String question, @NonNull List<String> detail,
+                      @NonNull List<ApprovalOption> options) {
+            this.title = title;
+            this.question = question;
+            this.detail = detail;
+            this.options = options;
+        }
+
+        /** The dialog of a state frame, or null when there is none or it is malformed. */
+        @Nullable
+        public static ApprovalDialog fromJson(@Nullable JSONObject obj) {
+            if (obj == null) return null;
+            String question = optNonEmpty(obj, "question");
+            JSONArray opts = obj.optJSONArray("options");
+            if (question == null || opts == null) return null;
+            List<ApprovalOption> options = new ArrayList<>(opts.length());
+            for (int i = 0; i < opts.length(); i++) {
+                JSONObject o = opts.optJSONObject(i);
+                if (o == null) continue;
+                String key = o.optString("key");
+                String label = o.optString("label");
+                if (key.isEmpty() || label.isEmpty()) continue;
+                options.add(new ApprovalOption(key, label, o.optBoolean("selected", false)));
+            }
+            if (options.isEmpty()) return null;
+            List<String> detail = new ArrayList<>();
+            JSONArray lines = obj.optJSONArray("detail");
+            if (lines != null) {
+                for (int i = 0; i < lines.length(); i++) detail.add(lines.optString(i, ""));
+            }
+            return new ApprovalDialog(optNonEmpty(obj, "title"), question, detail, options);
+        }
+    }
+
     public static final class Session {
         @NonNull public final String id;
         @NonNull public final String agent;

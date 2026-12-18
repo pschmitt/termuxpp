@@ -60,6 +60,9 @@ import java.util.Map;
  * supports inline/attached images, and relays prompts and approvals to the active tmux pane.
  */
 public final class ChatOverlayController {
+    /** Lines of an approval dialog's command or diff shown before a tap expands it. */
+    private static final int APPROVAL_DETAIL_LINES = 6;
+
     private static final class StagedAttachment {
         final byte[] bytes;
         final String mimeType;
@@ -90,6 +93,10 @@ public final class ChatOverlayController {
     @Nullable private ImageView stateBadgeView;
     @Nullable private LinearLayout approvalBar;
     @Nullable private TextView approvalPromptView;
+    @Nullable private TextView approvalDetailView;
+    @Nullable private LinearLayout approvalOptionsColumn;
+    @Nullable private LinearLayout approvalLegacyRow;
+    @Nullable private Button approvalEscButton;
     @Nullable private LinearLayout warningBar;
     @Nullable private TextView warningTextView;
     @Nullable private LinearLayout warningBtnRow;
@@ -127,6 +134,8 @@ public final class ChatOverlayController {
     @Nullable private Integer configuredUserTextColor;
     @Nullable private String currentAgentState;
     @Nullable private String currentModalLabel;
+    /** The approval dialog the daemon read from the pane; null with an older daemon or none open. */
+    @Nullable private ChatModels.ApprovalDialog currentDialog;
     @Nullable private String currentPaneError;
     @Nullable private String dismissedPaneError;
     @Nullable private String pendingDeliveryText;
@@ -654,6 +663,7 @@ public final class ChatOverlayController {
         client = targetClient;
         if (adapter != null) adapter.setClient(targetClient);
         currentModalLabel = null;
+        currentDialog = null;
         currentPaneError = null;
         dismissedPaneError = null;
         updateModalBanner();
@@ -735,11 +745,12 @@ public final class ChatOverlayController {
 
             @Override
             public void onState(@Nullable String state, @Nullable String prompt, @Nullable String modal,
-                                @Nullable String paneError) {
+                                @Nullable String paneError, @Nullable ChatModels.ApprovalDialog dialog) {
                 if ("working".equals(state)) {
                     clearPendingDelivery();
                 }
                 currentModalLabel = modal;
+                currentDialog = dialog;
                 if (paneError == null || paneError.isEmpty()) {
                     currentPaneError = null;
                     dismissedPaneError = null;
@@ -988,12 +999,65 @@ public final class ChatOverlayController {
             }
         }
         if (approvalBar != null) {
-            boolean waiting = "waiting".equals(state);
+            ChatModels.ApprovalDialog dialog = currentDialog;
+            boolean waiting = "waiting".equals(state) || dialog != null;
             approvalBar.setVisibility(waiting ? View.VISIBLE : View.GONE);
-            if (waiting && approvalPromptView != null) {
-                approvalPromptView.setText(prompt != null && !prompt.isEmpty()
-                    ? prompt : "Agent is waiting for approval");
+            if (waiting) bindApprovalBar(prompt, dialog);
+        }
+    }
+
+    /**
+     * Fills the approval bar: with the dialog the daemon read from the pane, its question, the command or diff
+     * (monospace, six lines, tap to expand) and one button per numbered option; without one, the hook's message
+     * and Approve / Deny / Esc as before.
+     */
+    private void bindApprovalBar(@Nullable String prompt, @Nullable ChatModels.ApprovalDialog dialog) {
+        if (approvalPromptView == null || approvalDetailView == null || approvalOptionsColumn == null
+            || approvalLegacyRow == null || approvalEscButton == null) return;
+        boolean dialogShown = dialog != null;
+        approvalLegacyRow.setVisibility(dialogShown ? View.GONE : View.VISIBLE);
+        approvalOptionsColumn.setVisibility(dialogShown ? View.VISIBLE : View.GONE);
+        approvalEscButton.setVisibility(dialogShown ? View.VISIBLE : View.GONE);
+        approvalOptionsColumn.removeAllViews();
+        if (dialog == null) {
+            approvalDetailView.setVisibility(View.GONE);
+            approvalPromptView.setMaxLines(2);
+            approvalPromptView.setText(prompt != null && !prompt.isEmpty()
+                ? prompt : "Agent is waiting for approval");
+            return;
+        }
+        approvalPromptView.setMaxLines(3);
+        approvalPromptView.setText(dialog.title != null
+            ? dialog.title + "\n" + dialog.question : dialog.question);
+        if (dialog.detail.isEmpty()) {
+            approvalDetailView.setVisibility(View.GONE);
+        } else {
+            approvalDetailView.setText(TextUtils.join("\n", dialog.detail));
+            approvalDetailView.setMaxLines(APPROVAL_DETAIL_LINES);
+            approvalDetailView.setVisibility(View.VISIBLE);
+        }
+        int fg = ContextCompat.getColor(activity, R.color.ui_on_surface);
+        int shelf = ContextCompat.getColor(activity, R.color.ui_session_shelf);
+        for (int i = 0; i < dialog.options.size(); i++) {
+            ChatModels.ApprovalOption option = dialog.options.get(i);
+            int bg = shelf;
+            int text = fg;
+            if (i == 0) {
+                bg = 0xFFA3BE8C;
+                text = 0xFF1B1F23;
+            } else if (option.isNegative()) {
+                bg = 0xFFBF616A;
+                text = 0xFFFFFFFF;
             }
+            Button button = makeActionChip(option.label, bg, text, v -> sendApproval("option:" + option.key));
+            button.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+            button.setMaxLines(3);
+            button.setEllipsize(TextUtils.TruncateAt.END);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.bottomMargin = dp(6);
+            button.setLayoutParams(lp);
+            approvalOptionsColumn.addView(button);
         }
     }
 
@@ -1739,7 +1803,38 @@ public final class ChatOverlayController {
         approvalPromptView.setTextSize(12);
         approvalPromptView.setMaxLines(2);
         approvalBar.addView(approvalPromptView);
+        // The command or diff of a dialog: six lines, a tap shows more.
+        approvalDetailView = new TextView(activity);
+        approvalDetailView.setTypeface(android.graphics.Typeface.MONOSPACE);
+        approvalDetailView.setTextColor(fg);
+        approvalDetailView.setTextSize(11);
+        approvalDetailView.setEllipsize(TextUtils.TruncateAt.END);
+        approvalDetailView.setMaxLines(APPROVAL_DETAIL_LINES);
+        approvalDetailView.setPadding(dp(8), dp(6), dp(8), dp(6));
+        GradientDrawable detailBg = new GradientDrawable();
+        detailBg.setCornerRadius(dp(8));
+        detailBg.setColor(ColorUtils.setAlphaComponent(0xFF000000, 48));
+        approvalDetailView.setBackground(detailBg);
+        approvalDetailView.setVisibility(View.GONE);
+        approvalDetailView.setOnClickListener(v -> {
+            TextView detail = (TextView) v;
+            detail.setMaxLines(detail.getMaxLines() == APPROVAL_DETAIL_LINES ? 40 : APPROVAL_DETAIL_LINES);
+        });
+        LinearLayout.LayoutParams detailLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        detailLp.topMargin = dp(6);
+        approvalBar.addView(approvalDetailView, detailLp);
+        // One button per numbered option of the dialog, filled in by bindApprovalBar.
+        approvalOptionsColumn = new LinearLayout(activity);
+        approvalOptionsColumn.setOrientation(LinearLayout.VERTICAL);
+        approvalOptionsColumn.setPadding(0, dp(6), 0, 0);
+        approvalOptionsColumn.setVisibility(View.GONE);
+        approvalBar.addView(approvalOptionsColumn);
+        approvalEscButton = makeActionChip("Esc", shelf, fg, v -> sendApproval("escape"));
+        approvalEscButton.setVisibility(View.GONE);
+        approvalBar.addView(approvalEscButton);
         LinearLayout btnRow = new LinearLayout(activity);
+        approvalLegacyRow = btnRow;
         btnRow.setPadding(0, dp(6), 0, 0);
         btnRow.addView(makeActionChip("Approve", 0xFFA3BE8C, 0xFF1B1F23, v -> sendApproval("approve")));
         btnRow.addView(makeActionChip("Deny", 0xFFBF616A, 0xFFFFFFFF, v -> sendApproval("deny")));
