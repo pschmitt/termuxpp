@@ -1905,6 +1905,53 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         }
     }
 
+    /**
+     * Switches to the TermuxPP terminal session corresponding to a Chat View conversation's
+     * remote host / tmux window so returning to Terminal lands in the exact session and window.
+     */
+    public void switchToTermuxSessionForChat(@Nullable String host,
+                                             @Nullable String windowId,
+                                             @Nullable String windowName) {
+        if (mTermuxService == null || mTermuxTerminalSessionActivityClient == null) return;
+        String hostLower = (host != null && !host.trim().isEmpty()) ? host.trim().toLowerCase() : null;
+        int count = mTermuxService.getTermuxSessionsSize();
+        TerminalSession best = null;
+        int bestScore = 0;
+        for (int i = 0; i < count; i++) {
+            TermuxSession ts = mTermuxService.getTermuxSession(i);
+            TerminalSession s = ts == null ? null : ts.getTerminalSession();
+            if (s == null) continue;
+            int score = 0;
+            String title = s.getTitle();
+            if (hostLower != null && title != null && title.toLowerCase().contains(hostLower)) {
+                score += 10;
+            }
+            if (windowId != null && !windowId.isEmpty()) {
+                JSONArray windows = mTermuxService.getTmuxWindows(s);
+                for (int w = 0; w < windows.length(); w++) {
+                    JSONObject win = windows.optJSONObject(w);
+                    if (win == null) continue;
+                    if (windowId.equals(win.optString("id"))) {
+                        String wn = win.optString("name", "");
+                        if (windowName != null && !windowName.isEmpty() && windowName.equals(wn)) {
+                            score += 8;
+                        } else {
+                            score += 3;
+                        }
+                        break;
+                    }
+                }
+            }
+            if (score > bestScore) {
+                bestScore = score;
+                best = s;
+            }
+        }
+        if (best != null && best != getCurrentSession()) {
+            mTermuxTerminalSessionActivityClient.setCurrentSession(best);
+        }
+    }
+
     public void onChatViewVisibilityChanged(boolean visible) {
         applyTerminalToolbarVisibility();
         if (mTerminalView != null) {

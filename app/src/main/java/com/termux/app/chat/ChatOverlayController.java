@@ -265,6 +265,8 @@ public final class ChatOverlayController {
         boolean wasVisible = visible;
         transferDraftToTerminalIfEdited();
         if (focusTmuxPane && wasVisible && client != null && activeSession != null) {
+            activity.switchToTermuxSessionForChat(
+                activeSession.host, activeSession.windowId, activeSession.windowName);
             client.focusSession(activeSession.id, new ChatClient.Callback<Void>() {
                 @Override public void onSuccess(Void result) { }
                 @Override public void onError(@NonNull String message) { }
