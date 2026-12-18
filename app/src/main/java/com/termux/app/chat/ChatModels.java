@@ -233,7 +233,7 @@ public final class ChatModels {
         }
     }
 
-    public enum Kind { USER, ASSISTANT, THINKING, TOOL_CALL, DIFF, SYSTEM }
+    public enum Kind { USER, ASSISTANT, THINKING, TOOL_CALL, DIFF, SYSTEM, SHELL }
 
     public static final class Item {
         @NonNull public final String id;
@@ -293,6 +293,13 @@ public final class ChatModels {
                         obj.optString("path", "file"),
                         null, null,
                         obj.optString("status", "ok"),
+                        Collections.emptyList());
+                case "shell":
+                    // A `!` command the user ran: text is the command
+                    return new Item(id, Kind.SHELL, ts, obj.optString("command", ""),
+                        null, null, null,
+                        optNonEmpty(obj, "output"),
+                        obj.optString("status", "running"),
                         Collections.emptyList());
                 case "system":
                     return new Item(id, Kind.SYSTEM, ts, obj.optString("text", ""),

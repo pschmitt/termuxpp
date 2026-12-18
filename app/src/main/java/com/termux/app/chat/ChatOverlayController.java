@@ -863,10 +863,14 @@ public final class ChatOverlayController {
 
             @Override
             public void onState(@Nullable String state, @Nullable String prompt, @Nullable String modal,
-                                @Nullable String paneError, @Nullable ChatModels.ApprovalDialog dialog) {
-                if ("working".equals(state)) {
+                                @Nullable String paneError, @Nullable ChatModels.ApprovalDialog dialog,
+                                boolean queued) {
+                // A working agent, or one that shows queued prompts, has the
+                // prompt: it reaches the transcript when the turn ends
+                if ("working".equals(state) || queued) {
                     clearPendingDelivery();
                 }
+                if (adapter != null) adapter.setQueued(queued);
                 currentModalLabel = modal;
                 currentDialog = dialog;
                 if (paneError == null || paneError.isEmpty()) {

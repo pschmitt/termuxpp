@@ -56,8 +56,10 @@ public final class ChatClient {
         void onOpen();
         void onReady(long byteOffset);
         void onItem(@NonNull ChatModels.Item item, long byteOffset);
+        /** {@code queued}: the agent holds prompts sent while it works. */
         void onState(@Nullable String state, @Nullable String prompt, @Nullable String modal,
-                     @Nullable String paneError, @Nullable ChatModels.ApprovalDialog dialog);
+                     @Nullable String paneError, @Nullable ChatModels.ApprovalDialog dialog,
+                     boolean queued);
         void onDraft(@NonNull String text, @NonNull List<ChatModels.PendingAttachment> attachments);
         default void onError(@Nullable String code, @NonNull String message) { }
         void onDisconnected(@NonNull String reason);
@@ -454,7 +456,8 @@ public final class ChatClient {
                         String modal = obj.isNull("modal") ? null : obj.optString("modal", null);
                         String paneError = obj.isNull("paneError") ? null : obj.optString("paneError", null);
                         ChatModels.ApprovalDialog dialog = ChatModels.ApprovalDialog.fromJson(obj.optJSONObject("dialog"));
-                        main.post(() -> listener.onState(state, prompt, modal, paneError, dialog));
+                        boolean queued = obj.optBoolean("queued", false);
+                        main.post(() -> listener.onState(state, prompt, modal, paneError, dialog, queued));
                     } else if ("draft".equals(type)) {
                         String text = obj.isNull("text") ? "" : obj.optString("text", "");
                         List<ChatModels.PendingAttachment> attachments =
@@ -541,7 +544,8 @@ public final class ChatClient {
                 String modal = obj.isNull("modal") ? null : obj.optString("modal", null);
                 String paneError = obj.isNull("paneError") ? null : obj.optString("paneError", null);
                 ChatModels.ApprovalDialog dialog = ChatModels.ApprovalDialog.fromJson(obj.optJSONObject("dialog"));
-                main.post(() -> listener.onState(state, prompt, modal, paneError, dialog));
+                boolean queued = obj.optBoolean("queued", false);
+                        main.post(() -> listener.onState(state, prompt, modal, paneError, dialog, queued));
             } else if ("draft".equals(eventType)) {
                 JSONObject obj = new JSONObject(payload);
                 String text = obj.isNull("text") ? "" : obj.optString("text", "");

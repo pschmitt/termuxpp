@@ -20,7 +20,6 @@ import android.view.Window;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
-import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
@@ -196,9 +195,8 @@ final class ChatFilePreviewDialog {
                 body.removeAllViews();
 
                 if (preview.imageUrl != null) {
-                    ImageView iv = new ImageView(context);
-                    iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-                    iv.setPadding(dp(context, 12), dp(context, 12), dp(context, 12), dp(context, 12));
+                    // Pinch and double tap zoom
+                    ZoomImageView iv = new ZoomImageView(context);
                     body.addView(iv, new FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
                     client.loadBitmap(preview.imageUrl, 0, new ChatClient.Callback<Bitmap>() {

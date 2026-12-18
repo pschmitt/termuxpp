@@ -229,13 +229,18 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
 
     void upsert(@NonNull ChatModels.Item item) {
         // 1. Reconcile matching optimistic local user message in-place (zero duplicate bubble!).
-        if (item.kind == ChatModels.Kind.USER) {
-            String trimmed = item.text.trim();
+        if (item.kind == ChatModels.Kind.USER || item.kind == ChatModels.Kind.SHELL) {
+            // A `!` prompt sent from here comes back as a shell item
+            String trimmed = item.kind == ChatModels.Kind.SHELL
+                ? "!" + item.text.trim() : item.text.trim();
             int searchFloor = Math.max(0, rawItems.size() - 6);
             for (int i = rawItems.size() - 1; i >= searchFloor; i--) {
                 ChatModels.Item existing = rawItems.get(i);
                 if (!existing.id.startsWith("optimistic-")) continue;
                 String existingText = existing.text.trim();
+                if (item.kind == ChatModels.Kind.SHELL) {
+                    existingText = "!" + existingText.replaceFirst("^!\\s*", "");
+                }
                 boolean matches = existingText.equals(trimmed)
                     || (!existingText.isEmpty() && trimmed.endsWith(existingText))
                     || existingText.isEmpty();
@@ -264,7 +269,10 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
                 int oldRowCount = rows.size();
                 rebuildRows();
                 if (rows.size() == oldRowCount && !rows.isEmpty()) {
-                    notifyItemChanged(rows.size() - 1);
+                    // The row holding the item: a single row by id, else
+                    // the activity group (tool calls) it sits in
+                    int pos = positionOf(item.id);
+                    notifyItemChanged(pos >= 0 ? pos : rows.size() - 1);
                 } else {
                     notifyDataSetChanged();
                 }
@@ -296,7 +304,8 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
     int lastUserPosition() {
         for (int i = rows.size() - 1; i >= 0; i--) {
             ChatModels.Item item = rows.get(i).single;
-            if (item != null && item.kind == ChatModels.Kind.USER) return i;
+            if (item != null && (item.kind == ChatModels.Kind.USER
+                || item.kind == ChatModels.Kind.SHELL)) return i;
         }
         return -1;
     }
@@ -367,6 +376,8 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
             root.setPadding(dp(18), dp(6), dp(18), dp(6));
             if (row.single.kind == ChatModels.Kind.USER) {
                 bindUser(root, row.single, accent, onAccent);
+            } else if (row.single.kind == ChatModels.Kind.SHELL) {
+                bindShell(root, row.single, accent, fg, muted);
             } else if (row.single.kind == ChatModels.Kind.SYSTEM) {
                 bindSystem(root, row.single, muted);
             } else {
@@ -375,6 +386,18 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         } else if (row.activity != null) {
             root.setPadding(dp(18), dp(2), dp(18), dp(2));
             bindActivityGroup(root, row.id, row.activity, fg, muted, shelf, position);
+        }
+    }
+
+    /** The agent holds prompts sent while it works; unconfirmed bubbles say so. */
+    private boolean queued;
+
+    void setQueued(boolean queued) {
+        if (this.queued == queued) return;
+        this.queued = queued;
+        for (int i = 0; i < rows.size(); i++) {
+            ChatModels.Item item = rows.get(i).single;
+            if (item != null && item.id.startsWith("optimistic-")) notifyItemChanged(i);
         }
     }
 
@@ -404,6 +427,136 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.setMarginStart(dp(48));
         root.addView(bubble, lp);
+
+        // Sent, but the agent holds it until its turn ends
+        if (queued && item.id.startsWith("optimistic-")) {
+            TextView caption = new TextView(context);
+            caption.setText("\u23F1 Queued");
+            caption.setTextSize(11.5f);
+            caption.setTextColor(ColorUtils.setAlphaComponent(accent, 220));
+            caption.setPadding(0, dp(3), dp(6), 0);
+            root.addView(caption, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+    }
+
+    /** Output lines a folded shell card shows. */
+    private static final int SHELL_FOLDED_LINES = 12;
+    /** Shell cards the user unfolded, by item id. */
+    private final java.util.Set<String> expandedShells = new java.util.HashSet<>();
+
+    /**
+     * A {@code !} command the user ran in the agent's TUI: on the user's side,
+     * a terminal-style card with the command and its output (folded when long).
+     */
+    private void bindShell(LinearLayout root, ChatModels.Item item, int accent, int fg, int muted) {
+        root.setGravity(Gravity.END);
+        boolean running = "running".equals(item.status);
+        boolean failed = "error".equals(item.status);
+
+        LinearLayout card = new LinearLayout(context);
+        card.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(14));
+        bg.setColor(0xFF15171C);
+        bg.setStroke(dp(1), ColorUtils.setAlphaComponent(failed ? 0xFFE5484D : accent, 150));
+        card.setBackground(bg);
+        card.setPadding(dp(12), dp(9), dp(12), dp(10));
+
+        // Header: "!" badge and the command
+        LinearLayout head = new LinearLayout(context);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.TOP);
+        TextView badge = new TextView(context);
+        badge.setText("!");
+        badge.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        badge.setTextSize(fontSizeSp - 1);
+        badge.setTextColor(failed ? 0xFFFF6B6E : accent);
+        badge.setPadding(0, 0, dp(8), 0);
+        head.addView(badge);
+        TextView cmd = new TextView(context);
+        cmd.setText(item.text);
+        cmd.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        cmd.setTextSize(fontSizeSp - 1);
+        cmd.setTextColor(0xFFF2F2F5);
+        cmd.setTextIsSelectable(true);
+        head.addView(cmd, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        card.addView(head);
+
+        String out = item.output == null ? "" : stripAnsi(item.output).replaceAll("\\s+$", "");
+        if (running || !out.isEmpty()) {
+            View rule = new View(context);
+            rule.setBackgroundColor(0x22FFFFFF);
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
+            rlp.topMargin = dp(8);
+            rlp.bottomMargin = dp(7);
+            card.addView(rule, rlp);
+
+            TextView body = new TextView(context);
+            body.setTypeface(Typeface.MONOSPACE);
+            body.setTextSize(fontSizeSp - 2.5f);
+            body.setLineSpacing(0f, 1.15f);
+            body.setTextIsSelectable(true);
+            if (running) {
+                body.setText("running…");
+                body.setTextColor(ColorUtils.setAlphaComponent(0xFFF2F2F5, 140));
+                card.addView(body);
+            } else {
+                body.setTextColor(failed ? 0xFFFF9A9C : 0xFFC9CDD6);
+                String[] lines = out.split("\n", -1);
+                boolean foldable = lines.length > SHELL_FOLDED_LINES + 2;
+                boolean expanded = expandedShells.contains(item.id);
+                if (foldable && !expanded) {
+                    StringBuilder head12 = new StringBuilder();
+                    for (int i = 0; i < SHELL_FOLDED_LINES; i++) {
+                        if (i > 0) head12.append('\n');
+                        head12.append(lines[i]);
+                    }
+                    body.setText(head12);
+                } else {
+                    body.setText(out);
+                }
+                // Long lines scroll sideways instead of wrapping
+                HorizontalScrollView hs = new HorizontalScrollView(context);
+                hs.setHorizontalScrollBarEnabled(false);
+                hs.addView(body);
+                card.addView(hs);
+                if (foldable) {
+                    TextView more = new TextView(context);
+                    more.setText(expanded ? "Show less"
+                        : "Show all " + lines.length + " lines");
+                    more.setTextSize(12f);
+                    more.setTextColor(accent);
+                    more.setPadding(0, dp(6), 0, 0);
+                    more.setOnClickListener(v -> {
+                        if (!expandedShells.remove(item.id)) expandedShells.add(item.id);
+                        int pos = positionOf(item.id);
+                        if (pos >= 0) notifyItemChanged(pos);
+                    });
+                    card.addView(more);
+                }
+            }
+        }
+
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMarginStart(dp(32));
+        root.addView(card, lp);
+    }
+
+    private int positionOf(@NonNull String itemId) {
+        for (int i = 0; i < rows.size(); i++) {
+            ChatModels.Item item = rows.get(i).single;
+            if (item != null && item.id.equals(itemId)) return i;
+        }
+        return -1;
+    }
+
+    /** Command output may carry colours; the card shows plain text. */
+    @NonNull
+    static String stripAnsi(@NonNull String s) {
+        return s.replaceAll("\u001B\\[[0-9;?]*[ -/]*[@-~]|\u001B\\][^\u0007\u001B]*(\u0007|\u001B\\\\)", "");
     }
 
     private void bindSystem(LinearLayout root, ChatModels.Item item, int muted) {

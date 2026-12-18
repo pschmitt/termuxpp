@@ -1,0 +1,199 @@
+package com.termux.app.chat;
+
+import android.animation.ValueAnimator;
+import android.content.Context;
+import android.graphics.Matrix;
+import android.graphics.RectF;
+import android.graphics.drawable.Drawable;
+import android.view.GestureDetector;
+import android.view.MotionEvent;
+import android.view.ScaleGestureDetector;
+import android.view.animation.DecelerateInterpolator;
+import android.widget.ImageView;
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+
+/**
+ * An image that fits the view and zooms: pinch to zoom around the fingers,
+ * double tap to zoom in at the tap (or back out), drag to pan while zoomed.
+ * Single taps and horizontal flings at the fitted size go to the
+ * {@link Listener}, so the viewer can toggle its chrome and page.
+ */
+final class ZoomImageView extends ImageView {
+
+    interface Listener {
+        void onSingleTap();
+
+        /** A horizontal fling while the image is not zoomed; dx &lt; 0 swipes left. */
+        void onFling(float dx);
+    }
+
+    /** Most zoom, relative to the fitted size. */
+    private static final float MAX_ZOOM = 8f;
+    /** Zoom a double tap goes to, relative to the fitted size. */
+    private static final float DOUBLE_TAP_ZOOM = 2.5f;
+
+    private final Matrix matrix = new Matrix();
+    private final float[] values = new float[9];
+    private final ScaleGestureDetector scaleDetector;
+    private final GestureDetector gestureDetector;
+    @Nullable private Listener listener;
+    @Nullable private ValueAnimator animator;
+    /** Scale of the fitted image; zoom is measured against it. */
+    private float fitScale = 1f;
+
+    ZoomImageView(@NonNull Context context) {
+        super(context);
+        setScaleType(ScaleType.MATRIX);
+        scaleDetector = new ScaleGestureDetector(context, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            @Override
+            public boolean onScale(@NonNull ScaleGestureDetector d) {
+                float zoom = zoom();
+                float factor = d.getScaleFactor();
+                float target = Math.max(1f, Math.min(MAX_ZOOM, zoom * factor));
+                factor = target / zoom;
+                matrix.postScale(factor, factor, d.getFocusX(), d.getFocusY());
+                clampAndApply();
+                return true;
+            }
+        });
+        gestureDetector = new GestureDetector(context, new GestureDetector.SimpleOnGestureListener() {
+            @Override
+            public boolean onDown(@NonNull MotionEvent e) {
+                cancelAnimation();
+                return true;
+            }
+
+            @Override
+            public boolean onSingleTapConfirmed(@NonNull MotionEvent e) {
+                if (listener != null) listener.onSingleTap();
+                return true;
+            }
+
+            @Override
+            public boolean onDoubleTap(@NonNull MotionEvent e) {
+                float target = isZoomed() ? 1f : DOUBLE_TAP_ZOOM;
+                animateZoom(target, e.getX(), e.getY());
+                return true;
+            }
+
+            @Override
+            public boolean onScroll(MotionEvent e1, @NonNull MotionEvent e2, float dx, float dy) {
+                if (!isZoomed() || scaleDetector.isInProgress()) return false;
+                matrix.postTranslate(-dx, -dy);
+                clampAndApply();
+                return true;
+            }
+
+            @Override
+            public boolean onFling(MotionEvent e1, @NonNull MotionEvent e2, float vx, float vy) {
+                if (e1 == null || isZoomed() || listener == null) return false;
+                float dx = e2.getX() - e1.getX();
+                float dy = e2.getY() - e1.getY();
+                if (Math.abs(dx) > 48 * getResources().getDisplayMetrics().density
+                    && Math.abs(dx) > Math.abs(dy)) {
+                    listener.onFling(dx);
+                    return true;
+                }
+                return false;
+            }
+        });
+    }
+
+    void setListener(@Nullable Listener listener) {
+        this.listener = listener;
+    }
+
+    boolean isZoomed() {
+        return zoom() > 1.01f;
+    }
+
+    @Override
+    public void setImageDrawable(@Nullable Drawable drawable) {
+        super.setImageDrawable(drawable);
+        cancelAnimation();
+        fit();
+    }
+
+    @Override
+    protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+        super.onSizeChanged(w, h, oldw, oldh);
+        fit();
+    }
+
+    @Override
+    public boolean onTouchEvent(MotionEvent event) {
+        scaleDetector.onTouchEvent(event);
+        gestureDetector.onTouchEvent(event);
+        // While zoomed the image keeps the gesture from parents.
+        if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(isZoomed());
+        return true;
+    }
+
+    /** Fits the image into the view, centred. */
+    private void fit() {
+        Drawable d = getDrawable();
+        int vw = getWidth();
+        int vh = getHeight();
+        if (d == null || vw == 0 || vh == 0 || d.getIntrinsicWidth() <= 0 || d.getIntrinsicHeight() <= 0) {
+            matrix.reset();
+            setImageMatrix(matrix);
+            return;
+        }
+        float dw = d.getIntrinsicWidth();
+        float dh = d.getIntrinsicHeight();
+        fitScale = Math.min(vw / dw, vh / dh);
+        matrix.setScale(fitScale, fitScale);
+        matrix.postTranslate((vw - dw * fitScale) / 2f, (vh - dh * fitScale) / 2f);
+        setImageMatrix(matrix);
+    }
+
+    private float zoom() {
+        matrix.getValues(values);
+        return fitScale == 0 ? 1f : values[Matrix.MSCALE_X] / fitScale;
+    }
+
+    /** Keeps the image on screen: centred where smaller than the view, edge to edge where larger. */
+    private void clampAndApply() {
+        Drawable d = getDrawable();
+        if (d == null) return;
+        RectF r = new RectF(0, 0, d.getIntrinsicWidth(), d.getIntrinsicHeight());
+        matrix.mapRect(r);
+        float vw = getWidth();
+        float vh = getHeight();
+        float dx = 0;
+        float dy = 0;
+        if (r.width() <= vw) dx = (vw - r.width()) / 2f - r.left;
+        else if (r.left > 0) dx = -r.left;
+        else if (r.right < vw) dx = vw - r.right;
+        if (r.height() <= vh) dy = (vh - r.height()) / 2f - r.top;
+        else if (r.top > 0) dy = -r.top;
+        else if (r.bottom < vh) dy = vh - r.bottom;
+        matrix.postTranslate(dx, dy);
+        setImageMatrix(matrix);
+    }
+
+    private void animateZoom(float target, float fx, float fy) {
+        cancelAnimation();
+        float start = zoom();
+        animator = ValueAnimator.ofFloat(start, target);
+        animator.setDuration(220);
+        animator.setInterpolator(new DecelerateInterpolator());
+        final float[] last = {start};
+        animator.addUpdateListener(a -> {
+            float z = (float) a.getAnimatedValue();
+            float factor = z / last[0];
+            last[0] = z;
+            matrix.postScale(factor, factor, fx, fy);
+            clampAndApply();
+        });
+        animator.start();
+    }
+
+    private void cancelAnimation() {
+        if (animator != null) {
+            animator.cancel();
+            animator = null;
+        }
+    }
+}

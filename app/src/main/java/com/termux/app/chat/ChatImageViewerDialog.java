@@ -12,9 +12,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
 import android.provider.MediaStore;
-import android.view.GestureDetector;
 import android.view.Gravity;
-import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
@@ -61,8 +59,7 @@ final class ChatImageViewerDialog {
         FrameLayout root = new FrameLayout(context);
         root.setBackgroundColor(Color.BLACK);
 
-        ImageView imageView = new ImageView(context);
-        imageView.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        ZoomImageView imageView = new ZoomImageView(context);
         root.addView(imageView, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
@@ -184,35 +181,24 @@ final class ChatImageViewerDialog {
             nextBtn.setEnabled(chromeVisible[0]);
         };
 
-        GestureDetector detector = new GestureDetector(context, new GestureDetector.SimpleOnGestureListener() {
+        // Pinch and double tap zoom; a tap toggles the chrome, a swipe at the
+        // fitted size pages
+        imageView.setListener(new ZoomImageView.Listener() {
             @Override
-            public boolean onSingleTapConfirmed(@NonNull MotionEvent e) {
+            public void onSingleTap() {
                 toggleChrome.run();
-                return true;
             }
 
             @Override
-            public boolean onFling(MotionEvent e1, @NonNull MotionEvent e2, float vx, float vy) {
-                if (e1 == null || imageUrls.size() <= 1) return false;
-                float dx = e2.getX() - e1.getX();
-                if (Math.abs(dx) > dp(context, 48) && Math.abs(dx) > Math.abs(e2.getY() - e1.getY())) {
-                    if (dx < 0 && index[0] < imageUrls.size() - 1) {
-                        index[0]++;
-                        loadCurrent.run();
-                        return true;
-                    } else if (dx > 0 && index[0] > 0) {
-                        index[0]--;
-                        loadCurrent.run();
-                        return true;
-                    }
+            public void onFling(float dx) {
+                if (dx < 0 && index[0] < imageUrls.size() - 1) {
+                    index[0]++;
+                    loadCurrent.run();
+                } else if (dx > 0 && index[0] > 0) {
+                    index[0]--;
+                    loadCurrent.run();
                 }
-                return false;
             }
-        });
-        imageView.setClickable(true);
-        imageView.setOnTouchListener((v, event) -> {
-            detector.onTouchEvent(event);
-            return true;
         });
 
         prevBtn.setOnClickListener(v -> {
