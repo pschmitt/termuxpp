@@ -28,12 +28,12 @@ add the shorter command too.
 
 ## Chat view and tmux-harness
 
-The agent layer of `pkgs/tpp-chatd` (finding agent panes, transcripts, states, sending input and
-approvals) is moving to [tmux-harness](https://github.com/pschmitt/tmux-harness), a per-user daemon
-on the host; `tpp-chatd` stays the phone-facing layer (authentication, uploads, directories, files,
-usage). Read its [design](https://github.com/pschmitt/tmux-harness/blob/main/docs/design.md) before
-changing how `tpp-chatd` discovers or drives agents, and put new agent-level work there rather than
-in `tpp-chatd`.
+`pkgs/tpp-chatd` is moving to [tmux-harness](https://github.com/pschmitt/tmux-harness), a daemon per
+tmux server on the host that takes over both its agent layer (finding agent panes, transcripts,
+states, sending input and approvals) and its phone-facing parts (authentication, uploads,
+directories, files, usage). Read its
+[design](https://github.com/pschmitt/tmux-harness/blob/main/docs/design.md) before changing
+`tpp-chatd`, and put new host-side chat work there rather than in `tpp-chatd`.
 
 ## Rust formatting
 
