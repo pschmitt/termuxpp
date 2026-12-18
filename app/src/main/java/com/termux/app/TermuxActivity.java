@@ -2179,6 +2179,11 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         }
     }
 
+    /** The current session's host and pane became known: an open Chat View may pick a better conversation. */
+    public void onCurrentPaneContextKnown() {
+        if (chatOverlay != null && chatOverlay.isVisible()) chatOverlay.onCurrentPaneContextKnown();
+    }
+
     /** An open Chat View follows the terminal: it shows the conversation of the new session's host and pane. */
     public void onTerminalSessionSwitched() {
         if (chatOverlay != null && chatOverlay.isVisible()) chatOverlay.onWindowChanged(null);

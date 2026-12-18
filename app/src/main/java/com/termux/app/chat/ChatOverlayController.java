@@ -102,6 +102,14 @@ public final class ChatOverlayController {
     @Nullable private TextView lastPromptBtn;
     /** Shown over the empty chat when no daemon answers or no agent was found: connects the hosts again. */
     @Nullable private TextView reconnectBtn;
+    /**
+     * The shown conversation is only a fallback: nothing matched the current terminal session when it was picked
+     * (its host not connected yet, or its tmux report not there). A host connecting or the report arriving picks
+     * again; the user choosing a conversation ends it.
+     */
+    private boolean fallbackPick;
+    /** Whether the current session's host and pane were known when the fallback was picked. */
+    private boolean fallbackHadContext;
     private final List<StagedAttachment> stagedAttachments = new ArrayList<>();
     private final List<ChatModels.PendingAttachment> terminalPendingAttachments = new ArrayList<>();
     private final Map<String, String> sessionDrafts = new HashMap<>();
@@ -352,7 +360,43 @@ public final class ChatOverlayController {
 
     /** A host's Chat View socket appeared (an ssh session connected): show its agents if nothing is shown yet. */
     public void onHostConnected() {
-        if (visible && activeSession == null) attachToWindow(null);
+        if (!visible) return;
+        if (activeSession == null) attachToWindow(null);
+        else if (fallbackPick) repickAfterFallback();
+    }
+
+    /** The current terminal session's tmux plugin reported its host and pane: pick again after a fallback. */
+    public void onCurrentPaneContextKnown() {
+        if (visible && fallbackPick && !fallbackHadContext) repickAfterFallback();
+    }
+
+    /**
+     * Pick again for the current terminal session and switch only if a conversation now matches it, so the
+     * fallback keeps streaming meanwhile.
+     */
+    private void repickAfterFallback() {
+        if (configuredUrl == null) return;
+        fallbackHadContext = activity.getCurrentTmuxPaneContext() != null;
+        ChatClient.discoverAllSessions(configuredUrl, configuredToken, false,
+            new ChatClient.Callback<ChatClient.DiscoveryResult>() {
+                @Override
+                public void onSuccess(ChatClient.DiscoveryResult result) {
+                    recordConnectedHosts(result);
+                    if (!fallbackPick || !visible) return;
+                    ChatModels.Session matched = pickSessionForWindow(result.sessions, null);
+                    if (matched == null) return;
+                    if (activeSession != null && matched.id.equals(activeSession.id)) {
+                        fallbackPick = false;
+                        return;
+                    }
+                    stopStream();
+                    loadSession(matched);
+                }
+
+                @Override
+                public void onError(@NonNull String message) {
+                }
+            });
     }
 
     public void onWindowChanged(@Nullable String activeWindowId) {
@@ -489,6 +533,8 @@ public final class ChatOverlayController {
                     }
                     ChatModels.Session matched = pickSessionForWindow(sessions, windowId);
                     loadSession(matched != null ? matched : sessions.get(0));
+                    fallbackPick = matched == null;
+                    fallbackHadContext = activity.getCurrentTmuxPaneContext() != null;
                 }
 
                 @Override
@@ -550,6 +596,7 @@ public final class ChatOverlayController {
 
     private void loadSession(@NonNull ChatModels.Session session) {
         showReconnect(false);
+        fallbackPick = false;
         ChatClient targetClient = getClientFor(session.endpointUrl);
         client = targetClient;
         if (adapter != null) adapter.setClient(targetClient);
@@ -709,6 +756,9 @@ public final class ChatOverlayController {
             String unconfirmed = pendingDeliveryText;
             pendingDeliveryCheck = null;
             if (!visible || unconfirmed == null) return;
+            // An agent that is still working queues the prompt: it reaches the transcript (and clears this) only
+            // when the current turn ends, so that is no sign of a lost prompt.
+            if ("working".equals(currentAgentState)) return;
             showWarningBanner(
                 "Prompt may not have been received by the agent",
                 true,

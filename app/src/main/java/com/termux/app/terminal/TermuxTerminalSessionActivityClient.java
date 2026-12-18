@@ -200,6 +200,8 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
     public void onTmuxWindowsReport(@NonNull TerminalSession session, String report) {
         TermuxService service = mActivity.getTermuxService();
         if (service != null) service.onTmuxWindowsReport(session, report);
+        if (session == mActivity.getCurrentSession() && mActivity.getCurrentTmuxPaneContext() != null)
+            mActivity.onCurrentPaneContextKnown();
     }
 
     @Override
