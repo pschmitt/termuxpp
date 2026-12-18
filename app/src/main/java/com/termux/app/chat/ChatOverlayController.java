@@ -118,6 +118,7 @@ public final class ChatOverlayController {
     private long lastLocalEditAtMs;
     private boolean visible;
     private final Map<String, ChatClient> clientsByUrl = new HashMap<>();
+    private final Map<String, String> lastConnectedHosts = new java.util.LinkedHashMap<>();
     private boolean multipleHostsConnected;
     @Nullable private String configuredUrl;
     @Nullable private String configuredToken;
@@ -223,11 +224,11 @@ public final class ChatOverlayController {
         }
         stopStream();
         setStatus("Connecting to tpp-chatd…");
-        ChatClient.listAllSessions(url, token, false, new ChatClient.Callback<List<ChatModels.Session>>() {
+        ChatClient.discoverAllSessions(url, token, false, new ChatClient.Callback<ChatClient.DiscoveryResult>() {
             @Override
-            public void onSuccess(List<ChatModels.Session> sessions) {
-                updateMultiHostFlag(sessions);
-                for (ChatModels.Session s : sessions) {
+            public void onSuccess(ChatClient.DiscoveryResult result) {
+                recordConnectedHosts(result);
+                for (ChatModels.Session s : result.sessions) {
                     if (sessionId.equals(s.id)) {
                         loadSession(s);
                         return;
@@ -437,15 +438,25 @@ public final class ChatOverlayController {
         multipleHostsConnected = multi;
     }
 
+    private void recordConnectedHosts(@NonNull ChatClient.DiscoveryResult result) {
+        lastConnectedHosts.clear();
+        lastConnectedHosts.putAll(result.connectedHosts);
+        multipleHostsConnected = lastConnectedHosts.size() > 1;
+        if (!multipleHostsConnected) {
+            updateMultiHostFlag(result.sessions);
+        }
+    }
+
     private void attachToWindow(@Nullable String windowId) {
         if (configuredUrl == null) return;
         stopStream();
         setStatus("Connecting to tpp-chatd…");
-        ChatClient.listAllSessions(configuredUrl, configuredToken, false,
-            new ChatClient.Callback<List<ChatModels.Session>>() {
+        ChatClient.discoverAllSessions(configuredUrl, configuredToken, false,
+            new ChatClient.Callback<ChatClient.DiscoveryResult>() {
                 @Override
-                public void onSuccess(List<ChatModels.Session> sessions) {
-                    updateMultiHostFlag(sessions);
+                public void onSuccess(ChatClient.DiscoveryResult result) {
+                    recordConnectedHosts(result);
+                    List<ChatModels.Session> sessions = result.sessions;
                     if (sessions.isEmpty()) {
                         setStatus("No active coding agent found");
                         if (adapter != null) adapter.submitList(new ArrayList<>());
@@ -828,11 +839,12 @@ public final class ChatOverlayController {
 
     private void openConversationsSheet() {
         if (configuredUrl == null) return;
-        ChatClient.listAllSessions(configuredUrl, configuredToken, false,
-            new ChatClient.Callback<List<ChatModels.Session>>() {
+        ChatClient.discoverAllSessions(configuredUrl, configuredToken, false,
+            new ChatClient.Callback<ChatClient.DiscoveryResult>() {
                 @Override
-                public void onSuccess(List<ChatModels.Session> sessions) {
-                    updateMultiHostFlag(sessions);
+                public void onSuccess(ChatClient.DiscoveryResult result) {
+                    recordConnectedHosts(result);
+                    List<ChatModels.Session> sessions = result.sessions;
                     ChatConversationsSheet.show(
                         activity,
                         hostFrame,
@@ -886,6 +898,7 @@ public final class ChatOverlayController {
         String activeEndpoint = activeSession != null ? activeSession.endpointUrl : client.getBaseUrl();
         ChatNewSessionSheet.show(activity, hostFrame, client, this::getClientFor,
             activity.getChatAgentsJson(), activity.getChatHostsJson(),
+            lastConnectedHosts,
             activeHost, activeEndpoint,
             defaultAgent, defaultCwd, existingSessions,
             configuredAccentColor, (host, agent, cwd) -> {

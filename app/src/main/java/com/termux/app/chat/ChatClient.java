@@ -139,25 +139,37 @@ public final class ChatClient {
         return new ArrayList<>(urls);
     }
 
+    public static final class DiscoveryResult {
+        @NonNull public final List<ChatModels.Session> sessions;
+        @NonNull public final Map<String, String> connectedHosts;
+
+        DiscoveryResult(@NonNull List<ChatModels.Session> sessions,
+                        @NonNull Map<String, String> connectedHosts) {
+            this.sessions = sessions;
+            this.connectedHosts = connectedHosts;
+        }
+    }
+
     /**
-     * Queries all discovered {@code tpp-chatd} endpoints in parallel and returns the merged,
-     * host-tagged and deduplicated session list. Dead or stale sockets are ignored as long as
-     * at least one endpoint responds.
+     * Queries all discovered {@code tpp-chatd} endpoints in parallel and returns both the merged,
+     * host-tagged and deduplicated session list AND the map of live responsive hosts (even those
+     * with 0 active sessions). Dead/stale sockets are ignored.
      */
-    public static void listAllSessions(@NonNull String defaultUrl,
-                                       @Nullable String token,
-                                       boolean includeSummary,
-                                       @NonNull Callback<List<ChatModels.Session>> callback) {
+    public static void discoverAllSessions(@NonNull String defaultUrl,
+                                           @Nullable String token,
+                                           boolean includeSummary,
+                                           @NonNull Callback<DiscoveryResult> callback) {
         List<String> endpoints = discoverEndpoints(defaultUrl);
         Handler main = new Handler(Looper.getMainLooper());
         if (endpoints.isEmpty()) {
-            main.post(() -> callback.onSuccess(Collections.emptyList()));
+            main.post(() -> callback.onSuccess(new DiscoveryResult(Collections.emptyList(), Collections.emptyMap())));
             return;
         }
         ExecutorService exec = Executors.newCachedThreadPool();
         exec.execute(() -> {
             CountDownLatch latch = new CountDownLatch(endpoints.size());
             Map<String, List<ChatModels.Session>> perEndpoint = Collections.synchronizedMap(new LinkedHashMap<>());
+            Map<String, String> endpointToHost = Collections.synchronizedMap(new LinkedHashMap<>());
             AtomicBoolean anySuccess = new AtomicBoolean(false);
             AtomicReference<String> lastError = new AtomicReference<>("No tpp-chatd endpoint reachable");
 
@@ -168,6 +180,9 @@ public final class ChatClient {
                         JSONObject obj = c.getJson(includeSummary ? "/v1/sessions?summary=1" : "/v1/sessions");
                         String host = obj.optString("host", "").trim();
                         if (host.isEmpty()) host = null;
+                        if (host != null) {
+                            endpointToHost.put(url, host);
+                        }
                         JSONArray arr = obj.optJSONArray("sessions");
                         List<ChatModels.Session> list = new ArrayList<>();
                         if (arr != null) {
@@ -204,9 +219,14 @@ public final class ChatClient {
                 return;
             }
 
-            // Preserve endpoint order (unix:// sockets before TCP fallback) and deduplicate by (host, session.id)
+            // Preserve endpoint order (unix:// sockets before TCP fallback) and deduplicate by host
+            Map<String, String> connectedHosts = new LinkedHashMap<>();
             Map<String, ChatModels.Session> deduped = new LinkedHashMap<>();
             for (String url : endpoints) {
+                String host = endpointToHost.get(url);
+                if (host != null && !connectedHosts.containsKey(host)) {
+                    connectedHosts.put(host, url);
+                }
                 List<ChatModels.Session> list = perEndpoint.get(url);
                 if (list == null) continue;
                 for (ChatModels.Session s : list) {
@@ -218,7 +238,24 @@ public final class ChatClient {
                 }
             }
             List<ChatModels.Session> merged = new ArrayList<>(deduped.values());
-            main.post(() -> callback.onSuccess(merged));
+            main.post(() -> callback.onSuccess(new DiscoveryResult(merged, connectedHosts)));
+        });
+    }
+
+    public static void listAllSessions(@NonNull String defaultUrl,
+                                       @Nullable String token,
+                                       boolean includeSummary,
+                                       @NonNull Callback<List<ChatModels.Session>> callback) {
+        discoverAllSessions(defaultUrl, token, includeSummary, new Callback<DiscoveryResult>() {
+            @Override
+            public void onSuccess(DiscoveryResult result) {
+                callback.onSuccess(result.sessions);
+            }
+
+            @Override
+            public void onError(@NonNull String message) {
+                callback.onError(message);
+            }
         });
     }
 

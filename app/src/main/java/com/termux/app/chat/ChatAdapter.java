@@ -47,6 +47,8 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * RecyclerView adapter rendering normalized Chat View items with Markwon, inline images,
@@ -402,11 +404,103 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
             if (proseTypeface != null) tv.setTypeface(proseTypeface);
             tv.setLineSpacing(0f, 1.38f);
             tv.setTextIsSelectable(true);
-            markwon.setMarkdown(tv, item.text);
+            markwon.setMarkdown(tv, linkifyFilePaths(item.text));
             root.addView(tv, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         }
         addImageStrip(root, item.images, dp(8));
+    }
+
+    private static final Pattern INLINE_FILE_CODE = Pattern.compile(
+        "(?<!\\[)`((?:~/?|/|\\./|\\.\\./|[A-Za-z0-9._-]+/)[A-Za-z0-9._@+~/-]+\\.[A-Za-z0-9]{1,8}(?::\\d+(?:[:-]\\d+)?|#L\\d+(?:-L?\\d+)?)?)`(?!\\])");
+
+    private static final Pattern BARE_ABS_FILE_PATH = Pattern.compile(
+        "(?<![A-Za-z0-9_./:-])((?:/(?:home|tmp|var|etc|nix|opt|srv|data|mnt|run)/|~/)[A-Za-z0-9._@+~/-]+\\.[A-Za-z0-9]{1,8}(?::\\d+(?:[:-]\\d+)?|#L\\d+(?:-L?\\d+)?)?)");
+
+    /**
+     * Auto-detects file paths mentioned by agents in inline code spans (e.g. {@code `src/foo.rs:42`})
+     * or bare absolute/home paths in prose (e.g. {@code /tmp/out.log}, {@code ~/.config/foo.yaml})
+     * and wraps them as clickable {@code file://} links so tapping opens {@link ChatFilePreviewDialog}.
+     * Skips fenced code blocks and existing markdown links.
+     */
+    @NonNull
+    static String linkifyFilePaths(@NonNull String markdown) {
+        if (markdown.isEmpty() || markdown.indexOf('/') < 0) return markdown;
+        String[] lines = markdown.split("\n", -1);
+        StringBuilder out = new StringBuilder(markdown.length() + 64);
+        boolean inFence = false;
+        for (int i = 0; i < lines.length; i++) {
+            if (i > 0) out.append('\n');
+            String line = lines[i];
+            String trimmed = line.trim();
+            if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) {
+                inFence = !inFence;
+                out.append(line);
+                continue;
+            }
+            if (inFence) {
+                out.append(line);
+                continue;
+            }
+            out.append(linkifyLineFilePaths(line));
+        }
+        return out.toString();
+    }
+
+    @NonNull
+    private static String linkifyLineFilePaths(@NonNull String line) {
+        if (line.indexOf('/') < 0) return line;
+        // 1. Convert inline code spans containing file paths (not already inside [...](...))
+        StringBuffer step1 = new StringBuffer();
+        Matcher m1 = INLINE_FILE_CODE.matcher(line);
+        while (m1.find()) {
+            String path = m1.group(1);
+            if (path == null || path.contains("://") || isAlreadyInMarkdownLink(line, m1.start())) {
+                m1.appendReplacement(step1, Matcher.quoteReplacement(m1.group(0)));
+            } else {
+                String href = "file://" + path;
+                m1.appendReplacement(step1, Matcher.quoteReplacement("[`" + path + "`](" + href + ")"));
+            }
+        }
+        m1.appendTail(step1);
+        String afterCode = step1.toString();
+
+        // 2. Convert bare absolute/home file paths outside markdown links and inline code spans
+        StringBuffer step2 = new StringBuffer();
+        Matcher m2 = BARE_ABS_FILE_PATH.matcher(afterCode);
+        while (m2.find()) {
+            String path = m2.group(1);
+            if (path == null || isInsideCodeOrLink(afterCode, m2.start())) {
+                m2.appendReplacement(step2, Matcher.quoteReplacement(m2.group(0)));
+            } else {
+                String href = "file://" + path;
+                m2.appendReplacement(step2, Matcher.quoteReplacement("[" + path + "](" + href + ")"));
+            }
+        }
+        m2.appendTail(step2);
+        return step2.toString();
+    }
+
+    private static boolean isAlreadyInMarkdownLink(@NonNull String line, int pos) {
+        int openBracket = line.lastIndexOf('[', pos);
+        if (openBracket < 0) return false;
+        int closeBracket = line.indexOf(']', openBracket);
+        return closeBracket > pos && closeBracket + 1 < line.length() && line.charAt(closeBracket + 1) == '(';
+    }
+
+    private static boolean isInsideCodeOrLink(@NonNull String line, int pos) {
+        boolean inCode = false;
+        for (int i = 0; i < pos; i++) {
+            if (line.charAt(i) == '`') inCode = !inCode;
+        }
+        if (inCode) return true;
+        if (isAlreadyInMarkdownLink(line, pos)) return true;
+        int openParen = line.lastIndexOf("](", pos);
+        if (openParen >= 0) {
+            int closeParen = line.indexOf(')', openParen + 2);
+            return closeParen < 0 || closeParen > pos;
+        }
+        return false;
     }
 
     private void bindActivityGroup(LinearLayout root, String groupId, List<ChatModels.Item> items,

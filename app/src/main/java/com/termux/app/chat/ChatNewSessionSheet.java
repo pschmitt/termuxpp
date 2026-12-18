@@ -93,10 +93,23 @@ final class ChatNewSessionSheet {
 
     @NonNull
     static List<HostOption> resolveHosts(@NonNull List<ChatModels.Session> existingSessions,
+                                         @Nullable Map<String, String> connectedHosts,
                                          @Nullable String activeHost,
                                          @Nullable String activeEndpoint,
                                          @Nullable String hostsJson) {
         Map<String, HostOption> byLower = new LinkedHashMap<>();
+        // 1. Live responsive hosts (including plain SSH hosts with 0 active agents yet)
+        if (connectedHosts != null) {
+            for (Map.Entry<String, String> entry : connectedHosts.entrySet()) {
+                String name = entry.getKey() != null ? entry.getKey().trim() : "";
+                String url = entry.getValue();
+                if (name.isEmpty() || url == null || url.isEmpty()) continue;
+                String key = name.toLowerCase();
+                if (!byLower.containsKey(key)) {
+                    byLower.put(key, new HostOption(name, url, true));
+                }
+            }
+        }
         for (ChatModels.Session s : existingSessions) {
             if (s.host == null || s.host.trim().isEmpty()) continue;
             String name = s.host.trim();
@@ -112,19 +125,7 @@ final class ChatNewSessionSheet {
                 byLower.put(key, new HostOption(name, activeEndpoint, activeEndpoint != null));
             }
         }
-        for (String url : ChatClient.discoverEndpoints("")) {
-            if (!url.startsWith("unix://")) continue;
-            String path = url.substring("unix://".length());
-            int slash = path.lastIndexOf('/');
-            String fname = slash >= 0 ? path.substring(slash + 1) : path;
-            if (fname.startsWith("tpp-chatd-") && fname.endsWith(".sock")) {
-                String name = fname.substring("tpp-chatd-".length(), fname.length() - ".sock".length());
-                String key = name.toLowerCase();
-                if (!name.isEmpty() && !byLower.containsKey(key)) {
-                    byLower.put(key, new HostOption(name, url, true));
-                }
-            }
-        }
+        // 2. Static hosts from sessions.chat.hosts (deduplicated against live hosts)
         if (hostsJson != null && !hostsJson.trim().isEmpty()) {
             try {
                 JSONArray arr = new JSONArray(hostsJson);
@@ -243,6 +244,7 @@ final class ChatNewSessionSheet {
                      @NonNull ClientResolver clientResolver,
                      @Nullable String agentsJson,
                      @Nullable String hostsJson,
+                     @Nullable Map<String, String> connectedHosts,
                      @Nullable String activeHost,
                      @Nullable String activeEndpoint,
                      @Nullable String defaultAgent,
@@ -254,7 +256,7 @@ final class ChatNewSessionSheet {
         if (agents.isEmpty()) {
             agents.add(new AgentOption("claude", "Claude", "claude", "claude", "claude", 0xFFF5A582, null));
         }
-        List<HostOption> hosts = resolveHosts(existingSessions, activeHost, activeEndpoint, hostsJson);
+        List<HostOption> hosts = resolveHosts(existingSessions, connectedHosts, activeHost, activeEndpoint, hostsJson);
         HostOption initialHost = hosts.isEmpty()
             ? new HostOption(activeHost != null && !activeHost.isEmpty() ? activeHost : "local", activeEndpoint, true)
             : hosts.get(0);
