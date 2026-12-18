@@ -117,6 +117,16 @@ public final class ChatOverlayController {
      * again; the user choosing a conversation ends it.
      */
     private boolean fallbackPick;
+    /** The conversations in the order the list shows them, from the last discovery: swipes switch from this. */
+    @NonNull private List<ChatModels.Session> knownConversations = new ArrayList<>();
+    /** The last message page of recently shown and neighbouring conversations, so a switch shows them at once. */
+    private final java.util.LinkedHashMap<String, ChatModels.MessagesPage> pageCache =
+        new java.util.LinkedHashMap<String, ChatModels.MessagesPage>(16, 0.75f, true) {
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<String, ChatModels.MessagesPage> eldest) {
+                return size() > 8;
+            }
+        };
     /** Whether the current session's host and pane were known when the fallback was picked. */
     private boolean fallbackHadContext;
     private final List<StagedAttachment> stagedAttachments = new ArrayList<>();
@@ -254,6 +264,21 @@ public final class ChatOverlayController {
                                    boolean forward) {
         boolean wasVisible = visible;
         showOverlay(url, token);
+        if (wasVisible && !knownConversations.isEmpty()) {
+            // Switch from the conversations the view already knows, refresh the list in the background.
+            switchWithin(knownConversations, activeSession, forward, true);
+            ChatClient.discoverAllSessions(url, token, false, new ChatClient.Callback<ChatClient.DiscoveryResult>() {
+                @Override
+                public void onSuccess(ChatClient.DiscoveryResult result) {
+                    recordConnectedHosts(result);
+                }
+
+                @Override
+                public void onError(@NonNull String message) {
+                }
+            });
+            return;
+        }
         if (!wasVisible) {
             stopStream();
             setStatus("Connecting…");
@@ -262,30 +287,65 @@ public final class ChatOverlayController {
             @Override
             public void onSuccess(ChatClient.DiscoveryResult result) {
                 recordConnectedHosts(result);
-                List<ChatModels.Session> sessions = ChatConversationsSheet.sorted(result.sessions, null);
+                List<ChatModels.Session> sessions = knownConversations;
                 if (sessions.isEmpty()) {
+                    springBack();
                     if (!wasVisible) attachToWindow(activeWindowId);
                     return;
                 }
                 ChatModels.Session current = wasVisible ? activeSession : pickSessionForWindow(sessions, activeWindowId);
-                int index = -1;
-                for (int i = 0; i < sessions.size(); i++) {
-                    if (isSameConversation(current, sessions.get(i))) {
-                        index = i;
-                        break;
-                    }
-                }
-                int count = sessions.size();
-                int target = index < 0 ? (forward ? 0 : count - 1) : (index + (forward ? 1 : count - 1)) % count;
-                if (wasVisible && target == index) return;
-                loadSession(sessions.get(target));
+                switchWithin(sessions, current, forward, wasVisible);
             }
 
             @Override
             public void onError(@NonNull String message) {
+                springBack();
                 if (!wasVisible) attachToWindow(activeWindowId);
             }
         });
+    }
+
+    private void switchWithin(@NonNull List<ChatModels.Session> sessions, @Nullable ChatModels.Session current,
+                              boolean forward, boolean animate) {
+        int index = -1;
+        for (int i = 0; i < sessions.size(); i++) {
+            if (isSameConversation(current, sessions.get(i))) {
+                index = i;
+                break;
+            }
+        }
+        int count = sessions.size();
+        int target = index < 0 ? (forward ? 0 : count - 1) : (index + (forward ? 1 : count - 1)) % count;
+        if (animate && target == index) {
+            springBack();
+            return;
+        }
+        ChatModels.Session next = sessions.get(target);
+        if (!animate || recyclerView == null) {
+            loadSession(next);
+            return;
+        }
+        // The next conversation comes in from the side it lies on: the list slides out the other way.
+        View list = recyclerView;
+        int width = Math.max(list.getWidth(), dp(200));
+        list.animate().cancel();
+        list.animate().translationX(forward ? -width : width).alpha(0f).setDuration(110)
+            .setInterpolator(new android.view.animation.AccelerateInterpolator())
+            .withEndAction(() -> {
+                stopStream();
+                loadSession(next);
+                list.setTranslationX(forward ? width * 0.35f : -width * 0.35f);
+                list.animate().translationX(0f).alpha(1f).setDuration(200)
+                    .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+            }).start();
+    }
+
+    /** Return the message list to its place after a swipe that switches nothing. */
+    private void springBack() {
+        if (recyclerView == null) return;
+        recyclerView.animate().cancel();
+        recyclerView.animate().translationX(0f).alpha(1f).setDuration(180)
+            .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
     }
 
     public void showForSession(@NonNull String url, @Nullable String token,
@@ -567,6 +627,7 @@ public final class ChatOverlayController {
     }
 
     private void recordConnectedHosts(@NonNull ChatClient.DiscoveryResult result) {
+        knownConversations = ChatConversationsSheet.sorted(result.sessions, null);
         lastConnectedHosts.clear();
         lastConnectedHosts.putAll(result.connectedHosts);
         multipleHostsConnected = lastConnectedHosts.size() > 1;
@@ -670,9 +731,20 @@ public final class ChatOverlayController {
         saveCurrentDraft();
         activeSession = session;
         updateHeader(session, session.state, session.prompt);
+        ChatModels.MessagesPage cached = pageCache.get(session.id);
+        if (cached != null && adapter != null) {
+            // Shown at once; the fresh page below replaces it.
+            adapter.submitList(cached.items);
+            if (recyclerView != null && adapter.getItemCount() > 0)
+                recyclerView.scrollToPosition(adapter.getItemCount() - 1);
+        }
         targetClient.fetchMessages(session.id, 60, null, new ChatClient.Callback<ChatModels.MessagesPage>() {
             @Override
             public void onSuccess(ChatModels.MessagesPage page) {
+                pageCache.put(session.id, page);
+                // A faster switch moved on to another conversation meanwhile.
+                if (activeSession == null || !activeSession.id.equals(session.id)) return;
+                prefetchNeighbours(session);
                 ChatModels.Session resolved = page.session.withEndpoint(session.host, session.endpointUrl);
                 activeSession = resolved;
                 updateHeader(resolved, resolved.state, resolved.prompt);
@@ -706,9 +778,35 @@ public final class ChatOverlayController {
 
             @Override
             public void onError(@NonNull String message) {
+                if (activeSession == null || !activeSession.id.equals(session.id)) return;
                 setStatus("Load failed: " + message);
             }
         });
+    }
+
+    /** Load the message pages of the conversations next to this one into the cache, for the next swipe. */
+    private void prefetchNeighbours(@NonNull ChatModels.Session session) {
+        List<ChatModels.Session> list = knownConversations;
+        int count = list.size();
+        if (count < 2) return;
+        int index = -1;
+        for (int i = 0; i < count; i++) if (isSameConversation(session, list.get(i))) index = i;
+        if (index < 0) return;
+        for (int step : new int[] {1, count - 1}) {
+            ChatModels.Session neighbour = list.get((index + step) % count);
+            if (neighbour.id.equals(session.id)) continue;
+            getClientFor(neighbour.endpointUrl).fetchMessages(neighbour.id, 60, null,
+                new ChatClient.Callback<ChatModels.MessagesPage>() {
+                    @Override
+                    public void onSuccess(ChatModels.MessagesPage page) {
+                        pageCache.put(neighbour.id, page);
+                    }
+
+                    @Override
+                    public void onError(@NonNull String message) {
+                    }
+                });
+        }
     }
 
     private void startStream(String sessionId, long byteOffset) {
@@ -2077,12 +2175,18 @@ public final class ChatOverlayController {
         public void onTouchEvent(@NonNull RecyclerView rv, @NonNull android.view.MotionEvent e) {
             if (!claimed) return;
             int action = e.getActionMasked();
-            if (action == android.view.MotionEvent.ACTION_UP) {
-                float dx = e.getX() - downX;
+            float dx = e.getX() - downX;
+            if (action == android.view.MotionEvent.ACTION_MOVE) {
+                // The list follows the finger, a little behind it, and fades as it goes.
+                rv.animate().cancel();
+                rv.setTranslationX(dx * 0.6f);
+                rv.setAlpha(1f - Math.min(0.5f, Math.abs(dx) / Math.max(1f, rv.getWidth())));
+            } else if (action == android.view.MotionEvent.ACTION_UP) {
                 claimed = false;
-                if (Math.abs(dx) > dp(40)) activity.performChatSwipe(dx > 0);
+                if (Math.abs(dx) <= dp(72) || !activity.performChatSwipe(dx > 0)) springBack();
             } else if (action == android.view.MotionEvent.ACTION_CANCEL) {
                 claimed = false;
+                springBack();
             }
         }
 

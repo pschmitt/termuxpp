@@ -2046,12 +2046,14 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
     }
 
     /** Runs the action bound to a swipe over the Chat View messages. */
-    public void performChatSwipe(boolean right) {
-        if (mProperties == null || mTermuxTerminalViewClient == null) return;
+    /** Run the chat swipe's action; whether it switches the conversation (which animates the list itself). */
+    public boolean performChatSwipe(boolean right) {
+        if (mProperties == null || mTermuxTerminalViewClient == null) return false;
         TerminalGestureAction action = mProperties.getChatSwipeAction(right);
-        if (action == TerminalGestureAction.NONE) return;
+        if (action == TerminalGestureAction.NONE) return false;
         mTermuxTerminalViewClient.performGestureAction(action, mProperties.getChatSwipeKeys(right),
             mProperties.getChatSwipeCommand(right), mProperties.getGestureCommandContext());
+        return action == TerminalGestureAction.NEXT_CONVERSATION || action == TerminalGestureAction.PREVIOUS_CONVERSATION;
     }
 
     @Nullable
