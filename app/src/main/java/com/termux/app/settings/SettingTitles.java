@@ -48,6 +48,8 @@ public final class SettingTitles {
 
         title("sessions.picker-position", "Picker position");
         title("sessions.startup-command", "Startup command");
+        title("sessions.startup-view", "Startup view");
+        title("sessions.auto-ssh", "Connect on start");
         title("sessions.picker-fullscreen", "Full-screen pickers");
         title("sessions.pickers.palette.fullscreen", "Command palette: full screen");
         title("sessions.pickers.picker.fullscreen", "tpp ui picker: full screen");
@@ -66,6 +68,12 @@ public final class SettingTitles {
         title("sessions.chat.colors.user-bubble", "Chat View user bubble color");
         title("sessions.chat.colors.user-text", "Chat View user text color");
         title("sessions.chat.agents", "Chat View agents");
+        title("sessions.chat.font", "Chat View font");
+        title("sessions.chat.font-size", "Chat View font size");
+        title("sessions.chat.hosts", "Chat View hosts");
+        title("sessions.chat.conversations-style", "Chat View conversations picker");
+        title("sessions.chat.sidebar.left", "Chat View left sidebar");
+        title("sessions.chat.sidebar.right", "Chat View right sidebar");
         title("gestures.feedback.pills", "Pill names and icons");
         title("gestures.extra-keys.long-swipe.distance", "Long swipe distance");
         title("gestures.extra-keys.key-weight", "Key weight in a fling");

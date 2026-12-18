@@ -577,6 +577,18 @@ public final class TermuxPropertyConstants {
      */
     public static final String KEY_STARTUP_COMMAND = "terminal-startup-command";
 
+    /** What the app shows when it starts: the terminal or the Chat View. */
+    public static final String KEY_STARTUP_VIEW = "startup-view";
+    public static final String STARTUP_VIEW_TERMINAL = "terminal";
+    public static final String STARTUP_VIEW_CHAT = "chat";
+    public static final String DEFAULT_STARTUP_VIEW = STARTUP_VIEW_TERMINAL;
+
+    /**
+     * Hosts the app connects to on start, one session each running {@code ssh HOST} (a JSON array of host names).
+     * Empty or unset turns it off.
+     */
+    public static final String KEY_AUTO_SSH = "auto-ssh";
+
     /** Whether the pickers fill the screen instead of opening as a dialog; each can override it below. */
     public static final String KEY_PICKER_FULLSCREEN = "terminal-picker-fullscreen";
     /** Per picker, true or false over {@link #KEY_PICKER_FULLSCREEN}; unset follows it. */
@@ -939,6 +951,8 @@ public final class TermuxPropertyConstants {
         KEY_SIDEBAR_RIGHT_CHAT,
         KEY_TERMINAL_PICKER_POSITION,
         KEY_STARTUP_COMMAND,
+        KEY_STARTUP_VIEW,
+        KEY_AUTO_SSH,
         KEY_PICKER_FULLSCREEN,
         KEY_PALETTE_FULLSCREEN,
         KEY_UI_PICKER_FULLSCREEN,

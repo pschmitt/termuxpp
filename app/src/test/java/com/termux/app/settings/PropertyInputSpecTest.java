@@ -413,12 +413,18 @@ public class PropertyInputSpecTest {
         valid(agentKey, "off", "attention", "all");
         invalid(agentKey, "on", "waiting");
 
+        String startupViewKey = TermuxPropertyConstants.KEY_STARTUP_VIEW;
+        assertArrayEquals(new String[]{"terminal", "chat"}, PropertyInputSpec.choices(startupViewKey));
+        valid(startupViewKey, "terminal", "CHAT");
+        invalid(startupViewKey, "chat-view", "both");
+
         for (String key : TermuxPropertyConstants.TERMUX_APP_PROPERTIES_LIST) {
             if (key.equals(agentKey) || key.equals("extra-keys-style") || key.equals(TermuxPropertyConstants.KEY_GESTURE_COMMAND_CONTEXT)
                 || key.equals(toastKey) || key.equals(engineKey) || key.equals(feedbackKey)
                 || key.equals(gesturePositionKey) || key.equals(tmuxKey) || key.equals(tmuxStyle)
                 || key.equals(pickerKey) || key.equals(fontKey) || key.equals(animationKey) || key.equals(themeKey)
                 || key.equals(TermuxPropertyConstants.KEY_EXTRA_KEYS_COMPACT)
+                || key.equals(startupViewKey)
                 || TermuxPropertyConstants.PICKER_FULLSCREEN_OVERRIDES.contains(key)) continue;
             assertEquals(key, 0, PropertyInputSpec.choices(key).length);
         }

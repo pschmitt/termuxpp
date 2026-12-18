@@ -316,6 +316,10 @@ public abstract class TermuxSharedProperties {
             case TermuxPropertyConstants.KEY_TMUX_SWITCHER_FULLSCREEN:
             case TermuxPropertyConstants.KEY_SHORTCUTS_FULLSCREEN:
                 return value == null ? null : SharedProperties.getBooleanValueForStringValue(value.trim());
+            case TermuxPropertyConstants.KEY_STARTUP_VIEW:
+                if (value != null && TermuxPropertyConstants.STARTUP_VIEW_CHAT.equalsIgnoreCase(value.trim()))
+                    return TermuxPropertyConstants.STARTUP_VIEW_CHAT;
+                return TermuxPropertyConstants.DEFAULT_STARTUP_VIEW;
             case TermuxPropertyConstants.KEY_TERMINAL_PICKER_POSITION:
                 for (String position : new String[]{TermuxPropertyConstants.PICKER_POSITION_TOP,
                     TermuxPropertyConstants.PICKER_POSITION_CENTER, TermuxPropertyConstants.PICKER_POSITION_TERMINAL}) {
@@ -1560,6 +1564,42 @@ public abstract class TermuxSharedProperties {
         Object own = getInternalPropertyValue(key, true);
         if (own instanceof Boolean) return (Boolean) own;
         return (boolean) getInternalPropertyValue(TermuxPropertyConstants.KEY_PICKER_FULLSCREEN, true);
+    }
+
+    /** Whether the app opens the Chat View when it starts, instead of the terminal. */
+    public boolean isStartupViewChat() {
+        return TermuxPropertyConstants.STARTUP_VIEW_CHAT.equals(
+            getInternalPropertyValue(TermuxPropertyConstants.KEY_STARTUP_VIEW, true));
+    }
+
+    /**
+     * The hosts to connect to with ssh when the app starts, from {@code sessions.auto-ssh}. Only plain host names
+     * (letters, digits, {@code . _ - @}) count, since each becomes part of a shell command.
+     */
+    @NonNull
+    public java.util.List<String> getAutoSshHosts() {
+        java.util.List<String> hosts = new java.util.ArrayList<>();
+        Object value = getInternalPropertyValue(TermuxPropertyConstants.KEY_AUTO_SSH, true);
+        if (!(value instanceof String) || ((String) value).trim().isEmpty()) return hosts;
+        String raw = ((String) value).trim();
+        try {
+            org.json.JSONArray array = new org.json.JSONArray(raw);
+            for (int i = 0; i < array.length(); i++) addSshHost(hosts, array.optString(i, ""));
+        } catch (org.json.JSONException e) {
+            for (String part : raw.split("[,\\s]+")) addSshHost(hosts, part);
+        }
+        return hosts;
+    }
+
+    private static void addSshHost(@NonNull java.util.List<String> hosts, @Nullable String host) {
+        if (host == null) return;
+        String h = host.trim();
+        if (isSafeSshHost(h) && !hosts.contains(h)) hosts.add(h);
+    }
+
+    /** Whether {@code host} is a plain ssh destination that is safe to put in a shell command. */
+    public static boolean isSafeSshHost(@Nullable String host) {
+        return host != null && host.matches("[A-Za-z0-9][A-Za-z0-9._@-]{0,252}");
     }
 
     /** The command for the first session of an app start, or {@code null}. */

@@ -66,6 +66,7 @@ import dev.pschmitt.termux.shared.android.PermissionUtils;
 import dev.pschmitt.termux.shared.data.DataUtils;
 import dev.pschmitt.termux.shared.termux.nix.TermuxNix;
 import dev.pschmitt.termux.shared.termux.TermuxConstants;
+import dev.pschmitt.termux.shared.termux.settings.properties.TermuxSharedProperties;
 import dev.pschmitt.termux.shared.termux.TermuxConstants.TERMUX_APP.TERMUX_ACTIVITY;
 import com.termux.app.activities.SettingsActivity;
 import dev.pschmitt.termux.shared.termux.crash.TermuxCrashUtils;
@@ -501,10 +502,16 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
                         }
                         // The startup command is for this first session only, and never for a failsafe one.
                         String startup = mProperties.getStartupCommand();
+                        List<String> autoSsh = launchFailsafe ? new ArrayList<>() : mProperties.getAutoSshHosts();
                         if (!launchFailsafe && startup != null)
                             mTermuxTerminalSessionActivityClient.addStartupSession(startup);
-                        else
+                        else if (autoSsh.isEmpty())
                             mTermuxTerminalSessionActivityClient.addNewSession(launchFailsafe, null);
+                        // sessions.auto-ssh: one ssh session per host; without a startup command the first is shown.
+                        for (int i = 0; i < autoSsh.size(); i++)
+                            startChatHostSession(autoSsh.get(i), i == 0 && startup == null);
+                        if (!launchFailsafe && mProperties.isStartupViewChat())
+                            getWindow().getDecorView().post(() -> openChatViewForSession(null, null));
                     } catch (WindowManager.BadTokenException e) {
                         // Activity finished - ignore.
                     }
@@ -557,6 +564,95 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         if (openChat) {
             openChatViewForSession(chatId, window);
         }
+    }
+
+    /** The ssh sessions this activity started per host, so a second request waits on the same one. */
+    private final java.util.Map<String, TerminalSession> mChatHostSessions = new java.util.HashMap<>();
+    /** When each of {@link #mChatHostSessions} was started ({@code SystemClock.uptimeMillis}). */
+    private final java.util.Map<String, Long> mChatHostStarted = new java.util.HashMap<>();
+    /** How long a host's ssh session counts as still connecting. */
+    private static final long CHAT_HOST_CONNECT_MS = 45_000;
+
+    /** The path of the Chat View socket the ssh configuration forwards for {@code host}. */
+    @NonNull
+    private static java.io.File chatSocketFor(@NonNull String host) {
+        return new java.io.File(TermuxConstants.TERMUX_TMP_PREFIX_DIR_PATH, "tpp-chatd-" + host + ".sock");
+    }
+
+    /**
+     * Start a session running {@code ssh HOST} (in the login shell, which takes over when ssh ends), unless one this
+     * activity started is still running. It becomes the current session only when {@code show} is set.
+     */
+    @Nullable
+    private TerminalSession startChatHostSession(@NonNull String host, boolean show) {
+        if (mTermuxService == null || !TermuxSharedProperties.isSafeSshHost(host)) return null;
+        if (isChatHostConnecting(host)) return mChatHostSessions.get(host);
+        TermuxSession session = mTermuxService.createStartupSession("ssh " + host,
+            mProperties.getDefaultWorkingDirectory(), host);
+        if (session == null) return null;
+        TerminalSession terminalSession = session.getTerminalSession();
+        mChatHostSessions.put(host, terminalSession);
+        mChatHostStarted.put(host, android.os.SystemClock.uptimeMillis());
+        if (show) mTermuxTerminalSessionActivityClient.setCurrentSession(terminalSession);
+        // A Chat View that is waiting for a host picks it up once its socket is there.
+        waitForChatSocket(host, CHAT_HOST_CONNECT_MS, endpoint -> {
+            if (chatOverlay != null) chatOverlay.onHostConnected();
+        });
+        return terminalSession;
+    }
+
+    /** Receives the endpoint URL of a host's Chat View socket, or {@code null} when it did not appear in time. */
+    public interface ChatHostConnectCallback {
+        void onResult(@Nullable String endpointUrl);
+    }
+
+    /**
+     * Connect the Chat View to {@code host}: open an ssh session to it in the background (unless one is running)
+     * and report the forwarded socket once ssh has set it up.
+     */
+    public void connectChatHost(@NonNull String host, @NonNull ChatHostConnectCallback callback) {
+        if (!TermuxSharedProperties.isSafeSshHost(host)) {
+            callback.onResult(null);
+            return;
+        }
+        if (!isChatHostConnecting(host)) {
+            // The host counts as disconnected, so a socket file left from an earlier connection is stale.
+            java.io.File socket = chatSocketFor(host);
+            if (socket.exists() && !socket.delete())
+                Logger.logDebug(LOG_TAG, "Could not remove stale chat socket " + socket);
+            if (startChatHostSession(host, false) == null) {
+                callback.onResult(null);
+                return;
+            }
+        }
+        waitForChatSocket(host, 30_000, callback);
+    }
+
+    /** Whether an ssh session this activity started for {@code host} is still within its connect time. */
+    private boolean isChatHostConnecting(@NonNull String host) {
+        TerminalSession session = mChatHostSessions.get(host);
+        Long started = mChatHostStarted.get(host);
+        return session != null && session.isRunning() && started != null
+            && android.os.SystemClock.uptimeMillis() - started < CHAT_HOST_CONNECT_MS;
+    }
+
+    private void waitForChatSocket(@NonNull String host, long timeoutMs, @NonNull ChatHostConnectCallback callback) {
+        java.io.File socket = chatSocketFor(host);
+        long deadline = android.os.SystemClock.uptimeMillis() + timeoutMs;
+        android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
+        handler.post(new Runnable() {
+            @Override
+            public void run() {
+                if (isFinishing() || isDestroyed()) return;
+                if (socket.exists()) {
+                    callback.onResult("unix://" + socket.getAbsolutePath());
+                } else if (android.os.SystemClock.uptimeMillis() >= deadline) {
+                    callback.onResult(null);
+                } else {
+                    handler.postDelayed(this, 400);
+                }
+            }
+        });
     }
 
     public void openChatViewForSession(@Nullable String chatSessionId, @Nullable String windowId) {

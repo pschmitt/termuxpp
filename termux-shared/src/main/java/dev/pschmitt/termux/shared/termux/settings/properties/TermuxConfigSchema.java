@@ -111,6 +111,8 @@ public final class TermuxConfigSchema {
 
         add("sessions.picker-position", "terminal-picker-position");
         add("sessions.startup-command", "terminal-startup-command");
+        add("sessions.startup-view", "startup-view");
+        add("sessions.auto-ssh", "auto-ssh");
         add("sessions.picker-fullscreen", "terminal-picker-fullscreen");
         add("sessions.pickers.palette.fullscreen", "terminal-palette-fullscreen");
         add("sessions.pickers.picker.fullscreen", "terminal-ui-picker-fullscreen");

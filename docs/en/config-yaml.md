@@ -118,6 +118,8 @@ its path and by its key in the former `termux.properties` format.
 | Path | Type | Default | Description |
 | --- | --- | --- | --- |
 | `startup-command` | string | unset | A command for the first session of an app start, run in the interactive login shell; a login shell follows when it ends. Later sessions are plain. |
+| `startup-view` | string | `terminal` | What the app shows when it starts: `terminal` or `chat` (the Chat View). |
+| `auto-ssh` | list | empty | Hosts to connect to when the app starts: one session per host running `ssh HOST`, falling back to a login shell when ssh ends. Without `startup-command`, the first one is the shown session and no plain session opens. The ssh configuration's forward makes each host's chat daemon reachable. Empty turns it off. |
 | `picker-fullscreen` | bool | `false` | Open the pickers full screen instead of as a dialog. `tpp ui ... --fullscreen` / `--no-fullscreen` overrides it. |
 | `pickers.palette.fullscreen` | bool | follows `picker-fullscreen` | The command palette full screen, or not. |
 | `pickers.picker.fullscreen` | bool | follows `picker-fullscreen` | `tpp ui picker` full screen, or not. |

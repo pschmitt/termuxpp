@@ -827,6 +827,16 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
      */
     @Nullable
     public TermuxSession createStartupSession(@NonNull String command, @Nullable String workingDirectory) {
+        return createStartupSession(command, workingDirectory, null);
+    }
+
+    /**
+     * Like {@link #createStartupSession(String, String)}, named {@code sessionName}: used for the
+     * {@code ssh HOST} sessions of {@code sessions.auto-ssh} and the Chat View's host connections.
+     */
+    @Nullable
+    public TermuxSession createStartupSession(@NonNull String command, @Nullable String workingDirectory,
+                                              @Nullable String sessionName) {
         GestureCommandLaunch launch = GestureCommandLaunch.createStartup(command, GestureCommandContext.SESSION,
             TermuxNix.shouldEnterGuest(mProperties), TermuxNix.isProvisioned(), TermuxNix.NIXPP_PATH,
             TermuxConstants.TERMUX_PREFIX_DIR_PATH, mProperties.getNixUser());
@@ -835,6 +845,7 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
             launch.executable, launch.arguments, null, workingDirectory, Runner.TERMINAL_SESSION.getName(), false);
         executionCommand.commandLabel = "Startup command";
         executionCommand.redactArgumentsInLogs = true;
+        executionCommand.shellName = sessionName;
         return createTermuxSession(executionCommand);
     }
 

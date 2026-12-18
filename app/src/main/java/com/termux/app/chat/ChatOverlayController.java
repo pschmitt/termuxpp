@@ -226,7 +226,7 @@ public final class ChatOverlayController {
             return;
         }
         stopStream();
-        setStatus("Connecting to tpp-chatd…");
+        setStatus("Connecting…");
         ChatClient.discoverAllSessions(url, token, false, new ChatClient.Callback<ChatClient.DiscoveryResult>() {
             @Override
             public void onSuccess(ChatClient.DiscoveryResult result) {
@@ -342,6 +342,11 @@ public final class ChatOverlayController {
             composerInput.setSelection(text.length());
         }
         suppressDraftSync = false;
+    }
+
+    /** A host's Chat View socket appeared (an ssh session connected): show its agents if nothing is shown yet. */
+    public void onHostConnected() {
+        if (visible && activeSession == null) attachToWindow(null);
     }
 
     public void onWindowChanged(@Nullable String activeWindowId) {
@@ -461,7 +466,7 @@ public final class ChatOverlayController {
     private void attachToWindow(@Nullable String windowId) {
         if (configuredUrl == null) return;
         stopStream();
-        setStatus("Connecting to tpp-chatd…");
+        setStatus("Connecting…");
         ChatClient.discoverAllSessions(configuredUrl, configuredToken, false,
             new ChatClient.Callback<ChatClient.DiscoveryResult>() {
                 @Override
@@ -479,7 +484,7 @@ public final class ChatOverlayController {
 
                 @Override
                 public void onError(@NonNull String err) {
-                    setStatus("Cannot reach tpp-chatd (" + err + ")");
+                    setStatus("Cannot reach the chat daemon (" + err + ")");
                 }
             });
     }
@@ -916,6 +921,7 @@ public final class ChatOverlayController {
         String activeHost = activeSession != null ? activeSession.host : null;
         String activeEndpoint = activeSession != null ? activeSession.endpointUrl : client.getBaseUrl();
         ChatNewSessionSheet.show(activity, hostFrame, client, this::getClientFor,
+            (host, done) -> activity.connectChatHost(host, done::onResult),
             activity.getChatAgentsJson(), activity.getChatHostsJson(),
             lastConnectedHosts,
             activeHost, activeEndpoint,

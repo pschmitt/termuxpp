@@ -406,6 +406,12 @@ public final class PropertyInputSpec {
                 return "Where commands assigned to taps, extra-key swipes, and extra-key buttons run. "
                     + "session follows sessions.nix.enabled, nix always enters the managed guest, and outer uses the native Termux prefix. "
                     + "Default: session.";
+            case TermuxPropertyConstants.KEY_STARTUP_VIEW:
+                return "What TermuxPP shows when it starts: terminal (default) or chat, the Chat View.";
+            case TermuxPropertyConstants.KEY_AUTO_SSH:
+                return "Hosts TermuxPP connects to when it starts, one session each running ssh HOST, as a"
+                    + " list of host names (e.g. fnuc, myserver). Their Chat View daemons become reachable"
+                    + " without opening a session by hand. Empty: off (default).";
             case TermuxPropertyConstants.KEY_STARTUP_COMMAND:
                 return "A command for the first terminal session, the one TermuxPP opens when it starts without"
                     + " any: like ssh::tmux myhost. It runs in your interactive login shell, so shell functions and"
@@ -578,6 +584,11 @@ public final class PropertyInputSpec {
                     if (mode.equalsIgnoreCase(value)) return null;
                 }
                 return "Expected off, attention or all";
+            case TermuxPropertyConstants.KEY_STARTUP_VIEW:
+                for (String view : choices(key)) {
+                    if (view.equalsIgnoreCase(value)) return null;
+                }
+                return "Expected terminal or chat";
             case TermuxPropertyConstants.KEY_TERMINAL_PICKER_POSITION:
                 for (String position : choices(key)) {
                     if (position.equalsIgnoreCase(value)) return null;
@@ -836,6 +847,9 @@ public final class PropertyInputSpec {
         if (TermuxPropertyConstants.KEY_TERMINAL_PICKER_POSITION.equals(key))
             return new String[] {TermuxPropertyConstants.PICKER_POSITION_TOP,
                 TermuxPropertyConstants.PICKER_POSITION_CENTER, TermuxPropertyConstants.PICKER_POSITION_TERMINAL};
+        if (TermuxPropertyConstants.KEY_STARTUP_VIEW.equals(key))
+            return new String[] {TermuxPropertyConstants.STARTUP_VIEW_TERMINAL,
+                TermuxPropertyConstants.STARTUP_VIEW_CHAT};
         if (TermuxPropertyConstants.KEY_AGENT_NOTIFICATIONS.equals(key))
             return new String[] {TermuxPropertyConstants.AGENT_NOTIFICATIONS_OFF,
                 TermuxPropertyConstants.AGENT_NOTIFICATIONS_ATTENTION, TermuxPropertyConstants.AGENT_NOTIFICATIONS_ALL};

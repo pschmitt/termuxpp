@@ -87,6 +87,16 @@ final class ChatNewSessionSheet {
         @Nullable ChatClient resolve(@Nullable String endpointUrl);
     }
 
+    /** Opens a connection to a host that is not connected yet (an ssh session whose forward reaches its daemon). */
+    interface HostConnector {
+        void connect(@NonNull String host, @NonNull Done done);
+
+        interface Done {
+            /** The host's endpoint URL, or {@code null} when it could not be connected. */
+            void onResult(@Nullable String endpointUrl);
+        }
+    }
+
     interface Listener {
         void onCreate(@NonNull HostOption host, @NonNull AgentOption agent, @NonNull String cwd);
     }
@@ -155,6 +165,10 @@ final class ChatNewSessionSheet {
         }
         return new ArrayList<>(byLower.values());
     }
+
+    private static final String USAGE_UNAVAILABLE = "Usage N/A";
+    private static final String USAGE_LOADING = "Usage …";
+    private static final String USAGE_CONNECTING = "Connecting…";
 
     private ChatNewSessionSheet() { }
 
@@ -242,6 +256,7 @@ final class ChatNewSessionSheet {
                      @NonNull View themeAnchor,
                      @Nullable ChatClient initialClient,
                      @NonNull ClientResolver clientResolver,
+                     @Nullable HostConnector hostConnector,
                      @Nullable String agentsJson,
                      @Nullable String hostsJson,
                      @Nullable Map<String, String> connectedHosts,
@@ -333,6 +348,12 @@ final class ChatNewSessionSheet {
 
         final Runnable[] reloadUsage = new Runnable[1];
         final Runnable[] loadBrowser = new Runnable[1];
+        // Hosts (lower case) whose connection is being opened, and what to do once the selected one is connected.
+        final java.util.Set<String> connecting = new java.util.HashSet<>();
+        final Runnable[] refreshHosts = new Runnable[1];
+        final Runnable[] connectSelected = new Runnable[1];
+        final Runnable[] doStart = new Runnable[1];
+        final boolean[] startPending = {false};
 
         // Server / host selector pill row (connected + static hosts, deduplicated)
         if (hosts.size() > 1 || (!hosts.isEmpty() && !hosts.get(0).name.equals("local"))) {
@@ -341,9 +362,14 @@ final class ChatNewSessionSheet {
             LinearLayout hostRow = new LinearLayout(context);
             hostRow.setOrientation(LinearLayout.HORIZONTAL);
             List<LinearLayout> hostPills = new ArrayList<>();
+            List<GradientDrawable> hostDots = new ArrayList<>();
+            List<TextView> hostLabels = new ArrayList<>();
             Runnable refreshHostPills = () -> {
                 for (int i = 0; i < hostPills.size(); i++) {
                     HostOption h = hosts.get(i);
+                    boolean isConnecting = connecting.contains(h.name.toLowerCase());
+                    hostDots.get(i).setColor(h.connected ? 0xFFA3BE8C : (isConnecting ? 0xFFEBCB8B : 0xFF6C7086));
+                    hostLabels.get(i).setTextColor(h.connected || isConnecting ? fg : muted);
                     boolean active = h.name.equalsIgnoreCase(selectedHost[0].name);
                     GradientDrawable bg = new GradientDrawable();
                     bg.setCornerRadius(dp(context, 14));
@@ -357,7 +383,9 @@ final class ChatNewSessionSheet {
                     hostPills.get(i).setBackground(bg);
                 }
             };
+            refreshHosts[0] = refreshHostPills;
             for (int i = 0; i < hosts.size(); i++) {
+                final int index = i;
                 final HostOption h = hosts.get(i);
                 LinearLayout pill = new LinearLayout(context);
                 pill.setOrientation(LinearLayout.HORIZONTAL);
@@ -369,6 +397,7 @@ final class ChatNewSessionSheet {
                 dotBg.setShape(GradientDrawable.OVAL);
                 dotBg.setColor(h.connected ? 0xFFA3BE8C : 0xFF6C7086);
                 dot.setBackground(dotBg);
+                hostDots.add(dotBg);
                 LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dp(context, 7), dp(context, 7));
                 dotLp.setMarginEnd(dp(context, 6));
                 pill.addView(dot, dotLp);
@@ -380,11 +409,16 @@ final class ChatNewSessionSheet {
                 htv.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
                 htv.setSingleLine(true);
                 pill.addView(htv);
+                hostLabels.add(htv);
 
                 pill.setOnClickListener(v -> {
-                    selectedHost[0] = h;
-                    activeClient[0] = h.endpointUrl != null ? clientResolver.resolve(h.endpointUrl) : null;
+                    HostOption current = hosts.get(index);
+                    selectedHost[0] = current;
+                    activeClient[0] = current.endpointUrl != null ? clientResolver.resolve(current.endpointUrl) : null;
+                    startPending[0] = false;
                     refreshHostPills.run();
+                    // A host that is not connected yet: open its ssh connection instead of failing later.
+                    if (current.endpointUrl == null && connectSelected[0] != null) connectSelected[0].run();
                     if (reloadUsage[0] != null) reloadUsage[0].run();
                     if (browserOpen[0] && loadBrowser[0] != null) loadBrowser[0].run();
                 });
@@ -458,16 +492,15 @@ final class ChatNewSessionSheet {
             tile.addView(tv, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-            // Compact live usage indicator — always reserves layout space (INVISIBLE when absent)
-            // so all agent tiles have identical width and height regardless of usage availability.
+            // Compact live usage indicator, always shown so all agent tiles look alike: the usage when the
+            // host reports it, otherwise a placeholder.
             TextView usageTv = new TextView(context);
-            usageTv.setText("—");
+            usageTv.setText(USAGE_UNAVAILABLE);
             usageTv.setTextColor(muted);
             usageTv.setTextSize(10f);
             usageTv.setTypeface(Typeface.MONOSPACE);
             usageTv.setSingleLine(true);
             usageTv.setGravity(Gravity.CENTER);
-            usageTv.setVisibility(View.INVISIBLE);
             LinearLayout.LayoutParams uTvLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             uTvLp.topMargin = dp(context, 4);
@@ -507,13 +540,18 @@ final class ChatNewSessionSheet {
             }
         }
         reloadUsage[0] = () -> {
+            ChatClient c = activeClient[0];
+            String placeholder = c != null ? USAGE_LOADING
+                : (connecting.contains(selectedHost[0].name.toLowerCase()) ? USAGE_CONNECTING : USAGE_UNAVAILABLE);
             for (AgentOption opt : agents) {
                 TextView utv = usageLabels.get(opt.id);
                 FrameLayout track = usageTracks.get(opt.id);
-                if (utv != null) utv.setVisibility(View.INVISIBLE);
+                if (utv != null) {
+                    utv.setText(placeholder);
+                    utv.setTextColor(muted);
+                }
                 if (track != null) track.setVisibility(View.INVISIBLE);
             }
-            ChatClient c = activeClient[0];
             if (c == null) return;
             HostOption requestedHost = selectedHost[0];
             c.fetchUsage(customUsageCmds, new ChatClient.Callback<Map<String, ChatClient.AgentUsage>>() {
@@ -522,7 +560,11 @@ final class ChatNewSessionSheet {
                     if (selectedHost[0] != requestedHost) return;
                     for (AgentOption opt : agents) {
                         ChatClient.AgentUsage u = usageMap.get(opt.id);
-                        if (u == null) continue;
+                        if (u == null) {
+                            TextView utv = usageLabels.get(opt.id);
+                            if (utv != null) utv.setText(USAGE_UNAVAILABLE);
+                            continue;
+                        }
                         TextView utv = usageLabels.get(opt.id);
                         FrameLayout track = usageTracks.get(opt.id);
                         View fill = usageBars.get(opt.id);
@@ -551,7 +593,10 @@ final class ChatNewSessionSheet {
                 }
 
                 @Override
-                public void onError(@NonNull String message) { }
+                public void onError(@NonNull String message) {
+                    if (selectedHost[0] != requestedHost) return;
+                    for (TextView utv : usageLabels.values()) utv.setText(USAGE_UNAVAILABLE);
+                }
             });
         };
         reloadUsage[0].run();
@@ -757,7 +802,8 @@ final class ChatNewSessionSheet {
             if (c == null) {
                 dirList.removeAllViews();
                 TextView offline = new TextView(context);
-                offline.setText("Not connected to " + selectedHost[0].name);
+                offline.setText((connecting.contains(selectedHost[0].name.toLowerCase())
+                    ? "Connecting to " : "Not connected to ") + selectedHost[0].name);
                 offline.setTextColor(muted);
                 offline.setTextSize(12);
                 offline.setPadding(dp(context, 8), dp(context, 12), dp(context, 8), dp(context, 12));
@@ -853,18 +899,63 @@ final class ChatNewSessionSheet {
         btnBg.setCornerRadius(dp(context, 14));
         btnBg.setColor(accent);
         startBtn.setBackground(btnBg);
-        startBtn.setOnClickListener(v -> {
+        doStart[0] = () -> {
             HostOption chosenHost = selectedHost[0];
             if (chosenHost.endpointUrl == null) {
-                android.widget.Toast.makeText(context,
-                    "Connect to " + chosenHost.name + " over SSH first",
-                    android.widget.Toast.LENGTH_SHORT).show();
+                if (hostConnector == null) {
+                    android.widget.Toast.makeText(context,
+                        "Connect to " + chosenHost.name + " over SSH first",
+                        android.widget.Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                // Start once the connection is up.
+                startPending[0] = true;
+                startBtn.setText("Connecting to " + chosenHost.name + "…");
+                if (connectSelected[0] != null) connectSelected[0].run();
                 return;
             }
             String cwd = selectedDir[0].trim();
             dialog.dismiss();
             listener.onCreate(chosenHost, selectedAgent[0], cwd.isEmpty() ? "~" : cwd);
-        });
+        };
+        startBtn.setOnClickListener(v -> doStart[0].run());
+        connectSelected[0] = () -> {
+            HostOption host = selectedHost[0];
+            if (host.endpointUrl != null || hostConnector == null) return;
+            String key = host.name.toLowerCase();
+            if (!connecting.add(key)) return;
+            if (refreshHosts[0] != null) refreshHosts[0].run();
+            hostConnector.connect(host.name, url -> {
+                connecting.remove(key);
+                boolean selected = selectedHost[0].name.equalsIgnoreCase(host.name);
+                if (url != null) {
+                    HostOption connected = new HostOption(host.name, url, true);
+                    for (int i = 0; i < hosts.size(); i++) {
+                        if (hosts.get(i).name.equalsIgnoreCase(host.name)) hosts.set(i, connected);
+                    }
+                    if (selected) {
+                        selectedHost[0] = connected;
+                        activeClient[0] = clientResolver.resolve(url);
+                    }
+                } else {
+                    android.widget.Toast.makeText(context, "Could not connect to " + host.name
+                        + " (see its session)", android.widget.Toast.LENGTH_LONG).show();
+                }
+                if (refreshHosts[0] != null) refreshHosts[0].run();
+                if (!selected) return;
+                if (reloadUsage[0] != null) reloadUsage[0].run();
+                if (browserOpen[0] && loadBrowser[0] != null) loadBrowser[0].run();
+                startBtn.setText("Start conversation");
+                if (startPending[0]) {
+                    startPending[0] = false;
+                    if (url != null && dialog.isShowing()) doStart[0].run();
+                }
+            });
+            if (reloadUsage[0] != null) reloadUsage[0].run();
+            if (browserOpen[0] && loadBrowser[0] != null) loadBrowser[0].run();
+        };
+        // The preselected host may not be connected yet either.
+        if (selectedHost[0].endpointUrl == null) connectSelected[0].run();
         sheet.addView(startBtn, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
