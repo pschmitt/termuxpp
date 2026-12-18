@@ -41,6 +41,8 @@
     <string name="ui_palette_empty">Nothing matches</string>
     <string name="ui_palette_kind_action">Action</string>
     <string name="ui_palette_kind_session">Session</string>
+    <string name="ui_palette_kind_bookmark">Bookmark</string>
+    <string name="ui_palette_kind_conversation">Conversation</string>
     <string name="ui_palette_kind_current_session">Session · current</string>
     <string name="ui_palette_kind_window">tmux window · %1$s</string>
     <string name="ui_palette_kind_setting">Setting</string>

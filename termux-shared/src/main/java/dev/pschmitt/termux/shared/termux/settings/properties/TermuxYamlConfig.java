@@ -337,7 +337,7 @@ public final class TermuxYamlConfig {
         if (TermuxPropertyConstants.KEY_EXTRA_KEYS.equals(entry.key)
             || TermuxPropertyConstants.KEY_CHAT_AGENTS.equals(entry.key)
             || TermuxPropertyConstants.KEY_CHAT_HOSTS.equals(entry.key)
-            || TermuxPropertyConstants.KEY_AUTO_SSH.equals(entry.key)) {
+            || TermuxPropertyConstants.KEY_SESSION_BOOKMARKS.equals(entry.key)) {
             try {
                 return plain(new JSONArray(value));
             } catch (JSONException e) {

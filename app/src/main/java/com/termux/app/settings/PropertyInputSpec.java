@@ -414,10 +414,14 @@ public final class PropertyInputSpec {
                     + " scrolled up: top (default), bottom, or off.";
             case TermuxPropertyConstants.KEY_STARTUP_VIEW:
                 return "What TermuxPP shows when it starts: terminal (default) or chat, the Chat View.";
-            case TermuxPropertyConstants.KEY_AUTO_SSH:
-                return "Hosts TermuxPP connects to when it starts, one session each running ssh HOST, as a"
-                    + " list of host names (e.g. fnuc, myserver). Their Chat View daemons become reachable"
-                    + " without opening a session by hand. Empty: off (default).";
+            case TermuxPropertyConstants.KEY_SESSION_BOOKMARKS:
+                return "Sessions you open often, as a JSON/YAML list. Each entry has a name, a command (run in"
+                    + " your interactive login shell, like ssh::tmux myhost) and optionally host, the host whose"
+                    + " Chat View daemon it connects. Entries with autostart: true open when TermuxPP starts; the"
+                    + " command palette opens the others. A plain host name is short for a session connecting it.";
+            case TermuxPropertyConstants.KEY_CHAT_CONNECT_COMMAND:
+                return "What the Chat View runs in a new session to connect a host that is not connected, with"
+                    + " {host} for the host name: ssh {host} (default), or for example ssh::tmux {host}.";
             case TermuxPropertyConstants.KEY_STARTUP_COMMAND:
                 return "A command for the first terminal session, the one TermuxPP opens when it starts without"
                     + " any: like ssh::tmux myhost. It runs in your interactive login shell, so shell functions and"

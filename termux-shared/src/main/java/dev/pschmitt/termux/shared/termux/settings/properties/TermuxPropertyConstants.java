@@ -599,10 +599,14 @@ public final class TermuxPropertyConstants {
     public static final String DEFAULT_STARTUP_VIEW = STARTUP_VIEW_TERMINAL;
 
     /**
-     * Hosts the app connects to on start, one session each running {@code ssh HOST} (a JSON array of host names).
-     * Empty or unset turns it off.
+     * Bookmarked sessions (a JSON array): each has a name, a command and optionally the host whose Chat View daemon
+     * it connects. Those with {@code autostart} open when the app starts; the others are opened from the palette.
      */
-    public static final String KEY_AUTO_SSH = "auto-ssh";
+    public static final String KEY_SESSION_BOOKMARKS = "session-bookmarks";
+
+    /** What the Chat View runs to connect a host that is not connected; {@code {host}} stands for the host. */
+    public static final String KEY_CHAT_CONNECT_COMMAND = "chat-connect-command";
+    public static final String DEFAULT_CHAT_CONNECT_COMMAND = "ssh {host}";
 
     /** Whether the pickers fill the screen instead of opening as a dialog; each can override it below. */
     public static final String KEY_PICKER_FULLSCREEN = "terminal-picker-fullscreen";
@@ -969,7 +973,8 @@ public final class TermuxPropertyConstants {
         KEY_TERMINAL_PICKER_POSITION,
         KEY_STARTUP_COMMAND,
         KEY_STARTUP_VIEW,
-        KEY_AUTO_SSH,
+        KEY_SESSION_BOOKMARKS,
+        KEY_CHAT_CONNECT_COMMAND,
         KEY_PICKER_FULLSCREEN,
         KEY_PALETTE_FULLSCREEN,
         KEY_UI_PICKER_FULLSCREEN,

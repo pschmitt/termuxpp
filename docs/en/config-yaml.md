@@ -119,7 +119,7 @@ its path and by its key in the former `termux.properties` format.
 | --- | --- | --- | --- |
 | `startup-command` | string | unset | A command for the first session of an app start, run in the interactive login shell; a login shell follows when it ends. Later sessions are plain. |
 | `startup-view` | string | `terminal` | What the app shows when it starts: `terminal` or `chat` (the Chat View). |
-| `auto-ssh` | list | empty | Hosts to connect to when the app starts: one session per host running `ssh HOST`, falling back to a login shell when ssh ends. Without `startup-command`, the first one is the shown session and no plain session opens. The ssh configuration's forward makes each host's chat daemon reachable. Empty turns it off. |
+| `bookmarks` | list | empty | Bookmarked sessions. Each entry has `name`, `command` (run in your interactive login shell, like `ssh::tmux myhost`), optionally `host` (the host whose Chat View daemon the session connects) and `autostart` (`true`: opens when the app starts; without `startup-command`, the first one is the shown session and no plain session opens). The command palette lists them all and opens a new session from one. A plain host name is short for `{host: NAME}`, a session running `chat.connect-command`. When ssh ends, the session falls back to a login shell. |
 | `picker-fullscreen` | bool | `false` | Open the pickers full screen instead of as a dialog. `tpp ui ... --fullscreen` / `--no-fullscreen` overrides it. |
 | `pickers.palette.fullscreen` | bool | follows `picker-fullscreen` | The command palette full screen, or not. |
 | `pickers.picker.fullscreen` | bool | follows `picker-fullscreen` | `tpp ui picker` full screen, or not. |
@@ -132,6 +132,7 @@ its path and by its key in the former `termux.properties` format.
 | `agent-notifications` | enum: `off`, `attention`, `all` | `attention` | Android notifications for coding agents in tmux windows: `attention` when one needs you or failed, `all` also when one finished. Needs [tmux-agentbar](https://github.com/pschmitt/tmux-agentbar) and the current [tmux plugin](tmux-plugin.md#agent-notifications) on the host. |
 | `chat.url` | string | `http://127.0.0.1:7502` | Base URL of a chat daemon reached over TCP, used by Chat View in addition to the forwarded `$PREFIX/tmp/tpp-chatd-*.sock` sockets. [tmux-harnessd](https://github.com/pschmitt/tmux-harness) listens on a Unix socket only, so with it this is unused. |
 | `chat.token` | string | | Optional bearer token sent with `chat.url` requests; tmux-harnessd needs none. |
+| `chat.connect-command` | string | `ssh {host}` | What the Chat View runs in a new session to connect a host that is not connected, with `{host}` for the host; a host with a bookmark uses the bookmark instead. For example `ssh::tmux {host}`. |
 | `chat.last-prompt-button` | string | `top` | Where the Chat View shows the "Last prompt" button while scrolled up: `top`, `bottom` or `off`. |
 | `chat.scroll-to-bottom-button` | string | `center` | Where the Chat View shows the scroll-to-bottom arrow while scrolled up, along the bottom edge: `center`, `left`, `right` or `off`. |
 | `create-on-single-session-switch` | bool | `false` | With only one session open, next/previous session creates a new one. |

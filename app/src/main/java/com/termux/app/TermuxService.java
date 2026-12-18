@@ -832,7 +832,7 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
 
     /**
      * Like {@link #createStartupSession(String, String)}, named {@code sessionName}: used for the
-     * {@code ssh HOST} sessions of {@code sessions.auto-ssh} and the Chat View's host connections.
+     * bookmarked sessions of {@code sessions.bookmarks} and the Chat View's host connections.
      */
     @Nullable
     public TermuxSession createStartupSession(@NonNull String command, @Nullable String workingDirectory,

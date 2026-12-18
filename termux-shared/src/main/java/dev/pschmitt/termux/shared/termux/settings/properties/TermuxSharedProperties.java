@@ -1599,29 +1599,96 @@ public abstract class TermuxSharedProperties {
             getInternalPropertyValue(TermuxPropertyConstants.KEY_STARTUP_VIEW, true));
     }
 
-    /**
-     * The hosts to connect to with ssh when the app starts, from {@code sessions.auto-ssh}. Only plain host names
-     * (letters, digits, {@code . _ - @}) count, since each becomes part of a shell command.
-     */
-    @NonNull
-    public java.util.List<String> getAutoSshHosts() {
-        java.util.List<String> hosts = new java.util.ArrayList<>();
-        Object value = getInternalPropertyValue(TermuxPropertyConstants.KEY_AUTO_SSH, true);
-        if (!(value instanceof String) || ((String) value).trim().isEmpty()) return hosts;
-        String raw = ((String) value).trim();
-        try {
-            org.json.JSONArray array = new org.json.JSONArray(raw);
-            for (int i = 0; i < array.length(); i++) addSshHost(hosts, array.optString(i, ""));
-        } catch (org.json.JSONException e) {
-            for (String part : raw.split("[,\\s]+")) addSshHost(hosts, part);
+    /** A bookmarked session of {@code sessions.bookmarks}. */
+    public static final class SessionBookmark {
+        /** The session's name. */
+        @NonNull public final String name;
+        /** What the session runs, in the interactive login shell. */
+        @NonNull public final String command;
+        /** The host whose Chat View daemon the session connects, or {@code null}. */
+        @Nullable public final String host;
+        /** Whether the session opens when the app starts. */
+        public final boolean autostart;
+
+        public SessionBookmark(@NonNull String name, @NonNull String command, @Nullable String host, boolean autostart) {
+            this.name = name;
+            this.command = command;
+            this.host = host;
+            this.autostart = autostart;
         }
-        return hosts;
     }
 
-    private static void addSshHost(@NonNull java.util.List<String> hosts, @Nullable String host) {
-        if (host == null) return;
-        String h = host.trim();
-        if (isSafeSshHost(h) && !hosts.contains(h)) hosts.add(h);
+    /**
+     * The bookmarked sessions of {@code sessions.bookmarks}. An entry is a host name (a session connecting it with
+     * {@link #getChatConnectCommand}) or an object with {@code name}, {@code command}, {@code host} and
+     * {@code autostart}; without a command the entry connects its host. Hosts must be plain names
+     * ({@link #isSafeSshHost}), since they become part of a shell command. Entries without a command or a usable
+     * host are left out.
+     */
+    @NonNull
+    public java.util.List<SessionBookmark> getSessionBookmarks() {
+        Object value = getInternalPropertyValue(TermuxPropertyConstants.KEY_SESSION_BOOKMARKS, true);
+        return parseSessionBookmarks(value instanceof String ? (String) value : null, getChatConnectCommandTemplate());
+    }
+
+    @NonNull
+    static java.util.List<SessionBookmark> parseSessionBookmarks(@Nullable String raw, @NonNull String connectTemplate) {
+        java.util.List<SessionBookmark> bookmarks = new java.util.ArrayList<>();
+        if (raw == null || raw.trim().isEmpty()) return bookmarks;
+        org.json.JSONArray array;
+        try {
+            array = new org.json.JSONArray(raw.trim());
+        } catch (org.json.JSONException e) {
+            return bookmarks;
+        }
+        for (int i = 0; i < array.length(); i++) {
+            org.json.JSONObject object = array.optJSONObject(i);
+            String host;
+            String command;
+            String name;
+            boolean autostart;
+            if (object == null) {
+                host = array.optString(i, "").trim();
+                command = "";
+                name = "";
+                autostart = false;
+            } else {
+                host = object.optString("host", "").trim();
+                command = object.optString("command", "").trim();
+                name = object.optString("name", "").trim();
+                autostart = object.optBoolean("autostart", false);
+            }
+            if (host.isEmpty() || !isSafeSshHost(host)) host = null;
+            if (command.isEmpty()) {
+                if (host == null) continue;
+                command = connectCommand(connectTemplate, host);
+            }
+            if (name.isEmpty()) name = host != null ? host : command;
+            bookmarks.add(new SessionBookmark(name, command, host, autostart));
+        }
+        return bookmarks;
+    }
+
+    @NonNull
+    private String getChatConnectCommandTemplate() {
+        Object value = getInternalPropertyValue(TermuxPropertyConstants.KEY_CHAT_CONNECT_COMMAND, true);
+        return value instanceof String && !((String) value).trim().isEmpty() ? ((String) value).trim()
+            : TermuxPropertyConstants.DEFAULT_CHAT_CONNECT_COMMAND;
+    }
+
+    /**
+     * The command that connects {@code host} for the Chat View ({@code sessions.chat.connect-command}, default
+     * {@code ssh {host}}), or {@code null} when the host is not a plain name.
+     */
+    @Nullable
+    public String getChatConnectCommand(@NonNull String host) {
+        if (!isSafeSshHost(host)) return null;
+        return connectCommand(getChatConnectCommandTemplate(), host);
+    }
+
+    @NonNull
+    static String connectCommand(@NonNull String template, @NonNull String host) {
+        return template.contains("{host}") ? template.replace("{host}", host) : template + " " + host;
     }
 
     /** Whether {@code host} is a plain ssh destination that is safe to put in a shell command. */

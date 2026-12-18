@@ -33,11 +33,14 @@ import androidx.core.graphics.ColorUtils;
 
 import com.google.android.material.color.MaterialColors;
 import com.termux.R;
+import dev.pschmitt.termux.shared.termux.settings.properties.TermuxSharedProperties;
 import com.termux.app.terminal.BackAwareEditText;
 import com.termux.app.activities.SettingsActivity;
 import com.termux.app.fragments.settings.termux.PropertiesPreferencesFragment;
 import com.termux.app.settings.SettingsSearchIndex;
 import com.termux.app.terminal.TmuxProgramIcon;
+import com.termux.app.chat.ChatClient;
+import com.termux.app.chat.ChatModels;
 import com.termux.terminal.TerminalSession;
 
 import dev.pschmitt.termux.shared.termux.settings.properties.TerminalGestureAction;
@@ -58,7 +61,7 @@ import java.util.Locale;
 public final class CommandPalette {
 
     /** The kinds of entries, in the order they rank on equal matches. */
-    enum Kind { SESSION, WINDOW, SHORTCUT, ACTION, SETTING, LINE }
+    enum Kind { SESSION, WINDOW, CONVERSATION, SHORTCUT, BOOKMARK, ACTION, SETTING, LINE }
 
     /** The outcome of {@code tpp ui picker}: the chosen line, or {@code null} when the picker was closed. */
     public interface Picked {
@@ -122,6 +125,13 @@ public final class CommandPalette {
     @Nullable private Picked picked;
     /** Set while the dialog shows only the shortcuts ({@code tpp ui shortcuts}). */
     private boolean shortcutsOnly;
+    /**
+     * The agent conversations of the connected chat daemons, as last fetched: the palette shows them at once and
+     * replaces them when a fresh list arrives.
+     */
+    @NonNull private static List<ChatModels.Session> conversations = Collections.emptyList();
+    /** Counts palette openings, so a late conversation list does not land in a later palette. */
+    private int conversationsRequest;
     /** Whether the open dialog's choice was made; one flag per dialog, see {@link #open}. */
     private boolean[] answered = {false};
 
@@ -159,7 +169,9 @@ public final class CommandPalette {
         picked = null;
         shortcutsOnly = false;
         collectEntries();
-        return open(activity.getString(R.string.ui_palette_title), query, fullscreen);
+        boolean opened = open(activity.getString(R.string.ui_palette_title), query, fullscreen);
+        if (opened) refreshConversations();
+        return opened;
     }
 
     /** Show the shortcuts to run one, or type {@code query} into the open shortcuts picker. */
@@ -341,7 +353,14 @@ public final class CommandPalette {
                 }
             }
         }
+        addConversations();
         addShortcuts();
+        // sessions.bookmarks: each opens a new session.
+        String bookmarkKind = activity.getString(R.string.ui_palette_kind_bookmark);
+        for (TermuxSharedProperties.SessionBookmark bookmark : activity.getSessionBookmarks()) {
+            entries.add(new Entry(Kind.BOOKMARK, bookmark.name, bookmarkKind + " · " + bookmark.command,
+                () -> activity.openSessionBookmark(bookmark, true)).icon(R.drawable.ui_ic_bookmark));
+        }
         String action = activity.getString(R.string.ui_palette_kind_action);
         entries.add(new Entry(Kind.ACTION, activity.getString(R.string.action_open_settings), action,
             () -> activity.openTerminalUi("settings", null)).icon(R.drawable.ui_ic_settings));
@@ -394,6 +413,47 @@ public final class CommandPalette {
                     : PropertiesPreferencesFragment.iconFor(setting.preferenceKey)));
         }
         return result;
+    }
+
+    /** The agent conversations: each opens in the Chat View. */
+    private void addConversations() {
+        String kind = activity.getString(R.string.ui_palette_kind_conversation);
+        for (ChatModels.Session session : conversations) {
+            String title = session.title != null && !session.title.trim().isEmpty() ? session.title.trim()
+                : session.windowName.isEmpty() ? session.cwd : session.windowName;
+            StringBuilder detail = new StringBuilder(kind).append(" · ").append(session.agent);
+            if (session.host != null) detail.append(" · ").append(session.host);
+            if (session.state != null && !session.state.isEmpty()) detail.append(" · ").append(session.state);
+            Entry entry = new Entry(Kind.CONVERSATION, title, detail.toString(), session.cwd,
+                () -> activity.openChatViewForSession(session.id, session.windowId));
+            TmuxProgramIcon program = TmuxProgramIcon.forCommand(session.agent);
+            entries.add(program != null ? entry.program(program) : entry.icon(R.drawable.ui_ic_chat));
+        }
+    }
+
+    /** Fetch the conversations again and show them in the open palette. */
+    private void refreshConversations() {
+        int request = ++conversationsRequest;
+        activity.discoverChatConversations(new ChatClient.Callback<ChatClient.DiscoveryResult>() {
+            @Override
+            public void onSuccess(ChatClient.DiscoveryResult result) {
+                conversations = new ArrayList<>(result.sessions);
+                if (request != conversationsRequest || !isShowingPalette()) return;
+                entries.removeIf(entry -> entry.kind == Kind.CONVERSATION);
+                int at = 0;
+                while (at < entries.size() && entries.get(at).kind.ordinal() <= Kind.CONVERSATION.ordinal()) at++;
+                List<Entry> rest = new ArrayList<>(entries.subList(at, entries.size()));
+                entries.subList(at, entries.size()).clear();
+                addConversations();
+                entries.addAll(rest);
+                refresh(search.getText() == null ? "" : search.getText().toString());
+            }
+
+            @Override
+            public void onError(@NonNull String message) {
+                // No daemon reachable: keep what the palette shows.
+            }
+        });
     }
 
     private void refresh(String query) {

@@ -34,6 +34,28 @@ public class StartupSettingsTest {
     @Test
     public void startupSettingsAreKnownProperties() {
         assertTrue(TermuxPropertyConstants.TERMUX_APP_PROPERTIES_LIST.contains(TermuxPropertyConstants.KEY_STARTUP_VIEW));
-        assertTrue(TermuxPropertyConstants.TERMUX_APP_PROPERTIES_LIST.contains(TermuxPropertyConstants.KEY_AUTO_SSH));
+        assertTrue(TermuxPropertyConstants.TERMUX_APP_PROPERTIES_LIST.contains(TermuxPropertyConstants.KEY_SESSION_BOOKMARKS));
+        assertTrue(TermuxPropertyConstants.TERMUX_APP_PROPERTIES_LIST.contains(TermuxPropertyConstants.KEY_CHAT_CONNECT_COMMAND));
+    }
+
+    @Test
+    public void bookmarksTakeHostsCommandsAndAutostart() {
+        java.util.List<TermuxSharedProperties.SessionBookmark> list = TermuxSharedProperties.parseSessionBookmarks(
+            "[\"gk4\", {\"name\": \"fnuc\", \"command\": \"ssh::tmux fnuc\", \"host\": \"fnuc\", \"autostart\": true},"
+                + " {\"host\": \"rw1\", \"autostart\": true}, {\"name\": \"htop\", \"command\": \"htop\"},"
+                + " {\"host\": \"bad; rm\"}, {\"name\": \"empty\"}]", "ssh::tmux {host}");
+        assertEquals(4, list.size());
+        assertEquals("gk4", list.get(0).name);
+        assertEquals("ssh::tmux gk4", list.get(0).command);
+        assertFalse(list.get(0).autostart);
+        assertEquals("fnuc", list.get(1).host);
+        assertEquals("ssh::tmux fnuc", list.get(1).command);
+        assertTrue(list.get(1).autostart);
+        assertEquals("rw1", list.get(2).name);
+        assertEquals("ssh::tmux rw1", list.get(2).command);
+        assertEquals("htop", list.get(3).command);
+        assertEquals(null, list.get(3).host);
+        assertTrue(TermuxSharedProperties.parseSessionBookmarks("not json", "ssh {host}").isEmpty());
+        assertEquals("ssh fnuc", TermuxSharedProperties.connectCommand("ssh", "fnuc"));
     }
 }

@@ -51,6 +51,7 @@ import com.termux.app.terminal.TerminalContextMenu;
 import com.termux.app.terminal.TermuxActivityRootView;
 import com.termux.app.terminal.TermuxContextMenuSheet;
 import com.termux.app.terminal.TermuxTerminalSessionActivityClient;
+import com.termux.app.chat.ChatClient;
 import com.termux.app.chat.ChatOverlayController;
 import com.termux.app.terminal.TmuxAgentStateIcon;
 import com.termux.app.terminal.TmuxProgramIcon;
@@ -502,14 +503,17 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
                         }
                         // The startup command is for this first session only, and never for a failsafe one.
                         String startup = mProperties.getStartupCommand();
-                        List<String> autoSsh = launchFailsafe ? new ArrayList<>() : mProperties.getAutoSshHosts();
+                        List<TermuxSharedProperties.SessionBookmark> autostart = new ArrayList<>();
+                        if (!launchFailsafe)
+                            for (TermuxSharedProperties.SessionBookmark bookmark : mProperties.getSessionBookmarks())
+                                if (bookmark.autostart) autostart.add(bookmark);
                         if (!launchFailsafe && startup != null)
                             mTermuxTerminalSessionActivityClient.addStartupSession(startup);
-                        else if (autoSsh.isEmpty())
+                        else if (autostart.isEmpty())
                             mTermuxTerminalSessionActivityClient.addNewSession(launchFailsafe, null);
-                        // sessions.auto-ssh: one ssh session per host; without a startup command the first is shown.
-                        for (int i = 0; i < autoSsh.size(); i++)
-                            startChatHostSession(autoSsh.get(i), i == 0 && startup == null);
+                        // sessions.bookmarks with autostart; without a startup command the first is shown.
+                        for (int i = 0; i < autostart.size(); i++)
+                            openSessionBookmark(autostart.get(i), i == 0 && startup == null);
                         if (!launchFailsafe && mProperties.isStartupViewChat())
                             getWindow().getDecorView().post(() -> openChatViewForSession(null, null));
                     } catch (WindowManager.BadTokenException e) {
@@ -579,16 +583,52 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         return new java.io.File(TermuxConstants.TERMUX_TMP_PREFIX_DIR_PATH, "tpp-chatd-" + host + ".sock");
     }
 
+    /** The bookmarked sessions of {@code sessions.bookmarks}, for the command palette. */
+    @NonNull
+    public List<TermuxSharedProperties.SessionBookmark> getSessionBookmarks() {
+        return mProperties != null ? mProperties.getSessionBookmarks() : new ArrayList<>();
+    }
+
     /**
-     * Start a session running {@code ssh HOST} (in the login shell, which takes over when ssh ends), unless one this
-     * activity started is still running. It becomes the current session only when {@code show} is set.
+     * Open a bookmarked session. One that connects a host goes through {@link #startChatHostSession}, so the Chat
+     * View knows the host is connecting and does not open a second connection.
+     */
+    @Nullable
+    public TerminalSession openSessionBookmark(@NonNull TermuxSharedProperties.SessionBookmark bookmark, boolean show) {
+        if (mTermuxService == null) return null;
+        if (bookmark.host != null) return startChatHostSession(bookmark.host, bookmark.command, bookmark.name, show);
+        TermuxSession session = mTermuxService.createStartupSession(bookmark.command,
+            mProperties.getDefaultWorkingDirectory(), bookmark.name);
+        if (session == null) return null;
+        if (show) mTermuxTerminalSessionActivityClient.setCurrentSession(session.getTerminalSession());
+        return session.getTerminalSession();
+    }
+
+    /**
+     * Start a session connecting {@code host}: the host's bookmark when there is one, else
+     * {@code sessions.chat.connect-command} (default {@code ssh HOST}).
      */
     @Nullable
     private TerminalSession startChatHostSession(@NonNull String host, boolean show) {
+        if (mProperties == null) return null;
+        for (TermuxSharedProperties.SessionBookmark bookmark : mProperties.getSessionBookmarks())
+            if (host.equals(bookmark.host)) return startChatHostSession(host, bookmark.command, bookmark.name, show);
+        String command = mProperties.getChatConnectCommand(host);
+        return command == null ? null : startChatHostSession(host, command, host, show);
+    }
+
+    /**
+     * Start a session running {@code command} for {@code host} (in the login shell, which takes over when it
+     * ends), unless one this activity started is still connecting. It becomes the current session only when
+     * {@code show} is set.
+     */
+    @Nullable
+    private TerminalSession startChatHostSession(@NonNull String host, @NonNull String command, @NonNull String name,
+                                                 boolean show) {
         if (mTermuxService == null || !TermuxSharedProperties.isSafeSshHost(host)) return null;
         if (isChatHostConnecting(host)) return mChatHostSessions.get(host);
-        TermuxSession session = mTermuxService.createStartupSession("ssh " + host,
-            mProperties.getDefaultWorkingDirectory(), host);
+        TermuxSession session = mTermuxService.createStartupSession(command,
+            mProperties.getDefaultWorkingDirectory(), name);
         if (session == null) return null;
         TerminalSession terminalSession = session.getTerminalSession();
         mChatHostSessions.put(host, terminalSession);
@@ -653,6 +693,13 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
                 }
             }
         });
+    }
+
+    /** The agent conversations of every connected chat daemon, for the command palette. */
+    public void discoverChatConversations(@NonNull ChatClient.Callback<ChatClient.DiscoveryResult> callback) {
+        String url = mProperties != null ? mProperties.getChatUrl() : TermuxPropertyConstants.DEFAULT_CHAT_URL;
+        String token = mProperties != null ? mProperties.getChatToken() : null;
+        ChatClient.discoverAllSessions(url, token, true, callback);
     }
 
     public void openChatViewForSession(@Nullable String chatSessionId, @Nullable String windowId) {

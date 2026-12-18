@@ -49,7 +49,8 @@ public final class SettingTitles {
         title("sessions.picker-position", "Picker position");
         title("sessions.startup-command", "Startup command");
         title("sessions.startup-view", "Startup view");
-        title("sessions.auto-ssh", "Connect on start");
+        title("sessions.bookmarks", "Bookmarked sessions");
+        title("sessions.chat.connect-command", "Chat View connect command");
         title("sessions.picker-fullscreen", "Full-screen pickers");
         title("sessions.pickers.palette.fullscreen", "Command palette: full screen");
         title("sessions.pickers.picker.fullscreen", "tpp ui picker: full screen");
