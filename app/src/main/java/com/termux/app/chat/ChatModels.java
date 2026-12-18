@@ -170,7 +170,7 @@ public final class ChatModels {
         }
     }
 
-    public enum Kind { USER, ASSISTANT, THINKING, TOOL_CALL, DIFF }
+    public enum Kind { USER, ASSISTANT, THINKING, TOOL_CALL, DIFF, SYSTEM }
 
     public static final class Item {
         @NonNull public final String id;
@@ -231,6 +231,9 @@ public final class ChatModels {
                         null, null,
                         obj.optString("status", "ok"),
                         Collections.emptyList());
+                case "system":
+                    return new Item(id, Kind.SYSTEM, ts, obj.optString("text", ""),
+                        null, null, null, null, null, Collections.emptyList());
                 default:
                     return null;
             }

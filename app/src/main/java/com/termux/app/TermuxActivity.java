@@ -1898,6 +1898,13 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
             : TermuxPropertyConstants.DEFAULT_CHAT_SIDEBAR_MODE;
     }
 
+    public void openLeftSidebar() {
+        DrawerLayout drawer = getDrawer();
+        if (drawer != null) {
+            drawer.openDrawer(Gravity.START);
+        }
+    }
+
     @NonNull
     public java.util.List<com.termux.app.chat.ChatConversationsSheet.TermuxSessionEntry> getChatTermuxSessions() {
         java.util.List<com.termux.app.chat.ChatConversationsSheet.TermuxSessionEntry> out = new java.util.ArrayList<>();

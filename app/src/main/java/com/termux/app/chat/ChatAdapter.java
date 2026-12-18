@@ -358,6 +358,8 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
             root.setPadding(dp(18), dp(6), dp(18), dp(6));
             if (row.single.kind == ChatModels.Kind.USER) {
                 bindUser(root, row.single, accent, onAccent);
+            } else if (row.single.kind == ChatModels.Kind.SYSTEM) {
+                bindSystem(root, row.single, muted);
             } else {
                 bindAssistant(root, row.single, fg);
             }
@@ -393,6 +395,34 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.setMarginStart(dp(48));
         root.addView(bubble, lp);
+    }
+
+    private void bindSystem(LinearLayout root, ChatModels.Item item, int muted) {
+        root.setGravity(Gravity.CENTER);
+        LinearLayout row = new LinearLayout(context);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(8), dp(4), dp(8), dp(4));
+
+        int lineColor = ColorUtils.setAlphaComponent(muted, 55);
+        View leftLine = new View(context);
+        leftLine.setBackgroundColor(lineColor);
+        row.addView(leftLine, new LinearLayout.LayoutParams(0, dp(1), 1f));
+
+        TextView tv = new TextView(context);
+        tv.setText(item.text.isEmpty() ? "Context compacted" : item.text);
+        tv.setTextColor(ColorUtils.setAlphaComponent(muted, 190));
+        tv.setTextSize(11.5f);
+        tv.setPadding(dp(10), 0, dp(10), 0);
+        row.addView(tv, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        View rightLine = new View(context);
+        rightLine.setBackgroundColor(lineColor);
+        row.addView(rightLine, new LinearLayout.LayoutParams(0, dp(1), 1f));
+
+        root.addView(row, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
     }
 
     private void bindAssistant(LinearLayout root, ChatModels.Item item, int fg) {

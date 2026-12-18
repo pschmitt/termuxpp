@@ -79,6 +79,7 @@ public final class ChatOverlayController {
     @Nullable private ChatAdapter adapter;
     @Nullable private RecyclerView recyclerView;
     @Nullable private LinearLayoutManager layoutManager;
+    @Nullable private ImageButton menuBtn;
     @Nullable private ImageView agentLogoView;
     @Nullable private TextView titleView;
     @Nullable private TextView statusView;
@@ -205,6 +206,7 @@ public final class ChatOverlayController {
         ensureClient(url, token);
         visible = true;
         if (overlay != null) overlay.setVisibility(View.VISIBLE);
+        updateMenuButtonVisibility();
         activity.onChatViewVisibilityChanged(true);
         focusComposer();
         attachToWindow(activeWindowId);
@@ -216,6 +218,7 @@ public final class ChatOverlayController {
         ensureClient(url, token);
         visible = true;
         if (overlay != null) overlay.setVisibility(View.VISIBLE);
+        updateMenuButtonVisibility();
         activity.onChatViewVisibilityChanged(true);
         focusComposer();
         if (sessionId == null || sessionId.isEmpty() || client == null) {
@@ -242,6 +245,12 @@ public final class ChatOverlayController {
                 attachToWindow(activeWindowId);
             }
         });
+    }
+
+    private void updateMenuButtonVisibility() {
+        if (menuBtn == null) return;
+        boolean hasLeftSidebar = !"none".equals(activity.getChatSidebarLeft());
+        menuBtn.setVisibility(hasLeftSidebar ? View.VISIBLE : View.GONE);
     }
 
     private void focusComposer() {
@@ -1325,6 +1334,26 @@ public final class ChatOverlayController {
         topBar.setBackgroundColor(surface);
         topBar.setMinimumHeight(dp(40));
         topBar.setPadding(dp(12), dp(4), dp(12), dp(4));
+
+        menuBtn = new ImageButton(activity);
+        menuBtn.setImageResource(R.drawable.ui_ic_menu);
+        menuBtn.setImageTintList(ColorStateList.valueOf(fg));
+        menuBtn.setBackground(null);
+        menuBtn.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        menuBtn.setPadding(dp(4), dp(4), dp(4), dp(4));
+        menuBtn.setContentDescription("Open sidebar");
+        menuBtn.setOnClickListener(v -> {
+            String leftMode = activity.getChatSidebarLeft();
+            if ("conversations".equals(leftMode)) {
+                openConversationsSheet("sidebar-left");
+            } else if (!"none".equals(leftMode)) {
+                activity.openLeftSidebar();
+            }
+        });
+        LinearLayout.LayoutParams menuLp = new LinearLayout.LayoutParams(dp(30), dp(30));
+        menuLp.setMarginEnd(dp(6));
+        topBar.addView(menuBtn, menuLp);
+        updateMenuButtonVisibility();
 
         agentLogoView = new ImageView(activity);
         LinearLayout.LayoutParams logoLp = new LinearLayout.LayoutParams(dp(16), dp(16));
