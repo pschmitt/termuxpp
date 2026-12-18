@@ -213,6 +213,44 @@ public class TmuxWindowsTest {
         assertEquals(2, windows.get(TERMINAL).length());
     }
 
+    private static String reportV3(String lines) {
+        return TmuxWindows.REPORT_PREFIX_V3 + android.util.Base64.encodeToString(
+            lines.getBytes(java.nio.charset.StandardCharsets.UTF_8), android.util.Base64.NO_WRAP);
+    }
+
+    @Test
+    public void version3ReportsCarryTheHostAndActivePane() throws Exception {
+        String lines = "H\tbox.example\t%12\t/home/u/my project\n"
+            + "@4\t1\t1\tclaude\twaiting\tfix it\tcode\n@5\t2\t0\tzsh\t\t\tsh\n";
+        String report = reportV3(lines);
+        JSONArray rows = TmuxWindows.parseReport(report);
+        assertEquals(2, rows.length());
+        assertEquals("waiting", rows.getJSONObject(0).getString("agent"));
+        TmuxWindows.PaneContext context = TmuxWindows.parseContext(report);
+        assertEquals("box.example", context.host);
+        assertEquals("%12", context.paneId);
+        assertEquals("/home/u/my project", context.path);
+
+        assertTrue(windows.report("plugin", report));
+        assertEquals("%12", windows.getContext("plugin").paneId);
+        // The helper's attachments, and terminals without a report, have no context.
+        assertNull(windows.getContext(TERMINAL));
+        assertNull(windows.getContext("other"));
+        // A report without the H line (or an older one) clears the context but keeps the windows.
+        assertTrue(windows.report("plugin", reportV3("@4\t1\t1\tclaude\twaiting\tfix it\tcode\n")));
+        assertNull(windows.getContext("plugin"));
+        assertEquals(1, windows.get("plugin").length());
+    }
+
+    @Test
+    public void malformedContextLinesGiveNoContext() {
+        assertNull(TmuxWindows.parseContext(reportV3("H\tbox\tnot-a-pane\t/x\n@4\t1\t1\tzsh\t\t\tn\n")));
+        assertNull(TmuxWindows.parseContext(reportV3("H\t\t%1\t/x\n@4\t1\t1\tzsh\t\t\tn\n")));
+        assertNull(TmuxWindows.parseContext(report("@4\t1\t1\tzsh\tn\n")));
+        // The windows still parse.
+        assertEquals(1, TmuxWindows.parseReport(reportV3("H\tbox\tbad\t/x\n@4\t1\t1\tzsh\t\t\tn\n")).length());
+    }
+
     @Test
     public void version2ReportsCarryTheAgentStateAndPrompt() throws Exception {
         String lines = "@4\t1\t1\tclaude\twaiting\tfix the build\tcode review\n"
@@ -251,7 +289,7 @@ public class TmuxWindowsTest {
 
     @Test
     public void reportsOfAnotherVersionOrShapeAreIgnored() {
-        assertNull(TmuxWindows.parseReport("tmux-windows;3;" + "QA=="));
+        assertNull(TmuxWindows.parseReport("tmux-windows;4;" + "QA=="));
         assertNull(TmuxWindows.parseReport("tmux-windows;2;" + "QA=="));
         assertNull(TmuxWindows.parseReport(report("@4\t1\t1\tzsh\n")));
         assertNull(TmuxWindows.parseReport(report("4\t1\t1\tzsh\tname\n")));

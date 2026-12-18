@@ -34,6 +34,11 @@ final class TmuxWindows {
     /** The tmux-agentbar states a report may carry; others are left out. */
     static final java.util.Set<String> AGENT_STATES = new java.util.HashSet<>(
         java.util.Arrays.asList("idle", "working", "done", "error", "waiting"));
+    /**
+     * Version 3 is version 2 with one more line before the windows, {@code H}, the host name, the ID of the
+     * active pane and its current directory, tab-separated, for opening files that the terminal shows.
+     */
+    static final String REPORT_PREFIX_V3 = "tmux-windows;3;";
     static final String ZELLIJ_REPORT_PREFIX = "zellij-tabs;1;";
     /** Version 2 adds the OSC 7501 agent state and prompt of each Zellij tab, before the name. */
     static final String ZELLIJ_REPORT_PREFIX_V2 = "zellij-tabs;2;";
@@ -56,6 +61,8 @@ final class TmuxWindows {
         @Nullable final String token;
         boolean zellij;
         JSONArray windows;
+        /** The host, active pane and its directory of the last v3 report, or null. */
+        @Nullable PaneContext context;
         String signature;
         Runnable expire;
         PendingSwitch pending;
@@ -64,6 +71,19 @@ final class TmuxWindows {
 
         Attachment(@Nullable String token) {
             this.token = token;
+        }
+    }
+
+    /** Where a tmux client's active pane is: the host (as the host's daemon names it), the pane and its directory. */
+    static final class PaneContext {
+        final String host;
+        final String paneId;
+        final String path;
+
+        PaneContext(String host, String paneId, String path) {
+            this.host = host;
+            this.paneId = paneId;
+            this.path = path;
         }
     }
 
@@ -136,6 +156,7 @@ final class TmuxWindows {
             entry.zellij = zellij;
             attachments.put(terminal, entry);
         }
+        entry.context = report == null ? null : parseContext(report);
         String signature = rows.toString();
         if (!signature.equals(entry.signature)) {
             entry.signature = signature;
@@ -153,6 +174,13 @@ final class TmuxWindows {
         return entry != null && entry.token == null;
     }
 
+    /** The host and active pane a terminal's plugin reported (version 3), or null. */
+    @Nullable
+    PaneContext getContext(String terminal) {
+        Attachment entry = attachments.get(terminal);
+        return entry == null || entry.token != null ? null : entry.context;
+    }
+
     boolean isZellij(String terminal) {
         Attachment entry = attachments.get(terminal);
         return entry != null && entry.zellij;
@@ -162,7 +190,8 @@ final class TmuxWindows {
      * Parse a plugin report: {@code tmux-windows;1;} and the base64 of one line per window, with the ID,
      * index, active flag (0 or 1), the active pane's command and the name, separated by tabs. Version 2
      * ({@code tmux-windows;2;}) has the agent state and the agent's last prompt before the name, both
-     * possibly empty.
+     * possibly empty. Version 3 is version 2 with an {@code H} line before the windows, see
+     * {@link #parseContext}.
      *
      * @return The rows, or null for a report of another protocol or version, or one that does not parse.
      */
@@ -170,9 +199,11 @@ final class TmuxWindows {
     static JSONArray parseReport(String report) {
         boolean zellijV2 = report.startsWith(ZELLIJ_REPORT_PREFIX_V2);
         boolean zellij = zellijV2 || report.startsWith(ZELLIJ_REPORT_PREFIX);
-        boolean agents = zellijV2 || report.startsWith(REPORT_PREFIX_V2);
+        boolean v3 = report.startsWith(REPORT_PREFIX_V3);
+        boolean agents = zellijV2 || v3 || report.startsWith(REPORT_PREFIX_V2);
         String prefix = zellijV2 ? ZELLIJ_REPORT_PREFIX_V2
             : zellij ? ZELLIJ_REPORT_PREFIX
+            : v3 ? REPORT_PREFIX_V3
             : agents ? REPORT_PREFIX_V2 : REPORT_PREFIX;
         if (!report.startsWith(prefix)) return null;
         String text;
@@ -186,7 +217,7 @@ final class TmuxWindows {
         JSONArray rows = new JSONArray();
         try {
             for (String line : text.split("\n")) {
-                if (line.isEmpty()) continue;
+                if (line.isEmpty() || (v3 && line.startsWith("H\t"))) continue;
                 String[] fields = line.split("\t", count);
                 if (fields.length != count || !fields[0].matches(zellij ? "z[0-9]+" : "@[0-9]+") || !fields[1].matches("[0-9]+")
                     || !fields[2].matches("[01]")) return null;
@@ -208,6 +239,30 @@ final class TmuxWindows {
             return null;
         }
         return rows;
+    }
+
+    /**
+     * The host, active pane and its directory of a version 3 report.
+     *
+     * @return The context, or null for an older report, or one without a well formed {@code H} line.
+     */
+    @Nullable
+    static PaneContext parseContext(String report) {
+        if (!report.startsWith(REPORT_PREFIX_V3)) return null;
+        String text;
+        try {
+            text = new String(Base64.decode(report.substring(REPORT_PREFIX_V3.length()), Base64.DEFAULT),
+                java.nio.charset.StandardCharsets.UTF_8);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+        for (String line : text.split("\n")) {
+            if (!line.startsWith("H\t")) continue;
+            String[] fields = line.split("\t", 4);
+            if (fields.length != 4 || fields[1].isEmpty() || !fields[2].matches("%[0-9]+")) return null;
+            return new PaneContext(truncate(fields[1], 255), fields[2], fields[3]);
+        }
+        return null;
     }
 
     private static String truncate(String text, int length) {

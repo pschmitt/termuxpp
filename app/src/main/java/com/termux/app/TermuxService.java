@@ -1170,6 +1170,19 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
         return session.isRunning() ? tmuxWindows.get(session.mHandle) : new JSONArray();
     }
 
+    /**
+     * The host and the active pane that the tmux plugin of a terminal reported (version 3), for opening
+     * the files that the terminal shows.
+     *
+     * @return {host, pane ID}, or null.
+     */
+    @Nullable
+    public String[] getTmuxPaneContext(@Nullable TerminalSession session) {
+        if (session == null || !session.isRunning()) return null;
+        TmuxWindows.PaneContext context = tmuxWindows.getContext(session.mHandle);
+        return context == null ? null : new String[] {context.host, context.paneId};
+    }
+
     boolean hasZellijTabs(TerminalSession session) {
         return session != null && tmuxWindows.isZellij(session.mHandle);
     }

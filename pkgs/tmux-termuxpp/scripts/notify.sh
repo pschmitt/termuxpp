@@ -7,7 +7,20 @@
 #        notify.sh select CLIENT_TTY SESSION_ID
 
 osc() {
-  printf '\033]7769;tmux-windows;2;%s\007' "$2" 2>/dev/null > "$1" || :
+  printf '\033]7769;tmux-windows;3;%s\007' "$2" 2>/dev/null > "$1" || :
+}
+
+# The first line of a report, H: the host name (what tmux-harnessd reports as its host), the ID of the
+# session's active pane and that pane's current directory, tab-separated. The app uses it to open files
+# that the terminal shows.
+context() {
+  host=$(cat /etc/hostname 2>/dev/null) || host=
+  [ -n "$host" ] || host=$(hostname 2>/dev/null)
+  pane=$(tmux display-message -p -t "$1" '#{pane_id}' 2>/dev/null)
+  path=$(tmux display-message -p -t "$1" '#{pane_current_path}' 2>/dev/null)
+  case $pane in %[0-9]*) ;; *) return 0 ;; esac
+  [ -n "$host" ] || return 0
+  printf 'H\t%s\t%s\t%s\n' "$host" "$pane" "$path"
 }
 
 # One line per window: ID, index, active flag, the active pane's command, the agent state and prompt, and
@@ -39,7 +52,7 @@ windows() {
 }
 
 report_session() {
-  payload=$(windows "$1" | base64 | tr -d '\n')
+  payload=$({ context "$1"; windows "$1"; } | base64 | tr -d '\n')
   [ -n "$payload" ] || return 0
   tmux list-clients -t "$1" -F '#{client_tty}' 2>/dev/null | while IFS= read -r tty
   do

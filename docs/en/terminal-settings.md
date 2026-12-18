@@ -949,7 +949,35 @@ The tap opens links only when `terminal-onclick-url-open` is set to `true` in `c
   dialog shows both and asks first (*Open*, *Copy address* or *Cancel*);
 - a URL in the text opens that URL, also when an application has broken it over several rows (see
   below);
+- a file path in a tmux session on a host that runs the [TermuxPP tmux plugin](tmux-plugin.md) and
+  `tmux-harnessd` previews that file, see [Tapping a file path](#tapping-a-file-path);
 - anything else is a normal tap.
+
+## Tapping a file path
+
+With the same setting, a tap on a file path that no URL covers opens the file in the preview of the
+Chat View (line numbers, highlighting of `:LINE` and `#L10-L20`, *Copy* and *Download*). It is meant for
+agent TUIs in tmux over SSH: the file is on the remote host, so the app fetches it from that host's
+[tmux-harness](https://github.com/pschmitt/tmux-harness) daemon (`GET /v1/panes/{pane}/file`).
+
+What is a path: an absolute path (`/var/log/syslog`), one in the home directory (`~/.config/a.yaml`) or a
+relative one with a slash and an extension (`src/main.rs`, `./run.sh`), optionally with `:LINE`,
+`:LINE:COL`, `:LINE-LINE` or `#L10-L20`, also inside quotes, backticks, brackets or a box border. Words
+such as `and/or`, `1/2`, `10.0.0.1/24` and an agent's `/clear` are not paths, and neither is anything
+that is a URL. Relative paths are resolved against the current directory of the pane that tmux shows as
+active, so a path printed by another pane of a split window can be wrong.
+
+It works when all of this is true, otherwise the tap is a normal tap or shows why it failed:
+
+- the terminal is a tmux client and the host's tmux plugin is version 3 or newer (it reports the host
+  name and the active pane, see [the protocol](tmux-plugin.md#protocol)). Terminals without a tmux
+  report, including local sessions, never open paths;
+- the host runs `tmux-harnessd` for that tmux server and your SSH configuration forwards its socket to
+  `$PREFIX/tmp/tpp-chatd-<alias>.sock`, as it does for the Chat View. The alias may differ from the host
+  name: the app asks each forwarded socket for its host name (`GET /v1/health`) and remembers the
+  answers. If no socket matches, a message says so.
+
+A path that does not exist on the host shows the dialog with the error, like a tap in the Chat View.
 
 ## Extract URL
 

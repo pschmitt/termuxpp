@@ -787,13 +787,49 @@ public final class ChatClient {
         }
     }
 
+    /** Where the host daemon looks a file up: an agent session, or any tmux pane. */
+    public static final class FileScope {
+        private final String endpoint;
+
+        private FileScope(@NonNull String endpoint) {
+            this.endpoint = endpoint;
+        }
+
+        @NonNull
+        public static FileScope session(@NonNull String sessionId) {
+            return new FileScope("/v1/sessions/" + encode(sessionId) + "/file");
+        }
+
+        /** A tmux pane such as {@code %12}. */
+        @NonNull
+        public static FileScope pane(@NonNull String paneId) {
+            return new FileScope("/v1/panes/" + encode(paneId) + "/file");
+        }
+
+        @NonNull
+        String url(@NonNull String filePath, boolean raw) {
+            return endpoint + "?" + (raw ? "raw=true&" : "") + "path=" + encode(filePath);
+        }
+
+        private static String encode(String value) {
+            try {
+                return URLEncoder.encode(value, "UTF-8");
+            } catch (java.io.UnsupportedEncodingException e) {
+                throw new IllegalStateException(e);
+            }
+        }
+    }
+
     public void fetchFilePreview(@NonNull String sessionId, @NonNull String filePath,
+                                 @NonNull Callback<FilePreview> callback) {
+        fetchFilePreview(FileScope.session(sessionId), filePath, callback);
+    }
+
+    public void fetchFilePreview(@NonNull FileScope scope, @NonNull String filePath,
                                  @NonNull Callback<FilePreview> callback) {
         pool.execute(() -> {
             try {
-                String path = "/v1/sessions/" + URLEncoder.encode(sessionId, "UTF-8")
-                    + "/file?path=" + URLEncoder.encode(filePath, "UTF-8");
-                JSONObject obj = getJson(path);
+                JSONObject obj = getJson(scope.url(filePath, false));
                 FilePreview preview = new FilePreview(
                     obj.optString("path", filePath),
                     obj.optString("name", "file"),
@@ -813,16 +849,29 @@ public final class ChatClient {
 
     public void downloadSessionFile(@NonNull String sessionId, @NonNull String filePath,
                                     @NonNull Callback<byte[]> callback) {
+        downloadFile(FileScope.session(sessionId), filePath, callback);
+    }
+
+    public void downloadFile(@NonNull FileScope scope, @NonNull String filePath,
+                             @NonNull Callback<byte[]> callback) {
         pool.execute(() -> {
             try {
-                String path = "/v1/sessions/" + URLEncoder.encode(sessionId, "UTF-8")
-                    + "/file?raw=true&path=" + URLEncoder.encode(filePath, "UTF-8");
-                byte[] bytes = requestBytes(path, "GET", null, null);
+                byte[] bytes = requestBytes(scope.url(filePath, true), "GET", null, null);
                 main.post(() -> callback.onSuccess(bytes));
             } catch (Exception e) {
                 postError(callback, e);
             }
         });
+    }
+
+    /**
+     * The host name the daemon behind this client gives in {@code GET /v1/health}. Blocks: not for the
+     * main thread.
+     */
+    @Nullable
+    public String fetchHealthHost() throws Exception {
+        String host = getJson("/v1/health").optString("host", "").trim();
+        return host.isEmpty() ? null : host;
     }
 
     public void downloadBytes(@NonNull String relativeUrl, @NonNull Callback<byte[]> callback) {

@@ -660,6 +660,14 @@ carry the state of the coding agents in each window: the sidebar and window pick
 (`sessions.agent-notifications`, default `attention`) when an agent needs you or failed. Tapping one
 opens the terminal at that window. Upstream Termux has nothing similar.
 
+Since report version 3 the plugin also reports the host name and the active pane. With
+`terminal-onclick-url-open` on, tapping a file path in such a terminal (typically an agent TUI over SSH)
+previews the file from the host's [tmux-harness](https://github.com/pschmitt/tmux-harness) daemon in the
+Chat View's file preview, see [Tapping a file path](terminal-settings.md#tapping-a-file-path). Upstream
+Termux opens URLs only. Source:
+[`TerminalFilePaths`](../../app/src/main/java/com/termux/app/terminal/TerminalFilePaths.java),
+[`TerminalFileOpener`](../../app/src/main/java/com/termux/app/chat/TerminalFileOpener.java).
+
 The [TermuxPP Zellij plugin](zellij-plugin.md) adds Zellij tabs to the same picker
 and sidebar, including OSC 7501 agent states and agent notifications. It uses hyperlink metadata on
 the visible tab bar cells and sends

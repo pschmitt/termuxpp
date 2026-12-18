@@ -48,12 +48,35 @@ final class ChatFilePreviewDialog {
                      @NonNull ChatClient client,
                      @NonNull String sessionId,
                      @NonNull String rawPath) {
+        show(context, client, ChatClient.FileScope.session(sessionId), rawPath, null);
+    }
+
+    /**
+     * Preview a file of any tmux pane of the host that {@code client} talks to, not only of an agent
+     * session. Relative paths are resolved against the pane's current directory.
+     *
+     * @param onDismiss Run when the dialog goes away, or null.
+     */
+    public static void showForPane(@NonNull Context context,
+                                   @NonNull ChatClient client,
+                                   @NonNull String paneId,
+                                   @NonNull String rawPath,
+                                   @Nullable Runnable onDismiss) {
+        show(context, client, ChatClient.FileScope.pane(paneId), rawPath, onDismiss);
+    }
+
+    private static void show(@NonNull Context context,
+                             @NonNull ChatClient client,
+                             @NonNull ChatClient.FileScope scope,
+                             @NonNull String rawPath,
+                             @Nullable Runnable onDismiss) {
         int[] lineRange = parseLineRange(rawPath);
         int startLine = lineRange[0];
         int endLine = lineRange[1];
 
         AppCompatDialog dialog = new AppCompatDialog(context);
         dialog.supportRequestWindowFeature(Window.FEATURE_NO_TITLE);
+        if (onDismiss != null) dialog.setOnDismissListener(d -> onDismiss.run());
 
         int surface = ContextCompat.getColor(context, R.color.ui_surface);
         int shelf = ContextCompat.getColor(context, R.color.ui_session_shelf);
@@ -134,7 +157,7 @@ final class ChatFilePreviewDialog {
             String filename = loaded[0] != null ? loaded[0].name : shortName(rawPath);
             String mime = loaded[0] != null ? loaded[0].mimeType : "application/octet-stream";
             Toast.makeText(context, "Downloading " + filename + "…", Toast.LENGTH_SHORT).show();
-            client.downloadSessionFile(sessionId, rawPath, new ChatClient.Callback<byte[]>() {
+            client.downloadFile(scope, rawPath, new ChatClient.Callback<byte[]>() {
                 @Override
                 public void onSuccess(byte[] bytes) {
                     boolean ok = ChatImageViewerDialog.saveToDownloads(context, filename, mime, bytes);
@@ -163,7 +186,7 @@ final class ChatFilePreviewDialog {
         }
         dialog.show();
 
-        client.fetchFilePreview(sessionId, rawPath, new ChatClient.Callback<ChatClient.FilePreview>() {
+        client.fetchFilePreview(scope, rawPath, new ChatClient.Callback<ChatClient.FilePreview>() {
             @Override
             public void onSuccess(ChatClient.FilePreview preview) {
                 loaded[0] = preview;

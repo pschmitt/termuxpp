@@ -24,7 +24,7 @@ tmux bind-key -T termuxpp Enter "run-shell \"'$notify' select '#{client_tty}' '#
 tmux set-hook -g 'client-detached[77]' "run-shell -C 'set -guq @termuxpp-window-#{hook_client}'"
 
 for hook in client-attached client-session-changed session-window-changed window-linked \
-  window-unlinked window-renamed after-new-window after-select-window after-kill-pane pane-exited
+  window-unlinked window-renamed after-new-window after-select-window after-select-pane after-split-window after-kill-pane pane-exited
 do
   tmux set-hook -g "${hook}[77]" "run-shell -b \"'$notify' report '#{session_id}'\""
 done

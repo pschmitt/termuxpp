@@ -27,6 +27,7 @@ import android.widget.Toast;
 import com.termux.R;
 import com.termux.app.TermuxActivity;
 import com.termux.app.TermuxService;
+import com.termux.app.chat.TerminalFileOpener;
 import dev.pschmitt.termux.shared.file.FileUtils;
 import dev.pschmitt.termux.shared.interact.DialogUtils;
 import dev.pschmitt.termux.shared.interact.MessageDialogUtils;
@@ -236,6 +237,7 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
         if (mActivity.getProperties().shouldOpenTerminalTranscriptURLOnClick()) {
             int[] columnAndRow = mActivity.getTerminalView().getColumnAndRow(e, true);
             if (openUrlAt(term, columnAndRow[0], columnAndRow[1])) return;
+            if (openFileAt(term, columnAndRow[0], columnAndRow[1])) return;
         }
 
         // A touch tap acts (soft keyboard, session switch, sidebar) even while a terminal
@@ -276,9 +278,38 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
         return true;
     }
 
+    /**
+     * Preview the file whose path is at a cell of the terminal, when the session is a tmux client of a
+     * host that reported its pane (the TermuxPP tmux plugin): through that host's tmux-harnessd, in the
+     * preview of the Chat View. Nothing happens for a session without such a host, nor for text that is
+     * not a path, see {@link TerminalFilePaths}.
+     *
+     * @return Returns `true` if there was a path at the cell and its preview was started.
+     */
+    private boolean openFileAt(@NonNull TerminalEmulator term, int column, int row) {
+        TermuxService service = mActivity.getTermuxService();
+        if (service == null) return false;
+        String[] context = service.getTmuxPaneContext(mActivity.getCurrentSession());
+        if (context == null) return false;
+        String path = findTextAt(term.getScreen(), term.mColumns, column, row, TerminalFilePaths::findPathAtOffset);
+        if (path == null) return false;
+        TermuxAppSharedProperties properties = mActivity.getProperties();
+        TerminalFileOpener.open(mActivity, context[0], context[1], path, properties.getChatUrl(),
+            properties.getChatToken());
+        return true;
+    }
+
     /** Get the URL in the text of the terminal at a cell, see {@link TermuxUrlUtils#findUrlAtOffset(String, int, int)}. */
     @Nullable
     static String findTextUrlAt(@NonNull TerminalBuffer screen, int columns, int column, int row) {
+        return findTextAt(screen, columns, column, row,
+            (text, offset) -> TermuxUrlUtils.findUrlAtOffset(text, columns, offset));
+    }
+
+    /** Find something at a cell in the text of the rows around it: the finder gets that text and the cell's offset in it. */
+    @Nullable
+    private static String findTextAt(@NonNull TerminalBuffer screen, int columns, int column, int row,
+                                     @NonNull java.util.function.BiFunction<String, Integer, String> finder) {
         // A blank cell is never part of a URL.
         String cell = screen.getSelectedText(column, row, column, row, false);
         if (cell == null || cell.trim().isEmpty()) return null;
@@ -292,7 +323,7 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
         String text = screen.getSelectedText(0, firstRow, columns, lastRow, true, false);
         String textUpToCell = screen.getSelectedText(0, firstRow, column, row, true, false);
         if (text == null || textUpToCell == null || textUpToCell.isEmpty()) return null;
-        return TermuxUrlUtils.findUrlAtOffset(text, columns, textUpToCell.length() - 1);
+        return finder.apply(text, textUpToCell.length() - 1);
     }
 
     /**

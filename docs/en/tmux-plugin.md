@@ -70,10 +70,23 @@ background. Windows from `tpp tmux attach` carry no agent states.
 tmux to the app, an OSC sequence the app never draws (other terminals ignore it):
 
 ```text
-ESC ] 7769 ; tmux-windows ; 2 ; BASE64 BEL
+ESC ] 7769 ; tmux-windows ; 3 ; BASE64 BEL
 ```
 
-`BASE64` encodes one line per window, with tab-separated fields:
+`BASE64` encodes a line `H` and one line per window. `H` carries where the session's active pane is,
+for opening files that the terminal shows (see
+[Tapping a file path](terminal-settings.md#tapping-a-file-path)); its fields are tab-separated:
+
+```text
+H  HOST       PANE_ID  PANE_PATH
+H  box        %12      /home/user/project
+```
+
+`HOST` is the content of `/etc/hostname` (else `hostname`), which is also what `tmux-harnessd` reports as
+its host, `PANE_ID` is the session's active pane (`%` and digits) and `PANE_PATH` its
+`pane_current_path`; the app resolves relative paths on the host itself, with the pane's current
+directory. A report without a well formed `H` line still shows its windows. The window lines have
+tab-separated fields:
 
 ```text
 WINDOW_ID  INDEX  ACTIVE  COMMAND  AGENT    PROMPT         NAME
@@ -85,8 +98,9 @@ WINDOW_ID  INDEX  ACTIVE  COMMAND  AGENT    PROMPT         NAME
 `AGENT` is the most urgent tmux-agentbar state (`@agb_state`) of the window's panes, in the order
 `waiting`, `error`, `done`, `working`, `idle`, and `PROMPT` that pane's last prompt (`@agb_prompt`), tabs
 replaced by spaces; both are empty without an agent, and the app ignores a state it does not know.
-Version 1, which plugins before the agent states send and the app still reads, has no `AGENT` and
-`PROMPT` fields. An empty list clears the windows. A report with another version, or a line that does not
+Version 2, which plugins before the file paths send and the app still reads, has the window lines only,
+without `H`. Version 1, which plugins before the agent states send and the app still reads, also has no
+`AGENT` and `PROMPT` fields. An empty list clears the windows. A report with another version, or a line that does not
 parse, is ignored as a whole.
 
 The app to tmux, typed into the terminal:
