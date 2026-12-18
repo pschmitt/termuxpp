@@ -26,6 +26,15 @@ add the shorter command too.
 
 [`docs/en/termuxpp-differences.md`](docs/en/termuxpp-differences.md) is the maintained comparison between TermuxPP and upstream Termux. When a change affects runtime behavior, Android package identity, permissions, prefix/bootstrap handling, companion or helper integration, package names, or update feeds, verify the resulting behavior against the current source and upstream, then update the comparison in the same change. Keep compatibility behavior distinct from intentional fork differences and refresh source links when implementation moves.
 
+## Chat view and tmux-harness
+
+The agent layer of `pkgs/tpp-chatd` (finding agent panes, transcripts, states, sending input and
+approvals) is moving to [tmux-harness](https://github.com/pschmitt/tmux-harness), a per-user daemon
+on the host; `tpp-chatd` stays the phone-facing layer (authentication, uploads, directories, files,
+usage). Read its [design](https://github.com/pschmitt/tmux-harness/blob/main/docs/design.md) before
+changing how `tpp-chatd` discovers or drives agents, and put new agent-level work there rather than
+in `tpp-chatd`.
+
 ## Rust formatting
 
 Run `cargo fmt --all --manifest-path M` for each of `Cargo.toml` (the tpp
