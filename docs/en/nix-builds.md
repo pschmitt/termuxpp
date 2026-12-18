@@ -166,3 +166,27 @@ unless its image advertises `aarch64-linux` and enables the corresponding qemu
 binfmt handler. Local compilation remains disabled. Nix evaluation still runs
 on the phone; this helper offloads builds, not evaluation. To offload
 expensive evaluations, sync the source and run Nix on a worker.
+
+## Build the APKs with Nix
+
+The flake builds the app itself, with Gradle's dependencies pinned in
+`nix/deps.json`. A `justfile` wraps the commands (`just --list`); do not build
+on a workstation, use a worker (`rworker`) or pass remote-builder flags through:
+
+```sh
+just apk                  # universal debug APK: result/termuxpp-debug.apk
+just apk-release          # the five release APKs (universal and per ABI) in out/release/
+just apk-release --builders "ssh://worker x86_64-linux" --max-jobs 0
+just install SERIAL       # adb install of the arm64 release APK (or: install SERIAL debug)
+just update-deps          # regenerate nix/deps.json after a dependency change (on a worker)
+```
+
+`just apk` is `nix build .#apk`; `just apk-release` is `nix build .#apk-release`.
+Both set the version name to `<versionName of app/build.gradle>+<commit>` like
+the CI release build (`-dirty` is appended for an uncommitted tree) and check in
+the derivation that the APKs have that version name and are debuggable exactly
+for the debug build. The Nix outputs never contain a private key: `apk-release`
+is unsigned, and the justfile signs the APKs with the release key from rbw
+(`scripts/sign-apks.sh`) into `out/`. `SIGN=0 just apk-release` skips signing
+(workers have no rbw); the `TPP_SIGNING_KEYSTORE`, `TPP_SIGNING_PASS_FILE` and
+`TPP_SIGNING_ALIAS` variables sign with other key material.

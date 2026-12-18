@@ -109,8 +109,34 @@
       ];
       java = pkgs.jdk17_headless;
       bootstrapVersion = "2026.02.12-r1%2Bapt.android-7";
+      # Gradle's dependencies (nix/deps.json) are resolved once for both build types.
       gradleTasks = [
         ":app:assembleDebug"
+        ":app:assembleRelease"
+      ];
+      inherit (pkgs) lib;
+      # versionName comes from app/build.gradle, as in CI's latest release.
+      baseVersion =
+        let
+          matches = map (builtins.match "[[:space:]]+versionName \"([^\"]+)\"") (
+            lib.splitString "\n" (builtins.readFile ./app/build.gradle)
+          );
+        in
+        builtins.head (builtins.head (builtins.filter (m: m != null) matches));
+      # The commit the build is made from: BuildConfig.GIT_REVISION (self updater) and the
+      # versionName's build metadata, `<version>+<sha7>` like CI; "-dirty" stays visible.
+      # A tree without git metadata has no revision and gets zeros.
+      gitRev = self.rev or self.dirtyRev or "0000000";
+      gitDirty = !(self ? rev) && self ? dirtyRev;
+      gitHex = lib.removeSuffix "-dirty" gitRev;
+      gitSuffix = lib.optionalString gitDirty "-dirty";
+      appVersionName = "${baseVersion}+${builtins.substring 0 7 gitHex}${gitSuffix}";
+      apkAbis = [
+        "universal"
+        "arm64-v8a"
+        "armeabi-v7a"
+        "x86_64"
+        "x86"
       ];
       bootstraps = {
         aarch64 = pkgs.fetchurl {
@@ -130,58 +156,113 @@
           hash = "sha256-t/0PLjpN5TS+MUT5+RrMdoYw/EY+rxNKsuZMVF6DT3o=";
         };
       };
-      apk = pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
-        pname = "termuxpp-debug-apk";
-        version = "1.0.0";
-        outputs = [ "out" ];
-        src = ./.;
-        nativeBuildInputs = [
-          gradle
-          java
-          pkgs.patchelf
-          tppRust
-        ];
-        ANDROID_HOME = sdk;
-        ANDROID_SDK_ROOT = sdk;
-        TERMUX_GHOSTTY_ARCHIVE = ghosttyAndroidArchive;
-        ANDROID_USER_HOME = "/tmp/termuxpp-android-user";
-        JAVA_HOME = java.home;
-        TERMUX_GIT_REVISION = "0000000";
-        TERMUX_SPLIT_APKS_FOR_DEBUG_BUILDS = "0";
-        TERMUX_APK_VERSION_TAG = "apt-android-7-debug";
-        SOURCE_DATE_EPOCH = "1";
-        LANG = "C.UTF-8";
-        LC_ALL = "C.UTF-8";
-        TZ = "UTC";
+      # buildType: "debug" (universal APK as termuxpp-debug.apk) or "release"
+      # (CI's five APKs, termux-app_apt-android-7-release_<abi>.apk, UNSIGNED: the
+      # justfile signs them outside the store, so no key or password is ever in Nix).
+      mkApk =
+        buildType:
+        let
+          release = buildType == "release";
+          tag = "apt-android-7-${buildType}";
+          buildTools = "${sdk}/build-tools/36.0.0";
+        in
+        pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
+          pname = "termuxpp-${buildType}-apk";
+          version = appVersionName;
+          outputs = [ "out" ];
+          src = ./.;
+          nativeBuildInputs = [
+            gradle
+            java
+            pkgs.patchelf
+            tppRust
+          ];
+          ANDROID_HOME = sdk;
+          ANDROID_SDK_ROOT = sdk;
+          TERMUX_GHOSTTY_ARCHIVE = ghosttyAndroidArchive;
+          ANDROID_USER_HOME = "/tmp/termuxpp-android-user";
+          JAVA_HOME = java.home;
+          TERMUX_GIT_REVISION = "${gitHex}${gitSuffix}";
+          TERMUX_APP_VERSION_NAME = appVersionName;
+          TERMUX_SPLIT_APKS_FOR_DEBUG_BUILDS = "0";
+          TERMUX_SPLIT_APKS_FOR_RELEASE_BUILDS = "1";
+          TERMUX_APK_VERSION_TAG = tag;
+          SOURCE_DATE_EPOCH = "1";
+          LANG = "C.UTF-8";
+          LC_ALL = "C.UTF-8";
+          TZ = "UTC";
 
-        mitmCache = gradle.fetchDeps {
-          pkg = finalAttrs.finalPackage;
-          data = ./nix/deps.json;
-          bwrapFlags = "--dir /bin --symlink ${pkgs.bash}/bin/bash /bin/sh";
-        };
-        gradleBuildTask = pkgs.lib.concatStringsSep " " gradleTasks;
-        gradleUpdateTask = pkgs.lib.concatStringsSep " " gradleTasks;
-        preGradleUpdate = ''
-          gradleFlagsArray+=(--write-verification-metadata sha256)
-        '';
-        gradleFlags = [
-          "--no-daemon"
-          "-Pandroid.aapt2FromMavenOverride=${sdk}/build-tools/36.0.0/aapt2"
-          "-PtppCargo=${tppRust}/bin/cargo"
-        ];
+          mitmCache = gradle.fetchDeps {
+            pkg = finalAttrs.finalPackage;
+            data = ./nix/deps.json;
+            bwrapFlags = "--dir /bin --symlink ${pkgs.bash}/bin/bash /bin/sh";
+          };
+          gradleBuildTask = ":app:assemble${if release then "Release" else "Debug"}";
+          gradleUpdateTask = lib.concatStringsSep " " gradleTasks;
+          preGradleUpdate = ''
+            gradleFlagsArray+=(--write-verification-metadata sha256)
+          '';
+          gradleFlags = [
+            "--no-daemon"
+            "-Pandroid.aapt2FromMavenOverride=${buildTools}/aapt2"
+            "-PtppCargo=${tppRust}/bin/cargo"
+          ];
 
-        preBuild = ''
-          mkdir -p "$ANDROID_USER_HOME"
-          install -Dm644 ${bootstraps.aarch64} app/src/main/cpp/bootstrap-aarch64.zip
-          install -Dm644 ${bootstraps.arm} app/src/main/cpp/bootstrap-arm.zip
-          install -Dm644 ${bootstraps.i686} app/src/main/cpp/bootstrap-i686.zip
-          install -Dm644 ${bootstraps.x86_64} app/src/main/cpp/bootstrap-x86_64.zip
-        '';
-        installPhase = ''
-          mkdir -p "$out"
-          cp app/build/outputs/apk/debug/termux-app_apt-android-7-debug_universal.apk "$out/termuxpp-debug.apk"
-        '';
-      });
+          preBuild = ''
+            mkdir -p "$ANDROID_USER_HOME"
+            install -Dm644 ${bootstraps.aarch64} app/src/main/cpp/bootstrap-aarch64.zip
+            install -Dm644 ${bootstraps.arm} app/src/main/cpp/bootstrap-arm.zip
+            install -Dm644 ${bootstraps.i686} app/src/main/cpp/bootstrap-i686.zip
+            install -Dm644 ${bootstraps.x86_64} app/src/main/cpp/bootstrap-x86_64.zip
+          '';
+          installPhase =
+            let
+              copies =
+                if release then
+                  lib.concatMapStringsSep "\n" (
+                    abi: ''cp app/build/outputs/apk/release/termux-app_${tag}_${abi}.apk "$out/"''
+                  ) apkAbis
+                else
+                  ''cp app/build/outputs/apk/debug/termux-app_${tag}_universal.apk "$out/termuxpp-debug.apk"'';
+            in
+            ''
+              mkdir -p "$out"
+              ${copies}
+            '';
+
+          # As CI: the debug APK verifies (release APKs are signed later), is debuggable exactly for the debug build and
+          # carries the versionName with the commit.
+          doInstallCheck = true;
+          installCheckPhase = ''
+            runHook preInstallCheck
+            shopt -s nullglob
+            apks=("$out"/*.apk)
+            if [ "''${#apks[@]}" -ne ${toString (if release then builtins.length apkAbis else 1)} ]; then
+              echo "unexpected APKs: ''${apks[*]}" >&2
+              exit 1
+            fi
+            for apk in "''${apks[@]}"; do
+              ${lib.optionalString (!release) ''${buildTools}/apksigner verify "$apk"''}
+              badging=$(${buildTools}/aapt2 dump badging "$apk")
+              if grep -q "^application-debuggable" <<<"$badging"; then
+                debuggable=true
+              else
+                debuggable=false
+              fi
+              if [ "$debuggable" != ${if release then "false" else "true"} ]; then
+                echo "$apk: debuggable=$debuggable" >&2
+                exit 1
+              fi
+              grep -q "versionName='${appVersionName}'" <<<"$badging" || {
+                echo "$apk: versionName is not ${appVersionName}" >&2
+                exit 1
+              }
+            done
+            runHook postInstallCheck
+          '';
+        });
+      apk = mkApk "debug";
+      apk-release = mkApk "release";
       androidShell = pkgs.mkShell {
         packages = [
           gradle
@@ -189,6 +270,7 @@
           android.androidsdk
           android.platform-tools
           pkgs.git
+          pkgs.just
           pkgs.patchelf
           tppRust
         ];
@@ -308,7 +390,7 @@
         // zellijPluginFor pkgs
         // {
           default = apk;
-          inherit apk;
+          inherit apk apk-release;
         };
       apps.${system}.update-deps = {
         type = "app";

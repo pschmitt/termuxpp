@@ -13,6 +13,8 @@ Maven Central rate-limits (HTTP 429) the shared addresses of remote workers and 
 
 A full debug build in this shell compiled the native NDK targets for arm64-v8a, armeabi-v7a, x86 and x86_64 without any NDK patching. Do not treat Java-only tasks as proof the APK build works.
 
+`just apk` (debug) and `just apk-release` (five release APKs) build the APKs with `nix build` (`.#apk`, `.#apk-release`), `just update-deps` regenerates `nix/deps.json`; pass nix flags after the recipe (`--builders ... --max-jobs 0`) and use `SIGN=0` where rbw is unavailable. See `docs/en/nix-builds.md`.
+
 ### New actions and `tpp action`
 
 Every action a gesture can be bound to (`TerminalGestureAction`) must also run from the shell with

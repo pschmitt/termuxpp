@@ -56,6 +56,7 @@ settings, updates, and the optional Nix guest.
 | [Timers](docs/en/timers.md) | Run commands on a schedule (cron, intervals, calendar times). |
 | [Self-update over Shizuku](docs/en/self-update.md) | Configure and use the in-app APK updater. |
 | [Custom AArch64 bootstrap](docs/en/aarch64-bootstrap.md) | Build a verified bootstrap. |
+| [Build the APKs with Nix](docs/en/nix-builds.md#build-the-apks-with-nix) | `just apk` and `just apk-release`. |
 | [Upstream and TermuxPP differences](docs/en/termuxpp-differences.md) | App identity, compatibility, the Nix guest, services, and ADB access. |
 | [API CLI helper](pkgs/tpp-api-bridge/TERMUXPP.md) | Build the native API command-line tools. |
 | [TermuxAm helper](android/components/termux-am/TERMUXPP.md) | Build the Android command helper. |
