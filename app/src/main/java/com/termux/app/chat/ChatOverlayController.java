@@ -454,7 +454,7 @@ public final class ChatOverlayController {
 
     private void transferDraftToTerminalIfEdited() {
         if (client == null || activeSession == null || composerInput == null) return;
-        String draft = composerInput.getText().toString().trim();
+        String draft = draftText(composerInput.getText().toString());
         String sid = activeSession.id;
         String fromTerm = terminalDrafts.get(sid);
         List<StagedAttachment> localFiles = new ArrayList<>(stagedAttachments);
@@ -487,6 +487,20 @@ public final class ChatOverlayController {
                 public void onError(@NonNull String message) { }
             });
         }
+    }
+
+    /**
+     * The composer's text as a draft for the agent's input line: without the blanks in front and the line breaks
+     * behind it, but with the spaces the user typed last. Empty when nothing but blanks was typed.
+     */
+    @NonNull
+    static String draftText(@NonNull String composerText) {
+        if (composerText.trim().isEmpty()) return "";
+        int start = 0;
+        while (start < composerText.length() && Character.isWhitespace(composerText.charAt(start))) start++;
+        int end = composerText.length();
+        while (end > start && (composerText.charAt(end - 1) == '\n' || composerText.charAt(end - 1) == '\r')) end--;
+        return composerText.substring(start, end);
     }
 
     private void setComposerTextProgrammatically(@NonNull String text) {
@@ -901,7 +915,7 @@ public final class ChatOverlayController {
                 refreshStagedAttachments();
                 if (!visible || composerInput == null) return;
                 if (SystemClock.uptimeMillis() - lastLocalEditAtMs < 1500) return;
-                String current = composerInput.getText().toString().trim();
+                String current = composerInput.getText().toString();
                 if (text.equals(current)) return;
                 setComposerTextProgrammatically(text);
                 updateComposerMode();

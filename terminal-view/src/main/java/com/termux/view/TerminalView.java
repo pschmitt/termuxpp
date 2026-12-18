@@ -1194,11 +1194,26 @@ public final class TerminalView extends View {
         updateSize();
     }
 
+    /**
+     * Keep the terminal's size while something covers this view (the Chat View): the soft keyboard resizing it
+     * would resize the pty, and with it the tmux client attached through it, which changes the window of every
+     * other tmux client. A terminal that has no emulator yet is sized anyway, and the size is updated again when
+     * the suspension ends.
+     */
+    public void setSizeUpdatesSuspended(boolean suspended) {
+        if (mSizeUpdatesSuspended == suspended) return;
+        mSizeUpdatesSuspended = suspended;
+        if (!suspended) updateSize();
+    }
+
+    private boolean mSizeUpdatesSuspended;
+
     /** Check if the terminal size in rows and columns should be updated. */
     public void updateSize() {
         int viewWidth = getWidth();
         int viewHeight = getHeight();
         if (viewWidth == 0 || viewHeight == 0 || mTermSession == null) return;
+        if (mSizeUpdatesSuspended && mEmulator != null) return;
 
         // Set to 80 and 24 if you want to enable vttest.
         int newColumns = Math.max(4, (int) (viewWidth / mRenderer.mFontWidth));

@@ -2247,6 +2247,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
     public void onChatViewVisibilityChanged(boolean visible) {
         applyTerminalToolbarVisibility();
         if (mTerminalView != null) {
+            mTerminalView.setSizeUpdatesSuspended(visible);
             mTerminalView.setFocusable(!visible);
             mTerminalView.setFocusableInTouchMode(!visible);
             if (visible) {
