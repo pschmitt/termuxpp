@@ -23,6 +23,7 @@ import androidx.core.graphics.drawable.DrawableCompat;
 import com.termux.R;
 import com.termux.app.chat.ChatClient;
 import com.termux.app.chat.ChatModels;
+import com.termux.app.chat.ChatSessionHub;
 import com.termux.app.terminal.TmuxProgramIcon;
 
 import dev.pschmitt.termux.shared.notification.NotificationUtils;
@@ -89,6 +90,15 @@ final class AgentLiveNotification {
     private long lastSummaryFetchMs;
     private boolean summaryFetchInFlight;
     @Nullable private Snapshot lastPosted;
+    /** What the last {@link #update} was given, so a change on the event stream can re-post without a window report. */
+    @Nullable private String lastTerminal;
+    @Nullable private JSONArray lastWindows;
+    @Nullable private String lastUrl;
+    @Nullable private String lastToken;
+    private boolean listeningToHub;
+
+    /** Titles, snippets and quick options arrive on the daemon's event stream: re-post when they change. */
+    private final ChatSessionHub.Listener hubListener = this::onHubChanged;
 
     AgentLiveNotification(@NonNull Context context) {
         this.context = context.getApplicationContext();
@@ -121,6 +131,14 @@ final class AgentLiveNotification {
         }
         ensureClient(url, token);
         recordStateTransitions(terminal, windows);
+        lastTerminal = terminal;
+        lastWindows = windows;
+        lastUrl = url;
+        lastToken = token;
+        if (!listeningToHub) {
+            listeningToHub = true;
+            ChatSessionHub.get().addListener(hubListener);
+        }
 
         JSONObject best = pickBestWindow(terminal, windows);
         if (best == null) {
@@ -143,15 +161,24 @@ final class AgentLiveNotification {
             }
         }
 
+        // The daemons' event streams know the summaries already: no request, and the hub listener re-posts
+        // when they change. Hosts without a live stream (older daemons) are polled below.
+        boolean fromStream = refreshCacheFromHub();
         ChatModels.Session enriched = cachedSessions.get(windowId);
         Snapshot snap = buildSnapshot(terminal, windowId, windowName, state, prompt, program, enriched);
-        post(snap, url, token);
+        post(snap, fromStream && enriched != null && enriched.endpointUrl != null ? enriched.endpointUrl : url, token);
 
-        maybeRefreshSummaries(terminal, windows, url, token);
+        if (!fromStream) maybeRefreshSummaries(terminal, windows, url, token);
     }
 
     void cancel() {
         lastPosted = null;
+        lastTerminal = null;
+        lastWindows = null;
+        if (listeningToHub) {
+            listeningToHub = false;
+            ChatSessionHub.get().removeListener(hubListener);
+        }
         NotificationManager manager = NotificationUtils.getNotificationManager(context);
         if (manager != null) manager.cancel(NOTIFICATION_ID);
     }
@@ -192,29 +219,8 @@ final class AgentLiveNotification {
             @Override
             public void onSuccess(List<ChatModels.Session> sessions) {
                 summaryFetchInFlight = false;
-                cachedSessions.clear();
-                for (ChatModels.Session s : sessions) {
-                    if (!s.windowId.isEmpty()) {
-                        ChatModels.Session existing = cachedSessions.get(s.windowId);
-                        if (existing == null || statePriority(s.state) > statePriority(existing.state)) {
-                            cachedSessions.put(s.windowId, s);
-                        }
-                    }
-                }
-                // Re-post with enriched title, snippet, session ID, and quick options.
-                JSONObject best = pickBestWindow(terminal, windows);
-                if (best != null) {
-                    String wid = best.optString("id");
-                    String wname = best.optString("name", wid);
-                    String st = best.optString("agent");
-                    String pr = best.optString("agentPrompt", null);
-                    if (pr != null && pr.trim().isEmpty()) pr = null;
-                    String prog = best.optString("program", "");
-                    ChatModels.Session matched = cachedSessions.get(wid);
-                    Snapshot snap = buildSnapshot(terminal, wid, wname, st, pr, prog, matched);
-                    String targetUrl = (matched != null && matched.endpointUrl != null) ? matched.endpointUrl : url;
-                    post(snap, targetUrl, token);
-                }
+                fillCache(sessions);
+                repostEnriched(terminal, windows, url, token);
             }
 
             @Override
@@ -222,6 +228,69 @@ final class AgentLiveNotification {
                 summaryFetchInFlight = false;
             }
         });
+    }
+
+    private void fillCache(@NonNull List<ChatModels.Session> sessions) {
+        cachedSessions.clear();
+        for (ChatModels.Session s : sessions) {
+            if (!s.windowId.isEmpty()) {
+                ChatModels.Session existing = cachedSessions.get(s.windowId);
+                if (existing == null || statePriority(s.state) > statePriority(existing.state)) {
+                    cachedSessions.put(s.windowId, s);
+                }
+            }
+        }
+    }
+
+    /** Fills the session cache from the live event streams; false when some host has none (poll instead). */
+    private boolean refreshCacheFromHub() {
+        List<ChatModels.Session> live = ChatSessionHub.get().allLiveSessions(true);
+        if (live == null) return false;
+        fillCache(live);
+        return true;
+    }
+
+    /** Re-posts the best window with the cached title, snippet, session ID and quick options. */
+    private void repostEnriched(@NonNull String terminal, @NonNull JSONArray windows,
+                                @Nullable String url, @Nullable String token) {
+        JSONObject best = pickBestWindow(terminal, windows);
+        if (best == null) return;
+        String wid = best.optString("id");
+        String wname = best.optString("name", wid);
+        String st = best.optString("agent");
+        String pr = best.optString("agentPrompt", null);
+        if (pr != null && pr.trim().isEmpty()) pr = null;
+        String prog = best.optString("program", "");
+        ChatModels.Session matched = cachedSessions.get(wid);
+        Snapshot snap = buildSnapshot(terminal, wid, wname, st, pr, prog, matched);
+        String targetUrl = (matched != null && matched.endpointUrl != null) ? matched.endpointUrl : url;
+        post(snap, targetUrl, token);
+    }
+
+    /** The event stream changed (main thread): re-post if what the notification shows changed. */
+    private void onHubChanged() {
+        String terminal = lastTerminal;
+        JSONArray windows = lastWindows;
+        Snapshot previous = lastPosted;
+        if (terminal == null || windows == null || previous == null || !refreshCacheFromHub()) return;
+        JSONObject best = pickBestWindow(terminal, windows);
+        if (best == null) return;
+        String wid = best.optString("id");
+        String pr = best.optString("agentPrompt", null);
+        if (pr != null && pr.trim().isEmpty()) pr = null;
+        Snapshot next = buildSnapshot(terminal, wid, best.optString("name", wid), best.optString("agent"), pr,
+            best.optString("program", ""), cachedSessions.get(wid));
+        if (sameContent(previous, next)) return;
+        repostEnriched(terminal, windows, lastUrl, lastToken);
+    }
+
+    static boolean sameContent(@NonNull Snapshot a, @NonNull Snapshot b) {
+        return a.terminal.equals(b.terminal) && a.windowId.equals(b.windowId)
+            && a.windowName.equals(b.windowName) && a.state.equals(b.state)
+            && java.util.Objects.equals(a.prompt, b.prompt)
+            && java.util.Objects.equals(a.chatSessionId, b.chatSessionId) && a.agent.equals(b.agent)
+            && java.util.Objects.equals(a.title, b.title) && java.util.Objects.equals(a.snippet, b.snippet)
+            && a.options.equals(b.options);
     }
 
     private void recordStateTransitions(@NonNull String terminal, @NonNull JSONArray windows) {

@@ -27,6 +27,19 @@ public final class ChatModels {
             this.value = value;
         }
 
+        @Override
+        public boolean equals(@Nullable Object o) {
+            if (this == o) return true;
+            if (!(o instanceof QuickOption)) return false;
+            QuickOption other = (QuickOption) o;
+            return label.equals(other.label) && action.equals(other.action) && value.equals(other.value);
+        }
+
+        @Override
+        public int hashCode() {
+            return java.util.Objects.hash(label, action, value);
+        }
+
         @NonNull
         public static List<QuickOption> listFromJson(@Nullable JSONArray arr) {
             if (arr == null || arr.length() == 0) return Collections.emptyList();

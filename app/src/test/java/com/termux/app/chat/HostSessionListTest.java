@@ -102,4 +102,75 @@ public class HostSessionListTest {
         assertTrue(list.apply(snapshot("h1", session("a", "%1", "idle"))));
         assertTrue(list.isLive());
     }
+
+    private static String summarized(String id, String title, String snippet, String options) {
+        return "{\"id\":\"" + id + "\",\"agent\":\"claude\",\"tmuxSession\":\"main\",\"windowId\":\"@1\","
+            + "\"windowIndex\":1,\"windowName\":\"w\",\"paneId\":\"%1\",\"cwd\":\"/x\",\"state\":\"waiting\","
+            + "\"title\":\"" + title + "\",\"lastSnippet\":\"" + snippet + "\",\"options\":" + options + "}";
+    }
+
+    private static String summarySnapshot(boolean summaries, String... sessions) {
+        return "{\"type\":\"snapshot\",\"host\":\"h1\"," + (summaries ? "\"summaries\":true," : "")
+            + "\"sessions\":[" + String.join(",", sessions) + "]}";
+    }
+
+    private static final String APPROVE_DENY = "[{\"label\":\"Approve\",\"action\":\"respond\",\"value\":\"approve\"},"
+        + "{\"label\":\"Deny\",\"action\":\"respond\",\"value\":\"deny\"}]";
+
+    @Test
+    public void summariesComeFromTheStream() {
+        HostSessionList list = new HostSessionList();
+        assertTrue(list.apply(summarySnapshot(true, summarized("a", "Fix it", "Done.", APPROVE_DENY))));
+        ChatModels.Session s = list.sessions("unix:///s").get(0);
+        assertEquals("Fix it", s.title);
+        assertEquals("Done.", s.lastSnippet);
+        assertEquals(2, s.options.size());
+        assertEquals("approve", s.options.get(0).value);
+        assertEquals("respond", s.options.get(1).action);
+        assertTrue(list.hasSummaries());
+    }
+
+    @Test
+    public void snippetAndOptionChangesAreUpdates() {
+        HostSessionList list = new HostSessionList();
+        list.apply(summarySnapshot(true, summarized("a", "Fix it", "Working", "[]")));
+        String same = "{\"type\":\"session.updated\",\"session\":" + summarized("a", "Fix it", "Working", "[]") + "}";
+        assertFalse(list.apply(same));
+        assertTrue(list.apply("{\"type\":\"session.updated\",\"session\":"
+            + summarized("a", "Fix it", "Done.", "[]") + "}"));
+        assertTrue(list.apply("{\"type\":\"session.updated\",\"session\":"
+            + summarized("a", "Fix it", "Done.", APPROVE_DENY) + "}"));
+        assertFalse(list.apply("{\"type\":\"session.updated\",\"session\":"
+            + summarized("a", "Fix it", "Done.", APPROVE_DENY) + "}"));
+        assertEquals("Done.", list.sessions(null).get(0).lastSnippet);
+        // The same summary in a snapshot is no change either.
+        assertFalse(list.apply(summarySnapshot(true, summarized("a", "Fix it", "Done.", APPROVE_DENY))));
+        assertTrue(list.apply(summarySnapshot(true, summarized("a", "Fix it", "Done!", APPROVE_DENY))));
+    }
+
+    @Test
+    public void servesSummaryCallersOnlyFromDaemonsThatSendThem() {
+        HostSessionList list = new HostSessionList();
+        // Not live: nobody is served.
+        assertNull(list.sessionsFor("unix:///s", false));
+        assertNull(list.sessionsFor("unix:///s", true));
+
+        // An older daemon's stream: live, but without summaries (the caller falls back to polling).
+        list.apply(summarySnapshot(false, summarized("a", "", "", "[]")));
+        assertTrue(list.isLive());
+        assertFalse(list.hasSummaries());
+        assertEquals(1, list.sessionsFor("unix:///s", false).size());
+        assertNull(list.sessionsFor("unix:///s", true));
+
+        // A daemon that sends them serves both kinds of caller.
+        list.apply(summarySnapshot(true, summarized("a", "Fix it", "Done.", "[]")));
+        assertEquals("Fix it", list.sessionsFor("unix:///s", true).get(0).title);
+        assertEquals(1, list.sessionsFor("unix:///s", false).size());
+
+        // A reconnect to an older daemon forgets the promise.
+        list.reset();
+        assertFalse(list.hasSummaries());
+        list.apply(summarySnapshot(false, summarized("a", "", "", "[]")));
+        assertNull(list.sessionsFor("unix:///s", true));
+    }
 }

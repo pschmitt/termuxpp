@@ -115,9 +115,33 @@ public final class ChatSessionHub {
     /** The live sessions of an endpoint, or null when it has no live stream. Safe from any thread. */
     @Nullable
     public List<ChatModels.Session> liveSessions(@NonNull String endpointUrl) {
+        return liveSessions(endpointUrl, false);
+    }
+
+    /**
+     * Like {@link #liveSessions(String)}; with {@code needSummaries} also null when the host's daemon does not
+     * send titles, snippets and quick options on the stream, so the caller polls {@code /v1/sessions?summary=1}.
+     */
+    @Nullable
+    public List<ChatModels.Session> liveSessions(@NonNull String endpointUrl, boolean needSummaries) {
         Feed feed = feeds.get(endpointUrl);
-        if (feed == null || !feed.list.isLive()) return null;
-        return feed.list.sessions(endpointUrl);
+        return feed == null ? null : feed.list.sessionsFor(endpointUrl, needSummaries);
+    }
+
+    /**
+     * The sessions of all hosts, when every socket we know has a live stream (with summaries, if asked for);
+     * else null. Safe from any thread.
+     */
+    @Nullable
+    public List<ChatModels.Session> allLiveSessions(boolean needSummaries) {
+        if (feeds.isEmpty()) return null;
+        List<ChatModels.Session> all = new ArrayList<>();
+        for (Map.Entry<String, Feed> e : feeds.entrySet()) {
+            List<ChatModels.Session> live = e.getValue().list.sessionsFor(e.getKey(), needSummaries);
+            if (live == null) return null;
+            all.addAll(live);
+        }
+        return all;
     }
 
     /** The host name of a live endpoint, or null. */

@@ -15,12 +15,15 @@ import java.util.Map;
  * The agent sessions of one host, kept up to date from the frames of the daemon's {@code /v1/events} stream:
  * {@code snapshot} (all sessions, on connect and after the daemon dropped events), {@code session.added} and
  * {@code session.updated} (upserts), {@code session.removed}. Other frames and unknown fields are ignored.
- * The list is not live before the first snapshot and after {@link #reset()}.
+ * The list is not live before the first snapshot and after {@link #reset()}. Sessions carry the daemon's
+ * {@code title}, {@code lastSnippet} and {@code options}; a snapshot with {@code "summaries": true} promises that
+ * they are current.
  */
 final class HostSessionList {
     private final Map<String, ChatModels.Session> sessions = new LinkedHashMap<>();
     @Nullable private String host;
     private boolean live;
+    private boolean summaries;
 
     /** Applies one text frame; true if the list or the host changed. */
     synchronized boolean apply(@NonNull String frame) {
@@ -47,6 +50,8 @@ final class HostSessionList {
                 sessions.putAll(fresh);
                 host = newHost;
                 live = true;
+                // Daemons that keep titles, snippets and quick options current say so; older ones send none.
+                summaries = obj.optBoolean("summaries", false);
                 return changed;
             }
             case "session.added":
@@ -72,15 +77,31 @@ final class HostSessionList {
     synchronized void reset() {
         sessions.clear();
         live = false;
+        summaries = false;
     }
 
     synchronized boolean isLive() {
         return live;
     }
 
+    /** Whether the sessions of this stream carry {@code title}, {@code lastSnippet} and {@code options}. */
+    synchronized boolean hasSummaries() {
+        return live && summaries;
+    }
+
     @Nullable
     synchronized String host() {
         return host;
+    }
+
+    /**
+     * The sessions like {@link #sessions(String)}, or null when this stream cannot serve the caller: it is not
+     * live, or {@code needSummaries} and its daemon sends no summaries (the caller then asks {@code /v1/sessions}).
+     */
+    @Nullable
+    synchronized List<ChatModels.Session> sessionsFor(@Nullable String endpointUrl, boolean needSummaries) {
+        if (!live || (needSummaries && !summaries)) return null;
+        return sessions(endpointUrl);
     }
 
     /** The sessions, tagged with the host and the endpoint they come from. */
@@ -115,6 +136,7 @@ final class HostSessionList {
             && a.windowIndex == b.windowIndex && a.windowName.equals(b.windowName) && a.paneId.equals(b.paneId)
             && a.cwd.equals(b.cwd) && java.util.Objects.equals(a.state, b.state)
             && java.util.Objects.equals(a.prompt, b.prompt) && java.util.Objects.equals(a.title, b.title)
+            && java.util.Objects.equals(a.lastSnippet, b.lastSnippet) && a.options.equals(b.options)
             && java.util.Objects.equals(a.look, b.look);
     }
 }

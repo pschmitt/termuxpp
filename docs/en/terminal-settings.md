@@ -144,8 +144,10 @@ and `tpp action previous-conversation` switch the Chat View to the next or previ
 While TermuxPP is on screen it keeps one `/v1/events` stream open to each forwarded `tmux-harnessd` socket and
 lists the agent conversations of a host from that stream, so the Chat View, the conversation switch and the
 conversations list need no request. A host whose daemon has no event stream, or whose stream is down, is
-asked with `GET /v1/sessions` instead. The command palette and the agent Live Update notification still ask,
-because conversation titles and snippets are not part of the stream.
+asked with `GET /v1/sessions` instead. The stream also carries each conversation's title, last snippet and quick
+answers (the daemon keeps them current and says so in the first frame), so the command palette needs no request
+either, and the agent Live Update notification updates when they change; only a host whose daemon does not send
+them is asked with `GET /v1/sessions?summary=1`.
 
 The daemon also says how each conversation's agent looks: sessions carry the id of the agent in its config file
 (`agentId`, for example `claude-work`), a `label` and a `color`, and the Chat View's header, the conversations

@@ -167,19 +167,18 @@ public final class ChatClient {
             main.post(() -> callback.onSuccess(new DiscoveryResult(Collections.emptyList(), Collections.emptyMap())));
             return;
         }
-        // Hosts with a live /v1/events stream answer from memory. The stream has no summaries, and the legacy
-        // fallback URL is not asked while a host socket is live.
+        // Hosts with a live /v1/events stream answer from memory, summaries (title, snippet, quick options)
+        // included when their daemon keeps them current. Older daemons, and hosts whose stream is not up, are
+        // polled; the legacy fallback URL is not asked while a host socket is live.
         Map<String, List<ChatModels.Session>> perEndpoint = Collections.synchronizedMap(new LinkedHashMap<>());
         Map<String, String> endpointToHost = Collections.synchronizedMap(new LinkedHashMap<>());
-        if (!includeSummary) {
-            ChatSessionHub hub = ChatSessionHub.get();
-            for (String url : endpoints) {
-                List<ChatModels.Session> live = hub.liveSessions(url);
-                if (live == null) continue;
-                perEndpoint.put(url, live);
-                String liveHost = hub.liveHost(url);
-                if (liveHost != null) endpointToHost.put(url, liveHost);
-            }
+        ChatSessionHub hub = ChatSessionHub.get();
+        for (String url : endpoints) {
+            List<ChatModels.Session> live = hub.liveSessions(url, includeSummary);
+            if (live == null) continue;
+            perEndpoint.put(url, live);
+            String liveHost = hub.liveHost(url);
+            if (liveHost != null) endpointToHost.put(url, liveHost);
         }
         List<String> remote = new ArrayList<>();
         for (String url : endpoints) {
