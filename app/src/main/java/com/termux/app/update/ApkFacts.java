@@ -16,6 +16,11 @@ public final class ApkFacts {
     @Nullable public final String versionName;
     /** SHA-256 (lowercase hex) of every current signing certificate. */
     public final Set<String> signerDigests;
+    /**
+     * SHA-256 (lowercase hex) of the current signing certificate and every older one of its
+     * rotation lineage (APK Signature Scheme v3); just {@link #signerDigests} without a lineage.
+     */
+    public final Set<String> signerHistoryDigests;
 
     public ApkFacts(@Nullable String packageName, @Nullable String sharedUserId, long versionCode,
                     @NonNull Set<String> signerDigests) {
@@ -24,11 +29,18 @@ public final class ApkFacts {
 
     public ApkFacts(@Nullable String packageName, @Nullable String sharedUserId, long versionCode,
                     @Nullable String versionName, @NonNull Set<String> signerDigests) {
+        this(packageName, sharedUserId, versionCode, versionName, signerDigests, signerDigests);
+    }
+
+    public ApkFacts(@Nullable String packageName, @Nullable String sharedUserId, long versionCode,
+                    @Nullable String versionName, @NonNull Set<String> signerDigests,
+                    @NonNull Set<String> signerHistoryDigests) {
         this.packageName = packageName;
         this.sharedUserId = sharedUserId;
         this.versionCode = versionCode;
         this.versionName = versionName;
         this.signerDigests = Collections.unmodifiableSet(signerDigests);
+        this.signerHistoryDigests = Collections.unmodifiableSet(signerHistoryDigests);
     }
 
     /**
@@ -36,8 +48,11 @@ public final class ApkFacts {
      * null when it may, else the reason. {@code core} is this running app: every target shares its
      * user id, so an archive signed by anyone else could neither install nor be trusted next to it.
      * Android enforces the same signing key itself, but a refusal before the session is cheaper and
-     * clearer. A same version code is allowed (rolling builds share one) when it is the same
-     * package signed by the same certificates; an older one is a downgrade.
+     * clearer. Signing key rotation is honoured: an archive signed with a newer key of a lineage
+     * that includes the installed key may replace it (Android decides whether the old key granted
+     * that); the other way round, an archive signed only with an older key never may. A same version code
+     * is allowed (rolling builds share one) when it is the same package signed by the same
+     * certificates; an older one is a downgrade.
      */
     @Nullable
     public static UpdateFailure checkInstallable(@NonNull UpdateTarget target, @Nullable ApkFacts installed,
@@ -49,12 +64,22 @@ public final class ApkFacts {
         if (!UpdateTarget.SHARED_USER_ID.equals(archive.sharedUserId)) return UpdateFailure.SHARED_USER_MISMATCH;
         if (archive.signerDigests.isEmpty() || core.signerDigests.isEmpty()
                 || (installed != null && installed.signerDigests.isEmpty())
-                || (installed != null && !archive.signerDigests.equals(installed.signerDigests))
-                || !archive.signerDigests.equals(core.signerDigests)) {
+                || (installed != null && !sameOrRotatedFrom(archive, installed))
+                || !sameOrRotatedFrom(archive, core)) {
             return UpdateFailure.SIGNATURE_MISMATCH;
         }
         if (installed != null && archive.versionCode < installed.versionCode) return UpdateFailure.DOWNGRADE;
         return null;
+    }
+
+    /**
+     * Whether {@code archive} is signed by the same certificates as {@code other}, or by the
+     * successor of its single certificate in the archive's rotation lineage.
+     */
+    private static boolean sameOrRotatedFrom(@NonNull ApkFacts archive, @NonNull ApkFacts other) {
+        if (archive.signerDigests.equals(other.signerDigests)) return true;
+        return archive.signerDigests.size() == 1 && other.signerDigests.size() == 1
+                && archive.signerHistoryDigests.containsAll(other.signerDigests);
     }
 
 }

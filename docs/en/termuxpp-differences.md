@@ -348,8 +348,23 @@ arguments, a Zsh override, piped stdin, separate stderr, exit status 7, and a
 1 MiB full-duplex transfer passed on a real device. Auto-mode probes and APK
 lookup do not inherit command stdin. A successful APK build or mocked unit test
 alone does not prove those behaviors.
-The checked-in development signing key is public and must not be treated as a
-production signing identity.
+The checked-in development signing key (`testkey_untrusted.jks`) is public and must not be treated as a
+production signing identity; published APKs use the rotated key ([Signing key](#signing-key)).
+
+## Signing key
+
+Upstream Termux publishes builds signed with its release keys and uses a public test key for debug
+builds. TermuxPP's APKs share the user id `dev.pschmitt.termux`, so they are signed with a private
+key, rotated from the public test key with APK Signature Scheme v3 (old key for v1 to v3.0, the new
+one as the v3.1 signer on Android 13 and newer), which lets installed apps update without losing
+data. The old key keeps the installed-data and permission capabilities (not shared UID), so
+the rotation works on Android 14 and newer; the permission capability is to be dropped by a later
+release. The in-app updater accepts a rotated archive when its lineage includes the installed
+certificate. See [Signing and key rotation](signing.md); source:
+[`scripts/sign-apks.sh`](../../scripts/sign-apks.sh),
+[`ApkFacts`](../../app/src/main/java/com/termux/app/update/ApkFacts.java) and
+[`PackageUtils`](../../termux-shared/src/main/java/dev/pschmitt/termux/shared/android/PackageUtils.java)
+(reports the current signer, not the oldest one of the lineage).
 
 ## Source references
 

@@ -55,7 +55,8 @@ made from a dirty tree is not, by design.
   (`termux-app_<variant>-debug_<abi|universal>.apk`) and never used as a path or in a command.
 - The APK must match its entry in the release's `SHA256SUMS` and the size the release lists.
 - The archive must be the target's package, declare the shared user id `dev.pschmitt.termux`, be
-  signed with the same certificate digests as both the installed copy and TermuxPP itself, and have
+  signed with the same certificate digests as both the installed copy and TermuxPP itself (or with a
+  newer key whose rotation lineage includes them, see [Signing](signing.md)), and have
   a version code that is not lower than the installed one (an equal one is allowed because rolling
   builds share it).
 - Android's package installer enforces the signing rule again.
@@ -68,9 +69,10 @@ made from a dirty tree is not, by design.
 - The checksums sit in the same release as the APK, so they protect against corruption and
   truncation, not against someone who can publish to the release. The trust anchor is HTTPS to
   GitHub and write access to the repository.
-- The repository's development key (`testkey_untrusted.jks`) is public, so every debug build shares
-  one signing identity. Matching certificates here mean "same key as the installed app", not "built
-  by the maintainer". Treat the published APKs as exactly as trustworthy as the repository.
+- Published APKs are signed with the private release key (rotated from the repository's public
+  development key, [Signing](signing.md); the old key keeps only the installed-data and, until a
+  planned follow-up release, the permission capability). A local build with the public `testkey_untrusted.jks`
+  is accepted only over an install signed the same way.
 - The rolling feed contains the integrated APK after the release workflow has run once on `main`.
 - CI builds embed the upstream bootstrap archive unless the [custom bootstrap inputs](aarch64-bootstrap.md) are supplied to the workflow. An update does not re-extract the
   bootstrap of an existing installation, but a fresh install from the published APK would get the

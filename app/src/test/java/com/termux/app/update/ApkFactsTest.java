@@ -66,4 +66,38 @@ public class ApkFactsTest {
         assertEquals(UpdateFailure.SIGNATURE_MISMATCH, core(facts(CORE_PKG, UID, 1, "bb")));
         assertEquals(UpdateFailure.DOWNGRADE, core(facts(CORE_PKG, UID, 1, "aa")));
     }
+
+    private static ApkFacts rotated(long version, String current, String... history) {
+        Set<String> historySet = new HashSet<>(Arrays.asList(history));
+        historySet.add(current);
+        return new ApkFacts(CORE_PKG, UID, version, null, new HashSet<>(Arrays.asList(current)), historySet);
+    }
+
+    @Test
+    public void archiveRotatedFromTheInstalledKeyIsInstallable() {
+        // The installed app and the running core are signed with the old key "aa"; the archive with "bb",
+        // whose lineage includes "aa".
+        assertNull(core(rotated(119, "bb", "aa")));
+    }
+
+    @Test
+    public void archiveRotatedFromAnotherKeyIsRefused() {
+        assertEquals(UpdateFailure.SIGNATURE_MISMATCH, core(rotated(119, "bb", "cc")));
+    }
+
+    @Test
+    public void archiveSignedWithAnOlderKeyOfAnInstalledRotatedAppIsRefused() {
+        ApkFacts installedRotated = rotated(118, "bb", "aa");
+        assertEquals(UpdateFailure.SIGNATURE_MISMATCH, ApkFacts.checkInstallable(UpdateTarget.CORE,
+                installedRotated, facts(CORE_PKG, UID, 119, "aa"), installedRotated));
+        assertNull(ApkFacts.checkInstallable(UpdateTarget.CORE, installedRotated, rotated(119, "bb", "aa"),
+                installedRotated));
+    }
+
+    @Test
+    public void rotationNeedsASingleSigner() {
+        ApkFacts twoSigners = new ApkFacts(CORE_PKG, UID, 119, null, new HashSet<>(Arrays.asList("bb", "cc")),
+                new HashSet<>(Arrays.asList("aa", "bb", "cc")));
+        assertEquals(UpdateFailure.SIGNATURE_MISMATCH, core(twoSigners));
+    }
 }

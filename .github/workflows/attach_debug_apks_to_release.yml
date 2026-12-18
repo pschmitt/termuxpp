@@ -33,6 +33,9 @@ jobs:
           PACKAGE_VARIANT: ${{ matrix.package_variant }}
           BUILD_TYPE: ${{ matrix.build_type }}
           SENTRY_AUTH_TOKEN: ${{ matrix.build_type == 'release' && secrets.SENTRY_AUTH_TOKEN || '' }}
+          TERMUXPP_RELEASE_KEYSTORE_B64: ${{ secrets.TERMUXPP_RELEASE_KEYSTORE_B64 }}
+          TERMUXPP_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.TERMUXPP_RELEASE_KEYSTORE_PASSWORD }}
+          TERMUXPP_RELEASE_KEY_ALIAS: ${{ secrets.TERMUXPP_RELEASE_KEY_ALIAS }}
         run: |
           exit_on_error() {
               echo "$1"
@@ -74,6 +77,24 @@ jobs:
               exit_on_error "Failed to find built APK at '$APK_DIR_PATH/${APK_BASENAME_PREFIX}_$abi.apk'. Files found: "$'\n'"$files_found"
             fi
           done
+
+          echo "Signing the APKs with the rotated release key"
+          # Only the release event triggers this workflow, never a fork's pull request. Fails without the secrets.
+          sign_dir="$RUNNER_TEMP/signing-$APK_VERSION_TAG"
+          mkdir -p "$sign_dir"
+          for abi in universal arm64-v8a armeabi-v7a x86_64 x86; do
+            cp "$APK_DIR_PATH/${APK_BASENAME_PREFIX}_$abi.apk" "$sign_dir/"
+          done
+          scripts/ci-sign-apks.sh "$sign_dir" || exit_on_error "Signing failed for '$APK_VERSION_TAG' release."
+          for abi in universal arm64-v8a armeabi-v7a x86_64 x86; do
+            apk="$sign_dir/${APK_BASENAME_PREFIX}_$abi.apk"
+            "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$apk" || exit_on_error "Verification failed for '$apk'."
+            "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify -v --print-certs "$apk" 2>/dev/null |
+              grep -qE '^(V3\.1 )?Signer:? \(minSdkVersion=33.*certificate SHA-256 digest: 318e83efde162e677d06bcc747e2d430b40091d60f03e6ec6711dc08118e983e$' ||
+              exit_on_error "The v3.1 signer of '$apk' is not the release certificate."
+            mv -f "$apk" "$APK_DIR_PATH/"
+          done
+          rm -rf "$sign_dir"
 
           echo "Generating sha25sums file"
           if ! (cd "$APK_DIR_PATH"; sha256sum \

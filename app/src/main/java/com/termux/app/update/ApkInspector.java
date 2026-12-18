@@ -104,8 +104,24 @@ public final class ApkInspector {
 
     @NonNull
     private static ApkFacts facts(@NonNull PackageInfo info) {
+        Set<String> current = digests(info);
         return new ApkFacts(info.packageName, info.sharedUserId, PackageInfoCompat.getLongVersionCode(info),
-                info.versionName, digests(info));
+                info.versionName, current, history(info, current));
+    }
+
+    /** The current certificates plus the older ones of the rotation lineage, if the package has one. */
+    private static Set<String> history(PackageInfo info, Set<String> current) {
+        Set<String> result = new HashSet<>(current);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            SigningInfo signing = info.signingInfo;
+            if (signing != null && !signing.hasMultipleSigners() && signing.hasPastSigningCertificates()) {
+                Signature[] past = signing.getSigningCertificateHistory();
+                if (past != null) {
+                    for (Signature signature : past) result.add(UpdateTrust.sha256Hex(signature.toByteArray()));
+                }
+            }
+        }
+        return result;
     }
 
     @SuppressWarnings("deprecation")

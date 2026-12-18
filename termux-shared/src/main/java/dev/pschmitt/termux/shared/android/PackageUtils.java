@@ -577,6 +577,19 @@ public class PackageUtils {
              * the package and removes its apk automatically if its installed as a user app instead of system app
              * W/PackageManager: Failed to parse /path/to/com.termux.tasker.apk: Signature mismatch for shared user: SharedUserSetting{xxxxxxx com.termux/10xxx}
              */
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                /*
+                 * GET_SIGNATURES reports the oldest certificate of a rotated signing key (APK Signature
+                 * Scheme v3 lineage); the current one is what identifies the release, so ask for the
+                 * signing info and take the current signer.
+                 */
+                PackageInfo packageInfo = getPackageInfoForPackage(context, packageName, PackageManager.GET_SIGNING_CERTIFICATES);
+                if (packageInfo == null || packageInfo.signingInfo == null) return null;
+                android.content.pm.SigningInfo signingInfo = packageInfo.signingInfo;
+                android.content.pm.Signature[] signers = signingInfo.getApkContentsSigners();
+                if (signers == null || signers.length == 0) return null;
+                return DataUtils.bytesToHex(MessageDigest.getInstance("SHA-256").digest(signers[0].toByteArray()));
+            }
             PackageInfo packageInfo = getPackageInfoForPackage(context, packageName, PackageManager.GET_SIGNATURES);
             if (packageInfo == null) return null;
             return DataUtils.bytesToHex(MessageDigest.getInstance("SHA-256").digest(packageInfo.signatures[0].toByteArray()));

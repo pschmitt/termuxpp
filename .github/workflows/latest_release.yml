@@ -2,6 +2,7 @@
 # (Settings > Updates) reads. See docs/en/self-update.md.
 #
 # - The release is a prerelease named "Latest build"; its tag is moved to the built commit.
+# - The APKs are signed with the rotated release key from the Actions secrets (scripts/ci-sign-apks.sh).
 # - Assets: debuggable and non-debuggable core APKs (universal plus one per ABI),
 #   SHA256SUMS over them, and fdroid-metadata.zip
 #   (the F-Droid publisher's app descriptions and icons, built from fdroid/).
@@ -69,8 +70,12 @@ jobs:
           task="assemble${BUILD_TYPE^}"
           ./gradlew --init-script "$RUNNER_TEMP/development-signing.gradle" ":app:$task"
 
-      - name: Collect the APKs
+      - name: Collect and sign the APKs
         shell: bash
+        env:
+          TERMUXPP_RELEASE_KEYSTORE_B64: ${{ secrets.TERMUXPP_RELEASE_KEYSTORE_B64 }}
+          TERMUXPP_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.TERMUXPP_RELEASE_KEYSTORE_PASSWORD }}
+          TERMUXPP_RELEASE_KEY_ALIAS: ${{ secrets.TERMUXPP_RELEASE_KEY_ALIAS }}
         run: |
           set -Eeuo pipefail
           apk_dir=./app/build/outputs/apk/$BUILD_TYPE
@@ -86,6 +91,10 @@ jobs:
             }
             cp "$apk_dir/$apk" "$out/"
           done
+          # Re-sign with the rotated release key: v1/v2/v3.0 old key, v3.1 new key (docs/en/signing.md).
+          # This is a push to main (never a fork's pull request), so the secrets are available; the
+          # script fails when they are not.
+          scripts/ci-sign-apks.sh "$out"
           analyzer="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
           signer="$ANDROID_HOME/build-tools/36.0.0/apksigner"
           expected=false
@@ -96,6 +105,9 @@ jobs:
           for apk in "$out"/*.apk
           do
             "$signer" verify "$apk"
+            # The v3.1 signer (Android 13+) must be the new release certificate.
+            "$signer" verify -v --print-certs "$apk" 2>/dev/null |
+              grep -E '^(V3\.1 )?Signer:? \(minSdkVersion=33.*certificate SHA-256 digest: 318e83efde162e677d06bcc747e2d430b40091d60f03e6ec6711dc08118e983e$'
             [[ "$("$analyzer" manifest debuggable "$apk")" == "$expected" ]]
           done
           ls -la "$out"
@@ -178,7 +190,7 @@ jobs:
             echo
             echo "Read by the in-app updater (Settings > Updates). The commit above is the build's identity."
             echo "The TermuxPP APK includes API, Tasker, Boot, Styling and Widget features."
-            echo "\`SHA256SUMS\` covers the APKs. These APKs are signed with the repository development key."
+            echo "\`SHA256SUMS\` covers the APKs. The APKs are signed with the TermuxPP release key (rotated from the repository development key, see docs/en/signing.md)."
           } > release-notes.md
 
       - name: Move tag
