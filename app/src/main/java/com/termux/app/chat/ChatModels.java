@@ -177,6 +177,101 @@ public final class ChatModels {
         }
     }
 
+    /** A background command ({@code shell}), monitor or subagent ({@code agent}) of a session. */
+    public static final class Task {
+        public static final String RUNNING = "running";
+
+        @NonNull public final String id;
+        @NonNull public final String kind;
+        @NonNull public final String label;
+        @Nullable public final String detail;
+        @NonNull public final String status;
+        /** Unix milliseconds. */
+        public final long startedAt;
+        /** Unix milliseconds; 0 while the task runs. */
+        public final long endedAt;
+        /** The id to read a subagent's transcript with ({@code /tasks/ID/items}), when it can be read. */
+        @Nullable public final String transcript;
+
+        public Task(@NonNull String id, @NonNull String kind, @NonNull String label, @Nullable String detail,
+                    @NonNull String status, long startedAt, long endedAt, @Nullable String transcript) {
+            this.id = id;
+            this.kind = kind;
+            this.label = label;
+            this.detail = detail;
+            this.status = status;
+            this.startedAt = startedAt;
+            this.endedAt = endedAt;
+            this.transcript = transcript;
+        }
+
+        public boolean isRunning() {
+            return RUNNING.equals(status);
+        }
+
+        @Nullable
+        public static Task fromJson(@Nullable JSONObject o) {
+            if (o == null) return null;
+            String id = o.optString("id", "");
+            if (id.isEmpty()) return null;
+            String label = o.optString("label", "");
+            return new Task(id, o.optString("kind", "shell"), label.isEmpty() ? id : label,
+                optNonEmpty(o, "detail"), o.optString("status", RUNNING),
+                o.optLong("startedAt", 0), o.optLong("endedAt", 0), optNonEmpty(o, "transcript"));
+        }
+
+        @NonNull
+        public static List<Task> listFromJson(@Nullable JSONArray arr) {
+            if (arr == null || arr.length() == 0) return Collections.emptyList();
+            List<Task> list = new ArrayList<>(arr.length());
+            for (int i = 0; i < arr.length(); i++) {
+                Task t = fromJson(arr.optJSONObject(i));
+                if (t != null) list.add(t);
+            }
+            return list;
+        }
+
+        @Override
+        public boolean equals(@Nullable Object o) {
+            if (!(o instanceof Task)) return false;
+            Task t = (Task) o;
+            return id.equals(t.id) && kind.equals(t.kind) && label.equals(t.label)
+                && Objects.equals(detail, t.detail) && status.equals(t.status) && startedAt == t.startedAt
+                && endedAt == t.endedAt && Objects.equals(transcript, t.transcript);
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(id, kind, status, startedAt, endedAt);
+        }
+    }
+
+    /** A model a host's agent entry offers ({@code models} of {@code /v1/agents}). */
+    public static final class ModelOption {
+        @NonNull public final String id;
+        @NonNull public final String label;
+
+        public ModelOption(@NonNull String id, @NonNull String label) {
+            this.id = id;
+            this.label = label;
+        }
+
+        @NonNull
+        public static List<ModelOption> listFromJson(@Nullable JSONArray arr) {
+            if (arr == null || arr.length() == 0) return Collections.emptyList();
+            List<ModelOption> list = new ArrayList<>(arr.length());
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.optJSONObject(i);
+                if (o == null) continue;
+                String id = o.optString("id", "").trim();
+                if (id.isEmpty()) continue;
+                String label = o.optString("label", "").trim();
+                list.add(new ModelOption(id, label.isEmpty() ? id : label));
+            }
+            return list;
+        }
+    }
+
     public static final class Session {
         @NonNull public final String id;
         @NonNull public final String agent;
@@ -195,6 +290,10 @@ public final class ChatModels {
         @Nullable public final String endpointUrl;
         /** The daemon's agent variant, label and colour; set once by {@link #fromJson}, null from older daemons. */
         @Nullable public AgentLook look;
+        /** The model the agent last answered with, as the daemon names it; null from older daemons or while unknown. */
+        @Nullable public String model;
+        /** Background commands, monitors and subagents of the session; empty from older daemons. */
+        @NonNull public List<Task> tasks = Collections.emptyList();
 
         public Session(@NonNull String id, @NonNull String agent, @NonNull String tmuxSession,
                        @NonNull String windowId, int windowIndex, @NonNull String windowName,
@@ -243,6 +342,8 @@ public final class ChatModels {
             Session copy = new Session(id, agent, tmuxSession, windowId, windowIndex, windowName, paneId, cwd,
                 state, prompt, title, lastSnippet, options, host, endpointUrl);
             copy.look = look;
+            copy.model = model;
+            copy.tasks = tasks;
             return copy;
         }
 
@@ -282,6 +383,8 @@ public final class ChatModels {
                 QuickOption.listFromJson(obj.optJSONArray("options"))
             );
             session.look = AgentLook.fromJson(obj);
+            session.model = optNonEmpty(obj, "model");
+            session.tasks = Task.listFromJson(obj.optJSONArray("tasks"));
             return session;
         }
     }
@@ -401,6 +504,18 @@ public final class ChatModels {
                 default:
                     return null;
             }
+        }
+
+        @NonNull
+        public static List<Item> listFromJson(@Nullable JSONArray arr) {
+            List<Item> items = new ArrayList<>();
+            if (arr == null) return items;
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.optJSONObject(i);
+                Item item = o != null ? fromJson(o) : null;
+                if (item != null) items.add(item);
+            }
+            return items;
         }
 
         public boolean contentEquals(@NonNull Item other) {

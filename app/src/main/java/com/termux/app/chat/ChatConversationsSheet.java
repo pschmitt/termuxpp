@@ -400,6 +400,7 @@ public final class ChatConversationsSheet {
 
         String project = basename(s.cwd);
         String sub = project.isEmpty() ? s.agentLabel() : s.agentLabel() + " · " + project;
+        if (s.model != null) sub += " · " + ChatActivityFormat.shortModel(s.model);
         TextView subView = new TextView(context);
         subView.setText(sub);
         subView.setTextColor(muted);

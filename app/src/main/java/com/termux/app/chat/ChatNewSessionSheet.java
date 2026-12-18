@@ -58,10 +58,19 @@ final class ChatNewSessionSheet {
         @NonNull final String icon;
         @Nullable final Integer color;
         @Nullable final String usageCommand;
+        /** The models the host's config offers for this agent; empty when none. */
+        @NonNull final List<ChatModels.ModelOption> models;
 
         AgentOption(@NonNull String id, @NonNull String label, @NonNull String kind,
                     @NonNull String command, @NonNull String icon, @Nullable Integer color,
                     @Nullable String usageCommand) {
+            this(id, label, kind, command, icon, color, usageCommand, Collections.emptyList());
+        }
+
+        AgentOption(@NonNull String id, @NonNull String label, @NonNull String kind,
+                    @NonNull String command, @NonNull String icon, @Nullable Integer color,
+                    @Nullable String usageCommand, @NonNull List<ChatModels.ModelOption> models) {
+            this.models = models;
             this.id = id;
             this.label = label;
             this.kind = kind;
@@ -99,7 +108,9 @@ final class ChatNewSessionSheet {
     }
 
     interface Listener {
-        void onCreate(@NonNull HostOption host, @NonNull AgentOption agent, @NonNull String cwd);
+        /** {@code model} is null for the agent's default. */
+        void onCreate(@NonNull HostOption host, @NonNull AgentOption agent, @NonNull String cwd,
+                      @Nullable String model);
     }
 
     @NonNull
@@ -193,7 +204,7 @@ final class ChatNewSessionSheet {
             for (ChatClient.HostAgent h : hostAgents) {
                 // Program icons are drawables by agent kind; the daemon's glyph is for text.
                 map.put(h.id, new AgentOption(h.id, h.label, h.kind, h.command, h.kind,
-                    h.color != null ? h.color : defaultVariantColor(h.id), null));
+                    h.color != null ? h.color : defaultVariantColor(h.id), null, h.models));
             }
         } else {
             map.put("claude", new AgentOption("claude", "Claude", "claude", "claude", "claude", 0xFFF5A582, null));
@@ -234,7 +245,8 @@ final class ChatNewSessionSheet {
                     String usageCommand = o.optString("usage-command", "").trim();
                     if (usageCommand.isEmpty()) usageCommand = o.optString("usageCommand", "").trim();
                     if (usageCommand.isEmpty()) usageCommand = existing != null ? existing.usageCommand : null;
-                    map.put(id, new AgentOption(id, label, kind, command, icon, color, usageCommand));
+                    map.put(id, new AgentOption(id, label, kind, command, icon, color, usageCommand,
+                        existing != null && existing.kind.equals(kind) ? existing.models : Collections.emptyList()));
                 }
             } catch (Exception ignored) { }
         }
@@ -331,6 +343,9 @@ final class ChatNewSessionSheet {
             }
         }
         final AgentOption[] selectedAgent = { initialAgent };
+        /** The model picked for the selected agent; null is its default (no flag). */
+        final String[] selectedModel = { null };
+        final Runnable[] refreshModels = new Runnable[1];
         final String[] selectedDir = {
             defaultCwd != null && !defaultCwd.isEmpty() ? defaultCwd : "~"
         };
@@ -484,6 +499,7 @@ final class ChatNewSessionSheet {
                 }
                 tiles.get(i).setBackground(tileBg);
             }
+            if (refreshModels[0] != null) refreshModels[0].run();
         };
 
         final Map<String, String> customUsageCmds = new LinkedHashMap<>();
@@ -556,6 +572,7 @@ final class ChatNewSessionSheet {
                 usageBars.put(opt.id, fill);
 
                 tile.setOnClickListener(v -> {
+                    if (selectedAgent[0] != opt) selectedModel[0] = null;
                     selectedAgent[0] = opt;
                     agentTapped[0] = true;
                     refreshTiles.run();
@@ -704,6 +721,42 @@ final class ChatNewSessionSheet {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         agentRowLp.bottomMargin = dp(context, 14);
         sheet.addView(agentScroll, agentRowLp);
+
+        // Model row: the models of the selected agent's host entry, "Default" (no flag) first. Hidden while the
+        // agent offers none.
+        HorizontalScrollView modelScroll = new HorizontalScrollView(context);
+        modelScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout modelRow = new LinearLayout(context);
+        modelRow.setOrientation(LinearLayout.HORIZONTAL);
+        modelScroll.addView(modelRow);
+        refreshModels[0] = () -> {
+            modelRow.removeAllViews();
+            List<ChatModels.ModelOption> models = selectedAgent[0].models;
+            if (models.isEmpty()) {
+                selectedModel[0] = null;
+                modelScroll.setVisibility(View.GONE);
+                return;
+            }
+            modelScroll.setVisibility(View.VISIBLE);
+            boolean known = false;
+            for (ChatModels.ModelOption m : models) known |= m.id.equals(selectedModel[0]);
+            if (!known) selectedModel[0] = null;
+            addModelChip(context, modelRow, "Default", selectedModel[0] == null, accent, shelf, fg, muted, v -> {
+                selectedModel[0] = null;
+                refreshModels[0].run();
+            });
+            for (ChatModels.ModelOption m : models) {
+                addModelChip(context, modelRow, m.label, m.id.equals(selectedModel[0]), accent, shelf, fg, muted, v -> {
+                    selectedModel[0] = m.id;
+                    refreshModels[0].run();
+                });
+            }
+        };
+        refreshModels[0].run();
+        LinearLayout.LayoutParams modelScrollLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        modelScrollLp.bottomMargin = dp(context, 14);
+        sheet.addView(modelScroll, modelScrollLp);
 
         // Selected working directory card (modern tappable surface card)
         TextView dirLabel = new TextView(context);
@@ -1015,7 +1068,7 @@ final class ChatNewSessionSheet {
             }
             String cwd = selectedDir[0].trim();
             dialog.dismiss();
-            listener.onCreate(chosenHost, selectedAgent[0], cwd.isEmpty() ? "~" : cwd);
+            listener.onCreate(chosenHost, selectedAgent[0], cwd.isEmpty() ? "~" : cwd, selectedModel[0]);
         };
         startBtn.setOnClickListener(v -> doStart[0].run());
         connectSelected[0] = () -> {
@@ -1133,6 +1186,32 @@ final class ChatNewSessionSheet {
             return "~";
         }
         return path;
+    }
+
+    private static void addModelChip(Context context, LinearLayout row, String label, boolean active, int accent,
+                                     int shelf, int fg, int muted, View.OnClickListener onClick) {
+        TextView chip = new TextView(context);
+        chip.setText(label);
+        chip.setTextColor(active ? accent : fg);
+        chip.setTextSize(12);
+        chip.setTypeface(Typeface.SANS_SERIF, active ? Typeface.BOLD : Typeface.NORMAL);
+        chip.setSingleLine(true);
+        chip.setPadding(dp(context, 12), dp(context, 6), dp(context, 12), dp(context, 6));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(context, 14));
+        if (active) {
+            bg.setColor(ColorUtils.setAlphaComponent(accent, 34));
+            bg.setStroke(dp(context, 1), accent);
+        } else {
+            bg.setColor(ColorUtils.setAlphaComponent(shelf, 200));
+            bg.setStroke(dp(context, 1), ColorUtils.setAlphaComponent(muted, 28));
+        }
+        chip.setBackground(bg);
+        chip.setOnClickListener(onClick);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMarginEnd(dp(context, 8));
+        row.addView(chip, lp);
     }
 
     private static int dp(Context context, int v) {

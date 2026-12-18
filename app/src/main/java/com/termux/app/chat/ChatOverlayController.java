@@ -90,7 +90,13 @@ public final class ChatOverlayController {
     @Nullable private ImageView agentLogoView;
     @Nullable private TextView titleView;
     @Nullable private TextView statusView;
-    @Nullable private ImageView stateBadgeView;
+    @Nullable private ImageButton terminalBtn;
+    /** The model of the session, shortened; tap to switch it. Hidden while unknown. */
+    @Nullable private TextView modelChip;
+    /** Under the header while background commands, monitors or subagents run; tap for the list. */
+    @Nullable private LinearLayout activityPill;
+    /** The agents of each host (by endpoint), asked for the models they offer. */
+    private final Map<String, List<ChatClient.HostAgent>> hostAgentsByUrl = new HashMap<>();
     @Nullable private LinearLayout approvalBar;
     @Nullable private TextView approvalPromptView;
     @Nullable private TextView approvalDetailView;
@@ -668,6 +674,22 @@ public final class ChatOverlayController {
         if (!multipleHostsConnected) {
             updateMultiHostFlag(result.sessions);
         }
+        refreshActivity(result.sessions);
+    }
+
+    /** The model and tasks of the shown conversation change on the event stream, not in its own websocket. */
+    private void refreshActivity(@NonNull List<ChatModels.Session> sessions) {
+        ChatModels.Session active = activeSession;
+        if (active == null) return;
+        for (ChatModels.Session s : sessions) {
+            if (!s.id.equals(active.id)
+                || !java.util.Objects.equals(s.endpointUrl, active.endpointUrl)) continue;
+            if (java.util.Objects.equals(s.model, active.model) && s.tasks.equals(active.tasks)) return;
+            active.model = s.model;
+            active.tasks = s.tasks;
+            bindActivity(active);
+            return;
+        }
     }
 
     private void attachToWindow(@Nullable String windowId) {
@@ -1123,24 +1145,143 @@ public final class ChatOverlayController {
                 agentLogoView.setVisibility(View.GONE);
             }
         }
-        if (stateBadgeView != null) {
+        if (titleView != null) {
+            // The state sits right after the name: the title ellipsizes before it, never the other way round.
             TmuxAgentStateIcon badge = TmuxAgentStateIcon.forState(state);
             if (badge != null) {
-                stateBadgeView.setVisibility(View.VISIBLE);
-                stateBadgeView.setImageResource(badge.drawable);
                 int fg = ContextCompat.getColor(activity, R.color.ui_on_surface);
                 int shelf = ContextCompat.getColor(activity, R.color.ui_session_shelf);
-                stateBadgeView.setImageTintList(ColorStateList.valueOf(TmuxAgentStateIcon.tint(badge, fg, shelf)));
+                android.graphics.drawable.Drawable d = ContextCompat.getDrawable(activity, badge.drawable);
+                if (d != null) {
+                    d = d.mutate();
+                    d.setTint(TmuxAgentStateIcon.tint(badge, fg, shelf));
+                    d.setBounds(0, 0, dp(15), dp(15));
+                    titleView.setCompoundDrawablesRelative(null, null, d, null);
+                    titleView.setCompoundDrawablePadding(dp(6));
+                }
             } else {
-                stateBadgeView.setVisibility(View.GONE);
+                titleView.setCompoundDrawablesRelative(null, null, null, null);
             }
         }
+        bindActivity(session);
         if (approvalBar != null) {
             ChatModels.ApprovalDialog dialog = currentDialog;
             boolean waiting = "waiting".equals(state) || dialog != null;
             approvalBar.setVisibility(waiting ? View.VISIBLE : View.GONE);
             if (waiting) bindApprovalBar(prompt, dialog);
         }
+    }
+
+    private int accentColor() {
+        return configuredAccentColor != null ? configuredAccentColor
+            : MaterialColors.getColor(hostFrame, dev.pschmitt.termux.shared.R.attr.termuxUiPrimary);
+    }
+
+    /** Shows the model chip and the activity pill of {@code session}; both stay hidden for daemons that send none. */
+    private void bindActivity(@NonNull ChatModels.Session session) {
+        if (modelChip != null) {
+            if (session.model != null) {
+                modelChip.setText(ChatActivityFormat.shortModel(session.model));
+                modelChip.setVisibility(View.VISIBLE);
+            } else {
+                modelChip.setVisibility(View.GONE);
+            }
+        }
+        if (activityPill == null) return;
+        activityPill.removeAllViews();
+        if (ChatActivityFormat.running(session.tasks) == 0) {
+            activityPill.setVisibility(View.GONE);
+            return;
+        }
+        int muted = ContextCompat.getColor(activity, R.color.ui_on_surface_variant);
+        int accent = accentColor();
+        LinearLayout pill = new LinearLayout(activity);
+        pill.setGravity(Gravity.CENTER_VERTICAL);
+        pill.setPadding(dp(10), dp(4), dp(10), dp(4));
+        GradientDrawable pillBg = new GradientDrawable();
+        pillBg.setCornerRadius(dp(12));
+        pillBg.setColor(ColorUtils.setAlphaComponent(accent, 30));
+        pill.setBackground(pillBg);
+        String[] kinds = {"shell", "monitor", "agent"};
+        boolean first = true;
+        StringBuilder description = new StringBuilder("Running in the background:");
+        for (String kind : kinds) {
+            int n = ChatActivityFormat.running(session.tasks, kind);
+            if (n == 0) continue;
+            if (!first) {
+                TextView dot = new TextView(activity);
+                dot.setText("·");
+                dot.setTextColor(muted);
+                dot.setPadding(dp(6), 0, dp(6), 0);
+                pill.addView(dot);
+            }
+            first = false;
+            ImageView icon = new ImageView(activity);
+            icon.setImageResource(ChatActivitySheet.iconFor(kind));
+            icon.setImageTintList(ColorStateList.valueOf(accent));
+            LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(dp(14), dp(14));
+            iconLp.setMarginEnd(dp(4));
+            pill.addView(icon, iconLp);
+            TextView label = new TextView(activity);
+            label.setText(n + " " + ChatActivityFormat.kindLabel(kind));
+            label.setTextColor(ContextCompat.getColor(activity, R.color.ui_on_surface));
+            label.setTextSize(11.5f);
+            pill.addView(label);
+            description.append(' ').append(n).append(' ').append(ChatActivityFormat.kindLabel(kind));
+        }
+        activityPill.setContentDescription(description);
+        activityPill.addView(pill);
+        activityPill.setVisibility(View.VISIBLE);
+    }
+
+    private void openActivitySheet() {
+        ChatModels.Session session = activeSession;
+        if (session == null || client == null) return;
+        ChatActivitySheet.show(activity, client, session.id, session.tasks, accentColor());
+    }
+
+    private void openModelSheet() {
+        ChatModels.Session session = activeSession;
+        ChatClient c = client;
+        if (session == null || c == null) return;
+        String url = session.endpointUrl != null ? session.endpointUrl : c.getBaseUrl();
+        List<ChatClient.HostAgent> known = hostAgentsByUrl.get(url);
+        if (known != null) {
+            showModelSheet(session, c, known);
+            return;
+        }
+        // The host's own agent list says which models it offers; an older daemon has none (404).
+        c.listAgents(new ChatClient.Callback<List<ChatClient.HostAgent>>() {
+            @Override
+            public void onSuccess(List<ChatClient.HostAgent> agents) {
+                hostAgentsByUrl.put(url, agents);
+                showModelSheet(session, c, agents);
+            }
+
+            @Override
+            public void onError(@NonNull String message) {
+                showModelSheet(session, c, java.util.Collections.emptyList());
+            }
+        });
+    }
+
+    private void showModelSheet(@NonNull ChatModels.Session session, @NonNull ChatClient c,
+                                @NonNull List<ChatClient.HostAgent> agents) {
+        if (!visible || activeSession == null || !activeSession.id.equals(session.id)) return;
+        ChatClient.HostAgent agent = ChatClient.agentFor(agents, session.agentVariant(), session.agent);
+        List<ChatModels.ModelOption> models = agent != null ? agent.models : java.util.Collections.emptyList();
+        ChatModelSheet.show(activity, session.model, models, accentColor(), model ->
+            c.setModel(session.id, model, new ChatClient.Callback<Void>() {
+                @Override
+                public void onSuccess(Void result) {
+                    Toast.makeText(activity, "Model switch requested: " + model, Toast.LENGTH_SHORT).show();
+                }
+
+                @Override
+                public void onError(@NonNull String message) {
+                    Toast.makeText(activity, "Could not switch the model: " + message, Toast.LENGTH_LONG).show();
+                }
+            }));
     }
 
     /**
@@ -1317,12 +1458,12 @@ public final class ChatOverlayController {
             lastConnectedHosts,
             activeHost, activeEndpoint,
             defaultAgent, defaultCwd, existingSessions,
-            configuredAccentColor, (host, agent, cwd) -> {
+            configuredAccentColor, (host, agent, cwd, model) -> {
                 ChatClient targetClient = getClientFor(host.endpointUrl);
                 String targetTmux = (activeSession != null && host.name.equalsIgnoreCase(activeSession.host)
                     && !activeSession.tmuxSession.isEmpty()) ? activeSession.tmuxSession : null;
                 setStatus("Starting " + agent.label + " on " + host.name + "…");
-                targetClient.createSession(agent.kind, agent.command, cwd, targetTmux, agent.id,
+                targetClient.createSession(agent.kind, agent.command, cwd, targetTmux, agent.id, model,
                     new ChatClient.Callback<ChatModels.Session>() {
                         @Override
                         public void onSuccess(ChatModels.Session created) {
@@ -1777,10 +1918,38 @@ public final class ChatOverlayController {
         titleCol.addView(statusView);
         topBar.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
 
-        stateBadgeView = new ImageView(activity);
-        stateBadgeView.setVisibility(View.GONE);
-        LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(dp(15), dp(15));
-        topBar.addView(stateBadgeView, badgeLp);
+        modelChip = new TextView(activity);
+        modelChip.setTextColor(muted);
+        modelChip.setTextSize(11);
+        modelChip.setSingleLine();
+        modelChip.setEllipsize(TextUtils.TruncateAt.END);
+        modelChip.setMaxWidth(dp(120));
+        modelChip.setPadding(dp(8), dp(3), dp(8), dp(3));
+        GradientDrawable chipBg = new GradientDrawable();
+        chipBg.setCornerRadius(dp(10));
+        chipBg.setColor(ColorUtils.setAlphaComponent(muted, 28));
+        modelChip.setBackground(chipBg);
+        modelChip.setVisibility(View.GONE);
+        modelChip.setOnClickListener(v -> openModelSheet());
+
+        // Under the title, so a long title keeps its room
+        LinearLayout.LayoutParams chipLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        chipLp.topMargin = dp(2);
+        titleCol.addView(modelChip, chipLp);
+
+        // The way back to the terminal: what leaving the Chat View does
+        terminalBtn = new ImageButton(activity);
+        terminalBtn.setImageResource(R.drawable.ui_ic_terminal);
+        terminalBtn.setImageTintList(ColorStateList.valueOf(fg));
+        terminalBtn.setBackground(null);
+        terminalBtn.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        terminalBtn.setPadding(dp(5), dp(5), dp(5), dp(5));
+        terminalBtn.setContentDescription("Show terminal");
+        terminalBtn.setOnClickListener(v -> hide());
+        LinearLayout.LayoutParams terminalLp = new LinearLayout.LayoutParams(dp(32), dp(32));
+        terminalLp.setMarginStart(dp(6));
+        topBar.addView(terminalBtn, terminalLp);
         overlay.addView(topBar, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -1788,6 +1957,16 @@ public final class ChatOverlayController {
         headerDivider.setBackgroundColor(ColorUtils.setAlphaComponent(muted, 32));
         overlay.addView(headerDivider, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, 1));
+
+        // Background work of the agent: a slim pill under the header, shown while something runs
+        activityPill = new LinearLayout(activity);
+        activityPill.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
+        activityPill.setPadding(dp(12), dp(4), dp(12), dp(4));
+        activityPill.setBackgroundColor(surface);
+        activityPill.setVisibility(View.GONE);
+        activityPill.setOnClickListener(v -> openActivitySheet());
+        overlay.addView(activityPill, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         // Message list + floating scroll-to-bottom button
         FrameLayout listFrame = new FrameLayout(activity);

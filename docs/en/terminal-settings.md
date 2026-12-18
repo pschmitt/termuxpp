@@ -157,6 +157,24 @@ built-in list; the `chat.agents` setting still overrides a field of an agent wit
 daemon predates the endpoint, or that is not connected yet, shows the built-in list plus the setting. The icons stay
 the app's own per agent kind: the daemon's glyph is a Nerd Font character.
 
+### Model and background activity
+
+Sessions also carry the `model` the agent last answered with and its `tasks`: background commands (`shell`),
+monitors and subagents (`agent`), with their status (`running`, `completed`, `failed`, `killed`) and times. A
+daemon that sends neither shows nothing of what follows.
+
+- The header shows the model as a small chip (`claude-opus-4-7` as `opus 4.7`); the conversations sheet shows it
+  after the agent and the project. Tapping the chip opens a sheet with the models of the agent's entry in the
+  host's config (`models` of `GET /v1/agents`) and a field for any other name. A choice is sent with
+  `POST /v1/sessions/ID/model`; the chip changes when the agent's next answer arrives. The daemon refuses while the
+  agent is busy or a dialog is open (409), or for an agent it cannot switch (501), and the app shows its reason.
+- While something runs in the background, a pill under the header counts it by kind. Tapping it lists the running
+  tasks and the recent finished ones, with their time. A subagent with a transcript opens it read only, with the
+  same message rendering as the chat; older messages load when you scroll up
+  (`GET /v1/sessions/ID/tasks/TRANSCRIPT/items`).
+- The new conversation sheet shows the models of the selected agent in a row under the agents; **Default** starts
+  the agent without a model flag, a model is sent as `model` of `POST /v1/sessions/new`.
+
 ## Command palette
 
 The command palette searches everything in one place: the actions (the same ones that taps,

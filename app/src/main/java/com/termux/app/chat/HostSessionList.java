@@ -137,6 +137,7 @@ final class HostSessionList {
             && a.cwd.equals(b.cwd) && java.util.Objects.equals(a.state, b.state)
             && java.util.Objects.equals(a.prompt, b.prompt) && java.util.Objects.equals(a.title, b.title)
             && java.util.Objects.equals(a.lastSnippet, b.lastSnippet) && a.options.equals(b.options)
-            && java.util.Objects.equals(a.look, b.look);
+            && java.util.Objects.equals(a.look, b.look) && java.util.Objects.equals(a.model, b.model)
+            && a.tasks.equals(b.tasks);
     }
 }

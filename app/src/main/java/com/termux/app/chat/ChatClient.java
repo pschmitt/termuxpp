@@ -14,6 +14,7 @@ import androidx.annotation.Nullable;
 import dev.pschmitt.termux.shared.termux.TermuxConstants;
 
 import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
@@ -303,9 +304,18 @@ public final class ChatClient {
         @Nullable public final String icon;
         @Nullable public final Integer color;
         @NonNull public final String command;
+        /** The models the host's config offers for the agent; empty when none or from an older daemon. */
+        @NonNull public final List<ChatModels.ModelOption> models;
 
         public HostAgent(@NonNull String id, @NonNull String kind, @NonNull String label, @Nullable String icon,
                          @Nullable Integer color, @NonNull String command) {
+            this(id, kind, label, icon, color, command, java.util.Collections.emptyList());
+        }
+
+        public HostAgent(@NonNull String id, @NonNull String kind, @NonNull String label, @Nullable String icon,
+                         @Nullable Integer color, @NonNull String command,
+                         @NonNull List<ChatModels.ModelOption> models) {
+            this.models = models;
             this.id = id;
             this.kind = kind;
             this.label = label;
@@ -330,10 +340,22 @@ public final class ChatClient {
                 String label = o.optString("label", "").trim();
                 String icon = o.optString("icon", "").trim();
                 list.add(new HostAgent(id, kind, label.isEmpty() ? id : label, icon.isEmpty() ? null : icon,
-                    ChatModels.AgentLook.parseColor(o.optString("color", "").trim()), command));
+                    ChatModels.AgentLook.parseColor(o.optString("color", "").trim()), command,
+                    ChatModels.ModelOption.listFromJson(o.optJSONArray("models"))));
             }
             return list;
         }
+    }
+
+    /** The agent entry of a session: the one its {@code agentId} names, else the first of its kind. */
+    @Nullable
+    public static HostAgent agentFor(@NonNull List<HostAgent> agents, @NonNull String agentId, @NonNull String kind) {
+        HostAgent byKind = null;
+        for (HostAgent a : agents) {
+            if (a.id.equals(agentId)) return a;
+            if (byKind == null && a.kind.equals(kind)) byKind = a;
+        }
+        return byKind;
     }
 
     /** The agents the host's daemon can start; an error (404) for daemons that predate {@code /v1/agents}. */
@@ -381,6 +403,61 @@ public final class ChatClient {
                     : "/v1/locate";
                 ChatModels.Session session = ChatModels.Session.fromJson(getJson(path));
                 main.post(() -> callback.onSuccess(session));
+            } catch (Exception e) {
+                postError(callback, e);
+            }
+        });
+    }
+
+    /** One page of a subagent's transcript: its items and the cursor of the older page, if any. */
+    public static final class ItemsPage {
+        @NonNull public final List<ChatModels.Item> items;
+        @Nullable public final Integer nextCursor;
+
+        public ItemsPage(@NonNull List<ChatModels.Item> items, @Nullable Integer nextCursor) {
+            this.items = items;
+            this.nextCursor = nextCursor;
+        }
+
+        @NonNull
+        public static ItemsPage fromJson(@NonNull JSONObject obj) {
+            return new ItemsPage(ChatModels.Item.listFromJson(obj.optJSONArray("items")),
+                obj.isNull("nextCursor") ? null : obj.optInt("nextCursor"));
+        }
+    }
+
+    /** The read-only transcript of a subagent task ({@link ChatModels.Task#transcript}), newest page first. */
+    public void fetchTaskItems(@NonNull String sessionId, @NonNull String transcript, int limit,
+                               @Nullable Integer before, @NonNull Callback<ItemsPage> callback) {
+        pool.execute(() -> {
+            try {
+                StringBuilder path = new StringBuilder("/v1/sessions/")
+                    .append(URLEncoder.encode(sessionId, "UTF-8")).append("/tasks/")
+                    .append(URLEncoder.encode(transcript, "UTF-8")).append("/items?limit=").append(limit);
+                if (before != null) path.append("&before=").append(before);
+                ItemsPage page = ItemsPage.fromJson(getJson(path.toString()));
+                main.post(() -> callback.onSuccess(page));
+            } catch (Exception e) {
+                postError(callback, e);
+            }
+        });
+    }
+
+    /** The body of {@code POST /v1/sessions/ID/model}. */
+    @NonNull
+    static JSONObject modelBody(@NonNull String model) throws JSONException {
+        return new JSONObject().put("model", model.trim());
+    }
+
+    /**
+     * Asks the agent to switch model. The session's {@code model} changes when its next answer arrives. A refusal
+     * (409 busy, 501 unsupported) comes back as the daemon's own reason.
+     */
+    public void setModel(@NonNull String sessionId, @NonNull String model, @NonNull Callback<Void> callback) {
+        pool.execute(() -> {
+            try {
+                postJson("/v1/sessions/" + URLEncoder.encode(sessionId, "UTF-8") + "/model", modelBody(model));
+                main.post(() -> callback.onSuccess(null));
             } catch (Exception e) {
                 postError(callback, e);
             }
@@ -841,7 +918,13 @@ public final class ChatClient {
 
     public void createSession(@NonNull String agent, @Nullable String command, @Nullable String cwd,
                               @Nullable String tmuxSession, @NonNull Callback<ChatModels.Session> callback) {
-        createSession(agent, command, cwd, tmuxSession, null, callback);
+        createSession(agent, command, cwd, tmuxSession, null, null, callback);
+    }
+
+    public void createSession(@NonNull String agent, @Nullable String command, @Nullable String cwd,
+                              @Nullable String tmuxSession, @Nullable String agentId,
+                              @NonNull Callback<ChatModels.Session> callback) {
+        createSession(agent, command, cwd, tmuxSession, agentId, null, callback);
     }
 
     /**
@@ -849,16 +932,11 @@ public final class ChatClient {
      * {@link #listAgents}); an older daemon ignores it.
      */
     public void createSession(@NonNull String agent, @Nullable String command, @Nullable String cwd,
-                              @Nullable String tmuxSession, @Nullable String agentId,
+                              @Nullable String tmuxSession, @Nullable String agentId, @Nullable String model,
                               @NonNull Callback<ChatModels.Session> callback) {
         pool.execute(() -> {
             try {
-                JSONObject body = new JSONObject();
-                body.put("agent", agent);
-                if (agentId != null && !agentId.trim().isEmpty()) body.put("agentId", agentId.trim());
-                if (command != null && !command.trim().isEmpty()) body.put("command", command.trim());
-                if (cwd != null && !cwd.trim().isEmpty()) body.put("cwd", cwd.trim());
-                if (tmuxSession != null && !tmuxSession.trim().isEmpty()) body.put("tmuxSession", tmuxSession.trim());
+                JSONObject body = createBody(agent, command, cwd, tmuxSession, agentId, model);
                 JSONObject resp = postJsonForObject("/v1/sessions/new", body);
                 ChatModels.Session created = ChatModels.Session.fromJson(resp);
                 main.post(() -> callback.onSuccess(created));
@@ -866,6 +944,21 @@ public final class ChatClient {
                 postError(callback, e);
             }
         });
+    }
+
+    /** The body of {@code POST /v1/sessions/new}; {@code model} is left out unless given. */
+    @NonNull
+    static JSONObject createBody(@NonNull String agent, @Nullable String command, @Nullable String cwd,
+                                 @Nullable String tmuxSession, @Nullable String agentId, @Nullable String model)
+        throws JSONException {
+        JSONObject body = new JSONObject();
+        body.put("agent", agent);
+        if (agentId != null && !agentId.trim().isEmpty()) body.put("agentId", agentId.trim());
+        if (command != null && !command.trim().isEmpty()) body.put("command", command.trim());
+        if (cwd != null && !cwd.trim().isEmpty()) body.put("cwd", cwd.trim());
+        if (tmuxSession != null && !tmuxSession.trim().isEmpty()) body.put("tmuxSession", tmuxSession.trim());
+        if (model != null && !model.trim().isEmpty()) body.put("model", model.trim());
+        return body;
     }
 
     public static final class FilePreview {
@@ -993,6 +1086,38 @@ public final class ChatClient {
         pool.shutdownNow();
     }
 
+    /** A non-2xx answer; {@link #getMessage()} stays {@code HTTP code}, {@link #body} is the daemon's reason. */
+    static final class HttpError extends IOException {
+        final int code;
+        @NonNull final String body;
+
+        HttpError(int code, @NonNull String body) {
+            super("HTTP " + code);
+            this.code = code;
+            this.body = body;
+        }
+
+        /** The daemon's plain-text reason when it sent one, else {@code HTTP code}. */
+        @NonNull
+        String reason() {
+            return body.isEmpty() ? getMessage() : body;
+        }
+    }
+
+    @NonNull
+    private static String errorText(@Nullable InputStream in) {
+        if (in == null) return "";
+        try (InputStream stream = in) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[1024];
+            int n;
+            while (out.size() < 2048 && (n = stream.read(buf)) != -1) out.write(buf, 0, n);
+            return out.toString(StandardCharsets.UTF_8.name()).trim();
+        } catch (IOException e) {
+            return "";
+        }
+    }
+
     private JSONObject getJson(String path) throws Exception {
         byte[] bytes = requestBytes(path, "GET", null, null);
         return new JSONObject(new String(bytes, StandardCharsets.UTF_8));
@@ -1032,7 +1157,7 @@ public final class ChatClient {
             }
         }
         int code = conn.getResponseCode();
-        if (code < 200 || code >= 300) throw new IOException("HTTP " + code);
+        if (code < 200 || code >= 300) throw new HttpError(code, errorText(conn.getErrorStream()));
         if (code == 204) return new byte[0];
         return readAll(conn.getInputStream());
     }
@@ -1072,8 +1197,9 @@ public final class ChatClient {
             // Skip response headers.
         }
         if (code < 200 || code >= 300) {
+            String text = errorText(in);
             sock.close();
-            throw new IOException("HTTP " + code);
+            throw new HttpError(code, text);
         }
         return sock;
     }
@@ -1109,7 +1235,10 @@ public final class ChatClient {
     }
 
     private <T> void postError(Callback<T> callback, Exception e) {
-        String msg = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+        String msg = e instanceof HttpError && (((HttpError) e).code == 409 || ((HttpError) e).code == 501
+            || ((HttpError) e).code == 400)
+            ? ((HttpError) e).reason()
+            : e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
         main.post(() -> callback.onError(msg));
     }
 }
