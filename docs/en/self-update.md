@@ -70,9 +70,9 @@ made from a dirty tree is not, by design.
   truncation, not against someone who can publish to the release. The trust anchor is HTTPS to
   GitHub and write access to the repository.
 - Published APKs are signed with the private release key (rotated from the repository's public
-  development key, [Signing](signing.md); the old key keeps only the installed-data and, until a
-  planned follow-up release, the permission capability). A local build with the public `testkey_untrusted.jks`
-  is accepted only over an install signed the same way.
+  development key, [Signing](signing.md); the old key keeps only the installed-data
+  capability). A local build with the public `testkey_untrusted.jks` is accepted only over an
+  install signed the same way.
 - The rolling feed contains the integrated APK after the release workflow has run once on `main`.
 - CI builds embed the upstream bootstrap archive unless the [custom bootstrap inputs](aarch64-bootstrap.md) are supplied to the workflow. An update does not re-extract the
   bootstrap of an existing installation, but a fresh install from the published APK would get the

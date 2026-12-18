@@ -17,21 +17,18 @@ so installed apps update in place and keep their data.
   `318e83efde162e677d06bcc747e2d430b40091d60f03e6ec6711dc08118e983e`.
 - The lineage grants capabilities to the old certificate (print them with
   `apksigner lineage --in signing/termuxpp.lineage --print-certs -v`): **installed data = true**
-  (an old-key install updates to a rotated one), **permission = true**, **shared UID = false**,
-  rollback = false, auth = false. Permission = true is required: the app declares its own
-  permissions, and without it the update fails with `INSTALL_FAILED_DUPLICATE_PERMISSION`. Its
-  cost is that an app signed only with the old, public key is granted the app's signature-level
-  permissions (RUN_COMMAND is a dangerous permission, not a signature one). Shared UID = false
-  keeps old-key APKs out of the shared user id; that works from Android 14 (API 34). Android 13
-  rejects a rotated shared-UID update unless shared UID is true, so the lineage targets phones
-  on Android 14 and newer (tested on API 34 emulators with the same capability set).
-- Follow-up, once every phone runs a rotated build: publish a release signed with a lineage whose
-  old signer has **permission = false** (a later update with that lineage installs over a rotated
-  app and resets the stored capability; tested on an API 34 emulator). This is a manual step with
-  the private key: create the lineage with `apksigner rotate` (old signer `testkey_untrusted.jks`,
-  `--set-installed-data true --set-shared-uid false --set-permission false --set-rollback false
-  --set-auth false`, new signer the release keystore), replace `signing/termuxpp.lineage` and
-  release.
+  (an old-key install updates to a rotated one) and nothing else: permission, shared UID,
+  rollback and auth are false. An app signed only with the old, public key can neither update
+  TermuxPP, nor join its shared user id, nor be granted its signature permissions.
+- The rotation itself needed **permission = true** for one release: the app declares its own
+  permissions, and a first rotated update without it fails with
+  `INSTALL_FAILED_DUPLICATE_PERMISSION`. Every phone was moved with that lineage first
+  (`adb install -r`; Android 13 additionally needs shared UID = true, so the phones are on
+  Android 14 or newer). The following release with the current lineage resets the stored
+  capability (tested on an API 34 emulator). A phone still on an old-key build must go through a
+  permission = true release first: recreate that lineage with `apksigner rotate` (old signer
+  `testkey_untrusted.jks`, `--set-installed-data true --set-permission true --set-shared-uid false
+  --set-rollback false --set-auth false`, new signer the release keystore).
 - The only APK that carries the shared user id is the integrated TermuxPP app
   (`dev.pschmitt.termux`; API, Tasker, Boot, Styling and Widget are inside it). Every published
   APK, debug and release, every ABI, is signed the same way.
