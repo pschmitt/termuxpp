@@ -363,7 +363,8 @@ public final class ChatConversationsSheet {
 
         // Circular agent logo badge
         TmuxProgramIcon programIcon = TmuxProgramIcon.forCommand(s.agent);
-        int iconTint = programIcon != null ? TmuxProgramIcon.tint(programIcon, fg, shelf) : fg;
+        int iconTint = s.agentColor() != null ? s.agentColor()
+            : programIcon != null ? TmuxProgramIcon.tint(programIcon, fg, shelf) : fg;
 
         FrameLayout avatar = new FrameLayout(context);
         GradientDrawable avatarBg = new GradientDrawable();
@@ -387,7 +388,7 @@ public final class ChatConversationsSheet {
         info.setOrientation(LinearLayout.VERTICAL);
 
         TextView nameView = new TextView(context);
-        String titleText = !s.windowName.isEmpty() ? s.windowName : s.agent;
+        String titleText = !s.windowName.isEmpty() ? s.windowName : s.agentLabel();
         nameView.setText(titleText);
         nameView.setTextColor(fg);
         nameView.setTextSize(14);
@@ -398,7 +399,7 @@ public final class ChatConversationsSheet {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         String project = basename(s.cwd);
-        String sub = project.isEmpty() ? s.agent : s.agent + " · " + project;
+        String sub = project.isEmpty() ? s.agentLabel() : s.agentLabel() + " · " + project;
         TextView subView = new TextView(context);
         subView.setText(sub);
         subView.setTextColor(muted);

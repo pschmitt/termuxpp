@@ -107,6 +107,63 @@ public final class ChatModels {
         }
     }
 
+    /**
+     * How the daemon says a session's agent is drawn: the id of the configured agent (the variant, for example
+     * {@code claude-work}), and its label, Nerd Font glyph and {@code #rrggbb} colour when it knows them. Absent
+     * on sessions of daemons that predate it.
+     */
+    public static final class AgentLook {
+        @Nullable public final String id;
+        @Nullable public final String label;
+        /** A Nerd Font glyph; the app draws program icons by kind and keeps this for text. */
+        @Nullable public final String icon;
+        /** ARGB, or null when the daemon sent none or a malformed one. */
+        @Nullable public final Integer color;
+
+        public AgentLook(@Nullable String id, @Nullable String label, @Nullable String icon, @Nullable Integer color) {
+            this.id = id;
+            this.label = label;
+            this.icon = icon;
+            this.color = color;
+        }
+
+        /** The look in a session object ({@code agentId}, {@code label}, {@code icon}, {@code color}), or null. */
+        @Nullable
+        public static AgentLook fromJson(@NonNull JSONObject obj) {
+            String id = optNonEmpty(obj, "agentId");
+            String label = optNonEmpty(obj, "label");
+            String icon = optNonEmpty(obj, "icon");
+            Integer color = parseColor(optNonEmpty(obj, "color"));
+            if (id == null && label == null && icon == null && color == null) return null;
+            return new AgentLook(id, label, icon, color);
+        }
+
+        /** {@code #rrggbb} (also {@code #aarrggbb}) as opaque ARGB; null for anything else. */
+        @Nullable
+        public static Integer parseColor(@Nullable String hex) {
+            if (hex == null || !hex.startsWith("#") || (hex.length() != 7 && hex.length() != 9)) return null;
+            try {
+                long value = Long.parseLong(hex.substring(1), 16);
+                return hex.length() == 7 ? (int) (0xFF000000L | value) : (int) value;
+            } catch (NumberFormatException e) {
+                return null;
+            }
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            if (!(o instanceof AgentLook)) return false;
+            AgentLook other = (AgentLook) o;
+            return Objects.equals(id, other.id) && Objects.equals(label, other.label)
+                && Objects.equals(icon, other.icon) && Objects.equals(color, other.color);
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(id, label, icon, color);
+        }
+    }
+
     public static final class Session {
         @NonNull public final String id;
         @NonNull public final String agent;
@@ -123,6 +180,8 @@ public final class ChatModels {
         @NonNull public final List<QuickOption> options;
         @Nullable public final String host;
         @Nullable public final String endpointUrl;
+        /** The daemon's agent variant, label and colour; set once by {@link #fromJson}, null from older daemons. */
+        @Nullable public AgentLook look;
 
         public Session(@NonNull String id, @NonNull String agent, @NonNull String tmuxSession,
                        @NonNull String windowId, int windowIndex, @NonNull String windowName,
@@ -168,13 +227,33 @@ public final class ChatModels {
 
         @NonNull
         public Session withEndpoint(@Nullable String host, @Nullable String endpointUrl) {
-            return new Session(id, agent, tmuxSession, windowId, windowIndex, windowName, paneId, cwd,
+            Session copy = new Session(id, agent, tmuxSession, windowId, windowIndex, windowName, paneId, cwd,
                 state, prompt, title, lastSnippet, options, host, endpointUrl);
+            copy.look = look;
+            return copy;
+        }
+
+        /** The configured agent's label ({@code Claude Work}) when the daemon sent one, else the agent name. */
+        @NonNull
+        public String agentLabel() {
+            return look != null && look.label != null ? look.label : agent;
+        }
+
+        /** The configured agent's id ({@code claude-work}) when the daemon sent one, else the agent name. */
+        @NonNull
+        public String agentVariant() {
+            return look != null && look.id != null ? look.id : agent;
+        }
+
+        /** The configured agent's colour (ARGB), or null to use the app's own for the agent. */
+        @Nullable
+        public Integer agentColor() {
+            return look != null ? look.color : null;
         }
 
         @NonNull
         public static Session fromJson(@NonNull JSONObject obj) throws JSONException {
-            return new Session(
+            Session session = new Session(
                 obj.getString("id"),
                 obj.optString("agent", "claude"),
                 obj.optString("tmuxSession", ""),
@@ -189,6 +268,8 @@ public final class ChatModels {
                 optNonEmpty(obj, "lastSnippet"),
                 QuickOption.listFromJson(obj.optJSONArray("options"))
             );
+            session.look = AgentLook.fromJson(obj);
+            return session;
         }
     }
 

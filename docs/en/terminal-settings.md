@@ -147,6 +147,14 @@ conversations list need no request. A host whose daemon has no event stream, or 
 asked with `GET /v1/sessions` instead. The command palette and the agent Live Update notification still ask,
 because conversation titles and snippets are not part of the stream.
 
+The daemon also says how each conversation's agent looks: sessions carry the id of the agent in its config file
+(`agentId`, for example `claude-work`), a `label` and a `color`, and the Chat View's header, the conversations
+sheet and the palette use them instead of the bare agent name. The new conversation sheet asks a connected host for
+`GET /v1/agents` and offers those agents (with their colours and the commands that start them) in place of the
+built-in list; the `chat.agents` setting still overrides a field of an agent with the same id, and a host whose
+daemon predates the endpoint, or that is not connected yet, shows the built-in list plus the setting. The icons stay
+the app's own per agent kind: the daemon's glyph is a Nerd Font character.
+
 ## Command palette
 
 The command palette searches everything in one place: the actions (the same ones that taps,

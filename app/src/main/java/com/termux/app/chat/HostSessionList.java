@@ -114,6 +114,7 @@ final class HostSessionList {
         return a.agent.equals(b.agent) && a.tmuxSession.equals(b.tmuxSession) && a.windowId.equals(b.windowId)
             && a.windowIndex == b.windowIndex && a.windowName.equals(b.windowName) && a.paneId.equals(b.paneId)
             && a.cwd.equals(b.cwd) && java.util.Objects.equals(a.state, b.state)
-            && java.util.Objects.equals(a.prompt, b.prompt) && java.util.Objects.equals(a.title, b.title);
+            && java.util.Objects.equals(a.prompt, b.prompt) && java.util.Objects.equals(a.title, b.title)
+            && java.util.Objects.equals(a.look, b.look);
     }
 }

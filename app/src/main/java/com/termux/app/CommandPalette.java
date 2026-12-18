@@ -433,7 +433,7 @@ public final class CommandPalette {
         for (ChatModels.Session session : conversations) {
             String title = session.title != null && !session.title.trim().isEmpty() ? session.title.trim()
                 : session.windowName.isEmpty() ? session.cwd : session.windowName;
-            StringBuilder detail = new StringBuilder(kind).append(" · ").append(session.agent);
+            StringBuilder detail = new StringBuilder(kind).append(" · ").append(session.agentLabel());
             if (session.host != null) detail.append(" · ").append(session.host);
             if (session.state != null && !session.state.isEmpty()) detail.append(" · ").append(session.state);
             Entry entry = new Entry(Kind.CONVERSATION, title, detail.toString(), session.cwd,

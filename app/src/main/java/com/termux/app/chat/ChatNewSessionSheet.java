@@ -34,6 +34,7 @@ import com.termux.R;
 import com.termux.app.terminal.TmuxProgramIcon;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -174,11 +175,32 @@ final class ChatNewSessionSheet {
 
     @NonNull
     static List<AgentOption> resolveAgents(@Nullable String agentsJson) {
+        return resolveAgents(agentsJson, null);
+    }
+
+    /**
+     * The agents to offer: the host daemon's ({@code /v1/agents}, when it sent any) or else the built-in ones,
+     * overlaid with the {@code sessions.chat.agents} setting. A configured entry overrides the fields it sets of
+     * an entry with the same id (label, command, kind, icon, colour), {@code "enabled": false} removes it, and
+     * other ids are added after the host's: the setting is the user's own say on this device, the daemon's list
+     * is what the host has installed, and a user who wrote something down means it.
+     */
+    @NonNull
+    static List<AgentOption> resolveAgents(@Nullable String agentsJson,
+                                           @Nullable List<ChatClient.HostAgent> hostAgents) {
         Map<String, AgentOption> map = new LinkedHashMap<>();
-        map.put("claude", new AgentOption("claude", "Claude", "claude", "claude", "claude", 0xFFF5A582, null));
-        map.put("codex", new AgentOption("codex", "Codex", "codex", "codex", "codex", 0xFF48CDB9, null));
-        map.put("agy", new AgentOption("agy", "Agy", "agy", "agy", "agy", 0xFF8BB5FF, null));
-        map.put("opencode", new AgentOption("opencode", "OpenCode", "opencode", "opencode", "opencode", null, null));
+        if (hostAgents != null && !hostAgents.isEmpty()) {
+            for (ChatClient.HostAgent h : hostAgents) {
+                // Program icons are drawables by agent kind; the daemon's glyph is for text.
+                map.put(h.id, new AgentOption(h.id, h.label, h.kind, h.command, h.kind,
+                    h.color != null ? h.color : defaultVariantColor(h.id), null));
+            }
+        } else {
+            map.put("claude", new AgentOption("claude", "Claude", "claude", "claude", "claude", 0xFFF5A582, null));
+            map.put("codex", new AgentOption("codex", "Codex", "codex", "codex", "codex", 0xFF48CDB9, null));
+            map.put("agy", new AgentOption("agy", "Agy", "agy", "agy", "agy", 0xFF8BB5FF, null));
+            map.put("opencode", new AgentOption("opencode", "OpenCode", "opencode", "opencode", "opencode", null, null));
+        }
 
         if (agentsJson != null && !agentsJson.trim().isEmpty()) {
             try {
@@ -347,6 +369,7 @@ final class ChatNewSessionSheet {
         sheet.addView(title, titleLp);
 
         final Runnable[] reloadUsage = new Runnable[1];
+        final Runnable[] loadHostAgents = new Runnable[1];
         final Runnable[] loadBrowser = new Runnable[1];
         // Hosts (lower case) whose connection is being opened, and what to do once the selected one is connected.
         final java.util.Set<String> connecting = new java.util.HashSet<>();
@@ -416,6 +439,7 @@ final class ChatNewSessionSheet {
                     selectedHost[0] = current;
                     activeClient[0] = current.endpointUrl != null ? clientResolver.resolve(current.endpointUrl) : null;
                     startPending[0] = false;
+                    if (loadHostAgents[0] != null) loadHostAgents[0].run();
                     refreshHostPills.run();
                     // A host that is not connected yet: open its ssh connection instead of failing later.
                     if (current.endpointUrl == null && connectSelected[0] != null) connectSelected[0].run();
@@ -462,83 +486,95 @@ final class ChatNewSessionSheet {
             }
         };
 
-        for (int i = 0; i < agents.size(); i++) {
-            final AgentOption opt = agents.get(i);
-            LinearLayout tile = new LinearLayout(context);
-            tile.setOrientation(LinearLayout.VERTICAL);
-            tile.setGravity(Gravity.CENTER);
-            tile.setPadding(dp(context, 10), dp(context, 11), dp(context, 10), dp(context, 10));
+        final Map<String, String> customUsageCmds = new LinkedHashMap<>();
+        final boolean[] agentTapped = {false};
+        // Builds the tiles of `agents` again: the host's own agents arrive after the sheet is shown.
+        final Runnable rebuildTiles = () -> {
+            agentRow.removeAllViews();
+            tiles.clear();
+            usageLabels.clear();
+            usageBars.clear();
+            usageTracks.clear();
+            customUsageCmds.clear();
+            for (int i = 0; i < agents.size(); i++) {
+                final AgentOption opt = agents.get(i);
+                LinearLayout tile = new LinearLayout(context);
+                tile.setOrientation(LinearLayout.VERTICAL);
+                tile.setGravity(Gravity.CENTER);
+                tile.setPadding(dp(context, 10), dp(context, 11), dp(context, 10), dp(context, 10));
 
-            TmuxProgramIcon iconInfo = TmuxProgramIcon.forCommand(opt.icon);
-            ImageView iv = new ImageView(context);
-            iv.setImageResource(iconInfo.drawable);
-            iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            int tint = opt.color != null
-                ? opt.color
-                : (iconInfo.color != TmuxProgramIcon.TEXT_COLOR ? iconInfo.color : fg);
-            iv.setImageTintList(ColorStateList.valueOf(tint));
-            LinearLayout.LayoutParams ivLp = new LinearLayout.LayoutParams(dp(context, 22), dp(context, 22));
-            ivLp.bottomMargin = dp(context, 6);
-            tile.addView(iv, ivLp);
+                TmuxProgramIcon iconInfo = TmuxProgramIcon.forCommand(opt.icon);
+                ImageView iv = new ImageView(context);
+                iv.setImageResource(iconInfo.drawable);
+                iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                int tint = opt.color != null
+                    ? opt.color
+                    : (iconInfo.color != TmuxProgramIcon.TEXT_COLOR ? iconInfo.color : fg);
+                iv.setImageTintList(ColorStateList.valueOf(tint));
+                LinearLayout.LayoutParams ivLp = new LinearLayout.LayoutParams(dp(context, 22), dp(context, 22));
+                ivLp.bottomMargin = dp(context, 6);
+                tile.addView(iv, ivLp);
 
-            TextView tv = new TextView(context);
-            tv.setText(opt.label);
-            tv.setTextColor(fg);
-            tv.setTextSize(12);
-            tv.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
-            tv.setSingleLine(true);
-            tv.setEllipsize(TextUtils.TruncateAt.END);
-            tv.setGravity(Gravity.CENTER);
-            tile.addView(tv, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                TextView tv = new TextView(context);
+                tv.setText(opt.label);
+                tv.setTextColor(fg);
+                tv.setTextSize(12);
+                tv.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
+                tv.setSingleLine(true);
+                tv.setEllipsize(TextUtils.TruncateAt.END);
+                tv.setGravity(Gravity.CENTER);
+                tile.addView(tv, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-            // Compact live usage indicator, always shown so all agent tiles look alike: the usage when the
-            // host reports it, otherwise a placeholder.
-            TextView usageTv = new TextView(context);
-            usageTv.setText(USAGE_UNAVAILABLE);
-            usageTv.setTextColor(muted);
-            usageTv.setTextSize(10f);
-            usageTv.setTypeface(Typeface.MONOSPACE);
-            usageTv.setSingleLine(true);
-            usageTv.setGravity(Gravity.CENTER);
-            LinearLayout.LayoutParams uTvLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            uTvLp.topMargin = dp(context, 4);
-            tile.addView(usageTv, uTvLp);
-            usageLabels.put(opt.id, usageTv);
+                // Compact live usage indicator, always shown so all agent tiles look alike: the usage when the
+                // host reports it, otherwise a placeholder.
+                TextView usageTv = new TextView(context);
+                usageTv.setText(USAGE_UNAVAILABLE);
+                usageTv.setTextColor(muted);
+                usageTv.setTextSize(10f);
+                usageTv.setTypeface(Typeface.MONOSPACE);
+                usageTv.setSingleLine(true);
+                usageTv.setGravity(Gravity.CENTER);
+                LinearLayout.LayoutParams uTvLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                uTvLp.topMargin = dp(context, 4);
+                tile.addView(usageTv, uTvLp);
+                usageLabels.put(opt.id, usageTv);
 
-            FrameLayout track = new FrameLayout(context);
-            GradientDrawable trackBg = new GradientDrawable();
-            trackBg.setCornerRadius(dp(context, 2));
-            trackBg.setColor(ColorUtils.setAlphaComponent(muted, 42));
-            track.setBackground(trackBg);
-            track.setVisibility(View.INVISIBLE);
-            View fill = new View(context);
-            track.addView(fill, new FrameLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT));
-            LinearLayout.LayoutParams trackLp = new LinearLayout.LayoutParams(dp(context, 56), dp(context, 3));
-            trackLp.topMargin = dp(context, 3);
-            tile.addView(track, trackLp);
-            usageTracks.put(opt.id, track);
-            usageBars.put(opt.id, fill);
+                FrameLayout track = new FrameLayout(context);
+                GradientDrawable trackBg = new GradientDrawable();
+                trackBg.setCornerRadius(dp(context, 2));
+                trackBg.setColor(ColorUtils.setAlphaComponent(muted, 42));
+                track.setBackground(trackBg);
+                track.setVisibility(View.INVISIBLE);
+                View fill = new View(context);
+                track.addView(fill, new FrameLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT));
+                LinearLayout.LayoutParams trackLp = new LinearLayout.LayoutParams(dp(context, 56), dp(context, 3));
+                trackLp.topMargin = dp(context, 3);
+                tile.addView(track, trackLp);
+                usageTracks.put(opt.id, track);
+                usageBars.put(opt.id, fill);
 
-            tile.setOnClickListener(v -> {
-                selectedAgent[0] = opt;
-                refreshTiles.run();
-            });
-            tiles.add(tile);
+                tile.setOnClickListener(v -> {
+                    selectedAgent[0] = opt;
+                    agentTapped[0] = true;
+                    refreshTiles.run();
+                });
+                tiles.add(tile);
 
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                dp(context, 96), ViewGroup.LayoutParams.WRAP_CONTENT);
-            if (i < agents.size() - 1) lp.setMarginEnd(dp(context, 8));
-            agentRow.addView(tile, lp);
-        }
-        refreshTiles.run();
-        Map<String, String> customUsageCmds = new LinkedHashMap<>();
-        for (AgentOption opt : agents) {
-            if (opt.usageCommand != null && !opt.usageCommand.isEmpty()) {
-                customUsageCmds.put(opt.id, opt.usageCommand);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    dp(context, 96), ViewGroup.LayoutParams.WRAP_CONTENT);
+                if (i < agents.size() - 1) lp.setMarginEnd(dp(context, 8));
+                agentRow.addView(tile, lp);
             }
-        }
+            refreshTiles.run();
+            for (AgentOption opt : agents) {
+                if (opt.usageCommand != null && !opt.usageCommand.isEmpty()) {
+                    customUsageCmds.put(opt.id, opt.usageCommand);
+                }
+            }
+        };
+        rebuildTiles.run();
         reloadUsage[0] = () -> {
             ChatClient c = activeClient[0];
             String placeholder = c != null ? USAGE_LOADING
@@ -600,6 +636,69 @@ final class ChatNewSessionSheet {
             });
         };
         reloadUsage[0].run();
+
+        // The agents of the selected host's own config (GET /v1/agents) replace the built-in list while that
+        // host is connected; the sessions.chat.agents setting still overrides them. Daemons that predate the
+        // endpoint answer 404, which leaves the built-in list.
+        final Map<String, List<ChatClient.HostAgent>> hostAgentsByUrl = new LinkedHashMap<>();
+        final boolean[] showingHostAgents = {false};
+        final java.util.function.Consumer<List<ChatClient.HostAgent>> showAgents = hostAgents -> {
+            boolean fromHost = hostAgents != null && !hostAgents.isEmpty();
+            if (!fromHost && !showingHostAgents[0]) return;
+            List<AgentOption> next = resolveAgents(agentsJson, hostAgents);
+            if (next.isEmpty()) return;
+            // What the user tapped stays; before that the conversation's own agent is preferred.
+            String keep = agentTapped[0] || defaultAgent == null || defaultAgent.isEmpty()
+                ? selectedAgent[0].id : defaultAgent;
+            agents.clear();
+            agents.addAll(next);
+            AgentOption selected = agents.get(0);
+            boolean exact = false;
+            for (AgentOption a : agents) {
+                if (a.id.equals(keep)) {
+                    selected = a;
+                    exact = true;
+                    break;
+                }
+            }
+            for (AgentOption a : agents) {
+                if (exact || agentTapped[0]) break;
+                if (a.kind.equals(keep)) {
+                    selected = a;
+                    break;
+                }
+            }
+            selectedAgent[0] = selected;
+            showingHostAgents[0] = fromHost;
+            rebuildTiles.run();
+            if (reloadUsage[0] != null) reloadUsage[0].run();
+        };
+        loadHostAgents[0] = () -> {
+            HostOption host = selectedHost[0];
+            ChatClient c = activeClient[0];
+            String url = host.endpointUrl;
+            if (c == null || url == null) {
+                showAgents.accept(null);
+                return;
+            }
+            List<ChatClient.HostAgent> known = hostAgentsByUrl.get(url);
+            showAgents.accept(known);
+            if (known != null) return;
+            c.listAgents(new ChatClient.Callback<List<ChatClient.HostAgent>>() {
+                @Override
+                public void onSuccess(List<ChatClient.HostAgent> result) {
+                    hostAgentsByUrl.put(url, result);
+                    if (selectedHost[0] == host && dialog.isShowing()) showAgents.accept(result);
+                }
+
+                @Override
+                public void onError(@NonNull String message) {
+                    // An older daemon: remember that, and keep the built-in agents.
+                    hostAgentsByUrl.put(url, Collections.emptyList());
+                }
+            });
+        };
+        loadHostAgents[0].run();
         agentScroll.addView(agentRow);
         LinearLayout.LayoutParams agentRowLp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -943,6 +1042,7 @@ final class ChatNewSessionSheet {
                 }
                 if (refreshHosts[0] != null) refreshHosts[0].run();
                 if (!selected) return;
+                if (loadHostAgents[0] != null) loadHostAgents[0].run();
                 if (reloadUsage[0] != null) reloadUsage[0].run();
                 if (browserOpen[0] && loadBrowser[0] != null) loadBrowser[0].run();
                 startBtn.setText("Start conversation");

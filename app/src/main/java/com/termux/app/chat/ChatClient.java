@@ -296,6 +296,59 @@ public final class ChatClient {
         });
     }
 
+    /** One agent of the host's config that the daemon can start ({@code GET /v1/agents}). */
+    public static final class HostAgent {
+        @NonNull public final String id;
+        @NonNull public final String kind;
+        @NonNull public final String label;
+        @Nullable public final String icon;
+        @Nullable public final Integer color;
+        @NonNull public final String command;
+
+        public HostAgent(@NonNull String id, @NonNull String kind, @NonNull String label, @Nullable String icon,
+                         @Nullable Integer color, @NonNull String command) {
+            this.id = id;
+            this.kind = kind;
+            this.label = label;
+            this.icon = icon;
+            this.color = color;
+            this.command = command;
+        }
+
+        /** The agents of a {@code /v1/agents} body; entries without an id, kind or command are skipped. */
+        @NonNull
+        public static List<HostAgent> listFromJson(@Nullable JSONObject obj) {
+            List<HostAgent> list = new ArrayList<>();
+            JSONArray arr = obj != null ? obj.optJSONArray("agents") : null;
+            if (arr == null) return list;
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.optJSONObject(i);
+                if (o == null) continue;
+                String id = o.optString("id", "").trim();
+                String kind = o.optString("kind", "").trim().toLowerCase();
+                String command = o.optString("command", "").trim();
+                if (id.isEmpty() || kind.isEmpty() || command.isEmpty()) continue;
+                String label = o.optString("label", "").trim();
+                String icon = o.optString("icon", "").trim();
+                list.add(new HostAgent(id, kind, label.isEmpty() ? id : label, icon.isEmpty() ? null : icon,
+                    ChatModels.AgentLook.parseColor(o.optString("color", "").trim()), command));
+            }
+            return list;
+        }
+    }
+
+    /** The agents the host's daemon can start; an error (404) for daemons that predate {@code /v1/agents}. */
+    public void listAgents(@NonNull Callback<List<HostAgent>> callback) {
+        pool.execute(() -> {
+            try {
+                List<HostAgent> agents = HostAgent.listFromJson(getJson("/v1/agents"));
+                main.post(() -> callback.onSuccess(agents));
+            } catch (Exception e) {
+                postError(callback, e);
+            }
+        });
+    }
+
     public void listSessions(@NonNull Callback<List<ChatModels.Session>> callback) {
         listSessions(false, callback);
     }
@@ -789,10 +842,21 @@ public final class ChatClient {
 
     public void createSession(@NonNull String agent, @Nullable String command, @Nullable String cwd,
                               @Nullable String tmuxSession, @NonNull Callback<ChatModels.Session> callback) {
+        createSession(agent, command, cwd, tmuxSession, null, callback);
+    }
+
+    /**
+     * Starts an agent in a new tmux window. {@code agentId} names a configured agent of the host's daemon (from
+     * {@link #listAgents}); an older daemon ignores it.
+     */
+    public void createSession(@NonNull String agent, @Nullable String command, @Nullable String cwd,
+                              @Nullable String tmuxSession, @Nullable String agentId,
+                              @NonNull Callback<ChatModels.Session> callback) {
         pool.execute(() -> {
             try {
                 JSONObject body = new JSONObject();
                 body.put("agent", agent);
+                if (agentId != null && !agentId.trim().isEmpty()) body.put("agentId", agentId.trim());
                 if (command != null && !command.trim().isEmpty()) body.put("command", command.trim());
                 if (cwd != null && !cwd.trim().isEmpty()) body.put("cwd", cwd.trim());
                 if (tmuxSession != null && !tmuxSession.trim().isEmpty()) body.put("tmuxSession", tmuxSession.trim());

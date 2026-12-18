@@ -1086,7 +1086,7 @@ public final class ChatOverlayController {
         currentAgentState = state;
         updateComposerMode();
         if (titleView != null) {
-            String name = !session.windowName.isEmpty() ? session.windowName : session.agent;
+            String name = !session.windowName.isEmpty() ? session.windowName : session.agentLabel();
             if (multipleHostsConnected && session.host != null && !session.host.isEmpty()) {
                 titleView.setText(session.host + " · " + name + " ▾");
             } else {
@@ -1103,7 +1103,8 @@ public final class ChatOverlayController {
                 agentLogoView.setImageResource(icon.drawable);
                 int fg = ContextCompat.getColor(activity, R.color.ui_on_surface);
                 int shelf = ContextCompat.getColor(activity, R.color.ui_session_shelf);
-                agentLogoView.setImageTintList(ColorStateList.valueOf(TmuxProgramIcon.tint(icon, fg, shelf)));
+                agentLogoView.setImageTintList(ColorStateList.valueOf(
+                    session.agentColor() != null ? session.agentColor() : TmuxProgramIcon.tint(icon, fg, shelf)));
             } else {
                 agentLogoView.setVisibility(View.GONE);
             }
@@ -1292,7 +1293,7 @@ public final class ChatOverlayController {
 
     private void openNewSessionSheet(@NonNull List<ChatModels.Session> existingSessions) {
         if (client == null) return;
-        String defaultAgent = activeSession != null ? activeSession.agent : "claude";
+        String defaultAgent = activeSession != null ? activeSession.agentVariant() : "claude";
         String defaultCwd = activeSession != null && !activeSession.cwd.isEmpty() ? activeSession.cwd : "~";
         String activeHost = activeSession != null ? activeSession.host : null;
         String activeEndpoint = activeSession != null ? activeSession.endpointUrl : client.getBaseUrl();
@@ -1307,7 +1308,7 @@ public final class ChatOverlayController {
                 String targetTmux = (activeSession != null && host.name.equalsIgnoreCase(activeSession.host)
                     && !activeSession.tmuxSession.isEmpty()) ? activeSession.tmuxSession : null;
                 setStatus("Starting " + agent.label + " on " + host.name + "…");
-                targetClient.createSession(agent.kind, agent.command, cwd, targetTmux,
+                targetClient.createSession(agent.kind, agent.command, cwd, targetTmux, agent.id,
                     new ChatClient.Callback<ChatModels.Session>() {
                         @Override
                         public void onSuccess(ChatModels.Session created) {
