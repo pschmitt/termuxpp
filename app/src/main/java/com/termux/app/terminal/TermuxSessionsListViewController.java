@@ -124,6 +124,10 @@ public class TermuxSessionsListViewController extends ArrayAdapter<TermuxSession
         boolean failed = !sessionRunning && sessionAtRow.getExitStatus() != 0;
         sessionTitleView.setTextColor(ContextCompat.getColorStateList(context,
             failed ? rounded ? R.color.ui_session_failed_text : R.color.ui_danger : rowText));
+        // A session opened from a bookmark with a colour (sessions.bookmarks) shows its title in that colour.
+        Integer bookmarkColor = !failed && hasName && context instanceof TermuxActivity
+            ? ((TermuxActivity) context).getSessionBookmarkColor(name) : null;
+        if (bookmarkColor != null) sessionTitleView.setTextColor(bookmarkColor);
 
         header.setContentDescription(subtitle.isEmpty() ? number + ", " + title : number + ", " + title + ", " + subtitle);
     }

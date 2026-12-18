@@ -583,6 +583,31 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         return new java.io.File(TermuxConstants.TERMUX_TMP_PREFIX_DIR_PATH, "tpp-chatd-" + host + ".sock");
     }
 
+    /** The colour of the bookmark a session named {@code name} was opened from, or {@code null}. */
+    @Nullable
+    public Integer getSessionBookmarkColor(@Nullable String name) {
+        TermuxSharedProperties.SessionBookmark bookmark = mProperties != null ? mProperties.getSessionBookmark(name) : null;
+        return bookmark != null ? bookmark.color : null;
+    }
+
+    /** The hosts of the bookmarks that connect one ({@code sessions.bookmarks} entries with a host). */
+    @NonNull
+    public List<String> getBookmarkChatHosts() {
+        List<String> hosts = new ArrayList<>();
+        for (TermuxSharedProperties.SessionBookmark bookmark : getSessionBookmarks())
+            if (bookmark.host != null && bookmark.autostart && !hosts.contains(bookmark.host)) hosts.add(bookmark.host);
+        return hosts;
+    }
+
+    /** The hosts whose connecting session this activity started and whose chat socket is not there yet. */
+    @NonNull
+    public List<String> getConnectingChatHosts() {
+        List<String> hosts = new ArrayList<>();
+        for (String host : mChatHostSessions.keySet())
+            if (isChatHostConnecting(host) && !chatSocketFor(host).exists()) hosts.add(host);
+        return hosts;
+    }
+
     /** The bookmarked sessions of {@code sessions.bookmarks}, for the command palette. */
     @NonNull
     public List<TermuxSharedProperties.SessionBookmark> getSessionBookmarks() {
@@ -601,7 +626,24 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
             mProperties.getDefaultWorkingDirectory(), bookmark.name);
         if (session == null) return null;
         if (show) mTermuxTerminalSessionActivityClient.setCurrentSession(session.getTerminalSession());
+        else startInBackground(session.getTerminalSession());
         return session.getTerminalSession();
+    }
+
+    /**
+     * Start a session that is not shown. A session's process starts when a terminal view first sizes it, so one
+     * that is never shown would wait until it is: give it the shown terminal's size (80x24 before that has one)
+     * once the current layout is done. Showing it later resizes it as usual.
+     */
+    private void startInBackground(@NonNull TerminalSession session) {
+        getWindow().getDecorView().post(() -> {
+            if (session.getEmulator() != null) return;
+            TerminalSession current = getCurrentSession();
+            com.termux.terminal.TerminalEmulator shown = current != null ? current.getEmulator() : null;
+            int columns = shown != null ? shown.mColumns : 80;
+            int rows = shown != null ? shown.mRows : 24;
+            session.updateSize(columns, rows, 0, 0);
+        });
     }
 
     /**
@@ -627,6 +669,11 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
                                                  boolean show) {
         if (mTermuxService == null || !TermuxSharedProperties.isSafeSshHost(host)) return null;
         if (isChatHostConnecting(host)) return mChatHostSessions.get(host);
+        // The host counts as disconnected, so a socket file left from an earlier connection is stale: without
+        // this, the Chat View would take the host for connected before ssh has set up the forward.
+        java.io.File staleSocket = chatSocketFor(host);
+        if (staleSocket.exists() && !staleSocket.delete())
+            Logger.logDebug(LOG_TAG, "Could not remove stale chat socket " + staleSocket);
         TermuxSession session = mTermuxService.createStartupSession(command,
             mProperties.getDefaultWorkingDirectory(), name);
         if (session == null) return null;
@@ -634,6 +681,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         mChatHostSessions.put(host, terminalSession);
         mChatHostStarted.put(host, android.os.SystemClock.uptimeMillis());
         if (show) mTermuxTerminalSessionActivityClient.setCurrentSession(terminalSession);
+        else startInBackground(terminalSession);
         // A Chat View that is waiting for a host picks it up once its socket is there.
         waitForChatSocket(host, CHAT_HOST_CONNECT_MS, endpoint -> {
             if (chatOverlay != null) chatOverlay.onHostConnected();
@@ -656,10 +704,6 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
             return;
         }
         if (!isChatHostConnecting(host)) {
-            // The host counts as disconnected, so a socket file left from an earlier connection is stale.
-            java.io.File socket = chatSocketFor(host);
-            if (socket.exists() && !socket.delete())
-                Logger.logDebug(LOG_TAG, "Could not remove stale chat socket " + socket);
             if (startChatHostSession(host, false) == null) {
                 callback.onResult(null);
                 return;
@@ -2133,6 +2177,17 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         if (best != null && best != getCurrentSession()) {
             mTermuxTerminalSessionActivityClient.setCurrentSession(best);
         }
+    }
+
+    /** An open Chat View follows the terminal: it shows the conversation of the new session's host and pane. */
+    public void onTerminalSessionSwitched() {
+        if (chatOverlay != null && chatOverlay.isVisible()) chatOverlay.onWindowChanged(null);
+    }
+
+    /** The host and active pane the current session's tmux plugin reported (report version 3), or null. */
+    @Nullable
+    public String[] getCurrentTmuxPaneContext() {
+        return mTermuxService != null ? mTermuxService.getTmuxPaneContext(getCurrentSession()) : null;
     }
 
     public void onChatViewVisibilityChanged(boolean visible) {

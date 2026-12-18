@@ -358,8 +358,18 @@ public final class CommandPalette {
         // sessions.bookmarks: each opens a new session.
         String bookmarkKind = activity.getString(R.string.ui_palette_kind_bookmark);
         for (TermuxSharedProperties.SessionBookmark bookmark : activity.getSessionBookmarks()) {
-            entries.add(new Entry(Kind.BOOKMARK, bookmark.name, bookmarkKind + " · " + bookmark.command,
-                () -> activity.openSessionBookmark(bookmark, true)).icon(R.drawable.ui_ic_bookmark));
+            Entry entry = new Entry(Kind.BOOKMARK, bookmark.name, bookmarkKind + " · " + bookmark.command,
+                () -> activity.openSessionBookmark(bookmark, true));
+            // The bookmark's icon (a program name) and colour; the bookmark glyph without an icon.
+            TmuxProgramIcon program = bookmark.icon != null ? TmuxProgramIcon.forCommand(bookmark.icon) : null;
+            if (program != null) {
+                entry.program(bookmark.color != null ? program.withColor(bookmark.color) : program);
+            } else {
+                entry.icon(R.drawable.ui_ic_bookmark);
+                // Only the tint of the program is used when the drawable comes from icon().
+                if (bookmark.color != null) entry.program = TmuxProgramIcon.forCommand("sh").withColor(bookmark.color);
+            }
+            entries.add(entry);
         }
         String action = activity.getString(R.string.ui_palette_kind_action);
         entries.add(new Entry(Kind.ACTION, activity.getString(R.string.action_open_settings), action,

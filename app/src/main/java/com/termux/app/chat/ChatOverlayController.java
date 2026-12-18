@@ -6,6 +6,7 @@ import android.content.res.ColorStateList;
 import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
@@ -99,6 +100,8 @@ public final class ChatOverlayController {
     @Nullable private ImageButton scrollToBottomBtn;
     /** Shown while scrolled away from the bottom: jumps to the last message you sent. */
     @Nullable private TextView lastPromptBtn;
+    /** Shown over the empty chat when no daemon answers or no agent was found: connects the hosts again. */
+    @Nullable private TextView reconnectBtn;
     private final List<StagedAttachment> stagedAttachments = new ArrayList<>();
     private final List<ChatModels.PendingAttachment> terminalPendingAttachments = new ArrayList<>();
     private final Map<String, String> sessionDrafts = new HashMap<>();
@@ -477,7 +480,10 @@ public final class ChatOverlayController {
                     recordConnectedHosts(result);
                     List<ChatModels.Session> sessions = result.sessions;
                     if (sessions.isEmpty()) {
-                        setStatus("No active coding agent found");
+                        List<String> connecting = activity.getConnectingChatHosts();
+                        showReconnect(connecting.isEmpty());
+                        setStatus(connecting.isEmpty() ? "No active coding agent found"
+                            : "Connecting to " + TextUtils.join(", ", connecting) + "…");
                         if (adapter != null) adapter.submitList(new ArrayList<>());
                         return;
                     }
@@ -487,9 +493,23 @@ public final class ChatOverlayController {
 
                 @Override
                 public void onError(@NonNull String err) {
-                    setStatus("Cannot reach the chat daemon (" + err + ")");
+                    // Hosts still connecting (sessions.bookmarks, a host chosen in the new-session sheet): wait
+                    // for them, onHostConnected attaches again once a socket is there.
+                    List<String> connecting = activity.getConnectingChatHosts();
+                    showReconnect(connecting.isEmpty());
+                    setStatus(connecting.isEmpty() ? "Cannot reach the chat daemon (" + err + ")"
+                        : "Connecting to " + TextUtils.join(", ", connecting) + "…");
                 }
             });
+    }
+
+    /** Whether two host names are the same host: equal, or equal up to the first dot (fnuc, fnuc.lan). */
+    static boolean sameHost(@Nullable String a, @Nullable String b) {
+        if (a == null || b == null || a.isEmpty() || b.isEmpty()) return false;
+        if (a.equalsIgnoreCase(b)) return true;
+        String shortA = a.split("\\.", 2)[0];
+        String shortB = b.split("\\.", 2)[0];
+        return shortA.equalsIgnoreCase(shortB);
     }
 
     @Nullable
@@ -502,11 +522,18 @@ public final class ChatOverlayController {
                 break;
             }
         }
+        // The host and active pane of the current terminal session, from its tmux plugin: window and pane ids
+        // are per tmux server, so they only count on the same host.
+        String[] context = activity.getCurrentTmuxPaneContext();
         ChatModels.Session best = null;
         int bestScore = -1;
         for (ChatModels.Session s : sessions) {
             int score = 0;
-            if (windowId != null && !windowId.isEmpty() && windowId.equals(s.windowId)) {
+            boolean sameHost = context != null && sameHost(context[0], s.host);
+            if (sameHost && context[1] != null && context[1].equals(s.paneId)) score += 20;
+            if (sameHost) score += 8;
+            if (windowId != null && !windowId.isEmpty() && windowId.equals(s.windowId)
+                && (context == null || sameHost)) {
                 score += 10;
             }
             if (activeTermTitle != null && s.host != null && !s.host.isEmpty()
@@ -522,6 +549,7 @@ public final class ChatOverlayController {
     }
 
     private void loadSession(@NonNull ChatModels.Session session) {
+        showReconnect(false);
         ChatClient targetClient = getClientFor(session.endpointUrl);
         client = targetClient;
         if (adapter != null) adapter.setClient(targetClient);
@@ -864,6 +892,45 @@ public final class ChatOverlayController {
                     ? prompt : "Agent is waiting for approval");
             }
         }
+    }
+
+    private void showReconnect(boolean show) {
+        if (reconnectBtn != null) reconnectBtn.setVisibility(show ? View.VISIBLE : View.GONE);
+    }
+
+    /**
+     * Connect again: every bookmarked host whose forwarded socket does not answer gets a new connecting session
+     * ({@link TermuxActivity#connectChatHost}), then the Chat View attaches as each one comes up.
+     */
+    private void reconnect() {
+        if (configuredUrl == null) return;
+        showReconnect(false);
+        setStatus("Reconnecting…");
+        ChatClient.discoverAllSessions(configuredUrl, configuredToken, false,
+            new ChatClient.Callback<ChatClient.DiscoveryResult>() {
+                @Override
+                public void onSuccess(ChatClient.DiscoveryResult result) {
+                    connectMissing(result.connectedHosts.keySet());
+                }
+
+                @Override
+                public void onError(@NonNull String message) {
+                    connectMissing(java.util.Collections.emptySet());
+                }
+            });
+    }
+
+    private void connectMissing(@NonNull java.util.Set<String> liveEndpoints) {
+        for (String host : activity.getBookmarkChatHosts()) {
+            boolean live = false;
+            for (String endpoint : liveEndpoints)
+                if (endpoint.endsWith("/tpp-chatd-" + host + ".sock")) live = true;
+            if (live) continue;
+            activity.connectChatHost(host, url -> {
+                if (url != null && visible && activeSession == null) attachToWindow(null);
+            });
+        }
+        attachToWindow(null);
     }
 
     private void setStatus(String text) {
@@ -1519,6 +1586,24 @@ public final class ChatOverlayController {
         } else {
             listFrame.addView(lastPromptBtn, lpLp);
         }
+
+        reconnectBtn = new TextView(activity);
+        reconnectBtn.setText("\u21bb  Reconnect");
+        reconnectBtn.setTextColor(Color.WHITE);
+        reconnectBtn.setTextSize(17f);
+        reconnectBtn.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
+        reconnectBtn.setGravity(Gravity.CENTER);
+        reconnectBtn.setPadding(dp(28), 0, dp(28), 0);
+        reconnectBtn.setElevation(dp(4));
+        reconnectBtn.setContentDescription("Reconnect to the chat hosts");
+        reconnectBtn.setVisibility(View.GONE);
+        GradientDrawable rcBg = new GradientDrawable();
+        rcBg.setCornerRadius(dp(28));
+        rcBg.setColor(configuredAccentColor != null ? configuredAccentColor : accent);
+        reconnectBtn.setBackground(rcBg);
+        reconnectBtn.setOnClickListener(v -> reconnect());
+        listFrame.addView(reconnectBtn, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, dp(56), Gravity.CENTER));
 
         overlay.addView(listFrame, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));

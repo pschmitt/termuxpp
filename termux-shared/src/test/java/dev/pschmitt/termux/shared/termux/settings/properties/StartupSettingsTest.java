@@ -58,4 +58,16 @@ public class StartupSettingsTest {
         assertTrue(TermuxSharedProperties.parseSessionBookmarks("not json", "ssh {host}").isEmpty());
         assertEquals("ssh fnuc", TermuxSharedProperties.connectCommand("ssh", "fnuc"));
     }
+
+    @Test
+    public void bookmarksTakeIconAndColor() {
+        java.util.List<TermuxSharedProperties.SessionBookmark> list = TermuxSharedProperties.parseSessionBookmarks(
+            "[{\"host\": \"fnuc\", \"icon\": \"tmux\", \"color\": \"#af87ff\"},"
+                + " {\"host\": \"gk4\", \"color\": \"purple\"}]", "ssh {host}");
+        assertEquals("tmux", list.get(0).icon);
+        assertEquals(Integer.valueOf(0xFFAF87FF), list.get(0).color);
+        assertEquals(null, list.get(1).icon);
+        assertEquals(null, list.get(1).color);
+        assertEquals(Integer.valueOf(0x80112233), TermuxSharedProperties.parseBookmarkColor("80112233"));
+    }
 }

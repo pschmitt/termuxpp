@@ -389,6 +389,7 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
             mActivity.updateSidebars();
             // notify about switched session if not already displaying the session
             notifyOfSessionChange();
+            mActivity.onTerminalSessionSwitched();
         }
         // Coming on screen withdraws the notification of its active tmux window's agent.
         TermuxService service = mActivity.getTermuxService();

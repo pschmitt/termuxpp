@@ -84,6 +84,12 @@ public final class TmuxProgramIcon {
         add(R.drawable.ui_ic_program_download, TEXT_COLOR, "wget");
     }
 
+    /** This icon in another colour. */
+    @NonNull
+    public TmuxProgramIcon withColor(int color) {
+        return new TmuxProgramIcon(drawable, color);
+    }
+
     /** The icon for a command, a shell for unknown commands, or null when tmux did not name one. */
     @Nullable
     public static TmuxProgramIcon forCommand(@Nullable String command) {

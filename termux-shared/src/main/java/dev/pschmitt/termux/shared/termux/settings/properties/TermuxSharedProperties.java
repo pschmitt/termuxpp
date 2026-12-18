@@ -1609,13 +1609,43 @@ public abstract class TermuxSharedProperties {
         @Nullable public final String host;
         /** Whether the session opens when the app starts. */
         public final boolean autostart;
+        /** A program icon name (ssh, tmux, claude, docker, ...), or {@code null} for the default. */
+        @Nullable public final String icon;
+        /** An ARGB colour for the icon and the session's title, or {@code null}. */
+        @Nullable public final Integer color;
 
         public SessionBookmark(@NonNull String name, @NonNull String command, @Nullable String host, boolean autostart) {
+            this(name, command, host, autostart, null, null);
+        }
+
+        public SessionBookmark(@NonNull String name, @NonNull String command, @Nullable String host, boolean autostart,
+                               @Nullable String icon, @Nullable Integer color) {
             this.name = name;
             this.command = command;
             this.host = host;
             this.autostart = autostart;
+            this.icon = icon;
+            this.color = color;
         }
+    }
+
+    /** {@code #RRGGBB} or {@code #AARRGGBB} as an ARGB colour, or {@code null}. */
+    @Nullable
+    static Integer parseBookmarkColor(@Nullable String value) {
+        if (value == null) return null;
+        String hex = value.trim();
+        if (hex.startsWith("#")) hex = hex.substring(1);
+        if (!hex.matches("[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8}")) return null;
+        long parsed = Long.parseLong(hex, 16);
+        return (int) (hex.length() == 6 ? 0xFF000000L | parsed : parsed);
+    }
+
+    /** The bookmark named {@code name}, or {@code null}: what a session opened from a bookmark is called. */
+    @Nullable
+    public SessionBookmark getSessionBookmark(@Nullable String name) {
+        if (name == null || name.isEmpty()) return null;
+        for (SessionBookmark bookmark : getSessionBookmarks()) if (bookmark.name.equals(name)) return bookmark;
+        return null;
     }
 
     /**
@@ -1647,6 +1677,8 @@ public abstract class TermuxSharedProperties {
             String command;
             String name;
             boolean autostart;
+            String icon = null;
+            Integer color = null;
             if (object == null) {
                 host = array.optString(i, "").trim();
                 command = "";
@@ -1657,6 +1689,9 @@ public abstract class TermuxSharedProperties {
                 command = object.optString("command", "").trim();
                 name = object.optString("name", "").trim();
                 autostart = object.optBoolean("autostart", false);
+                String iconName = object.optString("icon", "").trim();
+                if (!iconName.isEmpty()) icon = iconName;
+                color = parseBookmarkColor(object.optString("color", null));
             }
             if (host.isEmpty() || !isSafeSshHost(host)) host = null;
             if (command.isEmpty()) {
@@ -1664,7 +1699,7 @@ public abstract class TermuxSharedProperties {
                 command = connectCommand(connectTemplate, host);
             }
             if (name.isEmpty()) name = host != null ? host : command;
-            bookmarks.add(new SessionBookmark(name, command, host, autostart));
+            bookmarks.add(new SessionBookmark(name, command, host, autostart, icon, color));
         }
         return bookmarks;
     }

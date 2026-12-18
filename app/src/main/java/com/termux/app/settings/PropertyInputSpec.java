@@ -417,7 +417,8 @@ public final class PropertyInputSpec {
             case TermuxPropertyConstants.KEY_SESSION_BOOKMARKS:
                 return "Sessions you open often, as a JSON/YAML list. Each entry has a name, a command (run in"
                     + " your interactive login shell, like ssh::tmux myhost) and optionally host, the host whose"
-                    + " Chat View daemon it connects. Entries with autostart: true open when TermuxPP starts; the"
+                    + " Chat View daemon it connects, icon (a program name like ssh, tmux or claude) and color (#RRGGBB)."
+                    + " Entries with autostart: true open when TermuxPP starts; the"
                     + " command palette opens the others. A plain host name is short for a session connecting it.";
             case TermuxPropertyConstants.KEY_CHAT_CONNECT_COMMAND:
                 return "What the Chat View runs in a new session to connect a host that is not connected, with"
