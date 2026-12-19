@@ -383,6 +383,16 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
         return mActivity.isVisible() && session == mActivity.getCurrentSession();
     }
 
+    /** Whether the Chat View is on screen with the conversation of a pane of a host. */
+    public boolean isChatConversationOnScreen(@Nullable String host, @NonNull String paneId) {
+        return mActivity.isChatConversationOnScreen(host, paneId);
+    }
+
+    /** Whether the Chat View is on screen, covering the terminal. */
+    public boolean isChatViewShowing() {
+        return mActivity.isChatViewShowing();
+    }
+
     /** Try switching to session. */
     public void setCurrentSession(TerminalSession session) {
         if (session == null) return;

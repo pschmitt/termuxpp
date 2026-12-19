@@ -79,6 +79,21 @@ leaves the terminal. Tapping the notification opens the terminal and switches to
 does not notify about states from before. The notifications use the "Coding agents" channel, which
 Android's notification settings can mute or turn off.
 
+With [tmux-harness](https://github.com/pschmitt/tmux-harness) on the host, whose socket the phone's ssh
+configuration forwards for the Chat View, the app also notifies from the daemon's event stream
+(`/v1/events`), so a host that you follow only in the Chat View, with no terminal attached, notifies too.
+The rules are the same: the states of the mode, nothing for a conversation on screen (the Chat View's, or
+the active window of a terminal on screen), the notification goes away when the state leaves or the
+conversation opens, and the first list of a host only records the states. The notification carries the
+agent's prompt and the daemon's quick answers (approve and deny) as buttons, which answer through the
+daemon, and tapping it opens the Chat View on the conversation. One agent never notifies twice: when the
+daemon's stream knows a window (matched by the host name and the tmux window ID of the report), the
+daemon's notification wins and the terminal report path neither posts nor keeps a notification for it. A
+host without a daemon socket, or one whose stream is down, notifies from the terminal reports as before.
+The stream is the one the Chat View uses, one connection per host; it only runs while the mode is not `off`
+and a socket exists. The app notices a new or vanished socket by watching the directory, and reconnects with
+backoff after an error; nothing polls.
+
 Limits: tmux-agentbar marks a finished turn as seen, not finished, when its window is the active window of
 an attached session, so `all` misses turns that end in the window tmux shows, even with the app in the
 background. Windows from `tpp tmux attach` carry no agent states.

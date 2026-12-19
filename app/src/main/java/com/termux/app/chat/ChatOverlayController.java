@@ -280,6 +280,13 @@ public final class ChatOverlayController {
         return visible;
     }
 
+    /** Whether the view is shown with the conversation of a pane of a host. */
+    public boolean shows(@Nullable String host, @NonNull String paneId) {
+        ChatModels.Session current = activeSession;
+        return visible && current != null && !paneId.isEmpty() && paneId.equals(current.paneId)
+            && java.util.Objects.equals(host, current.host);
+    }
+
     public void toggle(@NonNull String url, @Nullable String token, @Nullable String activeWindowId) {
         if (visible) {
             hide();
@@ -898,6 +905,8 @@ public final class ChatOverlayController {
         saveCurrentDraft();
         boolean sameConversation = isSameConversation(activeSession, session);
         activeSession = session;
+        // Opening a conversation withdraws its notification.
+        if (!sameConversation) activity.refreshDaemonNotifications();
         // The state of a conversation just opened is the daemon's once its page (or its stream) has answered
         stateFresh = false;
         if (!sameConversation) streamReloadedFor = null;

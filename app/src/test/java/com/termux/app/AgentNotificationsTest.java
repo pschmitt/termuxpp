@@ -94,4 +94,26 @@ public class AgentNotificationsTest {
         notifications.update(TERMINAL, windows("@2:waiting"), ATTENTION, false);
         assertEquals(4, events.size());
     }
+
+    @Test
+    public void aWindowTheDaemonCoversNeverPostsAndWithdrawsWhatWasPosted() throws Exception {
+        notifications.update(TERMINAL, windows("@1:working", "@2:working"), ATTENTION, false);
+        notifications.update(TERMINAL, windows("@1:waiting", "@2:waiting"), ATTENTION, false, id -> id.equals("@1"));
+        assertEquals(Collections.singletonList("post @2 waiting"), events);
+        // The daemon takes @2 over: what the report posted goes, and the next change is not posted from here.
+        notifications.update(TERMINAL, windows("@1:waiting", "@2:waiting"), ATTENTION, false, id -> true);
+        notifications.update(TERMINAL, windows("@1:working", "@2:error"), ATTENTION, false, id -> true);
+        assertEquals(Arrays.asList("post @2 waiting", "cancel @2"), events);
+        // When the daemon lets go again, a report does not repeat what it recorded in the meantime.
+        notifications.update(TERMINAL, windows("@1:working", "@2:error"), ATTENTION, false);
+        assertEquals(2, events.size());
+    }
+
+    @Test
+    public void findsTheActiveWindow() throws Exception {
+        JSONArray rows = windows("@1:waiting", "@2:waiting*");
+        assertEquals(false, AgentNotifications.isActiveWindow(rows, "@1"));
+        assertEquals(true, AgentNotifications.isActiveWindow(rows, "@2"));
+        assertEquals(false, AgentNotifications.isActiveWindow(rows, "@3"));
+    }
 }

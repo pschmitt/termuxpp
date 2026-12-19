@@ -38,6 +38,9 @@ public final class AgentNotificationActionReceiver extends BroadcastReceiver {
     public static final String EXTRA_CHAT_TOKEN = "chat_token";
     public static final String EXTRA_OPTION_ACTION = "option_action";
     public static final String EXTRA_OPTION_VALUE = "option_value";
+    /** Set by the notification of a daemon event: the tag to withdraw, instead of flipping the Live Update. */
+    public static final String EXTRA_NOTIFICATION_TAG = "notification_tag";
+    private static final int AGENT_NOTIFICATION_ID = 1341;
 
     @Override
     public void onReceive(Context context, Intent intent) {
@@ -56,6 +59,19 @@ public final class AgentNotificationActionReceiver extends BroadcastReceiver {
             AgentLiveNotification.markDismissed(terminal, windowId, intent.getStringExtra(EXTRA_STATE));
             NotificationManager manager = NotificationUtils.getNotificationManager(context);
             if (manager != null) manager.cancel(AgentLiveNotification.NOTIFICATION_ID);
+            return;
+        }
+
+        String notificationTag = intent.getStringExtra(EXTRA_NOTIFICATION_TAG);
+        if (ACTION_OPTION.equals(action) && notificationTag != null) {
+            String optAction = intent.getStringExtra(EXTRA_OPTION_ACTION);
+            String optValue = intent.getStringExtra(EXTRA_OPTION_VALUE);
+            if (optValue == null || optValue.isEmpty() || sessionId == null || sessionId.isEmpty()) return;
+            NotificationManager manager = NotificationUtils.getNotificationManager(context);
+            if (manager != null) manager.cancel(notificationTag, AGENT_NOTIFICATION_ID);
+            String url = (chatUrl == null || chatUrl.trim().isEmpty()) ? "http://127.0.0.1:7502" : chatUrl.trim();
+            dispatchToSession(new ChatClient(url, chatToken), sessionId, optAction != null ? optAction : "send",
+                optValue, goAsync());
             return;
         }
 

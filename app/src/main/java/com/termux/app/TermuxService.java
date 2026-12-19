@@ -73,10 +73,14 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import com.termux.app.chat.ChatModels;
+import com.termux.app.chat.ChatSessionHub;
+
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Predicate;
 
 /**
  * A service holding a list of {@link TermuxSession} in {@link TermuxShellManager#mTermuxSessions} and background {@link AppShell}
@@ -130,6 +134,29 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
             if (manager != null) manager.cancel(agentNotificationTag(terminal, windowId), AGENT_NOTIFICATION_ID);
         }
     });
+
+    private static final String CHAT_HUB_OWNER = "service";
+    private boolean chatHubStarted;
+    /** Agent notifications from the daemons' event streams; a window they cover is not notified from reports. */
+    private final DaemonAgentNotifications daemonNotifications = new DaemonAgentNotifications(
+        new DaemonAgentNotifications.Poster() {
+            @Override
+            public void post(String endpoint, ChatModels.Session session, String state) {
+                postDaemonAgentNotification(endpoint, session, state);
+            }
+
+            @Override
+            public void cancel(String endpoint, String paneId) {
+                NotificationManager manager = NotificationUtils.getNotificationManager(TermuxService.this);
+                if (manager != null) manager.cancel(daemonNotificationTag(endpoint, paneId), AGENT_NOTIFICATION_ID);
+            }
+        });
+    private final ChatSessionHub.Listener chatHubListener = new ChatSessionHub.Listener() {
+        @Override
+        public void onSessionsChanged() {
+            refreshDaemonNotifications();
+        }
+    };
 
     /** The basic implementation of the {@link TerminalSessionClient} interface to be used by {@link TerminalSession}
      * that does not hold activity references and only a service reference.
@@ -197,6 +224,8 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
         permissionStatePublisher = new PermissionStatePublisher(this);
         permissionStatePublisher.start();
         NixppRuntimeRecovery.startWatchdog(this);
+        ChatSessionHub.get().addListener(chatHubListener);
+        refreshDaemonNotifications();
     }
 
     /**
@@ -287,6 +316,10 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
             agentLiveNotification.cancel();
             agentLiveNotification = null;
         }
+        ChatSessionHub.get().removeListener(chatHubListener);
+        if (chatHubStarted) ChatSessionHub.get().stop(CHAT_HUB_OWNER);
+        chatHubStarted = false;
+        for (String endpoint : daemonNotifications.endpoints()) daemonNotifications.forget(endpoint);
         NixppRuntimeRecovery.stopWatchdog();
 
         mHandler.removeCallbacks(retrySessionCommandServer);
@@ -1277,13 +1310,8 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
      */
     public void refreshAgentNotifications(@Nullable TerminalSession session) {
         if (session == null) return;
-        String mode = mProperties == null ? TermuxPropertyConstants.DEFAULT_AGENT_NOTIFICATIONS
-            : mProperties.getAgentNotificationsMode();
-        boolean onScreen = mTermuxTerminalSessionActivityClient != null
-            && mTermuxTerminalSessionActivityClient.isOnScreen(session);
         JSONArray windows = getTmuxWindows(session);
-        agentNotifications.update(session.mHandle, windows, AgentNotifications.statesFor(mode),
-            onScreen);
+        refreshReportNotifications(session, windows);
         if (agentLiveNotification == null) {
             agentLiveNotification = new AgentLiveNotification(this);
         }
@@ -1291,6 +1319,133 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
         String chatUrl = mProperties != null ? mProperties.getChatUrl() : TermuxPropertyConstants.DEFAULT_CHAT_URL;
         String chatToken = mProperties != null ? mProperties.getChatToken() : null;
         agentLiveNotification.update(session.mHandle, windows, liveEnabled, chatUrl, chatToken);
+    }
+
+    /** The terminal report source: windows that a daemon stream covers are left to {@link #daemonNotifications}. */
+    private void refreshReportNotifications(TerminalSession session, JSONArray windows) {
+        String mode = mProperties == null ? TermuxPropertyConstants.DEFAULT_AGENT_NOTIFICATIONS
+            : mProperties.getAgentNotificationsMode();
+        boolean onScreen = mTermuxTerminalSessionActivityClient != null
+            && mTermuxTerminalSessionActivityClient.isOnScreen(session);
+        TmuxWindows.PaneContext context = tmuxWindows.getContext(session.mHandle);
+        Predicate<String> covered = context == null ? id -> false : id -> daemonNotifications.covers(context.host, id);
+        agentNotifications.update(session.mHandle, windows, AgentNotifications.statesFor(mode), onScreen, covered);
+    }
+
+    /**
+     * Notify about the agents that the hosts' daemons report on their event streams, even when no terminal is
+     * attached to the host, and withdraw what no longer applies. Called when a stream's sessions change and when
+     * what is on screen changes. The streams (one per host, shared with the Chat View) only run while the
+     * {@code sessions.agent-notifications} mode is not {@code off}.
+     */
+    public void refreshDaemonNotifications() {
+        String mode = mProperties == null ? TermuxPropertyConstants.DEFAULT_AGENT_NOTIFICATIONS
+            : mProperties.getAgentNotificationsMode();
+        Set<String> notify = AgentNotifications.statesFor(mode);
+        ChatSessionHub hub = ChatSessionHub.get();
+        boolean changed = false;
+        if (notify.isEmpty()) {
+            if (chatHubStarted) hub.stop(CHAT_HUB_OWNER);
+            chatHubStarted = false;
+            for (String endpoint : daemonNotifications.endpoints()) changed |= daemonNotifications.forget(endpoint);
+        } else {
+            if (!chatHubStarted) {
+                chatHubStarted = true;
+                hub.start(CHAT_HUB_OWNER,
+                    mProperties != null ? mProperties.getChatUrl() : TermuxPropertyConstants.DEFAULT_CHAT_URL,
+                    mProperties != null ? mProperties.getChatToken() : null);
+            }
+            Set<String> present = hub.endpoints();
+            for (String endpoint : present) {
+                List<ChatModels.Session> live = hub.liveSessions(endpoint);
+                changed |= live == null ? daemonNotifications.lost(endpoint)
+                    : daemonNotifications.update(endpoint, live, notify, this::isDaemonSessionOnScreen);
+            }
+            for (String endpoint : daemonNotifications.endpoints())
+                if (!present.contains(endpoint)) changed |= daemonNotifications.forget(endpoint);
+        }
+        if (!changed) return;
+        for (TermuxSession termuxSession : getTermuxSessions()) {
+            TerminalSession session = termuxSession.getTerminalSession();
+            refreshReportNotifications(session, getTmuxWindows(session));
+        }
+    }
+
+    /** A conversation is on screen in the Chat View, or as the active tmux window of a terminal on screen. */
+    private boolean isDaemonSessionOnScreen(ChatModels.Session session) {
+        TermuxTerminalSessionActivityClient client = mTermuxTerminalSessionActivityClient;
+        if (client == null) return false;
+        if (client.isChatConversationOnScreen(session.host, session.paneId)) return true;
+        // The Chat View covers the terminal.
+        if (client.isChatViewShowing() || session.host == null) return false;
+        for (TermuxSession termuxSession : getTermuxSessions()) {
+            TerminalSession terminal = termuxSession.getTerminalSession();
+            if (!client.isOnScreen(terminal)) continue;
+            TmuxWindows.PaneContext context = tmuxWindows.getContext(terminal.mHandle);
+            if (context != null && session.host.equals(context.host)
+                && AgentNotifications.isActiveWindow(getTmuxWindows(terminal), session.windowId)) return true;
+        }
+        return false;
+    }
+
+    private static String daemonNotificationTag(String endpoint, String paneId) {
+        return "agent-daemon:" + endpoint + ":" + paneId;
+    }
+
+    private void postDaemonAgentNotification(String endpoint, ChatModels.Session session, String state) {
+        NotificationManager manager = NotificationUtils.getNotificationManager(this);
+        if (manager == null) return;
+        NotificationUtils.setupNotificationChannel(this, AGENT_NOTIFICATION_CHANNEL_ID,
+            getString(R.string.notification_channel_agents), NotificationManager.IMPORTANCE_HIGH);
+        int stateText;
+        switch (state) {
+            case "waiting": stateText = R.string.notification_agent_waiting; break;
+            case "error": stateText = R.string.notification_agent_error; break;
+            default: stateText = R.string.notification_agent_done; break;
+        }
+        String name = !session.windowName.isEmpty() ? session.windowName : session.agent;
+        String title = getString(stateText, name);
+        String text = session.prompt != null && !session.prompt.trim().isEmpty() ? session.prompt : session.lastSnippet;
+        String tag = daemonNotificationTag(endpoint, session.paneId);
+        // Opens the Chat View on the conversation, with no terminal: the host may have none attached.
+        Intent open = TermuxActivity.newInstance(this)
+            .putExtra(TermuxActivity.EXTRA_AGENT_OPEN_CHAT, true)
+            .putExtra(TermuxActivity.EXTRA_AGENT_CHAT_ID, session.id)
+            .putExtra(TermuxActivity.EXTRA_AGENT_WINDOW, session.windowId);
+        PendingIntent contentIntent = PendingIntent.getActivity(this, tag.hashCode(), open,
+            PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        Notification.Builder builder = NotificationUtils.geNotificationBuilder(this, AGENT_NOTIFICATION_CHANNEL_ID,
+            Notification.PRIORITY_HIGH, title, text, text, contentIntent, null,
+            NotificationUtils.NOTIFICATION_MODE_ALL);
+        if (builder == null) return;
+        if (session.host != null) builder.setSubText(session.host);
+        builder.setSmallIcon(R.drawable.ic_service_notification);
+        builder.setColor(0xFF607D8B);
+        builder.setAutoCancel(true);
+        builder.setShowWhen(true);
+        builder.setGroup(AGENT_NOTIFICATION_CHANNEL_ID);
+        // Approve and deny (or the numbered answers) go through the daemon, as in the Live Update.
+        String token = mProperties != null ? mProperties.getChatToken() : null;
+        int added = 0;
+        for (ChatModels.QuickOption option : session.options) {
+            if (added == 2) break;
+            Intent action = new Intent(this, AgentNotificationActionReceiver.class)
+                .setAction(AgentNotificationActionReceiver.ACTION_OPTION)
+                .putExtra(AgentNotificationActionReceiver.EXTRA_SESSION_ID, session.id)
+                .putExtra(AgentNotificationActionReceiver.EXTRA_WINDOW_ID, session.windowId)
+                .putExtra(AgentNotificationActionReceiver.EXTRA_AGENT, session.agent)
+                .putExtra(AgentNotificationActionReceiver.EXTRA_CHAT_URL, endpoint)
+                .putExtra(AgentNotificationActionReceiver.EXTRA_OPTION_ACTION, option.action)
+                .putExtra(AgentNotificationActionReceiver.EXTRA_OPTION_VALUE, option.value)
+                .putExtra(AgentNotificationActionReceiver.EXTRA_NOTIFICATION_TAG, tag);
+            if (token != null) action.putExtra(AgentNotificationActionReceiver.EXTRA_CHAT_TOKEN, token);
+            PendingIntent actionIntent = PendingIntent.getBroadcast(this, (tag + added).hashCode(), action,
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+            builder.addAction(new Notification.Action.Builder(R.drawable.ic_service_notification, option.label,
+                actionIntent).build());
+            added++;
+        }
+        manager.notify(tag, AGENT_NOTIFICATION_ID, builder.build());
     }
 
     private static String agentNotificationTag(String terminal, String windowId) {

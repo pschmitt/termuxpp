@@ -362,8 +362,9 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         if (mIsInvalidState) return;
 
         mIsVisible = true;
+        refreshDaemonNotifications();
         // The live agent session lists of the connected hosts, for the Chat View and the palette.
-        ChatSessionHub.get().start(
+        ChatSessionHub.get().start("activity",
             mProperties != null ? mProperties.getChatUrl() : TermuxPropertyConstants.DEFAULT_CHAT_URL,
             mProperties != null ? mProperties.getChatToken() : null);
         // Back on screen: the extra keys show and the inactivity timer starts over.
@@ -427,7 +428,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         if (mIsInvalidState) return;
 
         mIsVisible = false;
-        ChatSessionHub.get().stop();
+        ChatSessionHub.get().stop("activity");
         getWindow().getDecorView().removeCallbacks(mHideIdleExtraKeys);
 
         if (mTermuxTerminalSessionActivityClient != null)
@@ -562,7 +563,11 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         String window = intent.getStringExtra(EXTRA_AGENT_WINDOW);
         boolean openChat = intent.getBooleanExtra(EXTRA_AGENT_OPEN_CHAT, false);
         String chatId = intent.getStringExtra(EXTRA_AGENT_CHAT_ID);
-        if (handle == null) return;
+        if (handle == null) {
+            // A notification from a daemon's event stream names a conversation, not a terminal.
+            if (openChat && chatId != null) openChatViewForSession(chatId, window);
+            return;
+        }
         TerminalSession session = mTermuxService.getTerminalSessionForHandle(handle);
         if (session != null) {
             // onStart, which follows when the app was in the background, restores the stored session.
@@ -832,6 +837,21 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         ChatClient.discoverAllSessions(url, token, true, callback);
     }
 
+    /** Whether the Chat View is on screen and shows the conversation of a pane of a host. */
+    public boolean isChatConversationOnScreen(@Nullable String host, @NonNull String paneId) {
+        return mIsVisible && chatOverlay != null && chatOverlay.shows(host, paneId);
+    }
+
+    /** Whether the Chat View is on screen, covering the terminal. */
+    public boolean isChatViewShowing() {
+        return mIsVisible && chatOverlay != null && chatOverlay.isVisible();
+    }
+
+    /** What is on screen changed (the Chat View's conversation, or the app came back): withdraw notifications. */
+    public void refreshDaemonNotifications() {
+        if (mTermuxService != null) mTermuxService.refreshDaemonNotifications();
+    }
+
     public void openChatViewForSession(@Nullable String chatSessionId, @Nullable String windowId) {
         if (mIsInvalidState || isFinishing() || isDestroyed()) return;
         if (chatOverlay == null) {
@@ -866,6 +886,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         mProperties.loadTermuxPropertiesFromDisk();
         CrashReporting.refresh(this);
         pendingPropertiesReload = false;
+        refreshDaemonNotifications();
 
         if (mTermuxTerminalViewClient != null)
             mTermuxTerminalViewClient.onReloadProperties();
@@ -2326,6 +2347,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
     }
 
     public void onChatViewVisibilityChanged(boolean visible) {
+        refreshDaemonNotifications();
         applyTerminalToolbarVisibility();
         if (mTerminalView != null) {
             mTerminalView.setSizeUpdatesSuspended(visible);

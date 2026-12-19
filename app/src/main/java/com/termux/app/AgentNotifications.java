@@ -14,13 +14,16 @@ import java.util.HashSet;
 import java.util.Iterator;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 
 /**
  * Decides when to notify about the coding agents in tmux windows, from the tmux-agentbar states the TermuxPP
  * tmux plugin reports ({@link TmuxWindows#parseReport}). A window is notified when its agent enters a state
  * worth a notification, unless the window is on screen, and the notification goes away when the agent leaves
  * that state, the window closes, the window comes on screen or the tmux client leaves the terminal. The first
- * report of an attachment only records the states, so attaching does not notify about old ones. Main thread.
+ * report of an attachment only records the states, so attaching does not notify about old ones. A window that the
+ * host's daemon covers is left to {@link DaemonAgentNotifications}, which notifies it from the daemon's event
+ * stream: this source never posts for it and withdraws what it posted. Main thread.
  */
 final class AgentNotifications {
     interface Poster {
@@ -55,6 +58,16 @@ final class AgentNotifications {
      * @param onScreen Whether the terminal is on screen, so that its active window counts as seen.
      */
     void update(String terminal, JSONArray windows, Set<String> notify, boolean onScreen) {
+        update(terminal, windows, notify, onScreen, id -> false);
+    }
+
+    /**
+     * Like {@link #update(String, JSONArray, Set, boolean)}.
+     *
+     * @param covered Tells whether the daemon notifies about a window ID, which then is not notified here.
+     */
+    void update(String terminal, JSONArray windows, Set<String> notify, boolean onScreen,
+                Predicate<String> covered) {
         if (windows.length() == 0) {
             forget(terminal);
             return;
@@ -70,7 +83,7 @@ final class AgentNotifications {
             String state = window.optString("agent");
             now.put(id, state);
             boolean seen = onScreen && window.optBoolean("active");
-            if (!notify.contains(state) || seen) {
+            if (!notify.contains(state) || seen || covered.test(id)) {
                 if (shown.remove(id)) poster.cancel(terminal, id);
             } else if (before != null && !state.equals(before.get(id))) {
                 shown.add(id);
@@ -84,6 +97,15 @@ final class AgentNotifications {
             poster.cancel(terminal, id);
         }
         states.put(terminal, now);
+    }
+
+    /** Whether {@code windowId} is the active window of a report's rows. */
+    static boolean isActiveWindow(JSONArray windows, String windowId) {
+        for (int i = 0; i < windows.length(); i++) {
+            JSONObject window = windows.optJSONObject(i);
+            if (window != null && windowId.equals(window.optString("id"))) return window.optBoolean("active");
+        }
+        return false;
     }
 
     /** Drop a terminal's notifications and states, when its tmux client or the session has gone. */

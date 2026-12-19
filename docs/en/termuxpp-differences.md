@@ -673,7 +673,13 @@ carry the state of the coding agents in each window: the sidebar and window pick
 (needs you, error, working, done; nothing while idle) beside the window name, and the app posts
 [agent notifications](tmux-plugin.md#agent-notifications) on its own "Coding agents" channel
 (`sessions.agent-notifications`, default `attention`) when an agent needs you or failed. Tapping one
-opens the terminal at that window. Upstream Termux has nothing similar.
+opens the terminal at that window. Hosts whose tmux-harness daemon socket is forwarded notify from the
+daemon's event stream too, with no terminal attached: tapping opens the Chat View on the conversation, and
+approve and deny answer through the daemon; where both sources know a window, the daemon's wins. Upstream
+Termux has nothing similar. Source:
+[`DaemonAgentNotifications`](../../app/src/main/java/com/termux/app/DaemonAgentNotifications.java),
+[`AgentNotifications`](../../app/src/main/java/com/termux/app/AgentNotifications.java),
+[`ChatSessionHub`](../../app/src/main/java/com/termux/app/chat/ChatSessionHub.java).
 
 Since report version 3 the plugin also reports the host name and the active pane. With
 `terminal-onclick-url-open` on, tapping a file path in such a terminal (typically an agent TUI over SSH)

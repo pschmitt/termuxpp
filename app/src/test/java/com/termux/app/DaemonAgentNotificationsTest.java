@@ -1,0 +1,133 @@
+package com.termux.app;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+import com.termux.app.chat.ChatModels;
+
+import org.junit.Test;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+public class DaemonAgentNotificationsTest {
+    private static final String ENDPOINT = "unix:///tmp/tpp-chatd-box.sock";
+    private static final Set<String> ATTENTION = AgentNotifications.statesFor("attention");
+
+    private final List<String> events = new ArrayList<>();
+    private final Set<String> onScreen = new HashSet<>();
+    private final DaemonAgentNotifications notifications = new DaemonAgentNotifications(
+        new DaemonAgentNotifications.Poster() {
+            @Override
+            public void post(String endpoint, ChatModels.Session session, String state) {
+                events.add("post " + session.paneId + " " + state);
+            }
+
+            @Override
+            public void cancel(String endpoint, String paneId) {
+                events.add("cancel " + paneId);
+            }
+        });
+
+    private boolean update(Set<String> notify, ChatModels.Session... sessions) {
+        return notifications.update(ENDPOINT, Arrays.asList(sessions), notify, s -> onScreen.contains(s.paneId));
+    }
+
+    private boolean update(ChatModels.Session... sessions) {
+        return update(ATTENTION, sessions);
+    }
+
+    /** A session of host "box" in pane PANE, window "@" plus the pane number, in a state. */
+    private static ChatModels.Session session(String pane, String state) {
+        return new ChatModels.Session("claude:" + pane, "claude", "main", "@" + pane.substring(1), 0, "w" + pane,
+            pane, "/", state, null, null, null, Collections.emptyList(), "box", ENDPOINT);
+    }
+
+    @Test
+    public void theFirstListOnlyRecordsStates() {
+        update(session("%1", "waiting"), session("%2", "error"));
+        assertEquals(Collections.emptyList(), events);
+    }
+
+    @Test
+    public void enteringAStateWorthANotificationPostsOnceAndLeavingItCancels() {
+        update(session("%1", "working"));
+        update(session("%1", "waiting"));
+        update(session("%1", "waiting"));
+        update(session("%1", "working"));
+        update(session("%1", "done"));
+        assertEquals(Arrays.asList("post %1 waiting", "cancel %1"), events);
+    }
+
+    @Test
+    public void theModeSelectsTheStates() {
+        Set<String> all = AgentNotifications.statesFor("all");
+        update(all, session("%1", "working"));
+        update(all, session("%1", "done"));
+        Set<String> off = AgentNotifications.statesFor("off");
+        update(off, session("%1", "done"), session("%2", "working"));
+        update(off, session("%1", "done"), session("%2", "waiting"));
+        // Turning notifications off withdraws what is shown and posts nothing new.
+        assertEquals(Arrays.asList("post %1 done", "cancel %1"), events);
+    }
+
+    @Test
+    public void aConversationOnScreenIsNotNotifiedAndOpeningItWithdrawsTheNotification() {
+        onScreen.add("%1");
+        update(session("%1", "working"), session("%2", "working"));
+        update(session("%1", "waiting"), session("%2", "waiting"));
+        assertEquals(Collections.singletonList("post %2 waiting"), events);
+        onScreen.add("%2");
+        update(session("%1", "waiting"), session("%2", "waiting"));
+        assertEquals(Arrays.asList("post %2 waiting", "cancel %2"), events);
+        // Leaving it again does not notify about the same state twice.
+        onScreen.clear();
+        update(session("%1", "waiting"), session("%2", "waiting"));
+        assertEquals(2, events.size());
+    }
+
+    @Test
+    public void aSessionThatAppearsAfterTheFirstListNotifiesAndOneThatGoesCancels() {
+        update(session("%1", "working"));
+        update(session("%1", "working"), session("%2", "waiting"));
+        update(session("%1", "working"));
+        assertEquals(Arrays.asList("post %2 waiting", "cancel %2"), events);
+    }
+
+    @Test
+    public void aLostStreamKeepsStatesSoTheGapIsNotSilent() {
+        update(session("%1", "working"), session("%2", "waiting"));
+        update(session("%1", "working"), session("%2", "waiting"));
+        notifications.lost(ENDPOINT);
+        update(session("%1", "error"), session("%2", "working"));
+        assertEquals(Arrays.asList("post %1 error"), events);
+    }
+
+    @Test
+    public void forgettingAnEndpointCancelsAndMakesTheNextListAFirstList() {
+        update(session("%1", "working"));
+        update(session("%1", "waiting"));
+        assertTrue(notifications.forget(ENDPOINT));
+        assertTrue(notifications.endpoints().isEmpty());
+        update(session("%1", "waiting"));
+        assertEquals(Arrays.asList("post %1 waiting", "cancel %1"), events);
+    }
+
+    @Test
+    public void coversTheWindowsOfLiveStreamsByHostAndWindow() {
+        assertTrue(update(session("%1", "working"), session("%2", "working")));
+        assertTrue(notifications.covers("box", "@1"));
+        assertTrue(notifications.covers("box", "@2"));
+        assertFalse(notifications.covers("box", "@3"));
+        assertFalse(notifications.covers("other", "@1"));
+        // The same list again changes nothing for the report source.
+        assertFalse(update(session("%1", "waiting"), session("%2", "working")));
+        assertTrue(notifications.lost(ENDPOINT));
+        assertFalse(notifications.covers("box", "@1"));
+    }
+}

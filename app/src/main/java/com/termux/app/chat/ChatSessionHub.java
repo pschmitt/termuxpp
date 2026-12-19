@@ -1,22 +1,28 @@
 package com.termux.app.chat;
 
+import android.os.FileObserver;
 import android.os.Handler;
 import android.os.Looper;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
+import dev.pschmitt.termux.shared.termux.TermuxConstants;
+
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
- * One {@code /v1/events} stream per forwarded daemon socket ({@code $PREFIX/tmp/tpp-chatd-HOST.sock}) while the
- * activity is visible. Each stream feeds a {@link HostSessionList}, so the sessions of a host and their states are
- * known without asking. A stream reconnects with backoff, and a host whose socket disappears is dropped. A host
+ * One {@code /v1/events} stream per forwarded daemon socket ({@code $PREFIX/tmp/tpp-chatd-HOST.sock}) while it has
+ * an owner: the activity while it is visible, the service while agent notifications are on. Each stream feeds a {@link HostSessionList}, so the sessions of a host and their states are
+ * known without asking. A stream reconnects with backoff after an error, and a host whose socket disappears is
+ * dropped. New and vanished sockets are noticed by watching the directory (inotify), not by polling. A host
  * whose daemon has no {@code /v1/events} never becomes live; callers then ask {@code /v1/sessions} as before.
  */
 public final class ChatSessionHub {
@@ -34,7 +40,7 @@ public final class ChatSessionHub {
 
     private static final String EVENTS_PATH = "/v1/events";
     private static final String UNIX_PREFIX = "unix://";
-    private static final long RESCAN_MS = 5000;
+    private static final long RESCAN_DEBOUNCE_MS = 250;
     private static final long BACKOFF_START_MS = 1000;
     private static final long BACKOFF_MAX_MS = 30000;
 
@@ -51,14 +57,14 @@ public final class ChatSessionHub {
     private final List<Listener> listeners = new CopyOnWriteArrayList<>();
     private String defaultUrl = "";
     @Nullable private String token;
-    private boolean started;
+    private final Set<String> owners = new HashSet<>();
+    @Nullable private FileObserver observer;
 
     private final Runnable rescan = new Runnable() {
         @Override
         public void run() {
-            if (!started) return;
+            if (owners.isEmpty()) return;
             reconcile();
-            main.postDelayed(this, RESCAN_MS);
         }
     };
 
@@ -72,23 +78,49 @@ public final class ChatSessionHub {
         listeners.remove(listener);
     }
 
-    /** Opens a stream per host socket and keeps looking for new ones. Call on the main thread. */
-    public void start(@NonNull String defaultUrl, @Nullable String token) {
+    /**
+     * Opens a stream per host socket for {@code owner} and keeps an eye on the socket directory. The streams run
+     * until every owner has called {@link #stop(String)}. Call on the main thread.
+     */
+    public void start(@NonNull String owner, @NonNull String defaultUrl, @Nullable String token) {
         this.defaultUrl = defaultUrl;
         this.token = token;
-        if (started) {
-            main.removeCallbacks(rescan);
-        }
-        started = true;
-        rescan.run();
+        boolean first = owners.isEmpty();
+        owners.add(owner);
+        if (first) watchSockets();
+        reconcile();
     }
 
-    /** Closes every stream. Call on the main thread. */
-    public void stop() {
-        started = false;
+    /** Drops an owner; closes every stream when it was the last. Call on the main thread. */
+    public void stop(@NonNull String owner) {
+        if (!owners.remove(owner) || !owners.isEmpty()) return;
         main.removeCallbacks(rescan);
+        FileObserver o = observer;
+        observer = null;
+        if (o != null) o.stopWatching();
         for (Feed feed : feeds.values()) feed.close();
         feeds.clear();
+    }
+
+    /** Looks again at the sockets when one appears or vanishes: no timer, nothing runs while they stay as they are. */
+    private void watchSockets() {
+        FileObserver o = new FileObserver(TermuxConstants.TERMUX_TMP_PREFIX_DIR_PATH,
+            FileObserver.CREATE | FileObserver.DELETE | FileObserver.MOVED_FROM | FileObserver.MOVED_TO) {
+            @Override
+            public void onEvent(int event, @Nullable String path) {
+                if (path == null || !path.startsWith("tpp-chatd-") || !path.endsWith(".sock")) return;
+                main.removeCallbacks(rescan);
+                main.postDelayed(rescan, RESCAN_DEBOUNCE_MS);
+            }
+        };
+        observer = o;
+        o.startWatching();
+    }
+
+    /** The endpoints that have a stream, live or not. Main thread. */
+    @NonNull
+    public Set<String> endpoints() {
+        return new HashSet<>(feeds.keySet());
     }
 
     private void reconcile() {
@@ -107,10 +139,13 @@ public final class ChatSessionHub {
             }
         }
         for (Map.Entry<String, String> e : wanted.entrySet()) {
-            if (!feeds.containsKey(e.getKey())) {
+            Feed existing = feeds.get(e.getKey());
+            if (existing == null) {
                 Feed feed = new Feed(e.getKey(), e.getValue());
                 feeds.put(e.getKey(), feed);
                 feed.connect();
+            } else {
+                existing.nudge();
             }
         }
         if (dropped) notifyChanged();
@@ -253,6 +288,14 @@ public final class ChatSessionHub {
                 }
             });
             ws = self[0];
+        }
+
+        /** The socket changed or the app came back: a stream waiting out its backoff tries now. */
+        void nudge() {
+            if (closed || ws != null) return;
+            main.removeCallbacks(reconnect);
+            backoffMs = BACKOFF_START_MS;
+            connect();
         }
 
         void close() {
