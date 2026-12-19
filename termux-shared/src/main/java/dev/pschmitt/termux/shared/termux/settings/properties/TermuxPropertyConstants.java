@@ -561,6 +561,12 @@ public final class TermuxPropertyConstants {
     public static final String KEY_CHAT_SIDEBAR_RIGHT = "chat-sidebar-right";
     public static final String DEFAULT_CHAT_SIDEBAR_MODE = "default";
 
+    /** The Chat View header: a Material 3 app bar (default) or a single dense row (compact). */
+    public static final String KEY_CHAT_HEADER = "chat-header";
+    public static final String CHAT_HEADER_DEFAULT = "default";
+    public static final String CHAT_HEADER_COMPACT = "compact";
+    public static final String DEFAULT_CHAT_HEADER = CHAT_HEADER_DEFAULT;
+
     /** Where the Chat View shows its "Last prompt" button while scrolled up: top, bottom or off. */
     public static final String KEY_CHAT_LAST_PROMPT_BUTTON = "chat-last-prompt-button";
     public static final String CHAT_LAST_PROMPT_BUTTON_TOP = "top";
@@ -979,6 +985,7 @@ public final class TermuxPropertyConstants {
         KEY_CHAT_AGENTS,
         KEY_CHAT_HOSTS,
         KEY_CHAT_CONVERSATIONS_STYLE,
+        KEY_CHAT_HEADER,
         KEY_CHAT_LAST_PROMPT_BUTTON,
         KEY_CHAT_SCROLL_TO_BOTTOM_BUTTON,
         KEY_CHAT_SIDEBAR_LEFT,

@@ -2116,6 +2116,12 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
     }
 
     @NonNull
+    public String getChatHeader() {
+        return mProperties != null ? mProperties.getChatHeader()
+            : TermuxPropertyConstants.DEFAULT_CHAT_HEADER;
+    }
+
+    @NonNull
     public String getChatLastPromptButton() {
         return mProperties != null ? mProperties.getChatLastPromptButton()
             : TermuxPropertyConstants.DEFAULT_CHAT_LAST_PROMPT_BUTTON;

@@ -323,6 +323,10 @@ public abstract class TermuxSharedProperties {
                     if (value != null && place.equalsIgnoreCase(value.trim())) return place;
                 }
                 return TermuxPropertyConstants.DEFAULT_CHAT_SCROLL_TO_BOTTOM_BUTTON;
+            case TermuxPropertyConstants.KEY_CHAT_HEADER:
+                if (value != null && TermuxPropertyConstants.CHAT_HEADER_COMPACT.equalsIgnoreCase(value.trim()))
+                    return TermuxPropertyConstants.CHAT_HEADER_COMPACT;
+                return TermuxPropertyConstants.DEFAULT_CHAT_HEADER;
             case TermuxPropertyConstants.KEY_CHAT_LAST_PROMPT_BUTTON:
                 for (String place : new String[] {TermuxPropertyConstants.CHAT_LAST_PROMPT_BUTTON_TOP,
                     TermuxPropertyConstants.CHAT_LAST_PROMPT_BUTTON_BOTTOM, TermuxPropertyConstants.CHAT_LAST_PROMPT_BUTTON_OFF}) {
@@ -1626,6 +1630,13 @@ public abstract class TermuxSharedProperties {
     public String getChatScrollToBottomButton() {
         Object value = getInternalPropertyValue(TermuxPropertyConstants.KEY_CHAT_SCROLL_TO_BOTTOM_BUTTON, true);
         return value instanceof String ? (String) value : TermuxPropertyConstants.DEFAULT_CHAT_SCROLL_TO_BOTTOM_BUTTON;
+    }
+
+    /** The Chat View header: default or compact. */
+    @NonNull
+    public String getChatHeader() {
+        Object value = getInternalPropertyValue(TermuxPropertyConstants.KEY_CHAT_HEADER, true);
+        return value instanceof String ? (String) value : TermuxPropertyConstants.DEFAULT_CHAT_HEADER;
     }
 
     /** Where the Chat View shows its "Last prompt" button: top, bottom or off. */

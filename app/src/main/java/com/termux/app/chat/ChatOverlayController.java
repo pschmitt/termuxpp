@@ -86,15 +86,8 @@ public final class ChatOverlayController {
     @Nullable private ChatAdapter adapter;
     @Nullable private RecyclerView recyclerView;
     @Nullable private LinearLayoutManager layoutManager;
-    @Nullable private ImageButton menuBtn;
-    @Nullable private ImageView agentLogoView;
-    @Nullable private TextView titleView;
-    @Nullable private TextView statusView;
-    @Nullable private ImageButton terminalBtn;
-    /** The model of the session, shortened; tap to switch it. Hidden while unknown. */
-    @Nullable private TextView modelChip;
-    /** Under the header while background commands, monitors or subagents run; tap for the list. */
-    @Nullable private LinearLayout activityPill;
+    /** The header; its look follows sessions.chat.header. */
+    @Nullable private ChatHeader header;
     /** The agents of each host (by endpoint), asked for the models they offer. */
     private final Map<String, List<ChatClient.HostAgent>> hostAgentsByUrl = new HashMap<>();
     @Nullable private LinearLayout approvalBar;
@@ -409,9 +402,9 @@ public final class ChatOverlayController {
     }
 
     private void updateMenuButtonVisibility() {
-        if (menuBtn == null) return;
+        if (header == null) return;
         boolean hasLeftSidebar = !"none".equals(activity.getChatSidebarLeft());
-        menuBtn.setVisibility(hasLeftSidebar ? View.VISIBLE : View.GONE);
+        header.setMenuVisible(hasLeftSidebar);
     }
 
     private void focusComposer() {
@@ -872,7 +865,7 @@ public final class ChatOverlayController {
             @Override
             public void onOpen() {
                 reconnectAttempt = 0;
-                if (statusView != null) statusView.setVisibility(View.GONE);
+                if (header != null) header.setStatus(null);
             }
 
             @Override
@@ -1121,49 +1114,10 @@ public final class ChatOverlayController {
     private void updateHeader(@NonNull ChatModels.Session session, @Nullable String state, @Nullable String prompt) {
         currentAgentState = state;
         updateComposerMode();
-        if (titleView != null) {
-            String name = !session.windowName.isEmpty() ? session.windowName : session.agentLabel();
-            if (multipleHostsConnected && session.host != null && !session.host.isEmpty()) {
-                titleView.setText(session.host + " · " + name + " ▾");
-            } else {
-                titleView.setText(session.windowIndex + " · " + name + " ▾");
-            }
+        if (header != null) {
+            boolean showHost = multipleHostsConnected && session.host != null && !session.host.isEmpty();
+            header.bind(session, state, showHost);
         }
-        if (statusView != null) {
-            statusView.setVisibility(View.GONE);
-        }
-        if (agentLogoView != null) {
-            TmuxProgramIcon icon = TmuxProgramIcon.forCommand(session.agent);
-            if (icon != null) {
-                agentLogoView.setVisibility(View.VISIBLE);
-                agentLogoView.setImageResource(icon.drawable);
-                int fg = ContextCompat.getColor(activity, R.color.ui_on_surface);
-                int shelf = ContextCompat.getColor(activity, R.color.ui_session_shelf);
-                agentLogoView.setImageTintList(ColorStateList.valueOf(
-                    session.agentColor() != null ? session.agentColor() : TmuxProgramIcon.tint(icon, fg, shelf)));
-            } else {
-                agentLogoView.setVisibility(View.GONE);
-            }
-        }
-        if (titleView != null) {
-            // The state sits right after the name: the title ellipsizes before it, never the other way round.
-            TmuxAgentStateIcon badge = TmuxAgentStateIcon.forState(state);
-            if (badge != null) {
-                int fg = ContextCompat.getColor(activity, R.color.ui_on_surface);
-                int shelf = ContextCompat.getColor(activity, R.color.ui_session_shelf);
-                android.graphics.drawable.Drawable d = ContextCompat.getDrawable(activity, badge.drawable);
-                if (d != null) {
-                    d = d.mutate();
-                    d.setTint(TmuxAgentStateIcon.tint(badge, fg, shelf));
-                    d.setBounds(0, 0, dp(15), dp(15));
-                    titleView.setCompoundDrawablesRelative(null, null, d, null);
-                    titleView.setCompoundDrawablePadding(dp(6));
-                }
-            } else {
-                titleView.setCompoundDrawablesRelative(null, null, null, null);
-            }
-        }
-        bindActivity(session);
         if (approvalBar != null) {
             ChatModels.ApprovalDialog dialog = currentDialog;
             boolean waiting = "waiting".equals(state) || dialog != null;
@@ -1177,61 +1131,8 @@ public final class ChatOverlayController {
             : MaterialColors.getColor(hostFrame, dev.pschmitt.termux.shared.R.attr.termuxUiPrimary);
     }
 
-    /** Shows the model chip and the activity pill of {@code session}; both stay hidden for daemons that send none. */
     private void bindActivity(@NonNull ChatModels.Session session) {
-        if (modelChip != null) {
-            if (session.model != null) {
-                modelChip.setText(ChatActivityFormat.shortModel(session.model));
-                modelChip.setVisibility(View.VISIBLE);
-            } else {
-                modelChip.setVisibility(View.GONE);
-            }
-        }
-        if (activityPill == null) return;
-        activityPill.removeAllViews();
-        if (ChatActivityFormat.running(session.tasks) == 0) {
-            activityPill.setVisibility(View.GONE);
-            return;
-        }
-        int muted = ContextCompat.getColor(activity, R.color.ui_on_surface_variant);
-        int accent = accentColor();
-        LinearLayout pill = new LinearLayout(activity);
-        pill.setGravity(Gravity.CENTER_VERTICAL);
-        pill.setPadding(dp(10), dp(4), dp(10), dp(4));
-        GradientDrawable pillBg = new GradientDrawable();
-        pillBg.setCornerRadius(dp(12));
-        pillBg.setColor(ColorUtils.setAlphaComponent(accent, 30));
-        pill.setBackground(pillBg);
-        String[] kinds = {"shell", "monitor", "agent"};
-        boolean first = true;
-        StringBuilder description = new StringBuilder("Running in the background:");
-        for (String kind : kinds) {
-            int n = ChatActivityFormat.running(session.tasks, kind);
-            if (n == 0) continue;
-            if (!first) {
-                TextView dot = new TextView(activity);
-                dot.setText("·");
-                dot.setTextColor(muted);
-                dot.setPadding(dp(6), 0, dp(6), 0);
-                pill.addView(dot);
-            }
-            first = false;
-            ImageView icon = new ImageView(activity);
-            icon.setImageResource(ChatActivitySheet.iconFor(kind));
-            icon.setImageTintList(ColorStateList.valueOf(accent));
-            LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(dp(14), dp(14));
-            iconLp.setMarginEnd(dp(4));
-            pill.addView(icon, iconLp);
-            TextView label = new TextView(activity);
-            label.setText(n + " " + ChatActivityFormat.kindLabel(kind));
-            label.setTextColor(ContextCompat.getColor(activity, R.color.ui_on_surface));
-            label.setTextSize(11.5f);
-            pill.addView(label);
-            description.append(' ').append(n).append(' ').append(ChatActivityFormat.kindLabel(kind));
-        }
-        activityPill.setContentDescription(description);
-        activityPill.addView(pill);
-        activityPill.setVisibility(View.VISIBLE);
+        if (header != null) header.bindActivity(session);
     }
 
     private void openActivitySheet() {
@@ -1379,10 +1280,7 @@ public final class ChatOverlayController {
     }
 
     private void setStatus(String text) {
-        if (statusView != null) {
-            statusView.setText(text);
-            statusView.setVisibility(text != null && !text.isEmpty() ? View.VISIBLE : View.GONE);
-        }
+        if (header != null) header.setStatus(text);
     }
 
     private void openConversationsSheet() {
@@ -1866,107 +1764,24 @@ public final class ChatOverlayController {
         overlay.setClickable(true);
         overlay.setVisibility(View.GONE);
 
-        // Compact top bar (single slim row; status line only appears for connection/errors)
-        LinearLayout topBar = new LinearLayout(activity);
-        topBar.setGravity(Gravity.CENTER_VERTICAL);
-        topBar.setBackgroundColor(surface);
-        topBar.setMinimumHeight(dp(40));
-        topBar.setPadding(dp(12), dp(4), dp(12), dp(4));
-
-        menuBtn = new ImageButton(activity);
-        menuBtn.setImageResource(R.drawable.ui_ic_menu);
-        menuBtn.setImageTintList(ColorStateList.valueOf(fg));
-        menuBtn.setBackground(null);
-        menuBtn.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        menuBtn.setPadding(dp(4), dp(4), dp(4), dp(4));
-        menuBtn.setContentDescription("Open sidebar");
-        menuBtn.setOnClickListener(v -> {
-            String leftMode = activity.getChatSidebarLeft();
-            if ("conversations".equals(leftMode)) {
-                openConversationsSheet("sidebar-left");
-            } else if (!"none".equals(leftMode)) {
-                activity.openLeftSidebar();
-            }
-        });
-        LinearLayout.LayoutParams menuLp = new LinearLayout.LayoutParams(dp(30), dp(30));
-        menuLp.setMarginEnd(dp(6));
-        topBar.addView(menuBtn, menuLp);
+        header = new ChatHeader(activity, TermuxPropertyConstants.CHAT_HEADER_COMPACT.equals(activity.getChatHeader()),
+            surface, accent, new ChatHeader.Listener() {
+                @Override public void onMenu() {
+                    String leftMode = activity.getChatSidebarLeft();
+                    if ("conversations".equals(leftMode)) {
+                        openConversationsSheet("sidebar-left");
+                    } else if (!"none".equals(leftMode)) {
+                        activity.openLeftSidebar();
+                    }
+                }
+                @Override public void onConversations() { openConversationsSheet(); }
+                @Override public void onModel() { openModelSheet(); }
+                @Override public void onActivity() { openActivitySheet(); }
+                @Override public void onTerminal() { hide(); }
+            });
+        overlay.addView(header.view(), new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         updateMenuButtonVisibility();
-
-        agentLogoView = new ImageView(activity);
-        LinearLayout.LayoutParams logoLp = new LinearLayout.LayoutParams(dp(16), dp(16));
-        logoLp.setMarginEnd(dp(8));
-        topBar.addView(agentLogoView, logoLp);
-
-        LinearLayout titleCol = new LinearLayout(activity);
-        titleCol.setOrientation(LinearLayout.VERTICAL);
-        titleCol.setOnClickListener(v -> openConversationsSheet());
-        titleView = new TextView(activity);
-        titleView.setText("Chat View ▾");
-        titleView.setTextColor(fg);
-        titleView.setTextSize(13.5f);
-        titleView.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
-        titleView.setSingleLine();
-        titleView.setEllipsize(TextUtils.TruncateAt.END);
-        titleCol.addView(titleView);
-        statusView = new TextView(activity);
-        statusView.setTextColor(muted);
-        statusView.setTextSize(11);
-        statusView.setSingleLine();
-        statusView.setEllipsize(TextUtils.TruncateAt.END);
-        statusView.setVisibility(View.GONE);
-        titleCol.addView(statusView);
-        topBar.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-
-        modelChip = new TextView(activity);
-        modelChip.setTextColor(muted);
-        modelChip.setTextSize(11);
-        modelChip.setSingleLine();
-        modelChip.setEllipsize(TextUtils.TruncateAt.END);
-        modelChip.setMaxWidth(dp(120));
-        modelChip.setPadding(dp(8), dp(3), dp(8), dp(3));
-        GradientDrawable chipBg = new GradientDrawable();
-        chipBg.setCornerRadius(dp(10));
-        chipBg.setColor(ColorUtils.setAlphaComponent(muted, 28));
-        modelChip.setBackground(chipBg);
-        modelChip.setVisibility(View.GONE);
-        modelChip.setOnClickListener(v -> openModelSheet());
-
-        // Under the title, so a long title keeps its room
-        LinearLayout.LayoutParams chipLp = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        chipLp.topMargin = dp(2);
-        titleCol.addView(modelChip, chipLp);
-
-        // The way back to the terminal: what leaving the Chat View does
-        terminalBtn = new ImageButton(activity);
-        terminalBtn.setImageResource(R.drawable.ui_ic_terminal);
-        terminalBtn.setImageTintList(ColorStateList.valueOf(fg));
-        terminalBtn.setBackground(null);
-        terminalBtn.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        terminalBtn.setPadding(dp(5), dp(5), dp(5), dp(5));
-        terminalBtn.setContentDescription("Show terminal");
-        terminalBtn.setOnClickListener(v -> hide());
-        LinearLayout.LayoutParams terminalLp = new LinearLayout.LayoutParams(dp(32), dp(32));
-        terminalLp.setMarginStart(dp(6));
-        topBar.addView(terminalBtn, terminalLp);
-        overlay.addView(topBar, new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        View headerDivider = new View(activity);
-        headerDivider.setBackgroundColor(ColorUtils.setAlphaComponent(muted, 32));
-        overlay.addView(headerDivider, new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, 1));
-
-        // Background work of the agent: a slim pill under the header, shown while something runs
-        activityPill = new LinearLayout(activity);
-        activityPill.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
-        activityPill.setPadding(dp(12), dp(4), dp(12), dp(4));
-        activityPill.setBackgroundColor(surface);
-        activityPill.setVisibility(View.GONE);
-        activityPill.setOnClickListener(v -> openActivitySheet());
-        overlay.addView(activityPill, new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         // Message list + floating scroll-to-bottom button
         FrameLayout listFrame = new FrameLayout(activity);
@@ -1991,6 +1806,7 @@ public final class ChatOverlayController {
             @Override
             public void onScrolled(@NonNull RecyclerView rv, int dx, int dy) {
                 updateScrollToBottomButton();
+                if (header != null) header.setListScrolled(rv.canScrollVertically(-1));
                 if (dy < -dp(3) && rv.getScrollState() == RecyclerView.SCROLL_STATE_DRAGGING) {
                     hideSoftKeyboard();
                 }

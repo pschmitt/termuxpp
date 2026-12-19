@@ -415,6 +415,10 @@ public final class PropertyInputSpec {
             case TermuxPropertyConstants.KEY_CHAT_SCROLL_TO_BOTTOM_BUTTON:
                 return "Where the Chat View shows the arrow that scrolls back to the newest message while you"
                     + " are scrolled up, along the bottom edge: center (default), left, right, or off.";
+            case TermuxPropertyConstants.KEY_CHAT_HEADER:
+                return "How the Chat View header looks: default, a Material 3 app bar with the agent's icon,"
+                    + " a subtitle line and the model chip, or compact, a single dense row. Applies the next"
+                    + " time TermuxPP starts.";
             case TermuxPropertyConstants.KEY_CHAT_LAST_PROMPT_BUTTON:
                 return "Where the Chat View shows the button that jumps to your last prompt while you are"
                     + " scrolled up: top (default), bottom, or off.";
@@ -614,6 +618,11 @@ public final class PropertyInputSpec {
                     if (place.equalsIgnoreCase(value)) return null;
                 }
                 return "Expected center, left, right or off";
+            case TermuxPropertyConstants.KEY_CHAT_HEADER:
+                for (String style : choices(key)) {
+                    if (style.equalsIgnoreCase(value)) return null;
+                }
+                return "Expected default or compact";
             case TermuxPropertyConstants.KEY_CHAT_LAST_PROMPT_BUTTON:
                 for (String place : choices(key)) {
                     if (place.equalsIgnoreCase(value)) return null;
@@ -892,6 +901,8 @@ public final class PropertyInputSpec {
             return new String[] {TermuxPropertyConstants.CHAT_SCROLL_TO_BOTTOM_CENTER,
                 TermuxPropertyConstants.CHAT_SCROLL_TO_BOTTOM_LEFT, TermuxPropertyConstants.CHAT_SCROLL_TO_BOTTOM_RIGHT,
                 TermuxPropertyConstants.CHAT_SCROLL_TO_BOTTOM_OFF};
+        if (TermuxPropertyConstants.KEY_CHAT_HEADER.equals(key))
+            return new String[] {TermuxPropertyConstants.CHAT_HEADER_DEFAULT, TermuxPropertyConstants.CHAT_HEADER_COMPACT};
         if (TermuxPropertyConstants.KEY_CHAT_LAST_PROMPT_BUTTON.equals(key))
             return new String[] {TermuxPropertyConstants.CHAT_LAST_PROMPT_BUTTON_TOP,
                 TermuxPropertyConstants.CHAT_LAST_PROMPT_BUTTON_BOTTOM, TermuxPropertyConstants.CHAT_LAST_PROMPT_BUTTON_OFF};

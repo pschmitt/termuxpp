@@ -419,6 +419,10 @@ public class PropertyInputSpecTest {
         assertArrayEquals(new String[]{"center", "left", "right", "off"}, PropertyInputSpec.choices(scrollKey));
         valid(scrollKey, "center", "LEFT", "right", "off");
         invalid(scrollKey, "top", "middle");
+        String headerKey = TermuxPropertyConstants.KEY_CHAT_HEADER;
+        assertArrayEquals(new String[]{"default", "compact"}, PropertyInputSpec.choices(headerKey));
+        valid(headerKey, "default", "COMPACT");
+        invalid(headerKey, "dense", "off");
         String lastPromptKey = TermuxPropertyConstants.KEY_CHAT_LAST_PROMPT_BUTTON;
         assertArrayEquals(new String[]{"top", "bottom", "off"}, PropertyInputSpec.choices(lastPromptKey));
         valid(lastPromptKey, "top", "BOTTOM", "off");
@@ -434,7 +438,7 @@ public class PropertyInputSpecTest {
                 || key.equals(gesturePositionKey) || key.equals(tmuxKey) || key.equals(tmuxStyle)
                 || key.equals(pickerKey) || key.equals(fontKey) || key.equals(animationKey) || key.equals(themeKey)
                 || key.equals(TermuxPropertyConstants.KEY_EXTRA_KEYS_COMPACT)
-                || key.equals(startupViewKey) || key.equals(lastPromptKey) || key.equals(scrollKey)
+                || key.equals(startupViewKey) || key.equals(lastPromptKey) || key.equals(headerKey) || key.equals(scrollKey)
                 || TermuxPropertyConstants.PICKER_FULLSCREEN_OVERRIDES.contains(key)) continue;
             assertEquals(key, 0, PropertyInputSpec.choices(key).length);
         }
