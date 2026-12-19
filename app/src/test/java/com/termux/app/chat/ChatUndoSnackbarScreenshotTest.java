@@ -58,6 +58,8 @@ public class ChatUndoSnackbarScreenshotTest {
                 @Override public void onReturnToTerminal() { }
                 @Override public void onCloseSession(@NonNull ChatModels.Session s,
                                                      @NonNull ChatConversationsSheet.CloseCallback cb) { }
+                @Override public void onMoveSession(@NonNull ChatReorder.Result move,
+                                                    @NonNull ChatConversationsSheet.MoveCallback cb) { }
                 @NonNull @Override public ChatUndoStack<ChatConversationsSheet.UndoItem> undoStack() {
                     return stack;
                 }

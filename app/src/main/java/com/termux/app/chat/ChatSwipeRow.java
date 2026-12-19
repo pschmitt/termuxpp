@@ -29,7 +29,8 @@ import androidx.core.view.ViewCompat;
 import com.termux.R;
 
 /**
- * A row of the conversations list that is swiped left or right to close it, the way Material lists dismiss
+ * A row of the conversations list that is swiped left or right to close it, or held and dragged up and down to
+ * reorder it (see {@link DragListener}), the way Material lists dismiss
  * items: the row follows the finger and fades, an error-coloured layer behind it reveals a trash icon and
  * "Close" on the side the row left, past the threshold (or with a fling) the row slides out and the list closes
  * the gap. {@link #restore()} brings it back when closing failed or is undone.
@@ -41,6 +42,21 @@ final class ChatSwipeRow extends FrameLayout {
     /** Called once the row has been swiped away and starts collapsing. */
     interface OnSwipeClose {
         void onSwipeClose(@NonNull ChatSwipeRow row);
+    }
+
+    /**
+     * A long press lifts the row; while the finger stays down it reports where the finger is, and the end. The
+     * row only reports, the list moves the row and its neighbours.
+     */
+    interface DragListener {
+        /** The row was lifted (after a haptic tick); {@code rawY} is where the finger is, in screen coordinates. */
+        void onLift(@NonNull ChatSwipeRow row, float rawY);
+
+        /** The finger moved; {@code rawY} is in screen coordinates. */
+        void onDragMove(@NonNull ChatSwipeRow row, float rawY);
+
+        /** The finger went up ({@code cancelled} false) or the gesture was cancelled. */
+        void onDragEnd(@NonNull ChatSwipeRow row, boolean cancelled);
     }
 
     /** The fraction of the width that a slow drag has to pass. */
@@ -57,6 +73,10 @@ final class ChatSwipeRow extends FrameLayout {
     private int listMargin = -1;
 
     @Nullable private OnSwipeClose listener;
+    @Nullable private DragListener dragListener;
+    private final Runnable longPress = this::lift;
+    private boolean lifted;
+    private float lastRawY;
     @Nullable private VelocityTracker velocity;
     private float downX;
     private float downY;
@@ -111,6 +131,56 @@ final class ChatSwipeRow extends FrameLayout {
         return closing;
     }
 
+    /** Enables lifting the row with a long press; null turns it off. */
+    void setDragListener(@Nullable DragListener listener) {
+        this.dragListener = listener;
+    }
+
+    /** The content view (the card): what the list lifts and shades while the row is dragged. */
+    @NonNull
+    View contentView() {
+        return content;
+    }
+
+    boolean isLifted() {
+        return lifted;
+    }
+
+    private void lift() {
+        if (dragListener == null || closing || dragging || lifted) return;
+        lifted = true;
+        if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+        content.setPressed(false);
+        content.cancelPendingInputEvents();
+        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+        dragListener.onLift(this, lastRawY);
+    }
+
+    /** The events of a lifted row: moves and the end are the list's, never a tap or a swipe. */
+    private boolean handleLifted(@NonNull MotionEvent ev) {
+        switch (ev.getActionMasked()) {
+            case MotionEvent.ACTION_MOVE:
+                if (dragListener != null) dragListener.onDragMove(this, ev.getRawY());
+                break;
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                lifted = false;
+                if (dragListener != null) {
+                    dragListener.onDragEnd(this, ev.getActionMasked() == MotionEvent.ACTION_CANCEL);
+                }
+                break;
+            default:
+                break;
+        }
+        return true;
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        removeCallbacks(longPress);
+        super.onDetachedFromWindow();
+    }
+
     /** Which side the reveal layer shows its content: {@code 1} for a row dragged right, {@code -1} for left. */
     private void setRevealSide(int side) {
         if (side == revealSide) return;
@@ -135,21 +205,30 @@ final class ChatSwipeRow extends FrameLayout {
     @Override
     public boolean onInterceptTouchEvent(MotionEvent ev) {
         if (closing) return true;
+        lastRawY = ev.getRawY();
+        if (lifted) return handleLifted(ev);
         switch (ev.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 downX = ev.getX();
                 downY = ev.getY();
                 dragging = false;
+                removeCallbacks(longPress);
+                if (dragListener != null) postDelayed(longPress, ViewConfiguration.getLongPressTimeout());
                 break;
             case MotionEvent.ACTION_MOVE: {
                 float dx = ev.getX() - downX;
                 float dy = ev.getY() - downY;
+                if (Math.abs(dx) > touchSlop || Math.abs(dy) > touchSlop) removeCallbacks(longPress);
                 if (Math.abs(dx) > touchSlop && Math.abs(dx) > Math.abs(dy) * 1.5f) {
                     startDrag(ev);
                     return true;
                 }
                 break;
             }
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                removeCallbacks(longPress);
+                break;
             default:
                 break;
         }
@@ -157,6 +236,7 @@ final class ChatSwipeRow extends FrameLayout {
     }
 
     private void startDrag(MotionEvent ev) {
+        removeCallbacks(longPress);
         dragging = true;
         pastThreshold = false;
         if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
@@ -171,6 +251,11 @@ final class ChatSwipeRow extends FrameLayout {
     @Override
     public boolean onTouchEvent(MotionEvent ev) {
         if (closing) return true;
+        lastRawY = ev.getRawY();
+        if (lifted) return handleLifted(ev);
+        if (ev.getActionMasked() == MotionEvent.ACTION_UP || ev.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+            removeCallbacks(longPress);
+        }
         if (!dragging) {
             // Not ours yet (a tap on the padding, say): take a clear horizontal move, let the rest go.
             if (ev.getActionMasked() == MotionEvent.ACTION_MOVE) {

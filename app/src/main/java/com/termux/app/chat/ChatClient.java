@@ -1016,6 +1016,23 @@ public final class ChatClient {
         });
     }
 
+    /**
+     * Moves the tmux window of a conversation next to the window of another one on the same host, which is what
+     * orders the conversations list. The daemon answers 409 for a window of another tmux session.
+     */
+    public void moveSession(@NonNull String sessionId, @NonNull String body, @NonNull Callback<Boolean> callback) {
+        pool.execute(() -> {
+            try {
+                JSONObject resp = postJsonForObject(
+                    "/v1/sessions/" + URLEncoder.encode(sessionId, "UTF-8") + "/move", new JSONObject(body));
+                boolean moved = resp.optBoolean("moved", true);
+                main.post(() -> callback.onSuccess(moved));
+            } catch (Exception e) {
+                postReason(callback, e);
+            }
+        });
+    }
+
     /** Reopens a closed conversation in a new tmux window with the agent's resume command. */
     public void resumeSession(@NonNull String token, @NonNull Callback<ChatModels.Session> callback) {
         pool.execute(() -> {

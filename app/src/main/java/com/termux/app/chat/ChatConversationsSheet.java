@@ -71,6 +71,13 @@ public final class ChatConversationsSheet {
          */
         void onCloseSession(@NonNull ChatModels.Session session, @NonNull CloseCallback callback);
 
+        /**
+         * Rows were reordered (the sheet shows the new order already): ask the host to move the tmux window the
+         * same way. Answer on the main thread with {@link MoveCallback#onMoved} or {@link MoveCallback#onFailed},
+         * after which the sheet puts the rows back.
+         */
+        void onMoveSession(@NonNull ChatReorder.Result move, @NonNull MoveCallback callback);
+
         /** The closes the snackbar can still undo. The stack lives on the host, so that it outlives the sheet. */
         @NonNull
         ChatUndoStack<UndoItem> undoStack();
@@ -100,6 +107,13 @@ public final class ChatConversationsSheet {
         void onClosed(@NonNull ChatClient.CloseResult result);
 
         /** It could not be closed; the row comes back. The listener tells the user why. */
+        void onFailed(@NonNull String message);
+    }
+
+    interface MoveCallback {
+        void onMoved();
+
+        /** The host did not move the window; the rows go back. The listener tells the user why. */
         void onFailed(@NonNull String message);
     }
 
@@ -322,6 +336,22 @@ public final class ChatConversationsSheet {
             listener.onUndoHandoff();
         });
         int danger = ContextCompat.getColor(context, R.color.ui_danger);
+        // Long press and drag reorders the rows of a host (the order of its tmux windows); the sheet's own drag
+        // is switched off by the reorder while a row is lifted.
+        List<ChatRowReorder.Entry> entries = new ArrayList<>();
+        ChatRowReorder[] reorderRef = {null};
+        ChatRowReorder reorder = new ChatRowReorder(list, scroll, entries, (result, previous) ->
+            listener.onMoveSession(result, new MoveCallback() {
+                @Override
+                public void onMoved() {
+                }
+
+                @Override
+                public void onFailed(@NonNull String message) {
+                    if (sheetOpen[0] && reorderRef[0] != null) reorderRef[0].apply(previous);
+                }
+            }));
+        reorderRef[0] = reorder;
         {
             String lastHostHeader = null;
             for (ChatModels.Session s : sessions) {
@@ -347,7 +377,8 @@ public final class ChatConversationsSheet {
                 String winKey = (s.host != null ? s.host : "") + "\0" + s.windowIndex;
                 boolean sharedWindow = perWindowCount.getOrDefault(winKey, 0) > 1;
                 ChatModels.Session[] current = {s};
-                View card = buildSessionRow(context, s, active, sharedWindow, fg, muted, shelf, accent, v -> {
+                TextView[] tagView = {null};
+                View card = buildSessionRow(context, s, active, sharedWindow, fg, muted, shelf, accent, tagView, v -> {
                     dialog.dismiss();
                     listener.onSelect(current[0]);
                 });
@@ -355,11 +386,16 @@ public final class ChatConversationsSheet {
                 LinearLayout.LayoutParams swipeLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                 swipeLp.bottomMargin = dp(context, 7);
+                ChatRowReorder.Entry entry = new ChatRowReorder.Entry(swipe, current,
+                    () -> tagView[0].setText(tagText(current[0], sharedWindow)));
+                entries.add(entry);
+                reorder.attach(entry);
                 swipe.setOnSwipeClose(row -> {
                     ChatModels.Session closing = current[0];
                     String name = rowTitle(closing);
                     open[0]--;
                     refreshOpen.run();
+                    reorder.rowsChanged();
                     listener.onCloseSession(closing, new CloseCallback() {
                         @Override
                         public void onClosed(@NonNull ChatClient.CloseResult result) {
@@ -371,6 +407,7 @@ public final class ChatConversationsSheet {
                                     open[0]++;
                                     refreshOpen.run();
                                     swipe.restore();
+                                    swipe.postDelayed(reorder::rowsChanged, 300);
                                 }
 
                                 @Override
@@ -397,6 +434,7 @@ public final class ChatConversationsSheet {
                                 open[0]++;
                                 refreshOpen.run();
                                 swipe.restore();
+                                swipe.postDelayed(reorder::rowsChanged, 300);
                             }
                         }
                     });
@@ -435,6 +473,7 @@ public final class ChatConversationsSheet {
 
         if (!isSidebar && !isDialog) {
             ChatSheets.show((BottomSheetDialog) dialog, sheet, 0.55f, ViewGroup.LayoutParams.WRAP_CONTENT, false);
+            reorder.setSheetBehavior(((BottomSheetDialog) dialog).getBehavior());
             return;
         }
         CoordinatorLayout coordinator = new CoordinatorLayout(context);
@@ -490,6 +529,7 @@ public final class ChatConversationsSheet {
                                         int muted,
                                         int shelf,
                                         int accent,
+                                        TextView[] tagOut,
                                         View.OnClickListener onClick) {
         LinearLayout card = new LinearLayout(context);
         card.setGravity(Gravity.CENTER_VERTICAL);
@@ -566,11 +606,9 @@ public final class ChatConversationsSheet {
         card.addView(info, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
 
         // Aligned right metadata: window/pane pill + fixed-width status slot
-        String tagText = sharedWindow && !s.paneId.isEmpty()
-            ? "#" + s.windowIndex + " · " + s.paneId
-            : "#" + s.windowIndex;
         TextView tag = new TextView(context);
-        tag.setText(tagText);
+        tagOut[0] = tag;
+        tag.setText(tagText(s, sharedWindow));
         tag.setTextColor(muted);
         tag.setTextSize(10.5f);
         tag.setTypeface(Typeface.MONOSPACE);
@@ -608,6 +646,14 @@ public final class ChatConversationsSheet {
 
         card.setOnClickListener(onClick);
         return card;
+    }
+
+    /** The window pill of a row: the tmux window index, and the pane when the window holds several conversations. */
+    @NonNull
+    static String tagText(@NonNull ChatModels.Session s, boolean sharedWindow) {
+        return sharedWindow && !s.paneId.isEmpty()
+            ? "#" + s.windowIndex + " · " + s.paneId
+            : "#" + s.windowIndex;
     }
 
     /** What a row calls its conversation: the tmux window's name, else the agent. */

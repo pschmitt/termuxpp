@@ -1561,6 +1561,12 @@ public final class ChatOverlayController {
                                 closeConversation(session, callback);
                             }
 
+                            @Override
+                            public void onMoveSession(@NonNull ChatReorder.Result move,
+                                                      @NonNull ChatConversationsSheet.MoveCallback callback) {
+                                moveConversation(move, callback);
+                            }
+
                             @NonNull
                             @Override
                             public ChatUndoStack<ChatConversationsSheet.UndoItem> undoStack() {
@@ -1625,6 +1631,81 @@ public final class ChatOverlayController {
                 callback.onFailed(message);
             }
         });
+    }
+
+    /**
+     * The conversations list was reordered: the known conversations take the new order at once (what switching to
+     * the next or previous conversation follows), the host moves the tmux window, and the list is refreshed from
+     * the hosts afterwards. When the host refuses, the old order comes back with the reason in a toast.
+     */
+    private void moveConversation(@NonNull ChatReorder.Result move,
+                                  @NonNull ChatConversationsSheet.MoveCallback callback) {
+        List<ChatModels.Session> previousKnown = knownConversations;
+        ChatModels.Session previousActive = activeSession;
+        showOrder(move.sessions);
+        ChatModels.Session target = null;
+        for (ChatModels.Session s : move.sessions) {
+            if (s.id.equals(move.move.sessionId) && java.util.Objects.equals(s.host, move.move.host)) target = s;
+        }
+        if (target == null) return;
+        String body;
+        try {
+            body = move.move.body().toString();
+        } catch (org.json.JSONException e) {
+            return;
+        }
+        getClientFor(target.endpointUrl).moveSession(target.id, body, new ChatClient.Callback<Boolean>() {
+            @Override
+            public void onSuccess(Boolean moved) {
+                callback.onMoved();
+                if (configuredUrl == null) return;
+                ChatClient.discoverAllSessions(configuredUrl, configuredToken, false,
+                    new ChatClient.Callback<ChatClient.DiscoveryResult>() {
+                        @Override
+                        public void onSuccess(ChatClient.DiscoveryResult result) {
+                            recordConnectedHosts(result);
+                        }
+
+                        @Override
+                        public void onError(@NonNull String message) {
+                        }
+                    });
+            }
+
+            @Override
+            public void onError(@NonNull String message) {
+                knownConversations = previousKnown;
+                if (previousActive != null && activeSession != null && isSameConversation(previousActive, activeSession)) {
+                    activeSession = previousActive;
+                }
+                Toast.makeText(activity, "Could not move: " + message, Toast.LENGTH_LONG).show();
+                callback.onFailed(message);
+            }
+        });
+    }
+
+    /** The known conversations (and the shown one) with the window indices of {@code moved}, in list order. */
+    private void showOrder(@NonNull List<ChatModels.Session> moved) {
+        List<ChatModels.Session> updated = new ArrayList<>(knownConversations.size());
+        for (ChatModels.Session known : knownConversations) {
+            ChatModels.Session replacement = known;
+            for (ChatModels.Session m : moved) {
+                if (isSameConversation(m, known)) {
+                    replacement = m;
+                    break;
+                }
+            }
+            updated.add(replacement);
+        }
+        knownConversations = ChatConversationsSheet.sorted(updated, null);
+        if (activeSession != null) {
+            for (ChatModels.Session m : moved) {
+                if (isSameConversation(m, activeSession) && m.windowIndex != activeSession.windowIndex) {
+                    activeSession = activeSession.withWindowIndex(m.windowIndex);
+                    break;
+                }
+            }
+        }
     }
 
     private void switchAwayFromClosed(@NonNull List<ChatModels.Session> remaining, int index) {

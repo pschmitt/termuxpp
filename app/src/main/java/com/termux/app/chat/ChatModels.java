@@ -350,6 +350,18 @@ public final class ChatModels {
             return copy;
         }
 
+        /** The same session in another place of its tmux session's window list. */
+        @NonNull
+        public Session withWindowIndex(int newIndex) {
+            Session copy = new Session(id, agent, tmuxSession, windowId, newIndex, windowName, paneId, cwd,
+                state, prompt, title, lastSnippet, options, host, endpointUrl);
+            copy.look = look;
+            copy.model = model;
+            copy.tasks = tasks;
+            copy.stateSinceMs = stateSinceMs;
+            return copy;
+        }
+
         /** The same session under another id: the daemon replaced the id of the pane's session. */
         @NonNull
         public Session withId(@NonNull String newId) {

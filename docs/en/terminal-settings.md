@@ -176,6 +176,24 @@ the snackbar moves to the bottom of the Chat View. Closing the conversation that
 the one that takes its place in the list, or to the empty state; undoing that close shows it again. An
 older daemon without the endpoints answers 404 and the row comes back.
 
+### Reordering conversations
+
+Press and hold a row of the conversations sheet, then drag it up or down to move it. The row lifts (a haptic tick,
+a shadow and a slightly bigger card), follows the finger and the rows it passes slide aside; the list scrolls when the
+finger comes near its top or bottom edge, and the sheet itself cannot be dragged down while a row is lifted. A
+horizontal swipe without the long press still closes the row. The order of the list is the order of the tmux windows
+on that host (the same as the tmux status line, the window picker and the sidebar), so a move reorders the real
+windows: the app sends `POST /v1/sessions/ID/move` with `{"before": ID}` or `{"after": ID}` (the neighbour it was dropped
+next to) and the daemon swaps the window past its neighbours, which keeps the other windows in order and creates or
+kills none. The new order shows at once; when the host refuses (an older daemon answers 404, or the neighbour is in
+another tmux session: 409) the rows go back and a toast gives the reason. Switching to the next or previous
+conversation, and the next time the sheet opens, follow the new order.
+
+A row only moves among the rows of its own host, and of its own tmux session: the other hosts' rows are dimmed while
+a row is lifted and the dragged row stops at the edge of its host's rows. Conversations that share one tmux window
+(several agent panes) move together, because the window does. With TalkBack, each row has the actions "Move up" and
+"Move down" (past one window), shown where the row can move.
+
 ### Model and background activity
 
 Sessions also carry the `model` the agent last answered with and its `tasks`: background commands (`shell`),
