@@ -2,29 +2,25 @@ package com.termux.app.chat;
 
 import android.content.Context;
 import android.content.res.ColorStateList;
-import android.graphics.Color;
 import android.graphics.Typeface;
-import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.Window;
-import android.view.WindowManager;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 
 import androidx.annotation.DrawableRes;
 import androidx.annotation.NonNull;
-import androidx.appcompat.app.AppCompatDialog;
 import androidx.core.content.ContextCompat;
 import androidx.core.graphics.ColorUtils;
+import androidx.core.widget.NestedScrollView;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
+import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.termux.R;
 
 import java.util.ArrayList;
@@ -60,8 +56,7 @@ final class ChatActivitySheet {
     /** Lists {@code tasks}; a tap on a subagent with a transcript opens it through {@code client}. */
     static void show(@NonNull Context context, @NonNull ChatClient client, @NonNull String sessionId,
                      @NonNull List<ChatModels.Task> tasks, int accent) {
-        AppCompatDialog dialog = new AppCompatDialog(context);
-        dialog.supportRequestWindowFeature(Window.FEATURE_NO_TITLE);
+        BottomSheetDialog dialog = ChatSheets.create(context);
         int surface = ContextCompat.getColor(context, R.color.ui_surface);
         int shelf = ContextCompat.getColor(context, R.color.ui_session_shelf);
         int fg = ContextCompat.getColor(context, R.color.ui_on_surface);
@@ -99,7 +94,7 @@ final class ChatActivitySheet {
             empty.setPadding(0, dp(context, 8), 0, dp(context, 8));
             list.addView(empty);
         }
-        ScrollView scroll = new ScrollView(context);
+        NestedScrollView scroll = new NestedScrollView(context);
         scroll.setVerticalScrollBarEnabled(false);
         scroll.addView(list);
         sheet.addView(scroll, new LinearLayout.LayoutParams(
@@ -180,8 +175,7 @@ final class ChatActivitySheet {
                                @NonNull ChatModels.Task task, int accent) {
         String transcript = task.transcript;
         if (transcript == null) return;
-        AppCompatDialog dialog = new AppCompatDialog(context);
-        dialog.supportRequestWindowFeature(Window.FEATURE_NO_TITLE);
+        BottomSheetDialog dialog = ChatSheets.create(context);
         int surface = ContextCompat.getColor(context, R.color.ui_surface);
         int shelf = ContextCompat.getColor(context, R.color.ui_session_shelf);
         int fg = ContextCompat.getColor(context, R.color.ui_on_surface);
@@ -328,19 +322,8 @@ final class ChatActivitySheet {
         return lp;
     }
 
-    private static void showBottom(AppCompatDialog dialog, View content, float dim, int height) {
-        dialog.setContentView(content);
-        Window window = dialog.getWindow();
-        if (window != null) {
-            window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            window.setGravity(Gravity.BOTTOM);
-            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, height);
-            WindowManager.LayoutParams lp = window.getAttributes();
-            lp.dimAmount = dim;
-            window.setAttributes(lp);
-            window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-        }
-        dialog.show();
+    private static void showBottom(BottomSheetDialog dialog, View content, float dim, int height) {
+        ChatSheets.show(dialog, content, dim, height, false);
     }
 
     private static int dp(Context context, int v) {

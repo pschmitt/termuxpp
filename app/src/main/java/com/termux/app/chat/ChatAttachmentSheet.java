@@ -2,15 +2,11 @@ package com.termux.app.chat;
 
 import android.content.Context;
 import android.content.res.ColorStateList;
-import android.graphics.Color;
 import android.graphics.Typeface;
-import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.Window;
-import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -18,11 +14,11 @@ import android.widget.TextView;
 
 import androidx.annotation.DrawableRes;
 import androidx.annotation.NonNull;
-import androidx.appcompat.app.AppCompatDialog;
 import androidx.core.content.ContextCompat;
 import androidx.core.graphics.ColorUtils;
 
 import com.google.android.material.color.MaterialColors;
+import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.termux.R;
 
 /**
@@ -40,8 +36,7 @@ final class ChatAttachmentSheet {
 
     static void show(@NonNull Context context, @NonNull View themeAnchor,
                      @androidx.annotation.Nullable Integer customAccent, @NonNull Listener listener) {
-        AppCompatDialog dialog = new AppCompatDialog(context);
-        dialog.supportRequestWindowFeature(Window.FEATURE_NO_TITLE);
+        BottomSheetDialog dialog = ChatSheets.create(context);
 
         int surface = ContextCompat.getColor(context, R.color.ui_surface);
         int shelf = ContextCompat.getColor(context, R.color.ui_session_shelf);
@@ -96,18 +91,7 @@ final class ChatAttachmentSheet {
         sheet.addView(row, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        dialog.setContentView(sheet);
-        Window window = dialog.getWindow();
-        if (window != null) {
-            window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            window.setGravity(Gravity.BOTTOM);
-            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            WindowManager.LayoutParams lp = window.getAttributes();
-            lp.dimAmount = 0.5f;
-            window.setAttributes(lp);
-            window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-        }
-        dialog.show();
+        ChatSheets.show(dialog, sheet, 0.5f, ViewGroup.LayoutParams.WRAP_CONTENT, false);
     }
 
     private static LinearLayout.LayoutParams makeTileLp(Context context, boolean last) {

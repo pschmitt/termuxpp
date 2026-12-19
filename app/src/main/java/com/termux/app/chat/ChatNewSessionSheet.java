@@ -4,7 +4,6 @@ import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
-import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.text.Editable;
 import android.text.InputType;
@@ -13,23 +12,21 @@ import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.Window;
-import android.view.WindowManager;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import androidx.appcompat.app.AppCompatDialog;
 import androidx.core.content.ContextCompat;
 import androidx.core.graphics.ColorUtils;
+import androidx.core.widget.NestedScrollView;
 
 import com.google.android.material.color.MaterialColors;
+import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.termux.R;
 import com.termux.app.terminal.TmuxProgramIcon;
 
@@ -321,8 +318,7 @@ final class ChatNewSessionSheet {
         final ChatClient[] activeClient = {
             initialHost.endpointUrl != null ? clientResolver.resolve(initialHost.endpointUrl) : initialClient
         };
-        AppCompatDialog dialog = new AppCompatDialog(context);
-        dialog.supportRequestWindowFeature(Window.FEATURE_NO_TITLE);
+        BottomSheetDialog dialog = ChatSheets.create(context);
 
         int surface = ContextCompat.getColor(context, R.color.ui_surface);
         int shelf = ContextCompat.getColor(context, R.color.ui_session_shelf);
@@ -936,7 +932,7 @@ final class ChatNewSessionSheet {
         browserTop.addView(filterInput, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         browserPanel.addView(browserTop, browserTopLp);
 
-        ScrollView dirScroll = new ScrollView(context);
+        NestedScrollView dirScroll = new NestedScrollView(context);
         LinearLayout dirList = new LinearLayout(context);
         dirList.setOrientation(LinearLayout.VERTICAL);
         dirScroll.addView(dirList, new LinearLayout.LayoutParams(
@@ -1112,18 +1108,7 @@ final class ChatNewSessionSheet {
         sheet.addView(startBtn, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        dialog.setContentView(sheet);
-        Window window = dialog.getWindow();
-        if (window != null) {
-            window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            window.setGravity(Gravity.BOTTOM);
-            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            WindowManager.LayoutParams lp = window.getAttributes();
-            lp.dimAmount = 0.55f;
-            window.setAttributes(lp);
-            window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-        }
-        dialog.show();
+        ChatSheets.show(dialog, sheet, 0.55f, ViewGroup.LayoutParams.WRAP_CONTENT, true);
     }
 
     private static View buildDirEntryRow(@NonNull Context context,

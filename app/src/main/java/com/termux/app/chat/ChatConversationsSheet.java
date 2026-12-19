@@ -15,7 +15,6 @@ import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
@@ -23,7 +22,9 @@ import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatDialog;
 import androidx.core.content.ContextCompat;
 import androidx.core.graphics.ColorUtils;
+import androidx.core.widget.NestedScrollView;
 
+import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.color.MaterialColors;
 import com.termux.R;
 import com.termux.app.terminal.TmuxAgentStateIcon;
@@ -75,14 +76,21 @@ public final class ChatConversationsSheet {
                      @Nullable Integer customAccent,
                      @NonNull String presentationStyle,
                      @NonNull Listener listener) {
-        AppCompatDialog dialog = new AppCompatDialog(context);
-        dialog.supportRequestWindowFeature(Window.FEATURE_NO_TITLE);
-
         String style = presentationStyle.trim().toLowerCase();
         boolean isSidebarLeft = "sidebar-left".equals(style);
         boolean isSidebarRight = "sidebar".equals(style) || "sidebar-right".equals(style);
         boolean isSidebar = isSidebarLeft || isSidebarRight;
         boolean isDialog = "dialog".equals(style);
+
+        // Only the bottom presentation is a sheet that is dragged down to close; the sidebars and the centred
+        // dialog stay plain dialogs.
+        AppCompatDialog dialog;
+        if (isSidebar || isDialog) {
+            dialog = new AppCompatDialog(context);
+            dialog.supportRequestWindowFeature(Window.FEATURE_NO_TITLE);
+        } else {
+            dialog = ChatSheets.create(context);
+        }
 
         int surface = ContextCompat.getColor(context, R.color.ui_surface);
         int shelf = ContextCompat.getColor(context, R.color.ui_session_shelf);
@@ -211,7 +219,7 @@ public final class ChatConversationsSheet {
             perWindowCount.put(winKey, prev == null ? 1 : prev + 1);
         }
 
-        ScrollView scroll = new ScrollView(context);
+        NestedScrollView scroll = new NestedScrollView(context);
         scroll.setVerticalScrollBarEnabled(false);
         LinearLayout list = new LinearLayout(context);
         list.setOrientation(LinearLayout.VERTICAL);
@@ -295,6 +303,10 @@ public final class ChatConversationsSheet {
             });
         }
 
+        if (!isSidebar && !isDialog) {
+            ChatSheets.show((BottomSheetDialog) dialog, sheet, 0.55f, ViewGroup.LayoutParams.WRAP_CONTENT, false);
+            return;
+        }
         dialog.setContentView(sheet);
         Window window = dialog.getWindow();
         if (window != null) {
@@ -307,9 +319,6 @@ public final class ChatConversationsSheet {
                 window.setGravity(Gravity.CENTER);
                 int w = Math.min((int) (screenWidth * 0.92f), dp(context, 420));
                 window.setLayout(w, ViewGroup.LayoutParams.WRAP_CONTENT);
-            } else {
-                window.setGravity(Gravity.BOTTOM);
-                window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             }
             WindowManager.LayoutParams lp = window.getAttributes();
             lp.dimAmount = 0.55f;

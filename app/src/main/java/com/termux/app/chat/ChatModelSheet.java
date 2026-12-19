@@ -3,26 +3,23 @@ package com.termux.app.chat;
 import android.content.Context;
 import android.graphics.Color;
 import android.graphics.Typeface;
-import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.Window;
-import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import androidx.appcompat.app.AppCompatDialog;
 import androidx.core.content.ContextCompat;
 import androidx.core.graphics.ColorUtils;
+import androidx.core.widget.NestedScrollView;
 
+import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.termux.R;
 
 import java.util.List;
@@ -37,8 +34,7 @@ final class ChatModelSheet {
 
     static void show(@NonNull Context context, @Nullable String current,
                      @NonNull List<ChatModels.ModelOption> models, int accent, @NonNull Listener listener) {
-        AppCompatDialog dialog = new AppCompatDialog(context);
-        dialog.supportRequestWindowFeature(Window.FEATURE_NO_TITLE);
+        BottomSheetDialog dialog = ChatSheets.create(context);
         int surface = ContextCompat.getColor(context, R.color.ui_surface);
         int shelf = ContextCompat.getColor(context, R.color.ui_session_shelf);
         int fg = ContextCompat.getColor(context, R.color.ui_on_surface);
@@ -102,7 +98,7 @@ final class ChatModelSheet {
             list.addView(row, lp);
         }
         if (!models.isEmpty()) {
-            ScrollView scroll = new ScrollView(context);
+            NestedScrollView scroll = new NestedScrollView(context);
             scroll.setVerticalScrollBarEnabled(false);
             scroll.addView(list);
             sheet.addView(scroll, new LinearLayout.LayoutParams(
@@ -156,19 +152,7 @@ final class ChatModelSheet {
         entryLp.topMargin = dp(context, 6);
         sheet.addView(entry, entryLp);
 
-        dialog.setContentView(sheet);
-        Window window = dialog.getWindow();
-        if (window != null) {
-            window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            window.setGravity(Gravity.BOTTOM);
-            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-            WindowManager.LayoutParams lp = window.getAttributes();
-            lp.dimAmount = 0.5f;
-            window.setAttributes(lp);
-            window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-        }
-        dialog.show();
+        ChatSheets.show(dialog, sheet, 0.5f, ViewGroup.LayoutParams.WRAP_CONTENT, true);
     }
 
     private static int dp(Context context, int v) {

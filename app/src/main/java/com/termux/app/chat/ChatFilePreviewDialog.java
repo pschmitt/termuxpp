@@ -4,9 +4,7 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.graphics.Bitmap;
-import android.graphics.Color;
 import android.graphics.Typeface;
-import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
@@ -16,22 +14,20 @@ import android.text.style.ForegroundColorSpan;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.Window;
-import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
-import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import androidx.appcompat.app.AppCompatDialog;
 import androidx.core.content.ContextCompat;
 import androidx.core.graphics.ColorUtils;
+import androidx.core.widget.NestedScrollView;
 
+import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.termux.R;
 
 import java.util.Locale;
@@ -73,8 +69,7 @@ final class ChatFilePreviewDialog {
         int startLine = lineRange[0];
         int endLine = lineRange[1];
 
-        AppCompatDialog dialog = new AppCompatDialog(context);
-        dialog.supportRequestWindowFeature(Window.FEATURE_NO_TITLE);
+        BottomSheetDialog dialog = ChatSheets.create(context);
         if (onDismiss != null) dialog.setOnDismissListener(d -> onDismiss.run());
 
         int surface = ContextCompat.getColor(context, R.color.ui_surface);
@@ -172,18 +167,7 @@ final class ChatFilePreviewDialog {
             });
         });
 
-        dialog.setContentView(root);
-        Window window = dialog.getWindow();
-        if (window != null) {
-            window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            window.setGravity(Gravity.BOTTOM);
-            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            WindowManager.LayoutParams lp = window.getAttributes();
-            lp.dimAmount = 0.55f;
-            window.setAttributes(lp);
-            window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-        }
-        dialog.show();
+        ChatSheets.show(dialog, root, 0.55f, ViewGroup.LayoutParams.WRAP_CONTENT, false);
 
         client.fetchFilePreview(scope, rawPath, new ChatClient.Callback<ChatClient.FilePreview>() {
             @Override
@@ -217,7 +201,7 @@ final class ChatFilePreviewDialog {
                             Toast.makeText(context, "Copied to clipboard", Toast.LENGTH_SHORT).show();
                         }
                     });
-                    ScrollView vScroll = new ScrollView(context);
+                    NestedScrollView vScroll = new NestedScrollView(context);
                     HorizontalScrollView hScroll = new HorizontalScrollView(context);
                     TextView code = new TextView(context);
                     code.setTypeface(Typeface.MONOSPACE);
