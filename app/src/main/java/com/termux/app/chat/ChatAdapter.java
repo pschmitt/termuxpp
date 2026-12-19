@@ -423,6 +423,8 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
     public void onBindViewHolder(@NonNull Holder holder, int position) {
         LinearLayout root = holder.container;
         root.removeAllViews();
+        root.setOnLongClickListener(null);
+        root.setLongClickable(false);
         if (position >= rows.size()) {
             bindWorking(root);
             return;
@@ -681,21 +683,113 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
     private void bindAssistant(LinearLayout root, ChatModels.Item item, int fg) {
         root.setGravity(Gravity.START);
         if (!item.text.isEmpty()) {
-            TextView tv = new TextView(context);
-            tv.setTextColor(fg);
-            tv.setTextSize(fontSizeSp);
-            if (proseTypeface != null) tv.setTypeface(proseTypeface);
-            tv.setLineSpacing(0f, 1.38f);
-            tv.setTextIsSelectable(true);
-            markwon.setMarkdown(tv, linkifyFilePaths(item.text));
-            // Selectable text gets a movement method that ignores link taps, and Markwon keeps a movement
-            // method it finds: without this, file paths and URLs render as links but cannot be tapped.
-            // Long-press selection still works with LinkMovementMethod.
-            tv.setMovementMethod(android.text.method.LinkMovementMethod.getInstance());
-            root.addView(tv, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            // The whole message copies as its Markdown source, tables included, from any non-text spot.
+            root.setOnLongClickListener(v -> copyToClipboard("message", item.text));
+            for (ChatMarkdownTables.Block block : ChatMarkdownTables.split(item.text)) {
+                if (block.isTable()) {
+                    root.addView(buildTable(block, fg), new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                } else if (!block.source.trim().isEmpty()) {
+                    root.addView(proseView(block.source, fg), new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                }
+            }
         }
         addImageStrip(root, item.images, dp(8));
+    }
+
+    private boolean copyToClipboard(String label, String text) {
+        android.content.ClipboardManager cm =
+            (android.content.ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
+        if (cm == null) return false;
+        cm.setPrimaryClip(android.content.ClipData.newPlainText(label, text));
+        return true;
+    }
+
+    private TextView proseView(String markdown, int fg) {
+        TextView tv = new TextView(context);
+        tv.setTextColor(fg);
+        tv.setTextSize(fontSizeSp);
+        if (proseTypeface != null) tv.setTypeface(proseTypeface);
+        tv.setLineSpacing(0f, 1.38f);
+        tv.setTextIsSelectable(true);
+        markwon.setMarkdown(tv, linkifyFilePaths(markdown));
+        // Selectable text gets a movement method that ignores link taps, and Markwon keeps a movement
+        // method it finds: without this, file paths and URLs render as links but cannot be tapped.
+        // Long-press selection still works with LinkMovementMethod.
+        tv.setMovementMethod(android.text.method.LinkMovementMethod.getInstance());
+        return tv;
+    }
+
+    /** A table as a grid in a horizontal scroller: wide tables scroll sideways instead of being squeezed. */
+    private View buildTable(ChatMarkdownTables.Block block, int fg) {
+        android.widget.HorizontalScrollView scroller = new android.widget.HorizontalScrollView(context);
+        scroller.setHorizontalScrollBarEnabled(false);
+        scroller.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        android.widget.TableLayout table = new android.widget.TableLayout(context);
+        int border = ColorUtils.setAlphaComponent(fg, 60);
+        int headerBg = ColorUtils.setAlphaComponent(fg, 28);
+        int zebraBg = ColorUtils.setAlphaComponent(fg, 10);
+        GradientDrawable frame = new GradientDrawable();
+        frame.setStroke(dp(1), border);
+        frame.setCornerRadius(dp(6));
+        table.setBackground(frame);
+        table.setShowDividers(LinearLayout.SHOW_DIVIDER_NONE);
+        addTableRow(table, block.header, block.align, fg, headerBg, border, true);
+        for (int r = 0; r < block.rows.size(); r++) {
+            addTableRow(table, block.rows.get(r), block.align, fg, r % 2 == 1 ? zebraBg : Color.TRANSPARENT,
+                border, false);
+        }
+        scroller.addView(table, new android.widget.FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        scroller.setPadding(0, dp(4), 0, dp(6));
+        scroller.setClipToPadding(false);
+        // Long-press on the table frame (outside the selectable cells) copies the table's Markdown.
+        table.setOnLongClickListener(v -> copyToClipboard("table", block.source));
+        return scroller;
+    }
+
+    private void addTableRow(android.widget.TableLayout table, List<String> cells, int[] align, int fg,
+                             int bg, int border, boolean header) {
+        android.widget.TableRow row = new android.widget.TableRow(context);
+        row.setBackgroundColor(bg);
+        for (int c = 0; c < cells.size(); c++) {
+            TextView tv = new TextView(context);
+            tv.setTextColor(fg);
+            tv.setTextSize(Math.max(11f, fontSizeSp - 1.5f));
+            if (proseTypeface != null) tv.setTypeface(proseTypeface);
+            if (header) tv.setTypeface(tv.getTypeface(), Typeface.BOLD);
+            tv.setLineSpacing(0f, 1.2f);
+            tv.setPadding(dp(10), dp(6), dp(10), dp(6));
+            tv.setMaxWidth(dp(280));
+            tv.setGravity(align[c] == ChatMarkdownTables.RIGHT ? Gravity.END
+                : align[c] == ChatMarkdownTables.CENTER ? Gravity.CENTER_HORIZONTAL : Gravity.START);
+            tv.setTextIsSelectable(true);
+            tv.setText(markwon.toMarkdown(linkifyFilePaths(cells.get(c))));
+            tv.setMovementMethod(android.text.method.LinkMovementMethod.getInstance());
+            android.widget.TableRow.LayoutParams lp = new android.widget.TableRow.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT);
+            if (c > 0) {
+                LinearLayout cell = new LinearLayout(context);
+                cell.setOrientation(LinearLayout.HORIZONTAL);
+                View line = new View(context);
+                line.setBackgroundColor(border);
+                cell.addView(line, new LinearLayout.LayoutParams(dp(1), ViewGroup.LayoutParams.MATCH_PARENT));
+                cell.addView(tv, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                row.addView(cell, lp);
+            } else {
+                row.addView(tv, lp);
+            }
+        }
+        table.addView(row, new android.widget.TableLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        if (header) {
+            View rule = new View(context);
+            rule.setBackgroundColor(border);
+            table.addView(rule, new android.widget.TableLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(1)));
+        }
     }
 
     private static final Pattern INLINE_FILE_CODE = Pattern.compile(

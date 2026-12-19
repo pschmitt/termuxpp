@@ -194,6 +194,10 @@ a row is lifted and the dragged row stops at the edge of its host's rows. Conver
 (several agent panes) move together, because the window does. With TalkBack, each row has the actions "Move up" and
 "Move down" (past one window), shown where the row can move.
 
+### Tables in replies
+
+GitHub-flavoured Markdown tables in an agent's reply are drawn as grids (bold tinted header, subtle borders and zebra rows, column alignment kept) that scroll sideways when they are wider than the screen; the text follows `sessions.chat.font-size`, and file paths and links in cells stay tappable. Long-pressing outside the selectable text copies the whole message as its original Markdown (tables with their pipes).
+
 ### Model and background activity
 
 Sessions also carry the `model` the agent last answered with and its `tasks`: background commands (`shell`),
