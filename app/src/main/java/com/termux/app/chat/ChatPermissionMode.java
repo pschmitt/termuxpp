@@ -22,7 +22,7 @@ enum ChatPermissionMode {
     AUTO("auto", "Auto", "Auto", "A classifier approves safe actions, asks for the rest.",
         R.drawable.ui_ic_bolt, false),
     BYPASS("bypassPermissions", "Bypass", "Bypass permissions",
-        "Skips every permission prompt. Use with care.", R.drawable.ui_ic_warning, true);
+        "Skips every permission prompt.", R.drawable.ui_ic_rocket, false);
 
     /** The daemon's name of the mode. */
     @NonNull final String id;

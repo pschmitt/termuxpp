@@ -208,7 +208,7 @@ daemon that sends neither shows nothing of what follows.
 - Claude sessions also carry their `permissionMode` (`default`, `acceptEdits`, `plan`, `auto`,
   `bypassPermissions`) and the state of their `hooks` (`active`, `missing`, `unknown`); other agents and older
   daemons send neither, and nothing of the following shows. The header shows the mode as a chip next to the model:
-  an icon and "Accept edits", "Plan" or "Auto", a warning-tinted "Bypass", and for the default mode only a subtle
+  an icon and "Accept edits", "Plan", "Auto" or "Bypass", and for the default mode only a subtle
   icon (still tappable). It works in the default and the compact header. Tapping it opens a sheet with the five
   modes, each with a one-line description and the current one checked. A pick is sent with
   `POST /v1/sessions/ID/mode` (`{"mode": "plan"}`) while the row shows a progress spinner, and the sheet closes on

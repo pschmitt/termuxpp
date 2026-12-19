@@ -51,7 +51,7 @@ public class ChatPermissionModeTest {
         assertEquals("Plan", ChatPermissionMode.fromId("plan").chipLabel);
         assertEquals("Auto", ChatPermissionMode.fromId("auto").chipLabel);
         assertEquals("Bypass", ChatPermissionMode.fromId("bypassPermissions").chipLabel);
-        assertTrue(ChatPermissionMode.BYPASS.warning);
+        assertFalse(ChatPermissionMode.BYPASS.warning);
         assertFalse(ChatPermissionMode.AUTO.warning);
         assertEquals(5, ChatPermissionMode.values().length);
     }
