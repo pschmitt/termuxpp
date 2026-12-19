@@ -109,7 +109,7 @@ final class ChatHeader {
         titleCol.setContentDescription("Conversations");
         titleCol.setBackground(roundedRipple(8));
         title = new TextView(context);
-        title.setText("Chat View ▾");
+        title.setText("Chat View");
         title.setTextColor(fg);
         title.setTextSize(compact ? 13.5f : 17f);
         title.setTypeface(compact ? Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
@@ -232,9 +232,9 @@ final class ChatHeader {
     void bind(@NonNull ChatModels.Session session, @Nullable String state, boolean showHost) {
         String name = !session.windowName.isEmpty() ? session.windowName : session.agentLabel();
         if (compact) {
-            title.setText((showHost ? session.host : String.valueOf(session.windowIndex)) + " · " + name + " ▾");
+            title.setText((showHost ? session.host : String.valueOf(session.windowIndex)) + " · " + name);
         } else {
-            title.setText(name + " ▾");
+            title.setText(name);
         }
         if (subtitle != null) {
             subtitle.setText(showHost ? session.host : "Window " + session.windowIndex);
