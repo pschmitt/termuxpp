@@ -28,20 +28,32 @@ for hook in client-attached client-session-changed session-window-changed window
 do
   tmux set-hook -g "${hook}[77]" "run-shell -b \"'$notify' report '#{session_id}'\""
 done
-# tmux-agentbar runs @agb-on-state-change when an agent's state changes: report it, for the app's agent
-# notifications. Leave a command of the user's own alone.
-case $(tmux show-options -gqv @agb-on-state-change) in
-  '' | *"/notify.sh' report "*)
-    tmux set-option -g @agb-on-state-change "run-shell -b \"'$notify' report '#{session_id}'\""
-    ;;
-esac
-# tmux-harnessd runs @harness-on-state-change, with the pane as target, after it wrote the pane's
-# @harness_* options: report it the same way.
-case $(tmux show-options -gqv @harness-on-state-change) in
-  '' | *"/notify.sh' report "*)
-    tmux set-option -g @harness-on-state-change "run-shell -b \"'$notify' report '#{session_id}'\""
-    ;;
-esac
+# tmux-agentbar runs @agb-on-state-change, tmux-harnessd @harness-on-state-change (with the pane as
+# target, after it wrote the pane's @harness_* options) when an agent's state changes: report it, for the
+# app's agent notifications. Other commands in the option (the user's own, tmux-agentbar's poke) stay;
+# only this plugin's own entry is replaced or added, so loading the plugins in any order or reloading
+# them does not stack or drop anything.
+mine="run-shell -b \"'$notify' report '#{session_id}'\""
+wire() {
+  current=$(tmux show-options -gqv "$1")
+  rest=$current
+  kept=
+  while [ -n "$rest" ]
+  do
+    case $rest in
+      *' ; '*) segment=${rest%%' ; '*}; rest=${rest#*' ; '} ;;
+      *) segment=$rest; rest= ;;
+    esac
+    case $segment in
+      '' | *"/notify.sh' report "*) ;;
+      *) kept="${kept:+$kept ; }$segment" ;;
+    esac
+  done
+  wanted="${kept:+$kept ; }$mine"
+  [ "$wanted" = "$current" ] || tmux set-option -g "$1" "$wanted"
+}
+wire @agb-on-state-change
+wire @harness-on-state-change
 # No report on detach: the app forgets the windows when the tmux client leaves the alternate screen.
 
 # Clients that were attached before the plugin was loaded.
