@@ -74,7 +74,18 @@ final class ChatComposerBar {
         attachBtn.setOnClickListener(v -> listener.onAttach());
         pill.addView(attachBtn, new LinearLayout.LayoutParams(dp(44), dp(44)));
 
-        input = new EditText(context);
+        input = new EditText(context) {
+            @Override
+            protected void onSelectionChanged(int selStart, int selEnd) {
+                super.onSelectionChanged(selStart, selEnd);
+                // An [Image #N] chip is atomic: the caret does not rest inside it
+                CharSequence t = getText();
+                if (t instanceof android.text.Spannable && ChatChips.hasToken(t)) {
+                    int[] a = ChatChips.snapSelection((android.text.Spannable) t, selStart, selEnd);
+                    if (a[0] != selStart || a[1] != selEnd) setSelection(a[0], a[1]);
+                }
+            }
+        };
         input.setHint("Message…");
         input.setHintTextColor(muted);
         input.setTextColor(fg);

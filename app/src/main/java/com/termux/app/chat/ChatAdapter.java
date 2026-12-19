@@ -46,6 +46,7 @@ import io.noties.markwon.linkify.LinkifyPlugin;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -107,10 +108,24 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
     private long agentStateSinceMs;
     @Nullable private ChatWorkingIndicator.Row workingRow;
 
+    /** The [Image #N] chips of user messages; their thumbnails come over the current client. */
+    private final ChatChips chips;
+    /** Where chip thumbnails come from instead of the client (tests). */
+    @Nullable private ChatChips.Thumbs chipThumbs;
+
     ChatAdapter(@NonNull Context context,
                 @NonNull ImageClickListener imageClickListener,
                 @NonNull FileClickListener fileClickListener) {
         this.context = context;
+        this.chips = new ChatChips(context, (id, cb) -> {
+            if (chipThumbs != null) {
+                chipThumbs.load(id, cb);
+                return;
+            }
+            ChatClient c = client;
+            if (c == null) cb.onError("no client");
+            else c.loadBitmap("/v1/images/" + id, 160, cb);
+        });
         this.imageClickListener = imageClickListener;
         this.fileClickListener = fileClickListener;
         int shelf = ContextCompat.getColor(context, R.color.ui_session_shelf);
@@ -182,6 +197,43 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         return link.contains("/") || link.contains(".");
     }
 
+    /** Every image of the item has a chip in its text. */
+    private static boolean allInline(@NonNull ChatModels.Item item) {
+        if (item.images.isEmpty() || item.chips.isEmpty()) return false;
+        Map<String, String> inline = ChatModels.ImageChip.imagesByMarker(item.chips);
+        for (ChatModels.ImageRef img : item.images) {
+            boolean shown = false;
+            for (Map.Entry<String, String> e : inline.entrySet()) {
+                if (e.getValue().equals(img.id) && item.text.contains(e.getKey())) {
+                    shown = true;
+                    break;
+                }
+            }
+            if (!shown) return false;
+        }
+        return true;
+    }
+
+    private void openImage(String imageId) {
+        int idx = indexOfImage(imageId);
+        if (idx < 0) {
+            imageClickListener.onImageClick(java.util.Collections.singletonList("/v1/images/" + imageId), 0);
+        } else {
+            imageClickListener.onImageClick(collectAllImageUrls(), idx);
+        }
+    }
+
+    private int indexOfImage(String imageId) {
+        int i = 0;
+        for (ChatModels.Item item : rawItems) {
+            for (ChatModels.ImageRef img : item.images) {
+                if (img.id.equals(imageId)) return i;
+                i++;
+            }
+        }
+        return -1;
+    }
+
     private List<String> collectAllImageUrls() {
         List<String> urls = new ArrayList<>();
         for (ChatModels.Item item : rawItems) {
@@ -190,6 +242,10 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
             }
         }
         return urls;
+    }
+
+    void setChipThumbs(@Nullable ChatChips.Thumbs thumbs) {
+        this.chipThumbs = thumbs;
     }
 
     void setClient(@Nullable ChatClient client) {
@@ -504,15 +560,18 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
 
         if (!item.text.isEmpty()) {
             TextView tv = new TextView(context);
-            tv.setText(item.text);
             tv.setTextColor(onAccent);
             tv.setTextSize(fontSizeSp);
             if (proseTypeface != null) tv.setTypeface(proseTypeface);
             tv.setLineSpacing(0f, 1.3f);
             tv.setTextIsSelectable(true);
+            Map<String, String> inline = ChatModels.ImageChip.imagesByMarker(item.chips);
+            tv.setText(chips.render(item.text, inline, tv));
+            if (!inline.isEmpty()) chips.onTap(tv, this::openImage);
             bubble.addView(tv);
         }
-        addImageStrip(bubble, item.images, dp(8));
+        // Images shown inline as chips are not shown again below the bubble
+        if (!allInline(item)) addImageStrip(bubble, item.images, dp(8));
 
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);

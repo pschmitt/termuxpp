@@ -69,7 +69,12 @@ public final class ChatClient {
         void onState(@Nullable String state, @Nullable String prompt, @Nullable String modal,
                      @Nullable String paneError, @Nullable ChatModels.ApprovalDialog dialog,
                      boolean queued);
-        void onDraft(@NonNull String text, @NonNull List<ChatModels.PendingAttachment> attachments);
+        default void onDraft(@NonNull String text, @NonNull List<ChatModels.PendingAttachment> attachments) { }
+        /** The draft with the {@code [Image #N]} chips of its text (none from an older daemon). */
+        default void onDraft(@NonNull String text, @NonNull List<ChatModels.PendingAttachment> attachments,
+                             @NonNull List<ChatModels.ImageChip> chips) {
+            onDraft(text, attachments);
+        }
         default void onError(@Nullable String code, @NonNull String message) { }
         void onDisconnected(@NonNull String reason);
     }
@@ -532,7 +537,8 @@ public final class ChatClient {
                 List<ChatModels.PendingAttachment> pendingAttachments =
                     ChatModels.PendingAttachment.listFromJson(obj.optJSONArray("pendingAttachments"));
                 ChatModels.MessagesPage page = new ChatModels.MessagesPage(
-                    session, items, nextCursor, byteOffset, pendingPrompt, pendingAttachments);
+                    session, items, nextCursor, byteOffset, pendingPrompt, pendingAttachments,
+                    ChatModels.ImageChip.listFromJson(obj.optJSONArray("pendingChips")));
                 main.post(() -> callback.onSuccess(page));
             } catch (Exception e) {
                 postError(callback, e);
@@ -643,7 +649,9 @@ public final class ChatClient {
                         String text = obj.isNull("text") ? "" : obj.optString("text", "");
                         List<ChatModels.PendingAttachment> attachments =
                             ChatModels.PendingAttachment.listFromJson(obj.optJSONArray("attachments"));
-                        main.post(() -> listener.onDraft(text, attachments));
+                        List<ChatModels.ImageChip> chips =
+                            ChatModels.ImageChip.listFromJson(obj.optJSONArray("chips"));
+                        main.post(() -> listener.onDraft(text, attachments, chips));
                     } else if ("error".equals(type)) {
                         String code = obj.isNull("code") ? null : obj.optString("code", null);
                         String msg = obj.optString("message", "Unknown error");
@@ -732,7 +740,9 @@ public final class ChatClient {
                 String text = obj.isNull("text") ? "" : obj.optString("text", "");
                 List<ChatModels.PendingAttachment> attachments =
                     ChatModels.PendingAttachment.listFromJson(obj.optJSONArray("attachments"));
-                main.post(() -> listener.onDraft(text, attachments));
+                List<ChatModels.ImageChip> chips =
+                    ChatModels.ImageChip.listFromJson(obj.optJSONArray("chips"));
+                main.post(() -> listener.onDraft(text, attachments, chips));
             }
         } catch (Exception ignored) { }
     }

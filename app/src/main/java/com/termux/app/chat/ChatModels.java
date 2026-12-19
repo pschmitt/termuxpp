@@ -9,7 +9,9 @@ import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 /** Immutable models for TermuxPP Chat View, matching {@code tpp-chatd}'s {@code /v1/} JSON API. */
@@ -477,6 +479,55 @@ public final class ChatModels {
         }
     }
 
+    /** An {@code [Image #N]} chip of a prompt and the image the daemon resolved it to, when it did. */
+    public static final class ImageChip {
+        @NonNull public final String marker;
+        @Nullable public final String imageId;
+
+        public ImageChip(@NonNull String marker, @Nullable String imageId) {
+            this.marker = marker;
+            this.imageId = imageId;
+        }
+
+        /** Older daemons send none: the list is empty and the chips have no thumbnail. */
+        @NonNull
+        public static List<ImageChip> listFromJson(@Nullable JSONArray arr) {
+            if (arr == null || arr.length() == 0) return Collections.emptyList();
+            List<ImageChip> list = new ArrayList<>(arr.length());
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.optJSONObject(i);
+                if (o == null) continue;
+                String marker = o.optString("marker", "");
+                if (marker.isEmpty()) continue;
+                list.add(new ImageChip(marker, optNonEmpty(o, "image")));
+            }
+            return list;
+        }
+
+        /** The resolved chips by marker. */
+        @NonNull
+        public static Map<String, String> imagesByMarker(@NonNull List<ImageChip> chips) {
+            if (chips.isEmpty()) return Collections.emptyMap();
+            Map<String, String> map = new HashMap<>();
+            for (ImageChip chip : chips) {
+                if (chip.imageId != null) map.put(chip.marker, chip.imageId);
+            }
+            return map;
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            if (!(o instanceof ImageChip)) return false;
+            ImageChip other = (ImageChip) o;
+            return marker.equals(other.marker) && Objects.equals(imageId, other.imageId);
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(marker, imageId);
+        }
+    }
+
     public enum Kind { USER, ASSISTANT, THINKING, TOOL_CALL, DIFF, SYSTEM, SHELL }
 
     public static final class Item {
@@ -490,10 +541,20 @@ public final class ChatModels {
         @Nullable public final String output;
         @Nullable public final String status;
         @NonNull public final List<ImageRef> images;
+        /** The {@code [Image #N]} chips of {@link #text} (user messages). */
+        @NonNull public final List<ImageChip> chips;
 
         public Item(@NonNull String id, @NonNull Kind kind, @Nullable String timestamp, @NonNull String text,
                     @Nullable String name, @Nullable String summary, @Nullable String input,
                     @Nullable String output, @Nullable String status, @NonNull List<ImageRef> images) {
+            this(id, kind, timestamp, text, name, summary, input, output, status, images,
+                Collections.emptyList());
+        }
+
+        public Item(@NonNull String id, @NonNull Kind kind, @Nullable String timestamp, @NonNull String text,
+                    @Nullable String name, @Nullable String summary, @Nullable String input,
+                    @Nullable String output, @Nullable String status, @NonNull List<ImageRef> images,
+                    @NonNull List<ImageChip> chips) {
             this.id = id;
             this.kind = kind;
             this.timestamp = timestamp;
@@ -504,6 +565,7 @@ public final class ChatModels {
             this.output = output;
             this.status = status;
             this.images = images;
+            this.chips = chips;
         }
 
         @Nullable
@@ -516,7 +578,8 @@ public final class ChatModels {
             switch (kindStr) {
                 case "user":
                     return new Item(id, Kind.USER, ts, obj.optString("text", ""),
-                        null, null, null, null, null, images);
+                        null, null, null, null, null, images,
+                        ImageChip.listFromJson(obj.optJSONArray("chips")));
                 case "assistant":
                     return new Item(id, Kind.ASSISTANT, ts, obj.optString("markdown", ""),
                         null, null, null, null, null, images);
@@ -572,7 +635,8 @@ public final class ChatModels {
                 && Objects.equals(summary, other.summary)
                 && Objects.equals(output, other.output)
                 && Objects.equals(status, other.status)
-                && images.equals(other.images);
+                && images.equals(other.images)
+                && chips.equals(other.chips);
         }
     }
 
@@ -609,17 +673,29 @@ public final class ChatModels {
         public final long byteOffset;
         @Nullable public final String pendingPrompt;
         @NonNull public final List<PendingAttachment> pendingAttachments;
+        /** The chips of {@link #pendingPrompt}. */
+        @NonNull public final List<ImageChip> pendingChips;
 
         public MessagesPage(@NonNull Session session, @NonNull List<Item> items,
                             @Nullable Integer nextCursor, long byteOffset,
                             @Nullable String pendingPrompt,
                             @NonNull List<PendingAttachment> pendingAttachments) {
+            this(session, items, nextCursor, byteOffset, pendingPrompt, pendingAttachments,
+                Collections.emptyList());
+        }
+
+        public MessagesPage(@NonNull Session session, @NonNull List<Item> items,
+                            @Nullable Integer nextCursor, long byteOffset,
+                            @Nullable String pendingPrompt,
+                            @NonNull List<PendingAttachment> pendingAttachments,
+                            @NonNull List<ImageChip> pendingChips) {
             this.session = session;
             this.items = items;
             this.nextCursor = nextCursor;
             this.byteOffset = byteOffset;
             this.pendingPrompt = pendingPrompt;
             this.pendingAttachments = pendingAttachments;
+            this.pendingChips = pendingChips;
         }
     }
 

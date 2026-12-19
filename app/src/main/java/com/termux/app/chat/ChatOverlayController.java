@@ -106,6 +106,9 @@ public final class ChatOverlayController {
     @Nullable private ChatActivityChip activityChip;
     @Nullable private EditText composerInput;
     @Nullable private ChatComposerBar composerBar;
+    /** The [Image #N] chips of the composer and the images the daemon resolved them to. */
+    @Nullable private ChatChips.Composer composerChips;
+    @Nullable private ChatChips chips;
     @Nullable private ImageButton scrollToBottomBtn;
     /** Shown while scrolled away from the bottom: jumps to the last message you sent. */
     @Nullable private TextView lastPromptBtn;
@@ -933,6 +936,9 @@ public final class ChatOverlayController {
                 terminalPendingAttachments.clear();
                 terminalPendingAttachments.addAll(page.pendingAttachments);
                 refreshStagedAttachments();
+                if (composerChips != null) {
+                    composerChips.setImages(ChatModels.ImageChip.imagesByMarker(page.pendingChips));
+                }
                 if (composerInput != null) {
                     String draft = sessionDrafts.get(page.session.id);
                     if (draft == null || draft.isEmpty()) {
@@ -1121,8 +1127,12 @@ public final class ChatOverlayController {
             }
 
             @Override
-            public void onDraft(@NonNull String text, @NonNull List<ChatModels.PendingAttachment> attachments) {
+            public void onDraft(@NonNull String text, @NonNull List<ChatModels.PendingAttachment> attachments,
+                                @NonNull List<ChatModels.ImageChip> draftChips) {
                 if (activeSession == null || !activeSession.id.equals(sessionId)) return;
+                if (composerChips != null) {
+                    composerChips.setImages(ChatModels.ImageChip.imagesByMarker(draftChips));
+                }
                 if (text.isEmpty()) {
                     terminalDrafts.remove(sessionId);
                 } else {
@@ -2659,6 +2669,13 @@ public final class ChatOverlayController {
             @Override public void onStop() { stopActiveAgent(); }
         });
         composerInput = composerBar.input;
+        chips = new ChatChips(activity, (id, cb) -> {
+            if (client == null) cb.onError("no client");
+            else client.loadBitmap("/v1/images/" + id, 160, cb);
+        });
+        composerChips = chips.attach(composerInput, id -> {
+            if (client != null) ChatImageViewerDialog.show(activity, client, "/v1/images/" + id);
+        });
         composerBar.setTypography(configuredTypeface, configuredFontSizeSp);
         composerInput.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
