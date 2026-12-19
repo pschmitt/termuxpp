@@ -1,16 +1,27 @@
 package com.termux.app.chat;
 
+import android.animation.ObjectAnimator;
+import android.animation.ValueAnimator;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.res.ColorStateList;
+import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.TextUtils;
 import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.annotation.DrawableRes;
 import androidx.annotation.NonNull;
@@ -24,7 +35,9 @@ import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.termux.R;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Bottom sheet listing the background commands, monitors and subagents of a session (running first, then the
@@ -32,6 +45,7 @@ import java.util.List;
  */
 final class ChatActivitySheet {
     private static final int PAGE = 50;
+    private static final int MIN_ROW_DP = 56;
 
     private ChatActivitySheet() { }
 
@@ -53,12 +67,14 @@ final class ChatActivitySheet {
         }
     }
 
-    /** Lists {@code tasks}; a tap on a subagent with a transcript opens it through {@code client}. */
+    /**
+     * Lists {@code tasks} in sections (subagents, background commands, monitors), the running ones first. A tap
+     * on a subagent with a transcript opens it through {@code client}; a long press on a command copies it.
+     */
     static void show(@NonNull Context context, @NonNull ChatClient client, @NonNull String sessionId,
                      @NonNull List<ChatModels.Task> tasks, int accent) {
         BottomSheetDialog dialog = ChatSheets.create(context);
         int surface = ContextCompat.getColor(context, R.color.ui_surface);
-        int shelf = ContextCompat.getColor(context, R.color.ui_session_shelf);
         int fg = ContextCompat.getColor(context, R.color.ui_on_surface);
         int muted = ContextCompat.getColor(context, R.color.ui_on_surface_variant);
 
@@ -66,108 +82,270 @@ final class ChatActivitySheet {
         sheet.addView(handle(context, muted), handleLp(context));
 
         TextView title = new TextView(context);
-        int running = ChatActivityFormat.running(tasks);
-        title.setText(running > 0 ? "Activity · " + running + " running" : "Activity");
+        title.setText("Activity");
         title.setTextColor(fg);
-        title.setTextSize(16);
+        title.setTextSize(18);
         title.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
-        LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        titleLp.bottomMargin = dp(context, 10);
-        sheet.addView(title, titleLp);
+        sheet.addView(title);
+        String summary = ChatActivityFormat.summary(tasks);
+        TextView sub = new TextView(context);
+        sub.setText(summary.isEmpty() ? "Nothing running in the background." : summary);
+        sub.setTextColor(muted);
+        sub.setTextSize(13);
+        sub.setPadding(0, dp(context, 2), 0, dp(context, 12));
+        sheet.addView(sub);
 
         LinearLayout list = new LinearLayout(context);
         list.setOrientation(LinearLayout.VERTICAL);
-        long now = System.currentTimeMillis();
-        for (ChatModels.Task t : ChatActivityFormat.ordered(tasks)) {
-            list.addView(row(context, t, now, shelf, fg, muted, accent, () -> {
-                if (t.transcript == null) return;
-                dialog.dismiss();
-                showTranscript(context, client, sessionId, t, accent);
-            }), rowLp(context));
-        }
-        if (tasks.isEmpty()) {
-            TextView empty = new TextView(context);
-            empty.setText("Nothing running in the background.");
-            empty.setTextColor(muted);
-            empty.setTextSize(13);
-            empty.setPadding(0, dp(context, 8), 0, dp(context, 8));
-            list.addView(empty);
-        }
         NestedScrollView scroll = new NestedScrollView(context);
         scroll.setVerticalScrollBarEnabled(false);
         scroll.addView(list);
         sheet.addView(scroll, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        Live live = new Live(context);
+        dialog.setOnDismissListener(d -> live.stop());
+        Set<String> expanded = new HashSet<>();
+        Runnable[] render = new Runnable[1];
+        render[0] = () -> {
+            live.clear();
+            list.removeAllViews();
+            long now = System.currentTimeMillis();
+            for (ChatActivityFormat.Section section : ChatActivityFormat.sections(tasks)) {
+                list.addView(sectionHeader(context, section, muted), headerLp(context));
+                boolean open = expanded.contains(section.kind);
+                for (ChatModels.Task t : section.running) {
+                    list.addView(row(context, t, now, live, accent, () -> open(dialog, context, client, sessionId,
+                        t, accent)), rowLp(context));
+                }
+                if (!section.hasFinished()) continue;
+                list.addView(showFinished(context, section, open, accent, () -> {
+                    if (!expanded.remove(section.kind)) expanded.add(section.kind);
+                    render[0].run();
+                }), rowLp(context));
+                if (open) {
+                    for (ChatModels.Task t : section.finished) {
+                        list.addView(row(context, t, now, live, accent, () -> open(dialog, context, client,
+                            sessionId, t, accent)), rowLp(context));
+                    }
+                }
+            }
+            live.start();
+        };
+        render[0].run();
         showBottom(dialog, sheet, 0.5f, ViewGroup.LayoutParams.WRAP_CONTENT);
     }
 
-    private static View row(Context context, ChatModels.Task t, long now, int shelf, int fg, int muted,
-                            int accent, Runnable onClick) {
+    private static void open(BottomSheetDialog dialog, Context context, ChatClient client, String sessionId,
+                             ChatModels.Task t, int accent) {
+        dialog.dismiss();
+        showTranscript(context, client, sessionId, t, accent);
+    }
+
+    /** Header of a section: its name and how many entries it holds. */
+    private static View sectionHeader(Context context, ChatActivityFormat.Section section, int muted) {
+        LinearLayout header = new LinearLayout(context);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(dp(context, 4), 0, dp(context, 4), 0);
+        ImageView icon = new ImageView(context);
+        icon.setImageResource(iconFor(section.kind));
+        icon.setImageTintList(ColorStateList.valueOf(muted));
+        LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(dp(context, 16), dp(context, 16));
+        iconLp.setMarginEnd(dp(context, 8));
+        header.addView(icon, iconLp);
+        TextView text = new TextView(context);
+        text.setText(ChatActivityFormat.sectionTitle(section.kind) + " · " + section.count());
+        text.setTextColor(muted);
+        text.setTextSize(12.5f);
+        text.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
+        text.setLetterSpacing(0.03f);
+        header.addView(text);
+        return header;
+    }
+
+    /** The "Show N finished" row of a collapsed section; it is a button, so it ripples and has a chevron. */
+    private static View showFinished(Context context, ChatActivityFormat.Section section, boolean open,
+                                     int accent, Runnable onClick) {
         LinearLayout row = new LinearLayout(context);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(context, 12), dp(context, 10), dp(context, 12), dp(context, 10));
-        GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(context, 14));
-        bg.setColor(ColorUtils.setAlphaComponent(shelf, 200));
-        row.setBackground(bg);
+        row.setMinimumHeight(dp(context, MIN_ROW_DP));
+        row.setPadding(dp(context, 12), 0, dp(context, 12), 0);
+        row.setBackground(ripple(context, 0, accent));
+        row.setClickable(true);
+        row.setOnClickListener(v -> onClick.run());
+        TextView text = new TextView(context);
+        text.setText(ChatActivityFormat.showFinishedLabel(section.finished.size(), open));
+        text.setTextColor(accent);
+        text.setTextSize(13.5f);
+        text.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
+        row.addView(text, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        ImageView arrow = chevron(context, R.drawable.ui_ic_menu_chevron_down, accent);
+        arrow.setRotation(open ? 180f : 0f);
+        row.addView(arrow);
+        return row;
+    }
+
+    private static ImageView chevron(Context context, @DrawableRes int res, int color) {
+        ImageView chevron = new ImageView(context);
+        chevron.setImageResource(res);
+        chevron.setImageTintList(ColorStateList.valueOf(color));
+        chevron.setLayoutParams(new LinearLayout.LayoutParams(dp(context, 20), dp(context, 20)));
+        return chevron;
+    }
+
+    /** A rounded ripple, over a filled card when {@code fill} is not 0. */
+    private static RippleDrawable ripple(Context context, int fill, int accent) {
+        GradientDrawable content = null;
+        if (fill != 0) {
+            content = new GradientDrawable();
+            content.setCornerRadius(dp(context, 14));
+            content.setColor(fill);
+        }
+        GradientDrawable mask = new GradientDrawable();
+        mask.setCornerRadius(dp(context, 14));
+        mask.setColor(Color.BLACK);
+        return new RippleDrawable(ColorStateList.valueOf(ColorUtils.setAlphaComponent(accent, 70)), content, mask);
+    }
+
+    private static View row(Context context, ChatModels.Task t, long now, Live live, int accent,
+                            Runnable onClick) {
+        int shelf = ContextCompat.getColor(context, R.color.ui_session_shelf);
+        int fg = ContextCompat.getColor(context, R.color.ui_on_surface);
+        int muted = ContextCompat.getColor(context, R.color.ui_on_surface_variant);
+        boolean opens = ChatActivityFormat.opensTranscript(t);
+        boolean command = ChatActivityFormat.copyable(t);
         int color = statusColor(t.status, accent);
 
+        LinearLayout row = new LinearLayout(context);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(dp(context, MIN_ROW_DP));
+        row.setPadding(dp(context, 12), dp(context, 8), dp(context, 12), dp(context, 8));
+        if (opens) {
+            // Looks like a button: a filled card with a ripple and a chevron.
+            row.setBackground(ripple(context, ColorUtils.setAlphaComponent(shelf, 220), accent));
+            row.setClickable(true);
+            row.setOnClickListener(v -> onClick.run());
+        }
+        if (command) {
+            row.setOnLongClickListener(v -> {
+                ClipboardManager cm = (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
+                if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("command", t.label));
+                v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show();
+                return true;
+            });
+        }
+
+        FrameLayout badge = new FrameLayout(context);
+        GradientDrawable badgeBg = new GradientDrawable();
+        badgeBg.setShape(GradientDrawable.OVAL);
+        badgeBg.setColor(ColorUtils.setAlphaComponent(color, 40));
+        badge.setBackground(badgeBg);
         ImageView icon = new ImageView(context);
         icon.setImageResource(iconFor(t.kind));
         icon.setImageTintList(ColorStateList.valueOf(color));
-        LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(dp(context, 20), dp(context, 20));
-        iconLp.setMarginEnd(dp(context, 12));
-        row.addView(icon, iconLp);
+        badge.addView(icon, new FrameLayout.LayoutParams(dp(context, 20), dp(context, 20), Gravity.CENTER));
+        LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(dp(context, 36), dp(context, 36));
+        badgeLp.setMarginEnd(dp(context, 12));
+        row.addView(badge, badgeLp);
 
         LinearLayout info = new LinearLayout(context);
         info.setOrientation(LinearLayout.VERTICAL);
         TextView label = new TextView(context);
         label.setText(t.label);
         label.setTextColor(fg);
-        label.setTextSize(13.5f);
-        label.setMaxLines(2);
+        label.setTextSize(command ? 13 : 14);
+        label.setSingleLine();
         label.setEllipsize(TextUtils.TruncateAt.END);
-        if ("shell".equals(t.kind) || "monitor".equals(t.kind)) label.setTypeface(Typeface.MONOSPACE);
+        if (command) label.setTypeface(Typeface.MONOSPACE);
         info.addView(label);
-        String detail = t.detail != null ? t.detail : "";
-        if (t.transcript != null) detail = detail.isEmpty() ? "view transcript" : detail + " · view transcript";
-        if (!detail.isEmpty()) {
-            TextView sub = new TextView(context);
-            sub.setText(detail);
-            sub.setTextColor(muted);
-            sub.setTextSize(11.5f);
-            sub.setSingleLine();
-            sub.setEllipsize(TextUtils.TruncateAt.END);
-            info.addView(sub);
-        }
-        row.addView(info, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
 
-        LinearLayout right = new LinearLayout(context);
-        right.setOrientation(LinearLayout.VERTICAL);
-        right.setGravity(Gravity.END);
-        TextView status = new TextView(context);
-        status.setText(t.status);
-        status.setTextColor(color);
-        status.setTextSize(11.5f);
-        status.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
-        right.addView(status);
-        String elapsed = ChatActivityFormat.elapsed(t, now);
-        if (!elapsed.isEmpty()) {
-            TextView time = new TextView(context);
-            time.setText(elapsed);
-            time.setTextColor(muted);
-            time.setTextSize(11);
-            time.setTypeface(Typeface.MONOSPACE);
-            right.addView(time);
-        }
-        LinearLayout.LayoutParams rightLp = new LinearLayout.LayoutParams(
+        LinearLayout state = new LinearLayout(context);
+        state.setGravity(Gravity.CENTER_VERTICAL);
+        View dot = new View(context);
+        GradientDrawable dotBg = new GradientDrawable();
+        dotBg.setShape(GradientDrawable.OVAL);
+        dotBg.setColor(color);
+        dot.setBackground(dotBg);
+        LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dp(context, 7), dp(context, 7));
+        dotLp.setMarginEnd(dp(context, 6));
+        state.addView(dot, dotLp);
+        TextView line = new TextView(context);
+        line.setText(ChatActivityFormat.stateLine(t, now));
+        line.setTextColor(muted);
+        line.setTextSize(12);
+        line.setSingleLine();
+        line.setEllipsize(TextUtils.TruncateAt.END);
+        state.addView(line);
+        LinearLayout.LayoutParams stateLp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        rightLp.setMarginStart(dp(context, 10));
-        row.addView(right, rightLp);
+        stateLp.topMargin = dp(context, 2);
+        info.addView(state, stateLp);
+        row.addView(info, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        if (t.isRunning()) live.track(dot, line, t);
 
-        if (t.transcript != null) row.setOnClickListener(v -> onClick.run());
+        if (opens) {
+            LinearLayout.LayoutParams chevronLp = new LinearLayout.LayoutParams(dp(context, 20), dp(context, 20));
+            chevronLp.setMarginStart(dp(context, 8));
+            ImageView chevron = chevron(context, R.drawable.ui_ic_chevron_right, muted);
+            row.addView(chevron, chevronLp);
+        }
         return row;
+    }
+
+    /**
+     * The running rows: their time ticks every second and their dot pulses (unless the system's animations are
+     * off). Stopped when the sheet goes away.
+     */
+    private static final class Live {
+        private final Handler handler = new Handler(Looper.getMainLooper());
+        private final List<TextView> lines = new ArrayList<>();
+        private final List<ChatModels.Task> running = new ArrayList<>();
+        private final List<ObjectAnimator> pulses = new ArrayList<>();
+        private boolean stopped;
+        private final Runnable tick = new Runnable() {
+            @Override
+            public void run() {
+                if (stopped) return;
+                long now = System.currentTimeMillis();
+                for (int i = 0; i < lines.size(); i++) {
+                    lines.get(i).setText(ChatActivityFormat.stateLine(running.get(i), now));
+                }
+                handler.postDelayed(this, 1000);
+            }
+        };
+
+        Live(Context context) { }
+
+        void track(View dot, TextView line, ChatModels.Task task) {
+            lines.add(line);
+            running.add(task);
+            if (!ChatWorkingIndicator.animationsEnabled()) return;
+            ObjectAnimator pulse = ObjectAnimator.ofFloat(dot, View.ALPHA, 1f, 0.3f);
+            pulse.setDuration(900);
+            pulse.setRepeatMode(ValueAnimator.REVERSE);
+            pulse.setRepeatCount(ValueAnimator.INFINITE);
+            pulses.add(pulse);
+        }
+
+        void clear() {
+            handler.removeCallbacks(tick);
+            for (ObjectAnimator a : pulses) a.cancel();
+            pulses.clear();
+            lines.clear();
+            running.clear();
+        }
+
+        void start() {
+            if (stopped) return;
+            for (ObjectAnimator a : pulses) a.start();
+            if (!lines.isEmpty()) handler.postDelayed(tick, 1000);
+        }
+
+        void stop() {
+            stopped = true;
+            clear();
+        }
     }
 
     /** A subagent's transcript, read only: the newest page, older ones when scrolled to the top. */
@@ -318,7 +496,15 @@ final class ChatActivitySheet {
     private static LinearLayout.LayoutParams rowLp(Context context) {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = dp(context, 8);
+        lp.bottomMargin = dp(context, 4);
+        return lp;
+    }
+
+    private static LinearLayout.LayoutParams headerLp(Context context) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(context, 10);
+        lp.bottomMargin = dp(context, 6);
         return lp;
     }
 

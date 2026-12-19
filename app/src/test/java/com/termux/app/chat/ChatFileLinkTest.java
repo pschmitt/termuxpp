@@ -27,7 +27,8 @@ import java.util.List;
 public class ChatFileLinkTest {
     @Test
     public void aPathInAnAgentReplyIsATappableFileLink() {
-        Context c = org.robolectric.RuntimeEnvironment.getApplication();
+        Context c = new android.view.ContextThemeWrapper(org.robolectric.RuntimeEnvironment.getApplication(),
+            com.termux.R.style.Theme_TermuxApp_DayNight_NoActionBar);
         List<String> opened = new ArrayList<>();
         ChatAdapter adapter = new ChatAdapter(c, (urls, i) -> { }, opened::add);
         adapter.submitList(Collections.singletonList(new ChatModels.Item("a", ChatModels.Kind.ASSISTANT, null,

@@ -152,4 +152,94 @@ public class ChatActivityTest {
         assertFalse(ChatActivityFormat.isCurrent("claude-sonnet-5-5", full));
         assertFalse(ChatActivityFormat.isCurrent(null, opus));
     }
+
+    private static ChatModels.Task task(String id, String kind, String status, long start, long end, String detail,
+                                        String transcript) {
+        return new ChatModels.Task(id, kind, id, detail, status, start, end, transcript);
+    }
+
+    @Test
+    public void sectionsGroupByKindAndSort() {
+        List<ChatModels.Task> all = Arrays.asList(
+            task("sh-old", "shell", "completed", 100, 200, null, null),
+            task("sh-run2", "shell", "running", 500, 0, null, null),
+            task("ag-done", "agent", "completed", 100, 300, "Explore", "t1"),
+            task("sh-run1", "shell", "running", 400, 0, null, null),
+            task("sh-fail", "shell", "failed", 100, 900, "exit 2", null),
+            task("mon", "monitor", "completed", 100, 150, null, null),
+            task("odd", "bogus", "killed", 100, 120, null, null));
+        List<ChatActivityFormat.Section> sections = ChatActivityFormat.sections(all);
+        assertEquals(3, sections.size());
+        assertEquals("agent", sections.get(0).kind);
+        assertEquals("shell", sections.get(1).kind);
+        assertEquals("monitor", sections.get(2).kind);
+        ChatActivityFormat.Section shells = sections.get(1);
+        assertEquals("sh-run1", shells.running.get(0).id);
+        assertEquals("sh-run2", shells.running.get(1).id);
+        assertEquals("sh-fail", shells.finished.get(0).id);
+        assertEquals("sh-old", shells.finished.get(1).id);
+        assertEquals("odd", shells.finished.get(2).id);
+        assertEquals(5, shells.count());
+        assertEquals(3, shells.finished.size());
+        assertTrue(shells.hasFinished());
+        assertEquals("Subagents", ChatActivityFormat.sectionTitle("agent"));
+        assertEquals("Background commands", ChatActivityFormat.sectionTitle("shell"));
+        assertEquals("Monitors", ChatActivityFormat.sectionTitle("monitor"));
+    }
+
+    @Test
+    public void emptySectionsAreLeftOut() {
+        assertTrue(ChatActivityFormat.sections(Collections.emptyList()).isEmpty());
+        List<ChatActivityFormat.Section> only = ChatActivityFormat.sections(Arrays.asList(
+            task("m", "monitor", "running", 1, 0, null, null)));
+        assertEquals(1, only.size());
+        assertFalse(only.get(0).hasFinished());
+    }
+
+    @Test
+    public void summaryAndLabels() {
+        assertEquals("", ChatActivityFormat.summary(Collections.emptyList()));
+        assertEquals("1 running", ChatActivityFormat.summary(Arrays.asList(
+            task("a", "shell", "running", 1, 0, null, null))));
+        assertEquals("2 finished", ChatActivityFormat.summary(Arrays.asList(
+            task("a", "shell", "failed", 1, 2, null, null), task("b", "agent", "killed", 1, 2, null, null))));
+        assertEquals("2 running · 5 finished", ChatActivityFormat.summary(Arrays.asList(
+            task("a", "shell", "running", 1, 0, null, null), task("b", "agent", "running", 1, 0, null, null),
+            task("c", "shell", "completed", 1, 2, null, null), task("d", "shell", "completed", 1, 2, null, null),
+            task("e", "shell", "completed", 1, 2, null, null), task("f", "shell", "completed", 1, 2, null, null),
+            task("g", "shell", "failed", 1, 2, null, null))));
+        assertEquals("Show 3 finished", ChatActivityFormat.showFinishedLabel(3, false));
+        assertEquals("Hide 3 finished", ChatActivityFormat.showFinishedLabel(3, true));
+    }
+
+    @Test
+    public void stateLines() {
+        long now = 1_000_000;
+        assertEquals("running · 2m", ChatActivityFormat.stateLine(
+            task("a", "shell", "running", now - 133_000, 0, null, null), now));
+        assertEquals("done · 41s", ChatActivityFormat.stateLine(
+            task("a", "shell", "completed", 1000, 42_000, null, null), now));
+        assertEquals("failed · exit 1 · 4s", ChatActivityFormat.stateLine(
+            task("a", "shell", "failed", 1000, 5000, "exit 1", null), now));
+        assertEquals("killed · 3s", ChatActivityFormat.stateLine(
+            task("a", "shell", "killed", 1000, 4000, null, null), now));
+        assertEquals("running", ChatActivityFormat.stateLine(
+            task("a", "shell", "running", 0, 0, null, null), now));
+        assertEquals("done · 9s · Explore", ChatActivityFormat.stateLine(
+            task("a", "agent", "completed", 1000, 10_000, "Explore", "t"), now));
+        assertEquals("exit 137", ChatActivityFormat.exitInfo("exited with code 137"));
+        assertEquals("exit -1", ChatActivityFormat.exitInfo("Exit code: -1"));
+        assertNull(ChatActivityFormat.exitInfo("general-purpose"));
+        assertNull(ChatActivityFormat.exitInfo(null));
+    }
+
+    @Test
+    public void clickability() {
+        assertTrue(ChatActivityFormat.opensTranscript(task("a", "agent", "running", 1, 0, null, "t")));
+        assertFalse(ChatActivityFormat.opensTranscript(task("a", "agent", "running", 1, 0, null, null)));
+        assertFalse(ChatActivityFormat.opensTranscript(task("a", "shell", "running", 1, 0, null, null)));
+        assertTrue(ChatActivityFormat.copyable(task("a", "shell", "running", 1, 0, null, null)));
+        assertTrue(ChatActivityFormat.copyable(task("a", "monitor", "running", 1, 0, null, null)));
+        assertFalse(ChatActivityFormat.copyable(task("a", "agent", "running", 1, 0, null, "t")));
+    }
 }

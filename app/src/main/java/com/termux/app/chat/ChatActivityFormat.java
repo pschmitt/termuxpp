@@ -92,6 +92,119 @@ final class ChatActivityFormat {
         return running;
     }
 
+    /** One group of the activity sheet: all tasks of a kind, running ones apart from the finished ones. */
+    static final class Section {
+        @NonNull final String kind;
+        @NonNull final List<ChatModels.Task> running = new ArrayList<>();
+        @NonNull final List<ChatModels.Task> finished = new ArrayList<>();
+
+        Section(@NonNull String kind) {
+            this.kind = kind;
+        }
+
+        int count() {
+            return running.size() + finished.size();
+        }
+
+        /** True when there are finished entries: they are folded behind a "Show N finished" row. */
+        boolean hasFinished() {
+            return !finished.isEmpty();
+        }
+    }
+
+    /** The section a task belongs to: {@code agent}, {@code monitor}, or {@code shell} for everything else. */
+    @NonNull
+    static String sectionKind(@NonNull ChatModels.Task task) {
+        return "agent".equals(task.kind) || "monitor".equals(task.kind) ? task.kind : "shell";
+    }
+
+    @NonNull
+    static String sectionTitle(@NonNull String kind) {
+        switch (kind) {
+            case "agent": return "Subagents";
+            case "monitor": return "Monitors";
+            default: return "Background commands";
+        }
+    }
+
+    /**
+     * Subagents, background commands, then monitors; empty sections are left out. In a section the running
+     * ones come first (the oldest first), then the finished ones, the latest first.
+     */
+    @NonNull
+    static List<Section> sections(@NonNull List<ChatModels.Task> tasks) {
+        Section agents = new Section("agent");
+        Section shells = new Section("shell");
+        Section monitors = new Section("monitor");
+        for (ChatModels.Task t : ordered(tasks)) {
+            String kind = sectionKind(t);
+            Section s = "agent".equals(kind) ? agents : "monitor".equals(kind) ? monitors : shells;
+            (t.isRunning() ? s.running : s.finished).add(t);
+        }
+        List<Section> out = new ArrayList<>();
+        for (Section s : new Section[] {agents, shells, monitors}) if (s.count() > 0) out.add(s);
+        return out;
+    }
+
+    /** {@code 2 running · 5 finished}; the zero parts are left out, empty for no tasks. */
+    @NonNull
+    static String summary(@NonNull List<ChatModels.Task> tasks) {
+        int running = running(tasks);
+        int finished = tasks.size() - running;
+        StringBuilder sb = new StringBuilder();
+        if (running > 0) sb.append(running).append(" running");
+        if (finished > 0) sb.append(sb.length() > 0 ? " · " : "").append(finished).append(" finished");
+        return sb.toString();
+    }
+
+    @NonNull
+    static String showFinishedLabel(int count, boolean expanded) {
+        return (expanded ? "Hide " : "Show ") + count + " finished";
+    }
+
+    private static final Pattern EXIT = Pattern.compile("(?i)\\bexit(?:ed)?(?:\\s+with)?(?:\\s+code)?\\s*[:=]?\\s*(-?\\d+)");
+
+    /** {@code exit 1} when {@code detail} reports an exit code, else null. */
+    @Nullable
+    static String exitInfo(@Nullable String detail) {
+        if (detail == null) return null;
+        Matcher m = EXIT.matcher(detail);
+        return m.find() ? "exit " + m.group(1) : null;
+    }
+
+    /** What a status is called to the user: {@code done} for {@code completed}. */
+    @NonNull
+    static String stateWord(@NonNull String status) {
+        return "completed".equals(status) ? "done" : status;
+    }
+
+    /**
+     * The secondary line of a row: {@code running · 2m 13s}, {@code done · 41s}, {@code failed · exit 1 · 4s};
+     * a subagent also names its type (the task's detail).
+     */
+    @NonNull
+    static String stateLine(@NonNull ChatModels.Task task, long nowMs) {
+        StringBuilder sb = new StringBuilder(stateWord(task.status));
+        String exit = "failed".equals(task.status) ? exitInfo(task.detail) : null;
+        if (exit != null) sb.append(" · ").append(exit);
+        String time = elapsed(task, nowMs);
+        if (!time.isEmpty()) sb.append(" · ").append(time);
+        if ("agent".equals(task.kind) && task.detail != null && !task.detail.isEmpty()) {
+            sb.append(" · ").append(task.detail);
+        }
+        return sb.toString();
+    }
+
+    /** True when a tap on the row opens something: a subagent's read-only transcript. */
+    static boolean opensTranscript(@NonNull ChatModels.Task task) {
+        return task.transcript != null;
+    }
+
+    /** True for commands and monitors, whose row copies the command on a long press. */
+    static boolean copyable(@NonNull ChatModels.Task task) {
+        return !"agent".equals(task.kind);
+    }
+
     /** The label of a kind in the sheet and the pill's description. */
     @NonNull
     static String kindLabel(@NonNull String kind) {
