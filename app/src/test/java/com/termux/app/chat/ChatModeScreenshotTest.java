@@ -29,21 +29,11 @@ import org.robolectric.shadows.ShadowDialog;
 import java.io.File;
 import java.io.FileOutputStream;
 
-/** Renders the header with the mode chip and the mode sheet, light and dark. */
+/** Renders the mode sheet, light and dark. */
 @RunWith(RobolectricTestRunner.class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = "w411dp-h891dp-xxhdpi")
 public class ChatModeScreenshotTest {
-    private static final ChatHeader.Listener NONE = new ChatHeader.Listener() {
-        @Override public void onMenu() { }
-        @Override public void onConversations() { }
-        @Override public void onModel() { }
-        @Override public void onMode() { }
-        @Override public void onPace() { }
-        @Override public void onActivity() { }
-        @Override public void onTerminal() { }
-    };
-
     private static ChatModels.Session session(String extra) throws Exception {
         return ChatModels.Session.fromJson(new JSONObject("{\"id\":\"s\",\"agent\":\"claude\",\"tmuxSession\":\"m\","
             + "\"windowId\":\"@1\",\"windowIndex\":3,\"windowName\":\"refactor\",\"paneId\":\"%1\",\"cwd\":\"/x\","
@@ -62,34 +52,6 @@ public class ChatModeScreenshotTest {
         }
         assertTrue(out.length() > 0);
         System.out.println("SCREENSHOT=" + out);
-    }
-
-    private void header(String night, String suffix) throws Exception {
-        RuntimeEnvironment.setQualifiers(night);
-        Context c = new ContextThemeWrapper(RuntimeEnvironment.getApplication(),
-            com.termux.R.style.Theme_TermuxApp_DayNight_NoActionBar);
-        int surface = androidx.core.content.ContextCompat.getColor(c, R.color.ui_surface);
-        int w = c.getResources().getDisplayMetrics().widthPixels;
-        FrameLayout stack = new FrameLayout(c);
-        android.widget.LinearLayout col = new android.widget.LinearLayout(c);
-        col.setOrientation(android.widget.LinearLayout.VERTICAL);
-        col.setBackgroundColor(surface);
-        String[][] cases = {
-            {"false", ",\"permissionMode\":\"acceptEdits\""},
-            {"false", ",\"permissionMode\":\"bypassPermissions\",\"hooks\":\"missing\""},
-            {"false", ",\"permissionMode\":\"default\""},
-            {"true", ",\"permissionMode\":\"plan\""},
-            {"true", ",\"permissionMode\":\"auto\",\"hooks\":\"missing\""},
-            {"true", ",\"permissionMode\":\"bypassPermissions\""}};
-        for (String[] cs : cases) {
-            ChatHeader h = new ChatHeader(c, Boolean.parseBoolean(cs[0]), surface, 0xFF5E81AC, NONE);
-            h.bind(session(cs[1]), "idle", false);
-            col.addView(h.view());
-            View gap = new View(c);
-            col.addView(gap, new android.widget.LinearLayout.LayoutParams(1, 24));
-        }
-        stack.addView(col);
-        save(stack, w, 3000, "mode-header-" + suffix + ".png");
     }
 
     private void sheet(String night, String suffix) throws Exception {
@@ -115,8 +77,6 @@ public class ChatModeScreenshotTest {
         System.out.println("SCREENSHOT=" + out);
     }
 
-    @Test public void headerLight() throws Exception { header("+notnight", "light"); }
-    @Test public void headerDark() throws Exception { header("+night", "dark"); }
     @Test public void sheetLight() throws Exception { sheet("+notnight", "light"); }
     @Test public void sheetDark() throws Exception { sheet("+night", "dark"); }
 }

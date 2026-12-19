@@ -221,7 +221,7 @@ final class ChatModeSheet {
 
     /** The line under the modes when the agent runs without its hooks: a small warning icon and the note. */
     @NonNull
-    private static View hooksNote(@NonNull Context context, int muted, int warn) {
+    static View hooksNote(@NonNull Context context, int muted, int warn) {
         LinearLayout line = new LinearLayout(context);
         line.setGravity(Gravity.CENTER_VERTICAL);
         line.setPadding(dp(context, 4), dp(context, 8), dp(context, 4), 0);

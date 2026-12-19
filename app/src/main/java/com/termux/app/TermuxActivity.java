@@ -2197,12 +2197,6 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
     }
 
     @NonNull
-    public String getChatHeader() {
-        return mProperties != null ? mProperties.getChatHeader()
-            : TermuxPropertyConstants.DEFAULT_CHAT_HEADER;
-    }
-
-    @NonNull
     public String getChatLastPromptButton() {
         return mProperties != null ? mProperties.getChatLastPromptButton()
             : TermuxPropertyConstants.DEFAULT_CHAT_LAST_PROMPT_BUTTON;
@@ -2369,9 +2363,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
             android.net.Uri uri = androidx.core.content.FileProvider.getUriForFile(
                 this, getPackageName() + ".chat.fileprovider", outFile);
             pendingChatCameraUri = uri;
-            Intent intent = new Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE);
-            intent.putExtra(android.provider.MediaStore.EXTRA_OUTPUT, uri);
-            intent.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            Intent intent = com.termux.app.chat.ChatAttachMenu.cameraIntent(uri);
             startActivityForResult(intent, REQUEST_CHAT_CAMERA_CAPTURE);
         } catch (Exception e) {
             pendingChatCameraUri = null;
@@ -2380,28 +2372,16 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
     }
 
     public void launchChatImagePicker() {
-        Intent intent;
+        Intent intent = com.termux.app.chat.ChatAttachMenu.photosIntent(android.os.Build.VERSION.SDK_INT);
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
-            intent = new Intent(android.provider.MediaStore.ACTION_PICK_IMAGES);
-            intent.setType("image/*");
-            intent.putExtra(android.provider.MediaStore.EXTRA_PICK_IMAGES_MAX,
-                android.provider.MediaStore.getPickImagesMaxLimit());
             startActivityForResult(intent, REQUEST_CHAT_IMAGE_PICK);
         } else {
-            intent = new Intent(Intent.ACTION_GET_CONTENT);
-            intent.setType("image/*");
-            intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
-            intent.addCategory(Intent.CATEGORY_OPENABLE);
             startActivityForResult(Intent.createChooser(intent, "Choose photos"), REQUEST_CHAT_IMAGE_PICK);
         }
     }
 
     public void launchChatFilePicker() {
-        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-        intent.setType("*/*");
-        intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
-        intent.addCategory(Intent.CATEGORY_OPENABLE);
-        startActivityForResult(intent, REQUEST_CHAT_FILE_PICK);
+        startActivityForResult(com.termux.app.chat.ChatAttachMenu.filesIntent(), REQUEST_CHAT_FILE_PICK);
     }
 
     public void launchChatVoiceInput() {

@@ -73,7 +73,6 @@ public final class SettingTitles {
         title("sessions.chat.font-size", "Chat View font size");
         title("sessions.chat.hosts", "Chat View hosts");
         title("sessions.chat.conversations-style", "Chat View conversations picker");
-        title("sessions.chat.header", "Chat View header");
         title("sessions.chat.last-prompt-button", "Chat View last prompt button");
         title("sessions.chat.scroll-to-bottom-button", "Chat View scroll-to-bottom arrow");
         title("sessions.chat.sidebar.left", "Chat View left sidebar");

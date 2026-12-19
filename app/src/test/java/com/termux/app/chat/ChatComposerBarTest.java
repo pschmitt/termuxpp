@@ -1,0 +1,102 @@
+package com.termux.app.chat;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+import android.content.Context;
+import android.graphics.Color;
+import android.view.ContextThemeWrapper;
+import android.view.View;
+
+import com.termux.R;
+
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
+
+@RunWith(RobolectricTestRunner.class)
+public class ChatComposerBarTest {
+    private final int[] taps = new int[4];
+
+    private ChatComposerBar bar() {
+        Context c = new ContextThemeWrapper(RuntimeEnvironment.getApplication(),
+            R.style.Theme_TermuxApp_DayNight_NoActionBar);
+        return new ChatComposerBar(c, Color.WHITE, Color.BLACK, Color.GRAY, new ChatComposerBar.Listener() {
+            @Override public void onAttach() { taps[0]++; }
+            @Override public void onVoice() { taps[1]++; }
+            @Override public void onSend() { taps[2]++; }
+            @Override public void onStop() { taps[3]++; }
+        });
+    }
+
+    @Test
+    public void hintNamesTheAgentOrFallsBack() {
+        ChatComposerBar bar = bar();
+        assertEquals("Message…", bar.input.getHint().toString());
+        bar.setAgentLabel("Claude Work");
+        assertEquals("Message Claude Work…", bar.input.getHint().toString());
+        bar.setAgentLabel(null);
+        assertEquals("Message…", bar.input.getHint().toString());
+        bar.setAgentLabel("");
+        assertEquals("Message…", bar.input.getHint().toString());
+    }
+
+    @Test
+    public void sendIsDisabledButVisibleWhenThereIsNothingToSend() {
+        ChatComposerBar bar = bar();
+        bar.update(false, false, 0xFF5E81AC);
+        assertFalse(bar.sendBtn.isEnabled());
+        assertEquals(View.VISIBLE, bar.sendBtn.getVisibility());
+        assertTrue(bar.sendBtn.getAlpha() > 0.2f && bar.sendBtn.getAlpha() < 1f);
+        bar.sendBtn.performClick();
+        assertEquals(0, taps[2] + taps[3]);
+        // Voice input is there while the field is empty
+        assertEquals(View.VISIBLE, bar.micBtn.getVisibility());
+    }
+
+    @Test
+    public void sendIsEnabledWithTextOrAttachments() {
+        ChatComposerBar bar = bar();
+        bar.update(true, false, 0xFF5E81AC);
+        assertTrue(bar.sendBtn.isEnabled());
+        assertEquals(1f, bar.sendBtn.getAlpha(), 0f);
+        assertEquals("Send message", bar.sendBtn.getContentDescription().toString());
+        assertEquals(View.GONE, bar.micBtn.getVisibility());
+        bar.sendBtn.performClick();
+        assertEquals(1, taps[2]);
+        // Even while the agent works, a typed prompt is sent, not a stop
+        bar.update(true, true, 0xFF5E81AC);
+        bar.sendBtn.performClick();
+        assertEquals(2, taps[2]);
+        assertEquals(0, taps[3]);
+    }
+
+    @Test
+    public void workingWithNothingToSendTurnsIntoStop() {
+        ChatComposerBar bar = bar();
+        bar.update(false, true, 0xFF5E81AC);
+        assertTrue(bar.sendBtn.isEnabled());
+        assertEquals("Stop agent", bar.sendBtn.getContentDescription().toString());
+        bar.sendBtn.performClick();
+        assertEquals(1, taps[3]);
+        assertEquals(0, taps[2]);
+    }
+
+    @Test
+    public void attachAndVoiceButtonsAreAtLeast40dp() {
+        ChatComposerBar bar = bar();
+        float density = bar.pill.getResources().getDisplayMetrics().density;
+        bar.pill.measure(View.MeasureSpec.makeMeasureSpec(Math.round(411 * density), View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(2000, View.MeasureSpec.AT_MOST));
+        bar.pill.layout(0, 0, bar.pill.getMeasuredWidth(), bar.pill.getMeasuredHeight());
+        assertTrue(bar.attachBtn.getMeasuredWidth() >= Math.round(44 * density));
+        assertTrue(bar.attachBtn.getMeasuredHeight() >= Math.round(44 * density));
+        assertEquals(Math.round(40 * density), bar.sendBtn.getMeasuredWidth());
+        bar.attachBtn.performClick();
+        bar.micBtn.performClick();
+        assertEquals(1, taps[0]);
+        assertEquals(1, taps[1]);
+    }
+}

@@ -41,6 +41,16 @@ public class TermuxYamlConfigTest {
     }
 
     @Test
+    public void theRemovedChatHeaderSettingIsIgnored() {
+        List<String> unknown = new ArrayList<>();
+        Properties properties = TermuxYamlConfig.read("sessions:\n  chat:\n    header: compact\n", unknown);
+        assertNull(properties.getProperty("chat-header"));
+        assertNull(TermuxConfigSchema.keyFor("sessions.chat.header"));
+        assertFalse(Arrays.asList(TermuxPropertyConstants.TERMUX_APP_PROPERTIES_LIST.toArray()).contains("chat-header"));
+        assertEquals(Arrays.asList("sessions.chat.header"), unknown);
+    }
+
+    @Test
     public void pillStylesAreWrittenAsAMapping() {
         String value = "{\"next-session\":{\"label\":\"Next\",\"icon\":\"none\"}}";
         String yaml = TermuxYamlConfig.update("", "gesture-pills", value);

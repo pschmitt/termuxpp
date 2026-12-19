@@ -44,24 +44,40 @@ final class ChatPaceSheet {
         private final int bad;
 
         Content(@NonNull Context context, @NonNull BottomSheetDialog dialog, @NonNull String agentLabel) {
+            this(context, ChatModeSheet.frame(context, dialog), "Usage \u00b7 " + agentLabel);
+        }
+
+        /** The usage block without frame and title, to sit inside another sheet. */
+        @NonNull
+        static Content inline(@NonNull Context context) {
+            LinearLayout root = new LinearLayout(context);
+            root.setOrientation(LinearLayout.VERTICAL);
+            return new Content(context, root, null);
+        }
+
+        private Content(@NonNull Context context, @NonNull LinearLayout root, @Nullable String titleText) {
             this.context = context;
             fg = ContextCompat.getColor(context, R.color.ui_on_surface);
             muted = ContextCompat.getColor(context, R.color.ui_on_surface_variant);
             good = ContextCompat.getColor(context, R.color.ui_service_running);
             warn = ContextCompat.getColor(context, R.color.ui_active);
             bad = ContextCompat.getColor(context, R.color.ui_danger);
-            view = ChatModeSheet.frame(context, dialog);
+            view = root;
 
-            TextView title = new TextView(context);
-            title.setText("Usage · " + agentLabel);
-            title.setTextColor(fg);
-            title.setTextSize(16);
-            title.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
-            view.addView(title);
+            if (titleText != null) {
+                TextView title = new TextView(context);
+                title.setText(titleText);
+                title.setTextColor(fg);
+                title.setTextSize(16);
+                title.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
+                view.addView(title);
+            }
             sub = new TextView(context);
             sub.setTextColor(muted);
             sub.setTextSize(12);
             sub.setPadding(0, 0, 0, dp(10));
+            // Empty until there is a note: no gap under the title (or the section label of another sheet)
+            sub.setVisibility(View.GONE);
             view.addView(sub);
 
             LinearLayout paceRow = new LinearLayout(context);

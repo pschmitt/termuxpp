@@ -204,35 +204,41 @@ Sessions also carry the `model` the agent last answered with and its `tasks`: ba
 monitors and subagents (`agent`), with their status (`running`, `completed`, `failed`, `killed`) and times. A
 daemon that sends neither shows nothing of what follows.
 
-- The header shows the model as a small chip (`claude-opus-4-7` as `opus 4.7`); the conversations sheet shows it
-  after the agent and the project. Tapping the chip opens a sheet with the models of the agent's entry in the
+- The header is one quiet row: the conversations button, the agent's avatar (a tint of its colour with its icon and
+  a dot for its state), the conversation's title and under it one meta line, `host · Opus 4.7 · +12% pace`
+  (parts that are not known are left out). Tapping the avatar or the text opens the conversation sheet: the title
+  and host, a **Model** row, for Claude a **Permission mode** row, the agent's usage (5 h and weekly bars, the
+  reset, the pace with its source) and the hooks note below. The model and mode rows open the pickers described
+  below. There are no chips in the header; the old `sessions.chat.header` setting (default or compact) is gone and
+  a config that still sets it is ignored.
+- The model is shown as `claude-opus-4-7` as `opus 4.7`; the conversations sheet shows it
+  after the agent and the project. The **Model** row opens a sheet with the models of the agent's entry in the
   host's config (`models` of `GET /v1/agents`) and a field for any other name. A choice is sent with
-  `POST /v1/sessions/ID/model`; the chip changes when the agent's next answer arrives. The daemon refuses while the
+  `POST /v1/sessions/ID/model`; the header changes when the agent's next answer arrives. The daemon refuses while the
   agent is busy or a dialog is open (409), or for an agent it cannot switch (501), and the app shows its reason.
 - Claude sessions also carry their `permissionMode` (`default`, `acceptEdits`, `plan`, `auto`,
   `bypassPermissions`) and the state of their `hooks` (`active`, `missing`, `unknown`); other agents and older
-  daemons send neither, and nothing of the following shows. The header shows the mode as a chip next to the model:
-  an icon and "Accept edits", "Plan", "Auto" or "Bypass", and for the default mode only a subtle
-  icon (still tappable). It works in the default and the compact header. Tapping it opens a sheet with the five
+  daemons send neither, and nothing of the following shows. The conversation sheet shows the mode in
+  a row with its icon ("Accept edits", "Plan mode", "Auto", "Bypass permissions"). Tapping the row opens a sheet with the five
   modes, each with a one-line description and the current one checked. A pick is sent with
   `POST /v1/sessions/ID/mode` (`{"mode": "plan"}`) while the row shows a progress spinner, and the sheet closes on
-  success; the chip also follows the `permissionMode` of every `session.updated`, so a change made in the terminal
+  success; the row also follows the `permissionMode` of every `session.updated`, so a change made in the terminal
   shows up. The daemon only switches while the agent is idle: it answers 409 when the agent is busy, a dialog is
   open or the mode could not be reached, and the sheet stays open and shows the reason ("Agent is busy — try
-  when it's idle", or the daemon's own) and, when the daemon names it, the mode the agent ended up in (the chip
+  when it's idle", or the daemon's own) and, when the daemon names it, the mode the agent ended up in (the row
   moves there). 501 means the agent has no permission modes. When `hooks` is `missing` the agent runs without its
   hook configuration and the daemon reads its status from the screen: the mode sheet says so in a line under the
   modes ("Hooks inactive — status read from the screen. Restart the agent to activate them."); restarting the
   agent (resuming the conversation) picks up the hooks.
-- The header shows the **usage pace** of the conversation's agent as a chip with a speedometer and the number,
-  `+10%` or `−4%`, next to the mode chip, in the default and the compact header. The pace is how far the agent's
+- The header shows the **usage pace** of the conversation's agent in the meta line as `+10% pace` or `−4% pace`
+  in bold. The pace is how far the agent's
   weekly usage is ahead of a linear burn, in percentage points: weekly usage minus the share of the week that has
-  passed. The chip is green at or under 0, amber up to +15 and red beyond; it is hidden when the daemon knows no
+  passed. The text is green at or under 0, amber up to +15 and red beyond; it is left out when the daemon knows no
   pace (older daemons, or no weekly numbers). Each variant counts on its own, so `claude` and `claude-work`
   (different accounts) show their own pace; the app matches the conversation's agent id (`agentId`) with the
   `agentId` of `GET /v1/usage`, which sends `weeklyPercent`, `weeklyResetAt`, `pace` and `paceSource`
-  (`builtin`, the daemon's estimate, or `homeassistant`, a value from the entity its config names). Tapping the
-  chip opens a sheet with the agent's 5 h and weekly bars (a tick on the weekly bar marks the share of the week
+  (`builtin`, the daemon's estimate, or `homeassistant`, a value from the entity its config names). The
+  conversation sheet shows the agent's 5 h and weekly bars (a tick on the weekly bar marks the share of the week
   gone), the time the week resets, and the pace with its source ("estimated" or "from Home Assistant"); it opens
   with what the app knows and refreshes from the daemon. The app asks `GET /v1/usage` only while the Chat View is
   visible: when it has nothing yet, and at most once a minute while the host's event stream is not live; with a

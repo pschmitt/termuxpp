@@ -89,7 +89,7 @@ public final class ChatOverlayController {
     @Nullable private ChatAdapter adapter;
     @Nullable private RecyclerView recyclerView;
     @Nullable private LinearLayoutManager layoutManager;
-    /** The header; its look follows sessions.chat.header. */
+    /** The header: avatar, title and meta line; its tap opens the conversation sheet. */
     @Nullable private ChatHeader header;
     /** The agents of each host (by endpoint), asked for the models they offer. */
     private final Map<String, List<ChatClient.HostAgent>> hostAgentsByUrl = new HashMap<>();
@@ -104,10 +104,7 @@ public final class ChatOverlayController {
     @Nullable private LinearLayout warningBtnRow;
     @Nullable private LinearLayout stagedAttachmentsRow;
     @Nullable private EditText composerInput;
-    @Nullable private ImageButton pillCameraBtn;
-    @Nullable private ImageButton pillMicBtn;
-    @Nullable private ImageButton pillAddBtn;
-    @Nullable private ImageButton fabActionBtn;
+    @Nullable private ChatComposerBar composerBar;
     @Nullable private ImageButton scrollToBottomBtn;
     /** Shown while scrolled away from the bottom: jumps to the last message you sent. */
     @Nullable private TextView lastPromptBtn;
@@ -1347,8 +1344,7 @@ public final class ChatOverlayController {
         updateWorkingRow(state);
         updateComposerMode();
         if (header != null) {
-            boolean showHost = multipleHostsConnected && session.host != null && !session.host.isEmpty();
-            header.bind(session, state, showHost);
+            header.bind(session, state);
             bindPace();
             refreshUsage();
         }
@@ -1429,17 +1425,18 @@ public final class ChatOverlayController {
         });
     }
 
-    private void openPaceSheet() {
+    /** The sheet behind the header: model and mode rows, the usage inline, the hooks note. */
+    private void openConversationSheet() {
         ChatModels.Session session = activeSession;
         ChatClient c = client;
         if (session == null || c == null) return;
         String endpoint = usageEndpoint(session);
-        ChatPaceSheet.show(activity, c::fetchUsage, session.agentVariant(), session.agentLabel(), activeUsage(), usage -> {
+        ChatConversationSheet.show(activity, session, accentColor(), activeUsage(), c::fetchUsage, usage -> {
             if (endpoint == null) return;
             usageRequestedAt.put(endpoint, android.os.SystemClock.elapsedRealtime());
             ChatSessionHub.get().putUsage(endpoint, usage);
             if (visible) bindPace();
-        });
+        }, this::openModelSheet, this::openModeSheet);
     }
 
     private void openModeSheet() {
@@ -2277,36 +2274,11 @@ public final class ChatOverlayController {
     }
 
     private void updateComposerMode() {
-        boolean composing = isComposing();
-        boolean working = "working".equals(currentAgentState);
-        if (pillCameraBtn != null) pillCameraBtn.setVisibility(composing ? View.GONE : View.VISIBLE);
-        if (pillMicBtn != null) pillMicBtn.setVisibility(composing ? View.GONE : View.VISIBLE);
-        if (pillAddBtn != null) pillAddBtn.setVisibility(composing ? View.VISIBLE : View.GONE);
-        if (fabActionBtn != null) {
-            boolean showStop = !composing && working;
-            int bgColor;
-            int iconTint;
-            if (showStop) {
-                bgColor = 0xFFD9534F;
-                iconTint = android.graphics.Color.WHITE;
-                fabActionBtn.setImageResource(R.drawable.ui_ic_stop);
-                fabActionBtn.setContentDescription("Stop agent");
-            } else {
-                bgColor = configuredAccentColor != null
-                    ? configuredAccentColor
-                    : MaterialColors.getColor(hostFrame, dev.pschmitt.termux.shared.R.attr.termuxUiPrimary);
-                iconTint = configuredAccentColor != null
-                    ? (ColorUtils.calculateLuminance(bgColor) < 0.45 ? android.graphics.Color.WHITE : 0xFF141218)
-                    : MaterialColors.getColor(hostFrame, dev.pschmitt.termux.shared.R.attr.termuxUiOnPrimary);
-                fabActionBtn.setImageResource(composing ? R.drawable.ui_ic_send : R.drawable.ui_ic_add);
-                fabActionBtn.setContentDescription(composing ? "Send message" : "Attach file");
-            }
-            GradientDrawable fabBg = new GradientDrawable();
-            fabBg.setShape(GradientDrawable.OVAL);
-            fabBg.setColor(bgColor);
-            fabActionBtn.setBackground(fabBg);
-            fabActionBtn.setImageTintList(ColorStateList.valueOf(iconTint));
-        }
+        if (composerBar == null) return;
+        ChatModels.Session session = activeSession;
+        composerBar.setAgentLabel(session != null ? session.agentLabel() : null);
+        Integer agent = session != null ? session.agentColor() : null;
+        composerBar.update(isComposing(), "working".equals(currentAgentState), agent != null ? agent : accentColor());
     }
 
     private void stopActiveAgent() {
@@ -2349,7 +2321,6 @@ public final class ChatOverlayController {
         int fg = ContextCompat.getColor(activity, R.color.ui_on_surface);
         int muted = ContextCompat.getColor(activity, R.color.ui_on_surface_variant);
         int accent = MaterialColors.getColor(hostFrame, dev.pschmitt.termux.shared.R.attr.termuxUiPrimary);
-        int onAccent = MaterialColors.getColor(hostFrame, dev.pschmitt.termux.shared.R.attr.termuxUiOnPrimary);
 
         overlay = new LinearLayout(activity);
         overlay.setOrientation(LinearLayout.VERTICAL);
@@ -2357,8 +2328,7 @@ public final class ChatOverlayController {
         overlay.setClickable(true);
         overlay.setVisibility(View.GONE);
 
-        header = new ChatHeader(activity, TermuxPropertyConstants.CHAT_HEADER_COMPACT.equals(activity.getChatHeader()),
-            surface, accent, new ChatHeader.Listener() {
+        header = new ChatHeader(activity, surface, accent, new ChatHeader.Listener() {
                 @Override public void onMenu() {
                     String leftMode = activity.getChatSidebarLeft();
                     if ("conversations".equals(leftMode)) {
@@ -2367,10 +2337,7 @@ public final class ChatOverlayController {
                         activity.openLeftSidebar();
                     }
                 }
-                @Override public void onConversations() { openConversationsSheet(); }
-                @Override public void onModel() { openModelSheet(); }
-                @Override public void onMode() { openModeSheet(); }
-                @Override public void onPace() { openPaceSheet(); }
+                @Override public void onDetails() { openConversationSheet(); }
                 @Override public void onActivity() { openActivitySheet(); }
                 @Override public void onTerminal() { hide(); }
             });
@@ -2404,7 +2371,6 @@ public final class ChatOverlayController {
             @Override
             public void onScrolled(@NonNull RecyclerView rv, int dx, int dy) {
                 updateScrollToBottomButton();
-                if (header != null) header.setListScrolled(rv.canScrollVertically(-1));
                 if (dy < -dp(3) && rv.getScrollState() == RecyclerView.SCROLL_STATE_DRAGGING) {
                     hideSoftKeyboard();
                 }
@@ -2583,9 +2549,8 @@ public final class ChatOverlayController {
         overlay.addView(stagedAttachmentsRow, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        // Signal-style bottom composer: rounded pill [EditText | Camera | Mic] (or [EditText | +] when composing)
-        // + circular accent FAB (+ when empty, Send paper plane when composing).
-        // Swiping up from the composer bar opens the Conversations bottom sheet.
+        // The composer: one rounded pill [+ | text field | mic | send] on the chat background, the staged
+        // attachments strip above it. Swiping up from the composer bar opens the Conversations bottom sheet.
         LinearLayout composer = new LinearLayout(activity) {
             private float downX;
             private float downY;
@@ -2622,26 +2587,15 @@ public final class ChatOverlayController {
         };
         composer.setGravity(Gravity.BOTTOM);
         composer.setBackgroundColor(surface);
-        composer.setPadding(dp(10), dp(6), dp(10), dp(10));
+        composer.setPadding(dp(12), dp(8), dp(12), dp(14));
 
-        LinearLayout pill = new LinearLayout(activity);
-        pill.setGravity(Gravity.BOTTOM);
-        GradientDrawable pillBg = new GradientDrawable();
-        pillBg.setCornerRadius(dp(24));
-        pillBg.setColor(shelf);
-        pill.setBackground(pillBg);
-        pill.setPadding(dp(16), dp(4), dp(8), dp(4));
-
-        composerInput = new EditText(activity);
-        composerInput.setHint("Message agent…");
-        composerInput.setHintTextColor(muted);
-        composerInput.setTextColor(fg);
-        composerInput.setTextSize(16);
-        composerInput.setMaxLines(5);
-        composerInput.setBackground(null);
-        composerInput.setPadding(0, dp(8), dp(6), dp(8));
-        composerInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
-            | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        composerBar = new ChatComposerBar(activity, surface, fg, muted, new ChatComposerBar.Listener() {
+            @Override public void onAttach() { openAttachmentSheet(); }
+            @Override public void onVoice() { activity.launchChatVoiceInput(); }
+            @Override public void onSend() { sendComposer(); }
+            @Override public void onStop() { stopActiveAgent(); }
+        });
+        composerInput = composerBar.input;
         composerInput.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) { }
@@ -2652,42 +2606,8 @@ public final class ChatOverlayController {
                 }
             }
         });
-        pill.addView(composerInput, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-
-        pillCameraBtn = makePillIcon(R.drawable.ui_ic_camera, fg, "Take photo", v -> activity.launchChatCameraCapture());
-        pill.addView(pillCameraBtn, new LinearLayout.LayoutParams(dp(36), dp(36)));
-
-        pillMicBtn = makePillIcon(R.drawable.ui_ic_mic, fg, "Voice input", v -> activity.launchChatVoiceInput());
-        pill.addView(pillMicBtn, new LinearLayout.LayoutParams(dp(36), dp(36)));
-
-        pillAddBtn = makePillIcon(R.drawable.ui_ic_add, fg, "Attach", v -> openAttachmentSheet());
-        pillAddBtn.setVisibility(View.GONE);
-        pill.addView(pillAddBtn, new LinearLayout.LayoutParams(dp(36), dp(36)));
-
-        LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
-        pillLp.setMarginEnd(dp(8));
-        composer.addView(pill, pillLp);
-
-        fabActionBtn = new ImageButton(activity);
-        fabActionBtn.setImageResource(R.drawable.ui_ic_add);
-        fabActionBtn.setImageTintList(ColorStateList.valueOf(onAccent));
-        fabActionBtn.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        fabActionBtn.setPadding(dp(10), dp(10), dp(10), dp(10));
-        GradientDrawable fabBg = new GradientDrawable();
-        fabBg.setShape(GradientDrawable.OVAL);
-        fabBg.setColor(accent);
-        fabActionBtn.setBackground(fabBg);
-        fabActionBtn.setContentDescription("Attach");
-        fabActionBtn.setOnClickListener(v -> {
-            if (isComposing()) {
-                sendComposer();
-            } else if ("working".equals(currentAgentState)) {
-                stopActiveAgent();
-            } else {
-                openAttachmentSheet();
-            }
-        });
-        composer.addView(fabActionBtn, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        composer.addView(composerBar.pill, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT));
 
         overlay.addView(composer, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -2698,7 +2618,8 @@ public final class ChatOverlayController {
     }
 
     private void openAttachmentSheet() {
-        ChatAttachmentSheet.show(activity, hostFrame, configuredAccentColor, new ChatAttachmentSheet.Listener() {
+        if (composerBar == null) return;
+        ChatAttachMenu.show(activity, composerBar.attachBtn, new ChatAttachMenu.Listener() {
             @Override
             public void onTakePhoto() {
                 activity.launchChatCameraCapture();
@@ -2714,18 +2635,6 @@ public final class ChatOverlayController {
                 activity.launchChatFilePicker();
             }
         });
-    }
-
-    private ImageButton makePillIcon(int drawableRes, int tint, String desc, View.OnClickListener listener) {
-        ImageButton btn = new ImageButton(activity);
-        btn.setImageResource(drawableRes);
-        btn.setImageTintList(ColorStateList.valueOf(tint));
-        btn.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        btn.setPadding(dp(6), dp(6), dp(6), dp(6));
-        btn.setBackground(null);
-        btn.setContentDescription(desc);
-        btn.setOnClickListener(listener);
-        return btn;
     }
 
     private Button makeActionChip(String label, int bgColor, int textColor, View.OnClickListener listener) {

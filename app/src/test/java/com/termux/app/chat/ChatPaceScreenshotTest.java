@@ -31,21 +31,11 @@ import java.io.FileOutputStream;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Renders the header with pace chips, the pace sheet and the mode sheet with its hooks note, light and dark. */
+/** Renders the pace sheet and the mode sheet with its hooks note, light and dark. */
 @RunWith(RobolectricTestRunner.class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = "w411dp-h891dp-xxhdpi")
 public class ChatPaceScreenshotTest {
-    private static final ChatHeader.Listener NONE = new ChatHeader.Listener() {
-        @Override public void onMenu() { }
-        @Override public void onConversations() { }
-        @Override public void onModel() { }
-        @Override public void onMode() { }
-        @Override public void onPace() { }
-        @Override public void onActivity() { }
-        @Override public void onTerminal() { }
-    };
-
     private static ChatModels.Session session(String extra) throws Exception {
         return ChatModels.Session.fromJson(new JSONObject("{\"id\":\"s\",\"agent\":\"claude\",\"tmuxSession\":\"m\","
             + "\"windowId\":\"@1\",\"windowIndex\":3,\"windowName\":\"refactor\",\"paneId\":\"%1\",\"cwd\":\"/x\","
@@ -59,40 +49,6 @@ public class ChatPaceScreenshotTest {
         }
         assertTrue(out.length() > 0);
         System.out.println("SCREENSHOT=" + out);
-    }
-
-    private void header(String night, String suffix) throws Exception {
-        RuntimeEnvironment.setQualifiers(night);
-        Context c = new ContextThemeWrapper(RuntimeEnvironment.getApplication(),
-            com.termux.R.style.Theme_TermuxApp_DayNight_NoActionBar);
-        int surface = androidx.core.content.ContextCompat.getColor(c, R.color.ui_surface);
-        int w = c.getResources().getDisplayMetrics().widthPixels;
-        LinearLayout col = new LinearLayout(c);
-        col.setOrientation(LinearLayout.VERTICAL);
-        col.setBackgroundColor(surface);
-        Object[][] cases = {
-            {false, 12.0, ",\"permissionMode\":\"acceptEdits\""},
-            {false, -6.0, ",\"permissionMode\":\"default\""},
-            {false, 22.0, ",\"permissionMode\":\"plan\""},
-            {true, 12.0, ",\"permissionMode\":\"acceptEdits\""},
-            {true, -6.0, ",\"permissionMode\":\"default\""},
-            {true, 22.0, ",\"permissionMode\":\"plan\",\"hooks\":\"missing\""},
-            {false, null, ",\"permissionMode\":\"plan\""}};
-        for (Object[] cs : cases) {
-            ChatHeader h = new ChatHeader(c, (Boolean) cs[0], surface, 0xFF5E81AC, NONE);
-            h.bind(session((String) cs[2]), "idle", false);
-            h.setPace((Double) cs[1]);
-            col.addView(h.view());
-            col.addView(new View(c), new LinearLayout.LayoutParams(1, 24));
-        }
-        FrameLayout stack = new FrameLayout(c);
-        stack.addView(col);
-        stack.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(3000, View.MeasureSpec.AT_MOST));
-        stack.layout(0, 0, stack.getMeasuredWidth(), stack.getMeasuredHeight());
-        Bitmap bmp = Bitmap.createBitmap(w, Math.max(1, stack.getMeasuredHeight()), Bitmap.Config.ARGB_8888);
-        stack.draw(new Canvas(bmp));
-        save(bmp, "pace-header-" + suffix + ".png");
     }
 
     private void dialogShot(Activity activity, String name) throws Exception {
@@ -136,8 +92,6 @@ public class ChatPaceScreenshotTest {
         assertTrue(t.toString(), t.contains(ChatModeSheet.HOOKS_NOTE));
     }
 
-    @Test public void headerLight() throws Exception { header("+notnight", "light"); }
-    @Test public void headerDark() throws Exception { header("+night", "dark"); }
     @Test public void paceSheetLight() throws Exception { paceSheet("+notnight", "light"); }
     @Test public void paceSheetDark() throws Exception { paceSheet("+night", "dark"); }
     @Test public void modeSheetHooksLight() throws Exception { modeSheet("+notnight", "light"); }
