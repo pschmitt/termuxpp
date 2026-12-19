@@ -26,6 +26,7 @@ import androidx.core.widget.NestedScrollView;
 
 import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.color.MaterialColors;
+import com.google.android.material.snackbar.Snackbar;
 import com.termux.R;
 import com.termux.app.terminal.TmuxAgentStateIcon;
 import com.termux.app.terminal.TmuxProgramIcon;
@@ -62,7 +63,39 @@ public final class ChatConversationsSheet {
         void onSelectTermuxSession(@NonNull String handle);
         void onSwitchSession();
         void onReturnToTerminal();
+
+        /**
+         * A row was swiped away: close the conversation. Answer on the main thread with
+         * {@link CloseCallback#onClosed} or, when it failed, {@link CloseCallback#onFailed} (the row comes back).
+         */
+        void onCloseSession(@NonNull ChatModels.Session session, @NonNull CloseCallback callback);
+
+        /**
+         * Undo of a close: reopen the conversation. {@code callback} is null when the sheet is gone; the
+         * implementation reports a failure itself.
+         */
+        void onResumeSession(@NonNull ChatModels.Session session, @NonNull ChatClient.CloseResult closed,
+                             @Nullable ResumeCallback callback);
+
+        /** The sheet was dismissed while its Undo snackbar was showing: offer the Undo elsewhere. */
+        void onUndoHandoff(@NonNull String name, @NonNull Runnable undo);
     }
+
+    interface CloseCallback {
+        void onClosed(@NonNull ChatClient.CloseResult result);
+
+        /** It could not be closed; the row comes back. The listener tells the user why. */
+        void onFailed(@NonNull String message);
+    }
+
+    interface ResumeCallback {
+        void onResumed(@NonNull ChatModels.Session session);
+
+        void onFailed(@NonNull String message);
+    }
+
+    /** How long the "Closed" snackbar stays. */
+    static final int UNDO_DURATION_MS = 5000;
 
     private ChatConversationsSheet() { }
 
@@ -148,8 +181,8 @@ public final class ChatConversationsSheet {
         title.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
         header.addView(title);
 
-        if (!rawSessions.isEmpty()) {
-            TextView count = new TextView(context);
+        TextView count = new TextView(context);
+        {
             count.setText(String.valueOf(rawSessions.size()));
             count.setTextColor(muted);
             count.setTextSize(11);
@@ -163,6 +196,7 @@ public final class ChatConversationsSheet {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             countLp.setMarginStart(dp(context, 8));
             header.addView(count, countLp);
+            if (rawSessions.isEmpty()) count.setVisibility(View.GONE);
         }
 
         View spacer = new View(context);
@@ -219,21 +253,63 @@ public final class ChatConversationsSheet {
             perWindowCount.put(winKey, prev == null ? 1 : prev + 1);
         }
 
-        NestedScrollView scroll = new NestedScrollView(context);
+        int screenWidth = context.getResources().getDisplayMetrics().widthPixels;
+        int screenHeight = context.getResources().getDisplayMetrics().heightPixels;
+        // The list is as tall as its rows up to this; a closed row shrinks it again.
+        int maxListHeight = isSidebar ? 0 : (int) (screenHeight * (isDialog ? 0.58f : 0.62f));
+        NestedScrollView scroll = new NestedScrollView(context) {
+            @Override
+            protected void onMeasure(int widthSpec, int heightSpec) {
+                if (maxListHeight > 0) {
+                    int size = MeasureSpec.getSize(heightSpec);
+                    int cap = MeasureSpec.getMode(heightSpec) == MeasureSpec.UNSPECIFIED
+                        ? maxListHeight : Math.min(size, maxListHeight);
+                    heightSpec = MeasureSpec.makeMeasureSpec(cap, MeasureSpec.AT_MOST);
+                }
+                super.onMeasure(widthSpec, heightSpec);
+            }
+        };
         scroll.setVerticalScrollBarEnabled(false);
         LinearLayout list = new LinearLayout(context);
         list.setOrientation(LinearLayout.VERTICAL);
 
-        if (sessions.isEmpty()) {
-            TextView empty = new TextView(context);
-            empty.setText("No active AI conversations found");
-            empty.setTextColor(muted);
-            empty.setTextSize(13);
-            empty.setGravity(Gravity.CENTER);
-            empty.setPadding(dp(context, 16), dp(context, 24), dp(context, 16), dp(context, 24));
-            list.addView(empty, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        } else {
+        TextView empty = new TextView(context);
+        empty.setText("No active AI conversations found");
+        empty.setTextColor(muted);
+        empty.setTextSize(13);
+        empty.setGravity(Gravity.CENTER);
+        empty.setPadding(dp(context, 16), dp(context, 24), dp(context, 16), dp(context, 24));
+        empty.setVisibility(sessions.isEmpty() ? View.VISIBLE : View.GONE);
+        list.addView(empty, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        // Rows still open: swiping one away counts it down, undoing a close or a failed close counts it up.
+        int[] open = {sessions.size()};
+        Runnable refreshOpen = () -> {
+            count.setText(String.valueOf(open[0]));
+            count.setVisibility(open[0] > 0 ? View.VISIBLE : View.GONE);
+            if (open[0] == 0 && empty.getVisibility() != View.VISIBLE) {
+                empty.setAlpha(0f);
+                empty.setVisibility(View.VISIBLE);
+                empty.animate().alpha(1f).setDuration(200).start();
+            } else if (open[0] > 0) {
+                empty.setVisibility(View.GONE);
+            }
+        };
+        // The snackbar of the last close, while it shows, and whether this sheet is still open.
+        Snackbar[] undoBar = {null};
+        boolean[] sheetOpen = {true};
+        String[] undoName = {null};
+        Runnable[] undoAction = {null};
+        dialog.setOnDismissListener(d -> {
+            sheetOpen[0] = false;
+            Snackbar bar = undoBar[0];
+            if (bar != null && bar.isShownOrQueued() && undoAction[0] != null && undoName[0] != null) {
+                listener.onUndoHandoff(undoName[0], undoAction[0]);
+            }
+            undoBar[0] = null;
+        });
+        int danger = ContextCompat.getColor(context, R.color.ui_danger);
+        {
             String lastHostHeader = null;
             for (ChatModels.Session s : sessions) {
                 if (multiHost) {
@@ -257,10 +333,63 @@ public final class ChatConversationsSheet {
                 boolean active = s.id.equals(activeSessionId) && sameHost;
                 String winKey = (s.host != null ? s.host : "") + "\0" + s.windowIndex;
                 boolean sharedWindow = perWindowCount.getOrDefault(winKey, 0) > 1;
-                list.addView(buildSessionRow(context, s, active, sharedWindow, fg, muted, shelf, accent, v -> {
+                ChatModels.Session[] current = {s};
+                View card = buildSessionRow(context, s, active, sharedWindow, fg, muted, shelf, accent, v -> {
                     dialog.dismiss();
-                    listener.onSelect(s);
-                }));
+                    listener.onSelect(current[0]);
+                });
+                ChatSwipeRow swipe = new ChatSwipeRow(context, card, dp(context, 14), danger, Color.WHITE);
+                LinearLayout.LayoutParams swipeLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                swipeLp.bottomMargin = dp(context, 7);
+                swipe.setOnSwipeClose(row -> {
+                    ChatModels.Session closing = current[0];
+                    String name = rowTitle(closing);
+                    open[0]--;
+                    refreshOpen.run();
+                    listener.onCloseSession(closing, new CloseCallback() {
+                        @Override
+                        public void onClosed(@NonNull ChatClient.CloseResult result) {
+                            if (!sheetOpen[0]) {
+                                // Closed on a host while the sheet went away: offer the Undo on the overlay.
+                                if (result.resumable) {
+                                    listener.onUndoHandoff(name,
+                                        () -> listener.onResumeSession(closing, result, null));
+                                }
+                                return;
+                            }
+                            Runnable undo = () -> listener.onResumeSession(closing, result, new ResumeCallback() {
+                                @Override
+                                public void onResumed(@NonNull ChatModels.Session resumed) {
+                                    current[0] = resumed;
+                                    if (!sheetOpen[0]) return;
+                                    open[0]++;
+                                    refreshOpen.run();
+                                    swipe.restore();
+                                }
+
+                                @Override
+                                public void onFailed(@NonNull String message) {
+                                    // The listener tells the user why.
+                                }
+                            });
+                            undoName[0] = name;
+                            undoAction[0] = result.resumable ? undo : null;
+                            undoBar[0] = showClosedSnackbar(context, sheet, dialog, name, result.resumable, undo,
+                                fg, accent, shelf);
+                        }
+
+                        @Override
+                        public void onFailed(@NonNull String message) {
+                            if (sheetOpen[0]) {
+                                open[0]++;
+                                refreshOpen.run();
+                                swipe.restore();
+                            }
+                        }
+                    });
+                });
+                list.addView(swipe, swipeLp);
             }
         }
 
@@ -284,23 +413,12 @@ public final class ChatConversationsSheet {
         scroll.addView(list, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        int screenWidth = context.getResources().getDisplayMetrics().widthPixels;
-        int screenHeight = context.getResources().getDisplayMetrics().heightPixels;
         if (isSidebar) {
             sheet.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         } else {
-            int maxListHeight = (int) (screenHeight * (isDialog ? 0.58f : 0.62f));
-            LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            sheet.addView(scroll, scrollLp);
-            scroll.post(() -> {
-                if (scroll.getHeight() > maxListHeight) {
-                    ViewGroup.LayoutParams lp = scroll.getLayoutParams();
-                    lp.height = maxListHeight;
-                    scroll.setLayoutParams(lp);
-                }
-            });
+            sheet.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         }
 
         if (!isSidebar && !isDialog) {
@@ -397,8 +515,7 @@ public final class ChatConversationsSheet {
         info.setOrientation(LinearLayout.VERTICAL);
 
         TextView nameView = new TextView(context);
-        String titleText = !s.windowName.isEmpty() ? s.windowName : s.agentLabel();
-        nameView.setText(titleText);
+        nameView.setText(rowTitle(s));
         nameView.setTextColor(fg);
         nameView.setTextSize(14);
         nameView.setTypeface(Typeface.SANS_SERIF, active ? Typeface.BOLD : Typeface.NORMAL);
@@ -472,12 +589,39 @@ public final class ChatConversationsSheet {
         slotLp.setMarginStart(dp(context, 8));
         card.addView(statusSlot, slotLp);
 
-        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        rowLp.bottomMargin = dp(context, 7);
-        card.setLayoutParams(rowLp);
         card.setOnClickListener(onClick);
         return card;
+    }
+
+    /** What a row calls its conversation: the tmux window's name, else the agent. */
+    @NonNull
+    static String rowTitle(@NonNull ChatModels.Session s) {
+        return !s.windowName.isEmpty() ? s.windowName : s.agentLabel();
+    }
+
+    /**
+     * The "Closed X" snackbar with Undo. It lives on the sheet's CoordinatorLayout (the root of a
+     * BottomSheetDialog), so that it can be swiped away, and sits above the sheet so that it covers no row.
+     */
+    @NonNull
+    private static Snackbar showClosedSnackbar(@NonNull Context context, @NonNull View sheet,
+                                               @NonNull AppCompatDialog dialog, @NonNull String name,
+                                               boolean undoable, @NonNull Runnable undo, int fg, int accent,
+                                               int surface) {
+        Snackbar bar = Snackbar.make(sheet, "Closed " + name, UNDO_DURATION_MS);
+        styleUndoSnackbar(bar, fg, accent, surface);
+        if (undoable) bar.setAction("Undo", v -> undo.run());
+        if (dialog instanceof BottomSheetDialog) bar.setAnchorView(sheet);
+        bar.show();
+        return bar;
+    }
+
+    /** The look of the snackbars of the Chat View: the sheet's surface, its text and accent. */
+    static void styleUndoSnackbar(@NonNull Snackbar bar, int fg, int accent, int surface) {
+        bar.setBackgroundTint(surface);
+        bar.setTextColor(fg);
+        bar.setActionTextColor(accent);
+        bar.setTextMaxLines(2);
     }
 
     private static String basename(@Nullable String path) {

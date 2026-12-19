@@ -157,6 +157,22 @@ built-in list; the `chat.agents` setting still overrides a field of an agent wit
 daemon predates the endpoint, or that is not connected yet, shows the built-in list plus the setting. The icons stay
 the app's own per agent kind: the daemon's glyph is a Nerd Font character.
 
+### Closing conversations
+
+Swipe a row of the conversations sheet to the left or right to close that conversation. The row follows the
+finger and fades over a red layer with a trash icon and "Close" (a haptic tick and the icon's growth mark the threshold,
+a fling also closes), then slides out and the list closes the gap. The swipe is horizontal only, so scrolling the
+list and dragging the sheet down keep working. The app sends `POST /v1/sessions/ID/close`: the daemon kills the
+agent's tmux pane (its window, when that is the only pane) and answers `{"resumable": true, "resume": TOKEN,
+"label": ...}`. A snackbar "Closed NAME" with **Undo** stays five seconds above the sheet and can be swiped away.
+Undo sends `POST /v1/sessions/resume` with the token; the daemon opens the window again (same tmux session, name
+and index when free, same directory) with the agent's resume command, and the row comes back. Undo is left out
+when the daemon says `"resumable": false` (it only knows the pane, so no conversation was found), and a failed
+close or undo shows the daemon's reason in a toast, the row returning on a failed close. If the sheet closes while
+the snackbar shows, the snackbar moves to the Chat View. Closing the conversation that is shown switches the Chat
+View to the one that takes its place in the list, or to the empty state; undoing that close shows it again. An
+older daemon without the endpoints answers 404 and the row comes back.
+
 ### Model and background activity
 
 Sessions also carry the `model` the agent last answered with and its `tasks`: background commands (`shell`),

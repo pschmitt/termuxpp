@@ -33,11 +33,14 @@ import android.widget.Toast;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
+import androidx.coordinatorlayout.widget.CoordinatorLayout;
 import androidx.core.graphics.ColorUtils;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.google.android.material.color.MaterialColors;
+import com.google.android.material.snackbar.BaseTransientBottomBar;
+import com.google.android.material.snackbar.Snackbar;
 import com.termux.R;
 import com.termux.app.TermuxActivity;
 import com.termux.app.terminal.TmuxAgentStateIcon;
@@ -1334,6 +1337,24 @@ public final class ChatOverlayController {
                             public void onReturnToTerminal() {
                                 hide();
                             }
+
+                            @Override
+                            public void onCloseSession(@NonNull ChatModels.Session session,
+                                                       @NonNull ChatConversationsSheet.CloseCallback callback) {
+                                closeConversation(session, callback);
+                            }
+
+                            @Override
+                            public void onResumeSession(@NonNull ChatModels.Session session,
+                                                        @NonNull ChatClient.CloseResult closed,
+                                                        @Nullable ChatConversationsSheet.ResumeCallback callback) {
+                                resumeConversation(session, closed, callback);
+                            }
+
+                            @Override
+                            public void onUndoHandoff(@NonNull String name, @NonNull Runnable undo) {
+                                showUndoOnOverlay(name, undo);
+                            }
                         });
                 }
 
@@ -1342,6 +1363,125 @@ public final class ChatOverlayController {
                     Toast.makeText(activity, "Error: " + message, Toast.LENGTH_SHORT).show();
                 }
             });
+    }
+
+    /** Tokens of closed conversations that were the shown one: undoing the close shows it again. */
+    private final java.util.Set<String> closedActiveTokens = new java.util.HashSet<>();
+    @Nullable private CoordinatorLayout undoHost;
+
+    /**
+     * Closes a conversation on its host. When it is the shown one, the view moves on to the conversation that
+     * takes its place in the list (the next, else the previous), or to the empty state.
+     */
+    private void closeConversation(@NonNull ChatModels.Session session,
+                                   @NonNull ChatConversationsSheet.CloseCallback callback) {
+        boolean wasActive = isSameConversation(activeSession, session);
+        getClientFor(session.endpointUrl).closeSession(session.id, new ChatClient.Callback<ChatClient.CloseResult>() {
+            @Override
+            public void onSuccess(ChatClient.CloseResult result) {
+                List<ChatModels.Session> remaining = new ArrayList<>();
+                int index = -1;
+                for (ChatModels.Session s : knownConversations) {
+                    if (isSameConversation(session, s)) {
+                        index = remaining.size();
+                    } else {
+                        remaining.add(s);
+                    }
+                }
+                knownConversations = remaining;
+                if (wasActive) {
+                    if (result.token != null) closedActiveTokens.add(result.token);
+                    switchAwayFromClosed(remaining, Math.max(0, index));
+                }
+                callback.onClosed(result);
+            }
+
+            @Override
+            public void onError(@NonNull String message) {
+                Toast.makeText(activity, "Could not close: " + message, Toast.LENGTH_LONG).show();
+                callback.onFailed(message);
+            }
+        });
+    }
+
+    private void switchAwayFromClosed(@NonNull List<ChatModels.Session> remaining, int index) {
+        stopStream();
+        if (remaining.isEmpty()) {
+            activeSession = null;
+            showReconnect(true);
+            setStatus("No active coding agent found");
+            if (adapter != null) adapter.submitList(new ArrayList<>());
+            return;
+        }
+        loadSession(remaining.get(Math.min(index, remaining.size() - 1)));
+    }
+
+    /** Reopens a closed conversation; the conversation shown when it was closed comes back to the screen. */
+    private void resumeConversation(@NonNull ChatModels.Session session, @NonNull ChatClient.CloseResult closed,
+                                    @Nullable ChatConversationsSheet.ResumeCallback callback) {
+        String token = closed.token;
+        if (token == null) return;
+        getClientFor(session.endpointUrl).resumeSession(token, new ChatClient.Callback<ChatModels.Session>() {
+            @Override
+            public void onSuccess(ChatModels.Session created) {
+                ChatModels.Session resumed = created.withEndpoint(session.host, session.endpointUrl);
+                boolean wasActive = closedActiveTokens.remove(token);
+                if (callback != null) callback.onResumed(resumed);
+                else Toast.makeText(activity, "Reopened " + ChatConversationsSheet.rowTitle(resumed),
+                    Toast.LENGTH_SHORT).show();
+                if (wasActive) loadSession(resumed);
+                if (configuredUrl != null) {
+                    ChatClient.discoverAllSessions(configuredUrl, configuredToken, false,
+                        new ChatClient.Callback<ChatClient.DiscoveryResult>() {
+                            @Override
+                            public void onSuccess(ChatClient.DiscoveryResult result) {
+                                recordConnectedHosts(result);
+                            }
+
+                            @Override
+                            public void onError(@NonNull String message) {
+                            }
+                        });
+                }
+            }
+
+            @Override
+            public void onError(@NonNull String message) {
+                Toast.makeText(activity, "Could not reopen: " + message, Toast.LENGTH_LONG).show();
+                if (callback != null) callback.onFailed(message);
+            }
+        });
+    }
+
+    /**
+     * The "Closed X, Undo" snackbar for when the conversations sheet went away before it ran out. It lives on a
+     * CoordinatorLayout laid over the Chat View (which lets touches through), so that it can be swiped away.
+     */
+    private void showUndoOnOverlay(@NonNull String name, @NonNull Runnable undo) {
+        if (undoHost != null) {
+            hostFrame.removeView(undoHost);
+            undoHost = null;
+        }
+        CoordinatorLayout coordinator = new CoordinatorLayout(activity);
+        hostFrame.addView(coordinator, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        undoHost = coordinator;
+        int fg = ContextCompat.getColor(activity, R.color.ui_on_surface);
+        int shelf = ContextCompat.getColor(activity, R.color.ui_session_shelf);
+        int accent = configuredAccentColor != null
+            ? configuredAccentColor
+            : MaterialColors.getColor(hostFrame, dev.pschmitt.termux.shared.R.attr.termuxUiPrimary);
+        Snackbar bar = Snackbar.make(coordinator, "Closed " + name, ChatConversationsSheet.UNDO_DURATION_MS);
+        ChatConversationsSheet.styleUndoSnackbar(bar, fg, accent, shelf);
+        bar.setAction("Undo", v -> undo.run());
+        bar.addCallback(new BaseTransientBottomBar.BaseCallback<Snackbar>() {
+            @Override
+            public void onDismissed(Snackbar transientBottomBar, int event) {
+                if (undoHost == coordinator) undoHost = null;
+                hostFrame.removeView(coordinator);
+            }
+        });
+        bar.show();
     }
 
     private void openNewSessionSheet(@NonNull List<ChatModels.Session> existingSessions) {

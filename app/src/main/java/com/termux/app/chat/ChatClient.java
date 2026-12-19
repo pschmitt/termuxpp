@@ -961,6 +961,83 @@ public final class ChatClient {
         return body;
     }
 
+    /** What closing a conversation returns: the token that reopens it, when it can be reopened. */
+    public static final class CloseResult {
+        /** Whether {@link #token} can reopen the conversation. */
+        public final boolean resumable;
+        /** For {@link #resumeSession}; null when the conversation cannot be resumed. */
+        @Nullable public final String token;
+        /** The daemon's name for the conversation: its title, else its window name. */
+        @NonNull public final String label;
+
+        CloseResult(boolean resumable, @Nullable String token, @NonNull String label) {
+            this.resumable = resumable && token != null;
+            this.token = token;
+            this.label = label;
+        }
+    }
+
+    /** The answer of {@code POST /v1/sessions/{id}/close}. */
+    @NonNull
+    static CloseResult parseCloseResult(@NonNull JSONObject obj) {
+        String token = obj.isNull("resume") ? null : obj.optString("resume", "");
+        if (token != null && token.isEmpty()) token = null;
+        return new CloseResult(obj.optBoolean("resumable", token != null), token, obj.optString("label", ""));
+    }
+
+    /** The body of {@code POST /v1/sessions/resume}. */
+    @NonNull
+    static JSONObject resumeBody(@NonNull String token) throws JSONException {
+        return new JSONObject().put("token", token);
+    }
+
+    /**
+     * Closes a conversation: the daemon kills its tmux pane and, when the agent can continue the conversation,
+     * returns a token for {@link #resumeSession}. An older daemon answers 404.
+     */
+    public void closeSession(@NonNull String sessionId, @NonNull Callback<CloseResult> callback) {
+        pool.execute(() -> {
+            try {
+                JSONObject resp = postJsonForObject(
+                    "/v1/sessions/" + URLEncoder.encode(sessionId, "UTF-8") + "/close", new JSONObject());
+                CloseResult result = parseCloseResult(resp);
+                main.post(() -> callback.onSuccess(result));
+            } catch (Exception e) {
+                postReason(callback, e);
+            }
+        });
+    }
+
+    /** Reopens a closed conversation in a new tmux window with the agent's resume command. */
+    public void resumeSession(@NonNull String token, @NonNull Callback<ChatModels.Session> callback) {
+        pool.execute(() -> {
+            try {
+                JSONObject resp = postJsonForObject("/v1/sessions/resume", resumeBody(token));
+                ChatModels.Session resumed = ChatModels.Session.fromJson(resp);
+                main.post(() -> callback.onSuccess(resumed));
+            } catch (Exception e) {
+                postReason(callback, e);
+            }
+        });
+    }
+
+    /** Like {@link #postError}, but any answer of the daemon is shown with its own reason. */
+    private <T> void postReason(Callback<T> callback, Exception e) {
+        main.post(() -> callback.onError(errorMessage(e)));
+    }
+
+    @NonNull
+    static String errorMessage(@NonNull Exception e) {
+        if (e instanceof HttpError) {
+            HttpError h = (HttpError) e;
+            if (h.body.isEmpty() && (h.code == 404 || h.code == 405)) {
+                return "this host's daemon does not support it yet (HTTP " + h.code + ")";
+            }
+            return h.reason();
+        }
+        return e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+    }
+
     public static final class FilePreview {
         @NonNull public final String path;
         @NonNull public final String name;
