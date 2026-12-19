@@ -79,6 +79,7 @@ final class ChatRowReorder implements ChatSwipeRow.DragListener {
     private boolean atEdge;
     private boolean autoScrolling;
     private final Runnable autoScroll = this::autoScrollStep;
+    @Nullable private Runnable onIdle;
 
     ChatRowReorder(@NonNull LinearLayout list, @NonNull NestedScrollView scroll, @NonNull List<Entry> entries,
                    @NonNull Listener listener) {
@@ -90,6 +91,16 @@ final class ChatRowReorder implements ChatSwipeRow.DragListener {
         // The lifted row's shadow and scale reach outside its bounds.
         list.setClipChildren(false);
         scroll.setClipChildren(false);
+    }
+
+    /** Whether a row is lifted (until it has settled). */
+    boolean isBusy() {
+        return lifted != null;
+    }
+
+    /** Called when a drag has settled, so that the owner can apply what it held back meanwhile. */
+    void setOnIdle(@Nullable Runnable onIdle) {
+        this.onIdle = onIdle;
     }
 
     /** The bottom sheet's behavior, whose drag is off while a row is lifted; known once the sheet is shown. */
@@ -329,6 +340,7 @@ final class ChatRowReorder implements ChatSwipeRow.DragListener {
         } else {
             refreshActions();
         }
+        if (onIdle != null) onIdle.run();
     }
 
     // ---- scrolling while the finger is near the top or bottom of the list

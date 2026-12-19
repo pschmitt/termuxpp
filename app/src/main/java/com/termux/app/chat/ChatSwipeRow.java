@@ -74,6 +74,7 @@ final class ChatSwipeRow extends FrameLayout {
 
     @Nullable private OnSwipeClose listener;
     @Nullable private DragListener dragListener;
+    @Nullable private Runnable onSwipeEnd;
     private final Runnable longPress = this::lift;
     private boolean lifted;
     private float lastRawY;
@@ -129,6 +130,28 @@ final class ChatSwipeRow extends FrameLayout {
 
     boolean isClosing() {
         return closing;
+    }
+
+    /** Whether a finger is swiping the row or has lifted it; the list does not change under it. */
+    boolean isBusy() {
+        return dragging || lifted;
+    }
+
+    /** Called when a swipe ends (the row went out or sprang back): the list may apply what it held back. */
+    void setOnSwipeEnd(@Nullable Runnable listener) {
+        this.onSwipeEnd = listener;
+    }
+
+    /**
+     * Closes the row without telling the swipe listener (its conversation is gone already): it fades and
+     * collapses the way a swiped row does.
+     */
+    void dismiss() {
+        if (closing) return;
+        closing = true;
+        removeCallbacks(longPress);
+        content.animate().cancel();
+        content.animate().alpha(0f).setDuration(170).withEndAction(() -> collapse(false)).start();
     }
 
     /** Enables lifting the row with a long press; null turns it off. */
@@ -288,12 +311,14 @@ final class ChatSwipeRow extends FrameLayout {
                 } else {
                     springBack();
                 }
+                if (onSwipeEnd != null) onSwipeEnd.run();
                 return true;
             }
             case MotionEvent.ACTION_CANCEL:
                 resetVelocity();
                 dragging = false;
                 springBack();
+                if (onSwipeEnd != null) onSwipeEnd.run();
                 return true;
             default:
                 return true;
@@ -349,14 +374,14 @@ final class ChatSwipeRow extends FrameLayout {
         content.animate().cancel();
         content.animate().translationX(side * width).alpha(0f).setDuration(170)
             .setInterpolator(new AccelerateInterpolator(1.2f))
-            .withEndAction(this::collapse).start();
+            .withEndAction(() -> collapse(true)).start();
     }
 
-    private void collapse() {
+    private void collapse(boolean notify) {
         int from = getHeight();
         ViewGroup.LayoutParams lp = getLayoutParams();
         scaleMargin(lp, 1f);
-        if (listener != null) listener.onSwipeClose(this);
+        if (notify && listener != null) listener.onSwipeClose(this);
         ValueAnimator anim = ValueAnimator.ofFloat(1f, 0f);
         anim.setDuration(190);
         anim.setInterpolator(new DecelerateInterpolator());

@@ -1720,6 +1720,12 @@ public final class ChatOverlayController {
                             public void onUndoHandoff() {
                                 showUndoOnOverlay();
                             }
+
+                            @NonNull
+                            @Override
+                            public ChatConversationsSheet.LiveSource liveSource() {
+                                return hubLiveSource;
+                            }
                         });
                 }
 
@@ -1729,6 +1735,34 @@ public final class ChatOverlayController {
                 }
             });
     }
+
+    /** The conversations sheet follows the session hub while it is open. */
+    private final ChatConversationsSheet.LiveSource hubLiveSource = new ChatConversationsSheet.LiveSource() {
+        @NonNull
+        @Override
+        public Map<String, List<ChatModels.Session>> snapshot() {
+            ChatSessionHub hub = ChatSessionHub.get();
+            Map<String, List<ChatModels.Session>> live = new java.util.LinkedHashMap<>();
+            for (String url : hub.endpoints()) {
+                List<ChatModels.Session> sessions = hub.liveSessions(url);
+                if (sessions != null) live.put(url, sessions);
+            }
+            return live;
+        }
+
+        @NonNull
+        @Override
+        public Runnable subscribe(@NonNull Runnable onChanged) {
+            ChatSessionHub.Listener l = new ChatSessionHub.Listener() {
+                @Override
+                public void onSessionsChanged() {
+                    onChanged.run();
+                }
+            };
+            ChatSessionHub.get().addListener(l);
+            return () -> ChatSessionHub.get().removeListener(l);
+        }
+    };
 
     /** Tokens of closed conversations that were the shown one: undoing the close shows it again. */
     private final java.util.Set<String> closedActiveTokens = new java.util.HashSet<>();
