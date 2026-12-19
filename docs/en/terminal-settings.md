@@ -205,6 +205,20 @@ daemon that sends neither shows nothing of what follows.
   host's config (`models` of `GET /v1/agents`) and a field for any other name. A choice is sent with
   `POST /v1/sessions/ID/model`; the chip changes when the agent's next answer arrives. The daemon refuses while the
   agent is busy or a dialog is open (409), or for an agent it cannot switch (501), and the app shows its reason.
+- Claude sessions also carry their `permissionMode` (`default`, `acceptEdits`, `plan`, `auto`,
+  `bypassPermissions`) and the state of their `hooks` (`active`, `missing`, `unknown`); other agents and older
+  daemons send neither, and nothing of the following shows. The header shows the mode as a chip next to the model:
+  an icon and "Accept edits", "Plan" or "Auto", a warning-tinted "Bypass", and for the default mode only a subtle
+  icon (still tappable). It works in the default and the compact header. Tapping it opens a sheet with the five
+  modes, each with a one-line description and the current one checked. A pick is sent with
+  `POST /v1/sessions/ID/mode` (`{"mode": "plan"}`) while the row shows a progress spinner, and the sheet closes on
+  success; the chip also follows the `permissionMode` of every `session.updated`, so a change made in the terminal
+  shows up. The daemon only switches while the agent is idle: it answers 409 when the agent is busy, a dialog is
+  open or the mode could not be reached, and the sheet stays open and shows the reason ("Agent is busy — try
+  when it's idle", or the daemon's own) and, when the daemon names it, the mode the agent ended up in (the chip
+  moves there). 501 means the agent has no permission modes. When `hooks` is `missing` the agent runs without its
+  hook configuration and the daemon reads its status from the screen: a small amber warning icon in the header
+  says so, and tapping it explains that restarting the agent (resuming the conversation) picks up the hooks.
 - While something runs in the background, a pill under the header counts it by kind. Tapping it lists the running
   tasks and the recent finished ones, with their time. A subagent with a transcript opens it read only, with the
   same message rendering as the chat; older messages load when you scroll up

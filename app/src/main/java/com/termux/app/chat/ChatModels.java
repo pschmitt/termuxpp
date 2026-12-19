@@ -292,6 +292,10 @@ public final class ChatModels {
         @Nullable public AgentLook look;
         /** The model the agent last answered with, as the daemon names it; null from older daemons or while unknown. */
         @Nullable public String model;
+        /** Claude's permission mode ({@code default}, {@code acceptEdits}, {@code plan}, {@code bypassPermissions}, {@code auto}); null for other agents or while unknown. */
+        @Nullable public String permissionMode;
+        /** Claude's hook setup: {@code active}, {@code missing} or {@code unknown}; null from older daemons and other agents. */
+        @Nullable public String hooks;
         /** Background commands, monitors and subagents of the session; empty from older daemons. */
         @NonNull public List<Task> tasks = Collections.emptyList();
         /** Unix milliseconds the session has been in {@link #state} since, per the daemon's {@code since}; 0 if unknown. */
@@ -345,6 +349,8 @@ public final class ChatModels {
                 state, prompt, title, lastSnippet, options, host, endpointUrl);
             copy.look = look;
             copy.model = model;
+            copy.permissionMode = permissionMode;
+            copy.hooks = hooks;
             copy.tasks = tasks;
             copy.stateSinceMs = stateSinceMs;
             return copy;
@@ -357,6 +363,8 @@ public final class ChatModels {
                 state, prompt, title, lastSnippet, options, host, endpointUrl);
             copy.look = look;
             copy.model = model;
+            copy.permissionMode = permissionMode;
+            copy.hooks = hooks;
             copy.tasks = tasks;
             copy.stateSinceMs = stateSinceMs;
             return copy;
@@ -369,6 +377,8 @@ public final class ChatModels {
                 state, prompt, title, lastSnippet, options, host, endpointUrl);
             copy.look = look;
             copy.model = model;
+            copy.permissionMode = permissionMode;
+            copy.hooks = hooks;
             copy.tasks = tasks;
             copy.stateSinceMs = stateSinceMs;
             return copy;
@@ -418,6 +428,8 @@ public final class ChatModels {
             );
             session.look = AgentLook.fromJson(obj);
             session.model = optNonEmpty(obj, "model");
+            session.permissionMode = optNonEmpty(obj, "permissionMode");
+            session.hooks = optNonEmpty(obj, "hooks");
             session.tasks = Task.listFromJson(obj.optJSONArray("tasks"));
             session.stateSinceMs = sinceMs(obj);
             return session;

@@ -472,6 +472,38 @@ public final class ChatClient {
         });
     }
 
+    /** The outcome of {@link #setPermissionMode}. */
+    interface ModeCallback {
+        /** The agent is in {@code mode} now. */
+        void onSwitched(@NonNull String mode);
+
+        /** The switch did not happen; {@code reachedMode} is where the agent ended up when the daemon says. */
+        void onRefused(@NonNull String message, @Nullable String reachedMode);
+    }
+
+    /**
+     * Asks a Claude session for a permission mode ({@code POST /v1/sessions/ID/mode}). The daemon only does it
+     * while the agent is idle: 409 (busy, a dialog open, or the cycle did not reach the mode) comes back as a
+     * refusal with its reason and the mode reached.
+     */
+    void setPermissionMode(@NonNull String sessionId, @NonNull String mode, @NonNull ModeCallback callback) {
+        pool.execute(() -> {
+            try {
+                byte[] bytes = requestBytes("/v1/sessions/" + URLEncoder.encode(sessionId, "UTF-8") + "/mode", "POST",
+                    "application/json", ChatPermissionMode.body(mode).toString().getBytes(StandardCharsets.UTF_8));
+                String reached = ChatPermissionMode.reachedMode(new String(bytes, StandardCharsets.UTF_8));
+                String result = reached != null ? reached : mode;
+                main.post(() -> callback.onSwitched(result));
+            } catch (HttpError e) {
+                ChatPermissionMode.Refusal r = ChatPermissionMode.refusal(e.code, e.body);
+                main.post(() -> callback.onRefused(r.message, r.reachedMode));
+            } catch (Exception e) {
+                String msg = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+                main.post(() -> callback.onRefused(msg, null));
+            }
+        });
+    }
+
     public void fetchMessages(@NonNull String sessionId, int limit, @Nullable Integer before,
                               @NonNull Callback<ChatModels.MessagesPage> callback) {
         pool.execute(() -> {

@@ -25,6 +25,8 @@ public class ChatHeaderTest {
         @Override public void onMenu() { }
         @Override public void onConversations() { }
         @Override public void onModel() { }
+        @Override public void onMode() { }
+        @Override public void onHooks() { }
         @Override public void onActivity() { }
         @Override public void onTerminal() { }
     };
@@ -70,5 +72,50 @@ public class ChatHeaderTest {
         h.bind(session(""), null, false);
         assertNotNull(find(h, "3 · refactor"));
         assertEquals(null, find(h, "Window 3"));
+    }
+
+    @Test
+    public void modeChipShowsLabelAndHooksBadgeOnlyWhenMissing() throws Exception {
+        Context c = org.robolectric.RuntimeEnvironment.getApplication();
+        for (boolean compact : new boolean[] {false, true}) {
+            ChatHeader h = new ChatHeader(c, compact, Color.WHITE, Color.BLUE, NONE);
+            h.bind(session(",\"permissionMode\":\"acceptEdits\",\"hooks\":\"missing\""), null, false);
+            TextView chip = find(h, "Accept edits");
+            assertNotNull(chip);
+            assertEquals(View.VISIBLE, chip.getVisibility());
+            assertEquals("Permission mode: Accept edits", chip.getContentDescription().toString());
+            assertEquals(View.VISIBLE, descendant(h.view(), "Hooks inactive").getVisibility());
+
+            h.bind(session(",\"permissionMode\":\"plan\",\"hooks\":\"active\""), null, false);
+            assertEquals(View.GONE, descendant(h.view(), "Hooks inactive").getVisibility());
+            assertNotNull(find(h, "Plan"));
+
+            // Not a Claude session: neither shows
+            h.bind(session(""), null, false);
+            assertEquals(View.GONE, descendant(h.view(), "Permission mode").getVisibility());
+        }
+    }
+
+    @Test
+    public void plainModeIsASubtleIconOnlyChip() throws Exception {
+        Context c = org.robolectric.RuntimeEnvironment.getApplication();
+        ChatHeader h = new ChatHeader(c, false, Color.WHITE, Color.BLUE, NONE);
+        h.bind(session(",\"permissionMode\":\"default\""), null, false);
+        View chip = descendant(h.view(), "Permission mode: Default");
+        assertEquals(View.VISIBLE, chip.getVisibility());
+        assertEquals("", ((TextView) chip).getText().toString());
+    }
+
+    private static View descendant(View v, String descriptionStart) {
+        CharSequence d = v.getContentDescription();
+        if (d != null && d.toString().startsWith(descriptionStart)) return v;
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                View r = descendant(g.getChildAt(i), descriptionStart);
+                if (r != null) return r;
+            }
+        }
+        return null;
     }
 }

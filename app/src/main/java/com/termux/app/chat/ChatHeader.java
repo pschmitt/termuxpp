@@ -37,6 +37,8 @@ final class ChatHeader {
         void onMenu();
         void onConversations();
         void onModel();
+        void onMode();
+        void onHooks();
         void onActivity();
         void onTerminal();
     }
@@ -59,6 +61,9 @@ final class ChatHeader {
     private final TextView status;
     @Nullable private final TextView subtitle;
     private final TextView modelChip;
+    private final TextView modeChip;
+    private final ImageView hooksBadge;
+    private final int warn;
     private final LinearLayout activityPill;
     private boolean scrolled;
 
@@ -69,6 +74,7 @@ final class ChatHeader {
         this.fg = ContextCompat.getColor(context, R.color.ui_on_surface);
         this.muted = ContextCompat.getColor(context, R.color.ui_on_surface_variant);
         this.shelf = ContextCompat.getColor(context, R.color.ui_session_shelf);
+        this.warn = ContextCompat.getColor(context, R.color.ui_active);
         this.tonal = ColorUtils.blendARGB(surface, accent, 0.06f);
         this.tonalScrolled = ColorUtils.blendARGB(surface, accent, 0.14f);
 
@@ -143,6 +149,27 @@ final class ChatHeader {
         modelChip.setContentDescription("Model");
         modelChip.setOnClickListener(v -> listener.onModel());
 
+        // Claude's permission mode: icon and label, tapping opens the mode sheet
+        modeChip = new TextView(context);
+        modeChip.setTextColor(compact ? muted : fg);
+        modeChip.setTextSize(compact ? 11 : 11.5f);
+        modeChip.setSingleLine();
+        modeChip.setEllipsize(TextUtils.TruncateAt.END);
+        modeChip.setMaxWidth(dp(112));
+        modeChip.setCompoundDrawablePadding(dp(4));
+        modeChip.setGravity(Gravity.CENTER_VERTICAL);
+        modeChip.setVisibility(View.GONE);
+        modeChip.setOnClickListener(v -> listener.onMode());
+
+        // Hooks missing: a small amber warning icon, tapping explains
+        hooksBadge = new ImageView(context);
+        hooksBadge.setImageResource(R.drawable.ui_ic_warning);
+        hooksBadge.setImageTintList(ColorStateList.valueOf(warn));
+        hooksBadge.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        hooksBadge.setContentDescription("Hooks inactive \u2014 status from screen");
+        hooksBadge.setVisibility(View.GONE);
+        hooksBadge.setOnClickListener(v -> listener.onHooks());
+
         activityPill = new LinearLayout(context);
         activityPill.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
         activityPill.setVisibility(View.GONE);
@@ -155,6 +182,13 @@ final class ChatHeader {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             chipLp.setMarginStart(dp(6));
             topBar.addView(modelChip, chipLp);
+            LinearLayout.LayoutParams modeLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            modeLp.setMarginStart(dp(4));
+            topBar.addView(modeChip, modeLp);
+            LinearLayout.LayoutParams hooksLp = new LinearLayout.LayoutParams(dp(24), dp(24));
+            hooksLp.setMarginStart(dp(2));
+            topBar.addView(hooksBadge, hooksLp);
         } else {
             // Subtitle row under the title: host or window, the model chip, the background activity
             LinearLayout subtitleRow = new LinearLayout(context);
@@ -164,13 +198,20 @@ final class ChatHeader {
             subtitle.setTextSize(12);
             subtitle.setSingleLine();
             subtitle.setEllipsize(TextUtils.TruncateAt.END);
-            subtitle.setMaxWidth(dp(110));
+            subtitle.setMaxWidth(dp(84));
             LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             subLp.setMarginEnd(dp(6));
             subtitleRow.addView(subtitle, subLp);
             subtitleRow.addView(modelChip, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            LinearLayout.LayoutParams modeLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            modeLp.setMarginStart(dp(4));
+            subtitleRow.addView(modeChip, modeLp);
+            LinearLayout.LayoutParams hooksLp = new LinearLayout.LayoutParams(dp(22), dp(22));
+            hooksLp.setMarginStart(dp(2));
+            subtitleRow.addView(hooksBadge, hooksLp);
             LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             pillLp.setMarginStart(dp(6));
@@ -289,6 +330,7 @@ final class ChatHeader {
         } else {
             modelChip.setVisibility(View.GONE);
         }
+        bindMode(session);
         activityPill.removeAllViews();
         if (ChatActivityFormat.running(session.tasks) == 0) {
             activityPill.setVisibility(View.GONE);
@@ -332,6 +374,37 @@ final class ChatHeader {
         activityPill.setContentDescription(description);
         activityPill.addView(pill);
         activityPill.setVisibility(View.VISIBLE);
+    }
+
+    /** The permission-mode chip and the hooks warning; both stay hidden for other agents and older daemons. */
+    private void bindMode(@NonNull ChatModels.Session session) {
+        ChatPermissionMode mode = ChatPermissionMode.fromId(session.permissionMode);
+        if (mode == null) {
+            modeChip.setVisibility(View.GONE);
+        } else {
+            boolean bypass = mode.warning;
+            boolean plain = mode == ChatPermissionMode.DEFAULT;
+            int tint = bypass ? warn : plain ? muted : accent;
+            Drawable icon = ContextCompat.getDrawable(context, mode.icon);
+            if (icon != null) {
+                icon = icon.mutate();
+                icon.setTint(tint);
+                int size = dp(12);
+                icon.setBounds(0, 0, size, size);
+                modeChip.setCompoundDrawablesRelative(icon, null, null, null);
+            }
+            // The plain mode is a subtle icon-only chip: it is the unremarkable case, but still the way to the sheet
+            modeChip.setText(plain ? "" : mode.chipLabel);
+            modeChip.setCompoundDrawablePadding(plain ? 0 : dp(4));
+            modeChip.setPadding(dp(plain ? 7 : 8), dp(compact ? 3 : 2), dp(plain ? 7 : 8), dp(compact ? 3 : 2));
+            GradientDrawable bg = new GradientDrawable();
+            bg.setCornerRadius(dp(10));
+            bg.setColor(ColorUtils.setAlphaComponent(tint, bypass ? 70 : plain ? 22 : compact ? 36 : 40));
+            modeChip.setBackground(bg);
+            modeChip.setContentDescription("Permission mode: " + mode.title);
+            modeChip.setVisibility(View.VISIBLE);
+        }
+        hooksBadge.setVisibility("missing".equals(session.hooks) ? View.VISIBLE : View.GONE);
     }
 
     /** A 48dp (40dp compact) icon button with a round ripple. */

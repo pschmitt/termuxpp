@@ -783,8 +783,12 @@ public final class ChatOverlayController {
         for (ChatModels.Session s : sessions) {
             if (!s.id.equals(active.id)
                 || !java.util.Objects.equals(s.endpointUrl, active.endpointUrl)) continue;
-            if (java.util.Objects.equals(s.model, active.model) && s.tasks.equals(active.tasks)) return;
+            if (java.util.Objects.equals(s.model, active.model) && s.tasks.equals(active.tasks)
+                && java.util.Objects.equals(s.permissionMode, active.permissionMode)
+                && java.util.Objects.equals(s.hooks, active.hooks)) return;
             active.model = s.model;
+            active.permissionMode = s.permissionMode;
+            active.hooks = s.hooks;
             active.tasks = s.tasks;
             bindActivity(active);
             return;
@@ -1359,6 +1363,31 @@ public final class ChatOverlayController {
         ChatModels.Session session = activeSession;
         if (session == null || client == null) return;
         ChatActivitySheet.show(activity, client, session.id, session.tasks, accentColor());
+    }
+
+    private void openModeSheet() {
+        ChatModels.Session session = activeSession;
+        ChatClient c = client;
+        if (session == null || c == null) return;
+        ChatModeSheet.show(activity, session.permissionMode, accentColor(), (mode, callback) ->
+            c.setPermissionMode(session.id, mode, new ChatClient.ModeCallback() {
+                @Override
+                public void onSwitched(@NonNull String reached) {
+                    session.permissionMode = reached;
+                    bindActivity(session);
+                    callback.onSwitched(reached);
+                }
+
+                @Override
+                public void onRefused(@NonNull String message, @Nullable String reachedMode) {
+                    // The cycle may have stopped on another mode than the one before
+                    if (reachedMode != null) {
+                        session.permissionMode = reachedMode;
+                        bindActivity(session);
+                    }
+                    callback.onRefused(message, reachedMode);
+                }
+            }));
     }
 
     private void openModelSheet() {
@@ -2262,6 +2291,8 @@ public final class ChatOverlayController {
                 }
                 @Override public void onConversations() { openConversationsSheet(); }
                 @Override public void onModel() { openModelSheet(); }
+                @Override public void onMode() { openModeSheet(); }
+                @Override public void onHooks() { ChatModeSheet.showHooksInfo(activity); }
                 @Override public void onActivity() { openActivitySheet(); }
                 @Override public void onTerminal() { hide(); }
             });
