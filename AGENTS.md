@@ -38,6 +38,17 @@ files and usage. It listens on a Unix socket only, which the phone's ssh configu
 [design](https://github.com/pschmitt/tmux-harness/blob/main/docs/design.md) before changing the
 chat protocol, and put host-side chat work there.
 
+## Performance
+
+The app and its helpers run all day on phones, next to the user's agents.
+Nothing polls, redraws or relayouts when nothing changed: gate periodic work
+on a change signal, keep work off the UI thread, and draw only what is
+visible (a selectable `TextView` inside a `ScrollView` re-records the whole
+text on every invalidate; see `ChatCodeView`). When you notice such waste,
+fix it in the same change or right after, without waiting to be asked, and
+say what you measured. Host-side chat work follows the same rule in
+tmux-harness (`AGENTS.md`, "Performance" in its design).
+
 ## Rust formatting
 
 Run `cargo fmt --all --manifest-path M` for each of `Cargo.toml` (the tpp
