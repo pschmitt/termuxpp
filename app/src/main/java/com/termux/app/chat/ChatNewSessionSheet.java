@@ -481,6 +481,7 @@ final class ChatNewSessionSheet {
         Map<String, TextView> usageLabels = new LinkedHashMap<>();
         Map<String, View> usageBars = new LinkedHashMap<>();
         Map<String, FrameLayout> usageTracks = new LinkedHashMap<>();
+        Map<String, TextView> paceLabels = new LinkedHashMap<>();
         Runnable refreshTiles = () -> {
             for (int i = 0; i < tiles.size(); i++) {
                 boolean active = agents.get(i).id.equals(selectedAgent[0].id);
@@ -507,6 +508,7 @@ final class ChatNewSessionSheet {
             usageLabels.clear();
             usageBars.clear();
             usageTracks.clear();
+            paceLabels.clear();
             customUsageCmds.clear();
             for (int i = 0; i < agents.size(); i++) {
                 final AgentOption opt = agents.get(i);
@@ -567,6 +569,18 @@ final class ChatNewSessionSheet {
                 usageTracks.put(opt.id, track);
                 usageBars.put(opt.id, fill);
 
+                // The weekly pace, when the daemon knows it: "+10% pace"
+                TextView paceTv = new TextView(context);
+                paceTv.setTextSize(9.5f);
+                paceTv.setSingleLine(true);
+                paceTv.setGravity(Gravity.CENTER);
+                paceTv.setVisibility(View.GONE);
+                LinearLayout.LayoutParams paceLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                paceLp.topMargin = dp(context, 3);
+                tile.addView(paceTv, paceLp);
+                paceLabels.put(opt.id, paceTv);
+
                 tile.setOnClickListener(v -> {
                     if (selectedAgent[0] != opt) selectedModel[0] = null;
                     selectedAgent[0] = opt;
@@ -600,6 +614,8 @@ final class ChatNewSessionSheet {
                     utv.setTextColor(muted);
                 }
                 if (track != null) track.setVisibility(View.INVISIBLE);
+                TextView ptv = paceLabels.get(opt.id);
+                if (ptv != null) ptv.setVisibility(View.GONE);
             }
             if (c == null) return;
             HostOption requestedHost = selectedHost[0];
@@ -638,6 +654,7 @@ final class ChatNewSessionSheet {
                         int fillW = Math.max(dp(context, 3), Math.round(dp(context, 56) * (maxPct / 100f)));
                         fill.setLayoutParams(new FrameLayout.LayoutParams(fillW, ViewGroup.LayoutParams.MATCH_PARENT));
                         track.setVisibility(View.VISIBLE);
+                        bindPaceLine(paceLabels.get(opt.id), u, context);
                     }
                 }
 
@@ -1197,6 +1214,23 @@ final class ChatNewSessionSheet {
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.setMarginEnd(dp(context, 8));
         row.addView(chip, lp);
+    }
+
+    /** The small "+10% pace" line of an agent tile; hidden without a pace. */
+    static void bindPaceLine(@Nullable TextView line, @NonNull ChatClient.AgentUsage usage,
+                             @NonNull Context context) {
+        if (line == null) return;
+        Double pace = ChatUsagePace.paceOf(usage);
+        if (pace == null) {
+            line.setVisibility(View.GONE);
+            return;
+        }
+        ChatUsagePace.Level level = ChatUsagePace.level(pace);
+        line.setText(ChatUsagePace.format(pace) + " pace");
+        line.setTextColor(level == ChatUsagePace.Level.BAD ? ContextCompat.getColor(context, R.color.ui_danger)
+            : level == ChatUsagePace.Level.WARN ? ContextCompat.getColor(context, R.color.ui_active)
+            : ContextCompat.getColor(context, R.color.ui_service_running));
+        line.setVisibility(View.VISIBLE);
     }
 
     private static int dp(Context context, int v) {

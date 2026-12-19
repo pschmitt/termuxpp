@@ -39,7 +39,7 @@ public class ChatModeScreenshotTest {
         @Override public void onConversations() { }
         @Override public void onModel() { }
         @Override public void onMode() { }
-        @Override public void onHooks() { }
+        @Override public void onPace() { }
         @Override public void onActivity() { }
         @Override public void onTerminal() { }
     };

@@ -158,6 +158,9 @@ public final class ChatOverlayController {
     private final Map<String, ChatClient> clientsByUrl = new HashMap<>();
     private final Map<String, String> lastConnectedHosts = new java.util.LinkedHashMap<>();
     private boolean multipleHostsConnected;
+    /** When usage was last asked of each endpoint (elapsed realtime): at most once a minute. */
+    private final Map<String, Long> usageRequestedAt = new java.util.HashMap<>();
+    private static final long USAGE_EVERY_MS = 60_000;
     @Nullable private String configuredUrl;
     @Nullable private String configuredToken;
 
@@ -172,6 +175,11 @@ public final class ChatOverlayController {
         @Override
         public void onSessionsChanged() {
             refreshConversations();
+        }
+
+        @Override
+        public void onUsageChanged(@NonNull String endpointUrl) {
+            if (visible) bindPace();
         }
     };
 
@@ -1341,6 +1349,8 @@ public final class ChatOverlayController {
         if (header != null) {
             boolean showHost = multipleHostsConnected && session.host != null && !session.host.isEmpty();
             header.bind(session, state, showHost);
+            bindPace();
+            refreshUsage();
         }
         if (approvalBar != null) {
             ChatModels.ApprovalDialog dialog = currentDialog;
@@ -1365,11 +1375,79 @@ public final class ChatOverlayController {
         ChatActivitySheet.show(activity, client, session.id, session.tasks, accentColor());
     }
 
+    /** The endpoint whose daemon serves {@code session}; usage is kept per endpoint. */
+    @Nullable
+    private String usageEndpoint(@NonNull ChatModels.Session session) {
+        if (session.endpointUrl != null) return session.endpointUrl;
+        return client != null ? client.getBaseUrl() : null;
+    }
+
+    /** The usage of the active conversation's agent (by its variant id), if the daemon told. */
+    @Nullable
+    private ChatClient.AgentUsage activeUsage() {
+        ChatModels.Session session = activeSession;
+        String endpoint = session != null ? usageEndpoint(session) : null;
+        Map<String, ChatClient.AgentUsage> usage = endpoint != null ? ChatSessionHub.get().usage(endpoint) : null;
+        return usage != null ? usage.get(session.agentVariant()) : null;
+    }
+
+    /** The pace chip follows the usage we know; no pace (or an older daemon) hides it. */
+    private void bindPace() {
+        if (header != null) header.setPace(ChatUsagePace.paceOf(activeUsage()));
+    }
+
+    /**
+     * Asks the daemon for the usage when nothing is known of the endpoint yet, or, without a live event stream
+     * (which pushes changes), when the last answer is over a minute old. Only while the view is visible.
+     */
+    private void refreshUsage() {
+        ChatModels.Session session = activeSession;
+        ChatClient c = client;
+        if (!visible || session == null || c == null) return;
+        String endpoint = usageEndpoint(session);
+        if (endpoint == null) return;
+        ChatSessionHub hub = ChatSessionHub.get();
+        long now = android.os.SystemClock.elapsedRealtime();
+        Long last = usageRequestedAt.get(endpoint);
+        if (last != null) {
+            // Asked within the minute, or the event stream keeps what we have current
+            if (now - last < USAGE_EVERY_MS) return;
+            if (hub.usage(endpoint) != null && hub.isLive(endpoint)) return;
+        }
+        usageRequestedAt.put(endpoint, now);
+        c.fetchUsage(new ChatClient.Callback<Map<String, ChatClient.AgentUsage>>() {
+            @Override
+            public void onSuccess(Map<String, ChatClient.AgentUsage> usage) {
+                hub.putUsage(endpoint, usage);
+                if (visible) bindPace();
+            }
+
+            @Override
+            public void onError(@NonNull String message) {
+                // The chip stays as it was; the next conversation change asks again after a minute
+            }
+        });
+    }
+
+    private void openPaceSheet() {
+        ChatModels.Session session = activeSession;
+        ChatClient c = client;
+        if (session == null || c == null) return;
+        String endpoint = usageEndpoint(session);
+        ChatPaceSheet.show(activity, c::fetchUsage, session.agentVariant(), session.agentLabel(), activeUsage(), usage -> {
+            if (endpoint == null) return;
+            usageRequestedAt.put(endpoint, android.os.SystemClock.elapsedRealtime());
+            ChatSessionHub.get().putUsage(endpoint, usage);
+            if (visible) bindPace();
+        });
+    }
+
     private void openModeSheet() {
         ChatModels.Session session = activeSession;
         ChatClient c = client;
         if (session == null || c == null) return;
-        ChatModeSheet.show(activity, session.permissionMode, accentColor(), (mode, callback) ->
+        ChatModeSheet.show(activity, session.permissionMode, accentColor(), "missing".equals(session.hooks),
+            (mode, callback) ->
             c.setPermissionMode(session.id, mode, new ChatClient.ModeCallback() {
                 @Override
                 public void onSwitched(@NonNull String reached) {
@@ -2292,7 +2370,7 @@ public final class ChatOverlayController {
                 @Override public void onConversations() { openConversationsSheet(); }
                 @Override public void onModel() { openModelSheet(); }
                 @Override public void onMode() { openModeSheet(); }
-                @Override public void onHooks() { ChatModeSheet.showHooksInfo(activity); }
+                @Override public void onPace() { openPaceSheet(); }
                 @Override public void onActivity() { openActivitySheet(); }
                 @Override public void onTerminal() { hide(); }
             });

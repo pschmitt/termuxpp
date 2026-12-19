@@ -221,8 +221,23 @@ daemon that sends neither shows nothing of what follows.
   open or the mode could not be reached, and the sheet stays open and shows the reason ("Agent is busy — try
   when it's idle", or the daemon's own) and, when the daemon names it, the mode the agent ended up in (the chip
   moves there). 501 means the agent has no permission modes. When `hooks` is `missing` the agent runs without its
-  hook configuration and the daemon reads its status from the screen: a small amber warning icon in the header
-  says so, and tapping it explains that restarting the agent (resuming the conversation) picks up the hooks.
+  hook configuration and the daemon reads its status from the screen: the mode sheet says so in a line under the
+  modes ("Hooks inactive — status read from the screen. Restart the agent to activate them."); restarting the
+  agent (resuming the conversation) picks up the hooks.
+- The header shows the **usage pace** of the conversation's agent as a chip with a speedometer and the number,
+  `+10%` or `−4%`, next to the mode chip, in the default and the compact header. The pace is how far the agent's
+  weekly usage is ahead of a linear burn, in percentage points: weekly usage minus the share of the week that has
+  passed. The chip is green at or under 0, amber up to +15 and red beyond; it is hidden when the daemon knows no
+  pace (older daemons, or no weekly numbers). Each variant counts on its own, so `claude` and `claude-work`
+  (different accounts) show their own pace; the app matches the conversation's agent id (`agentId`) with the
+  `agentId` of `GET /v1/usage`, which sends `weeklyPercent`, `weeklyResetAt`, `pace` and `paceSource`
+  (`builtin`, the daemon's estimate, or `homeassistant`, a value from the entity its config names). Tapping the
+  chip opens a sheet with the agent's 5 h and weekly bars (a tick on the weekly bar marks the share of the week
+  gone), the time the week resets, and the pace with its source ("estimated" or "from Home Assistant"); it opens
+  with what the app knows and refreshes from the daemon. The app asks `GET /v1/usage` only while the Chat View is
+  visible: when it has nothing yet, and at most once a minute while the host's event stream is not live; with a
+  live stream it relies on the daemon's `usage.updated` events, which carry the same list and are sent only when
+  something changed. The new conversation sheet shows the pace under each agent's usage meter ("+10% pace").
 - While something runs in the background, a pill under the header counts it by kind. Tapping it lists the running
   tasks and the recent finished ones, with their time. A subagent with a transcript opens it read only, with the
   same message rendering as the chat; older messages load when you scroll up

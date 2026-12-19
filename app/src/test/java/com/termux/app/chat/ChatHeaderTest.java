@@ -26,7 +26,7 @@ public class ChatHeaderTest {
         @Override public void onConversations() { }
         @Override public void onModel() { }
         @Override public void onMode() { }
-        @Override public void onHooks() { }
+        @Override public void onPace() { }
         @Override public void onActivity() { }
         @Override public void onTerminal() { }
     };
@@ -75,7 +75,7 @@ public class ChatHeaderTest {
     }
 
     @Test
-    public void modeChipShowsLabelAndHooksBadgeOnlyWhenMissing() throws Exception {
+    public void modeChipShowsLabelAndNeverAHooksBadge() throws Exception {
         Context c = org.robolectric.RuntimeEnvironment.getApplication();
         for (boolean compact : new boolean[] {false, true}) {
             ChatHeader h = new ChatHeader(c, compact, Color.WHITE, Color.BLUE, NONE);
@@ -84,10 +84,10 @@ public class ChatHeaderTest {
             assertNotNull(chip);
             assertEquals(View.VISIBLE, chip.getVisibility());
             assertEquals("Permission mode: Accept edits", chip.getContentDescription().toString());
-            assertEquals(View.VISIBLE, descendant(h.view(), "Hooks inactive").getVisibility());
+            // Hooks missing is said in the mode sheet, not in the header
+            assertEquals(null, descendant(h.view(), "Hooks inactive"));
 
             h.bind(session(",\"permissionMode\":\"plan\",\"hooks\":\"active\""), null, false);
-            assertEquals(View.GONE, descendant(h.view(), "Hooks inactive").getVisibility());
             assertNotNull(find(h, "Plan"));
 
             // Not a Claude session: neither shows
@@ -104,6 +104,51 @@ public class ChatHeaderTest {
         View chip = descendant(h.view(), "Permission mode: Default");
         assertEquals(View.VISIBLE, chip.getVisibility());
         assertEquals("", ((TextView) chip).getText().toString());
+    }
+
+    @Test
+    public void paceChipShowsTheSignedPaceAndIsHiddenWithoutOne() throws Exception {
+        Context c = org.robolectric.RuntimeEnvironment.getApplication();
+        for (boolean compact : new boolean[] {false, true}) {
+            ChatHeader h = new ChatHeader(c, compact, Color.WHITE, Color.BLUE, NONE);
+            h.bind(session(""), null, false);
+            // An older daemon sends no pace: no chip
+            assertEquals(View.GONE, descendant(h.view(), "Usage pace").getVisibility());
+
+            h.setPace(12.4);
+            TextView chip = (TextView) descendant(h.view(), "Usage pace");
+            assertEquals(View.VISIBLE, chip.getVisibility());
+            assertEquals("+12%", chip.getText().toString());
+            assertEquals("Usage pace +12%", chip.getContentDescription().toString());
+
+            h.setPace(-3.6);
+            assertEquals("\u22124%", chip.getText().toString());
+            h.setPace(0.2);
+            assertEquals("0%", chip.getText().toString());
+
+            // Null again (the agent changed to one without a pace): hidden
+            h.setPace(null);
+            assertEquals(View.GONE, chip.getVisibility());
+        }
+    }
+
+    @Test
+    public void paceChipOpensThePaceSheet() throws Exception {
+        Context c = org.robolectric.RuntimeEnvironment.getApplication();
+        boolean[] opened = {false};
+        ChatHeader.Listener listener = new ChatHeader.Listener() {
+            @Override public void onMenu() { }
+            @Override public void onConversations() { }
+            @Override public void onModel() { }
+            @Override public void onMode() { }
+            @Override public void onPace() { opened[0] = true; }
+            @Override public void onActivity() { }
+            @Override public void onTerminal() { }
+        };
+        ChatHeader h = new ChatHeader(c, false, Color.WHITE, Color.BLUE, listener);
+        h.setPace(5.0);
+        descendant(h.view(), "Usage pace").performClick();
+        assertTrue(opened[0]);
     }
 
     private static View descendant(View v, String descriptionStart) {

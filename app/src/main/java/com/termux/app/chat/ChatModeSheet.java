@@ -24,8 +24,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The bottom sheets of Claude's permission mode: the list of modes with the current one checked (a pick is sent
- * while the row shows progress; a refusal keeps the sheet open with the reason), and the note on missing hooks.
+ * The bottom sheet of Claude's permission mode: the list of modes with the current one checked (a pick is sent
+ * while the row shows progress; a refusal keeps the sheet open with the reason), and, at the bottom, the note on
+ * missing hooks.
  */
 final class ChatModeSheet {
     /** Sends the request for {@code mode}; the sheet shows its progress and outcome. */
@@ -67,7 +68,7 @@ final class ChatModeSheet {
         }
     }
 
-    private ChatModeSheet(@NonNull Context context, @Nullable String current, int accent,
+    private ChatModeSheet(@NonNull Context context, @Nullable String current, int accent, boolean hooksMissing,
                           @NonNull Requester requester) {
         this.context = context;
         this.current = current;
@@ -102,12 +103,19 @@ final class ChatModeSheet {
             list.addView(row.view, lp);
         }
         sheet.addView(list);
+        if (hooksMissing) sheet.addView(hooksNote(context, muted, warn));
         showCurrent();
         ChatSheets.show(dialog, sheet, 0.5f, ViewGroup.LayoutParams.WRAP_CONTENT, false);
     }
 
     static void show(@NonNull Context context, @Nullable String current, int accent, @NonNull Requester requester) {
-        new ChatModeSheet(context, current, accent, requester);
+        show(context, current, accent, false, requester);
+    }
+
+    /** {@code hooksMissing}: the agent runs without its hooks, which the sheet says under the modes. */
+    static void show(@NonNull Context context, @Nullable String current, int accent, boolean hooksMissing,
+                     @NonNull Requester requester) {
+        new ChatModeSheet(context, current, accent, hooksMissing, requester);
     }
 
     @NonNull
@@ -208,36 +216,32 @@ final class ChatModeSheet {
             : current != null ? "Now: " + current : "Only while the agent is idle.");
     }
 
-    /** The explanation behind the header's hooks warning. */
-    static void showHooksInfo(@NonNull Context context) {
-        BottomSheetDialog dialog = ChatSheets.create(context);
-        int fg = ContextCompat.getColor(context, R.color.ui_on_surface);
-        int muted = ContextCompat.getColor(context, R.color.ui_on_surface_variant);
-        LinearLayout sheet = frame(context, dialog);
-        TextView title = new TextView(context);
-        title.setText("Hooks inactive");
-        title.setTextColor(fg);
-        title.setTextSize(16);
-        title.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
-        sheet.addView(title);
-        TextView body = new TextView(context);
-        body.setText(HOOKS_EXPLANATION);
-        body.setTextColor(muted);
-        body.setTextSize(13.5f);
-        body.setPadding(0, dp(context, 8), 0, 0);
-        sheet.addView(body);
-        ChatSheets.show(dialog, sheet, 0.5f, ViewGroup.LayoutParams.WRAP_CONTENT, false);
+    static final String HOOKS_NOTE =
+        "Hooks inactive \u2014 status read from the screen. Restart the agent to activate them.";
+
+    /** The line under the modes when the agent runs without its hooks: a small warning icon and the note. */
+    @NonNull
+    private static View hooksNote(@NonNull Context context, int muted, int warn) {
+        LinearLayout line = new LinearLayout(context);
+        line.setGravity(Gravity.CENTER_VERTICAL);
+        line.setPadding(dp(context, 4), dp(context, 8), dp(context, 4), 0);
+        ImageView icon = new ImageView(context);
+        icon.setImageResource(R.drawable.ui_ic_warning);
+        icon.setImageTintList(ColorStateList.valueOf(warn));
+        LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(dp(context, 16), dp(context, 16));
+        iconLp.setMarginEnd(dp(context, 8));
+        line.addView(icon, iconLp);
+        TextView text = new TextView(context);
+        text.setText(HOOKS_NOTE);
+        text.setTextColor(muted);
+        text.setTextSize(12);
+        line.addView(text, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        return line;
     }
 
-    static final String HOOKS_EXPLANATION =
-        "Claude reports what it is doing through hooks. This agent was started before the hook configuration "
-            + "existed (or without it), so the Chat View reads its status from the screen instead. That works, "
-            + "but it is slower and can be wrong while a dialog is open.\n\n"
-            + "Restart the agent (resume the conversation) to pick up the hook configuration.";
-
-    /** The sheet frame shared by both sheets: rounded surface, grab handle. */
+    /** The sheet frame shared by the chat sheets: rounded surface, grab handle. */
     @NonNull
-    private static LinearLayout frame(@NonNull Context context, @NonNull BottomSheetDialog dialog) {
+    static LinearLayout frame(@NonNull Context context, @NonNull BottomSheetDialog dialog) {
         int surface = ContextCompat.getColor(context, R.color.ui_surface);
         int muted = ContextCompat.getColor(context, R.color.ui_on_surface_variant);
         LinearLayout sheet = new LinearLayout(context);

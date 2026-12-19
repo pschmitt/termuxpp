@@ -24,6 +24,9 @@ public final class ChatSessionHub {
         /** The live sessions of some host changed, or a host became live or stopped being live. Main thread. */
         void onSessionsChanged();
 
+        /** The usage of an endpoint's agents changed (a {@code usage.updated} frame or a fetch). Main thread. */
+        default void onUsageChanged(@NonNull String endpointUrl) { }
+
         /** The daemon gave the session of a pane another id. Main thread; before {@link #onSessionsChanged}. */
         default void onSessionReplaced(@NonNull String endpointUrl, @NonNull String oldId, @NonNull String newId,
                                        @NonNull String paneId) { }
@@ -44,6 +47,7 @@ public final class ChatSessionHub {
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Map<String, Feed> feeds = new ConcurrentHashMap<>();
+    private final Map<String, Map<String, ChatClient.AgentUsage>> usage = new ConcurrentHashMap<>();
     private final List<Listener> listeners = new CopyOnWriteArrayList<>();
     private String defaultUrl = "";
     @Nullable private String token;
@@ -155,6 +159,44 @@ public final class ChatSessionHub {
         return feed == null || !feed.list.isLive() ? null : feed.list.host();
     }
 
+    /** The usage of an endpoint's agents as last heard (event or fetch), by agent id; null before the first. */
+    @Nullable
+    public Map<String, ChatClient.AgentUsage> usage(@NonNull String endpointUrl) {
+        return usage.get(endpointUrl);
+    }
+
+    /** Whether the endpoint's event stream is live: usage changes then arrive as events, without asking. */
+    public boolean isLive(@NonNull String endpointUrl) {
+        return liveHost(endpointUrl) != null;
+    }
+
+    /** Stores the usage fetched from an endpoint and tells the listeners if it differs. Main thread. */
+    public void putUsage(@NonNull String endpointUrl, @NonNull Map<String, ChatClient.AgentUsage> fresh) {
+        Map<String, ChatClient.AgentUsage> old = usage.put(endpointUrl, fresh);
+        if (old == null || !sameUsage(old, fresh)) {
+            for (Listener l : listeners) l.onUsageChanged(endpointUrl);
+        }
+    }
+
+    private static boolean sameUsage(@NonNull Map<String, ChatClient.AgentUsage> a,
+                                     @NonNull Map<String, ChatClient.AgentUsage> b) {
+        if (a.size() != b.size()) return false;
+        for (Map.Entry<String, ChatClient.AgentUsage> e : a.entrySet()) {
+            ChatClient.AgentUsage x = e.getValue();
+            ChatClient.AgentUsage y = b.get(e.getKey());
+            if (y == null || !java.util.Objects.equals(x.pace, y.pace)
+                || !java.util.Objects.equals(x.paceSource, y.paceSource)
+                || !java.util.Objects.equals(x.weeklyPercent, y.weeklyPercent)
+                || !java.util.Objects.equals(x.primaryPercent, y.primaryPercent)
+                || !java.util.Objects.equals(x.secondaryPercent, y.secondaryPercent)
+                || !java.util.Objects.equals(x.weeklyResetAt, y.weeklyResetAt)
+                || !java.util.Objects.equals(x.reset, y.reset)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private final class Feed {
         final String url;
         final String socketPath;
@@ -180,6 +222,13 @@ public final class ChatSessionHub {
                 public void onText(@NonNull String text) {
                     main.post(() -> {
                         if (closed || ws != self[0]) return;
+                        if (text.contains("\"usage.updated\"")) {
+                            Map<String, ChatClient.AgentUsage> fresh = ChatUsagePace.parseFrame(text);
+                            if (fresh != null) {
+                                putUsage(url, fresh);
+                                return;
+                            }
+                        }
                         boolean wasLive = list.isLive();
                         boolean changed = list.apply(text);
                         if (list.isLive() && !wasLive) backoffMs = BACKOFF_START_MS;

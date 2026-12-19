@@ -898,21 +898,81 @@ public final class ChatClient {
         });
     }
 
+    /**
+     * One agent's usage as {@code GET /v1/usage} and the {@code usage.updated} event send it. The pace fields come
+     * from daemons that know the weekly pace; older ones leave them null.
+     */
     public static final class AgentUsage {
         @NonNull public final String agentId;
         @Nullable public final Integer primaryPercent;
         @Nullable public final Integer secondaryPercent;
         @Nullable public final String reset;
+        /** Weekly usage in percent, when the daemon knows which window is the weekly one. */
+        @Nullable public final Double weeklyPercent;
+        /** When the weekly window resets, ISO 8601 UTC. */
+        @Nullable public final String weeklyResetAt;
+        /** Weekly usage minus the share of the week gone, in percentage points; null when unknown. */
+        @Nullable public final Double pace;
+        /** {@code builtin} or {@code homeassistant}; null without a pace. */
+        @Nullable public final String paceSource;
 
         AgentUsage(@NonNull String agentId, @Nullable Integer primaryPercent,
                    @Nullable Integer secondaryPercent, @Nullable String reset) {
+            this(agentId, primaryPercent, secondaryPercent, reset, null, null, null, null);
+        }
+
+        AgentUsage(@NonNull String agentId, @Nullable Integer primaryPercent, @Nullable Integer secondaryPercent,
+                   @Nullable String reset, @Nullable Double weeklyPercent, @Nullable String weeklyResetAt,
+                   @Nullable Double pace, @Nullable String paceSource) {
             this.agentId = agentId;
             this.primaryPercent = primaryPercent;
             this.secondaryPercent = secondaryPercent;
             this.reset = reset;
+            this.weeklyPercent = weeklyPercent;
+            this.weeklyResetAt = weeklyResetAt;
+            this.pace = pace;
+            this.paceSource = paceSource;
+        }
+
+        /** One entry of the {@code usage} array; null without an {@code agentId}. */
+        @Nullable
+        static AgentUsage fromJson(@Nullable JSONObject o) {
+            if (o == null) return null;
+            String id = o.optString("agentId", "");
+            if (id.isEmpty()) return null;
+            Integer p = o.isNull("primaryPercent") ? null : o.optInt("primaryPercent");
+            Integer s = o.isNull("secondaryPercent") ? null : o.optInt("secondaryPercent");
+            String reset = o.isNull("reset") ? null : o.optString("reset", null);
+            Double pace = number(o, "pace");
+            String source = o.isNull("paceSource") ? null : o.optString("paceSource", null);
+            // A pace without a source is not trusted
+            if (pace == null || source == null || source.isEmpty()) {
+                pace = null;
+                source = null;
+            }
+            String weeklyReset = o.isNull("weeklyResetAt") ? null : o.optString("weeklyResetAt", null);
+            return new AgentUsage(id, p, s, reset, number(o, "weeklyPercent"), weeklyReset, pace, source);
+        }
+
+        @Nullable
+        private static Double number(@NonNull JSONObject o, @NonNull String key) {
+            if (o.isNull(key) || !o.has(key)) return null;
+            double v = o.optDouble(key, Double.NaN);
+            return Double.isNaN(v) || Double.isInfinite(v) ? null : v;
+        }
+
+        /** The entries of a {@code usage} array by agent id. */
+        @NonNull
+        static java.util.Map<String, AgentUsage> parseList(@Nullable JSONArray arr) {
+            java.util.Map<String, AgentUsage> map = new java.util.HashMap<>();
+            if (arr == null) return map;
+            for (int i = 0; i < arr.length(); i++) {
+                AgentUsage u = fromJson(arr.optJSONObject(i));
+                if (u != null) map.put(u.agentId, u);
+            }
+            return map;
         }
     }
-
     public void fetchUsage(@NonNull Callback<java.util.Map<String, AgentUsage>> callback) {
         fetchUsage(null, callback);
     }
@@ -935,20 +995,7 @@ public final class ChatClient {
                 } else {
                     obj = getJson("/v1/usage");
                 }
-                JSONArray arr = obj.optJSONArray("usage");
-                java.util.Map<String, AgentUsage> map = new java.util.HashMap<>();
-                if (arr != null) {
-                    for (int i = 0; i < arr.length(); i++) {
-                        JSONObject o = arr.optJSONObject(i);
-                        if (o == null) continue;
-                        String id = o.optString("agentId", "");
-                        if (id.isEmpty()) continue;
-                        Integer p = o.isNull("primaryPercent") ? null : o.optInt("primaryPercent");
-                        Integer s = o.isNull("secondaryPercent") ? null : o.optInt("secondaryPercent");
-                        String reset = o.isNull("reset") ? null : o.optString("reset", null);
-                        map.put(id, new AgentUsage(id, p, s, reset));
-                    }
-                }
+                java.util.Map<String, AgentUsage> map = AgentUsage.parseList(obj.optJSONArray("usage"));
                 main.post(() -> callback.onSuccess(map));
             } catch (Exception e) {
                 postError(callback, e);

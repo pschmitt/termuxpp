@@ -28,8 +28,8 @@ import com.termux.app.terminal.TmuxProgramIcon;
 /**
  * The Chat View header, built in code. Two looks, picked by {@code sessions.chat.header}: the default
  * Material 3 top app bar (tonal surface, tonal avatar in the agent's color, title with a state dot,
- * a subtitle row with host, model chip and background activity, 48dp icon buttons) and a compact
- * single dense row.
+ * a subtitle row with host, model chip, permission-mode chip, usage-pace chip and background activity, 48dp icon
+ * buttons) and a compact single dense row.
  */
 final class ChatHeader {
 
@@ -38,7 +38,7 @@ final class ChatHeader {
         void onConversations();
         void onModel();
         void onMode();
-        void onHooks();
+        void onPace();
         void onActivity();
         void onTerminal();
     }
@@ -62,10 +62,14 @@ final class ChatHeader {
     @Nullable private final TextView subtitle;
     private final TextView modelChip;
     private final TextView modeChip;
-    private final ImageView hooksBadge;
+    private final TextView paceChip;
     private final int warn;
+    private final int good;
+    private final int bad;
     private final LinearLayout activityPill;
     private boolean scrolled;
+    @Nullable private String shownPace;
+    @Nullable private ChatUsagePace.Level shownLevel;
 
     ChatHeader(@NonNull Context context, boolean compact, int surface, int accent, @NonNull Listener listener) {
         this.context = context;
@@ -75,6 +79,8 @@ final class ChatHeader {
         this.muted = ContextCompat.getColor(context, R.color.ui_on_surface_variant);
         this.shelf = ContextCompat.getColor(context, R.color.ui_session_shelf);
         this.warn = ContextCompat.getColor(context, R.color.ui_active);
+        this.good = ContextCompat.getColor(context, R.color.ui_service_running);
+        this.bad = ContextCompat.getColor(context, R.color.ui_danger);
         this.tonal = ColorUtils.blendARGB(surface, accent, 0.06f);
         this.tonalScrolled = ColorUtils.blendARGB(surface, accent, 0.14f);
 
@@ -161,14 +167,17 @@ final class ChatHeader {
         modeChip.setVisibility(View.GONE);
         modeChip.setOnClickListener(v -> listener.onMode());
 
-        // Hooks missing: a small amber warning icon, tapping explains
-        hooksBadge = new ImageView(context);
-        hooksBadge.setImageResource(R.drawable.ui_ic_warning);
-        hooksBadge.setImageTintList(ColorStateList.valueOf(warn));
-        hooksBadge.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        hooksBadge.setContentDescription("Hooks inactive \u2014 status from screen");
-        hooksBadge.setVisibility(View.GONE);
-        hooksBadge.setOnClickListener(v -> listener.onHooks());
+        // The usage pace of the agent: a speedometer and "+12%", coloured by how far ahead of the week it is
+        paceChip = new TextView(context);
+        paceChip.setTextColor(compact ? muted : fg);
+        paceChip.setTextSize(compact ? 11 : 11.5f);
+        paceChip.setSingleLine();
+        paceChip.setCompoundDrawablePadding(dp(4));
+        paceChip.setGravity(Gravity.CENTER_VERTICAL);
+        paceChip.setPadding(dp(8), dp(compact ? 3 : 2), dp(8), dp(compact ? 3 : 2));
+        paceChip.setVisibility(View.GONE);
+        paceChip.setContentDescription("Usage pace");
+        paceChip.setOnClickListener(v -> listener.onPace());
 
         activityPill = new LinearLayout(context);
         activityPill.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
@@ -186,9 +195,10 @@ final class ChatHeader {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             modeLp.setMarginStart(dp(4));
             topBar.addView(modeChip, modeLp);
-            LinearLayout.LayoutParams hooksLp = new LinearLayout.LayoutParams(dp(24), dp(24));
-            hooksLp.setMarginStart(dp(2));
-            topBar.addView(hooksBadge, hooksLp);
+            LinearLayout.LayoutParams paceLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            paceLp.setMarginStart(dp(4));
+            topBar.addView(paceChip, paceLp);
         } else {
             // Subtitle row under the title: host or window, the model chip, the background activity
             LinearLayout subtitleRow = new LinearLayout(context);
@@ -209,9 +219,11 @@ final class ChatHeader {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             modeLp.setMarginStart(dp(4));
             subtitleRow.addView(modeChip, modeLp);
-            LinearLayout.LayoutParams hooksLp = new LinearLayout.LayoutParams(dp(22), dp(22));
-            hooksLp.setMarginStart(dp(2));
-            subtitleRow.addView(hooksBadge, hooksLp);
+            LinearLayout.LayoutParams paceLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            paceLp.setMarginStart(dp(4));
+            // On the bar itself: the subtitle row is full with the model and mode chips
+            topBar.addView(paceChip, paceLp);
             LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             pillLp.setMarginStart(dp(6));
@@ -376,7 +388,7 @@ final class ChatHeader {
         activityPill.setVisibility(View.VISIBLE);
     }
 
-    /** The permission-mode chip and the hooks warning; both stay hidden for other agents and older daemons. */
+    /** The permission-mode chip; hidden for other agents and older daemons. */
     private void bindMode(@NonNull ChatModels.Session session) {
         ChatPermissionMode mode = ChatPermissionMode.fromId(session.permissionMode);
         if (mode == null) {
@@ -404,7 +416,40 @@ final class ChatHeader {
             modeChip.setContentDescription("Permission mode: " + mode.title);
             modeChip.setVisibility(View.VISIBLE);
         }
-        hooksBadge.setVisibility("missing".equals(session.hooks) ? View.VISIBLE : View.GONE);
+    }
+
+    /**
+     * Shows the usage pace of the conversation's agent as {@code +12%}; null (no pace known, an older daemon)
+     * hides the chip.
+     */
+    void setPace(@Nullable Double pace) {
+        // Called with every header update: redo the drawables only when the shown value changed
+        String shown = pace == null ? null : ChatUsagePace.format(pace);
+        if (java.util.Objects.equals(shown, shownPace) && ChatUsagePace.level(pace == null ? 0 : pace) == shownLevel) return;
+        shownPace = shown;
+        shownLevel = ChatUsagePace.level(pace == null ? 0 : pace);
+        if (pace == null) {
+            paceChip.setVisibility(View.GONE);
+            return;
+        }
+        ChatUsagePace.Level level = ChatUsagePace.level(pace);
+        int tint = level == ChatUsagePace.Level.BAD ? bad : level == ChatUsagePace.Level.WARN ? warn : good;
+        Drawable icon = ContextCompat.getDrawable(context, R.drawable.ui_ic_speed);
+        if (icon != null) {
+            icon = icon.mutate();
+            icon.setTint(tint);
+            int size = dp(12);
+            icon.setBounds(0, 0, size, size);
+            paceChip.setCompoundDrawablesRelative(icon, null, null, null);
+        }
+        String text = ChatUsagePace.format(pace);
+        paceChip.setText(text);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(10));
+        bg.setColor(ColorUtils.setAlphaComponent(tint, level == ChatUsagePace.Level.BAD ? 70 : 46));
+        paceChip.setBackground(bg);
+        paceChip.setContentDescription("Usage pace " + text);
+        paceChip.setVisibility(View.VISIBLE);
     }
 
     /** A 48dp (40dp compact) icon button with a round ripple. */
