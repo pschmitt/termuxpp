@@ -95,6 +95,16 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
     private final List<ChatModels.Item> rawItems = new ArrayList<>();
     private final List<DisplayRow> rows = new ArrayList<>();
     private final Set<String> expandedIds = new HashSet<>();
+    private static final int TYPE_ROW = 0;
+    private static final int TYPE_WORKING = 1;
+    /** The agent's state and whether its dialog is open: they decide the "working" row at the end of the list. */
+    @Nullable private String agentState;
+    private boolean agentDialogOpen;
+    /** The row at the end of the list while the agent works; null otherwise. */
+    @Nullable private ChatWorkingIndicator.Model working;
+    /** When the row appeared, for a turn the transcript has no start time for. */
+    private long workingShownAtMs;
+    @Nullable private ChatWorkingIndicator.Row workingRow;
 
     ChatAdapter(@NonNull Context context,
                 @NonNull ImageClickListener imageClickListener,
@@ -190,6 +200,7 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         rawItems.addAll(next);
         rebuildRows();
         notifyDataSetChanged();
+        refreshWorking();
     }
 
     void addOptimisticUser(@NonNull String text) {
@@ -222,12 +233,18 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
                 rawItems.remove(i);
                 rebuildRows();
                 notifyDataSetChanged();
+                refreshWorking();
                 return;
             }
         }
     }
 
     void upsert(@NonNull ChatModels.Item item) {
+        upsertRow(item);
+        refreshWorking();
+    }
+
+    private void upsertRow(@NonNull ChatModels.Item item) {
         // 1. Reconcile matching optimistic local user message in-place (zero duplicate bubble!).
         if (item.kind == ChatModels.Kind.USER || item.kind == ChatModels.Kind.SHELL) {
             // A `!` prompt sent from here comes back as a shell item
@@ -338,7 +355,48 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
 
     @Override
     public int getItemCount() {
-        return rows.size();
+        return rows.size() + (working != null ? 1 : 0);
+    }
+
+    @Override
+    public int getItemViewType(int position) {
+        return position >= rows.size() ? TYPE_WORKING : TYPE_ROW;
+    }
+
+    /**
+     * The state of the agent: a working one gets a row with animated dots at the end of the list, one that
+     * waits for you (dialog) or idles does not.
+     */
+    void setAgentState(@Nullable String state, boolean dialogOpen) {
+        agentState = state;
+        agentDialogOpen = dialogOpen;
+        refreshWorking();
+    }
+
+    /** True while the "working" row is the last row of the list. */
+    boolean showsWorkingRow() {
+        return working != null;
+    }
+
+    private void refreshWorking() {
+        ChatWorkingIndicator.Model next = ChatWorkingIndicator.compute(agentState, agentDialogOpen, rawItems);
+        if (next != null && next.sinceMs <= 0) {
+            if (working == null) workingShownAtMs = System.currentTimeMillis();
+            next = new ChatWorkingIndicator.Model(next.status, workingShownAtMs);
+        }
+        ChatWorkingIndicator.Model prev = working;
+        if (java.util.Objects.equals(prev, next)) return;
+        working = next;
+        if (prev == null) {
+            notifyItemInserted(rows.size());
+        } else if (next == null) {
+            workingRow = null;
+            notifyItemRemoved(rows.size());
+        } else if (workingRow != null) {
+            workingRow.bind(next);
+        } else {
+            notifyItemChanged(rows.size());
+        }
     }
 
     @NonNull
@@ -353,9 +411,13 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
 
     @Override
     public void onBindViewHolder(@NonNull Holder holder, int position) {
-        DisplayRow row = rows.get(position);
         LinearLayout root = holder.container;
         root.removeAllViews();
+        if (position >= rows.size()) {
+            bindWorking(root);
+            return;
+        }
+        DisplayRow row = rows.get(position);
 
         int fg = ContextCompat.getColor(context, R.color.ui_on_surface);
         int muted = ContextCompat.getColor(context, R.color.ui_on_surface_variant);
@@ -387,6 +449,25 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
             root.setPadding(dp(18), dp(2), dp(18), dp(2));
             bindActivityGroup(root, row.id, row.activity, fg, muted, shelf, position);
         }
+    }
+
+    private void bindWorking(LinearLayout root) {
+        root.setGravity(Gravity.START);
+        root.setPadding(dp(18), dp(6), dp(18), dp(10));
+        if (working == null) return;
+        int muted = ContextCompat.getColor(context, R.color.ui_on_surface_variant);
+        int shelf = ContextCompat.getColor(context, R.color.ui_session_shelf);
+        ChatWorkingIndicator.Row indicator = new ChatWorkingIndicator.Row(
+            context, ColorUtils.setAlphaComponent(shelf, 210), muted);
+        indicator.bind(working);
+        workingRow = indicator;
+        root.addView(indicator, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    }
+
+    @Override
+    public void onViewRecycled(@NonNull Holder holder) {
+        if (workingRow != null && workingRow.getParent() == holder.container) workingRow = null;
     }
 
     /** The agent holds prompts sent while it works; unconfirmed bubbles say so. */
@@ -913,7 +994,7 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         return TextUtils.join(" · ", parts);
     }
 
-    private static String shortToolName(String name) {
+    static String shortToolName(String name) {
         String n = name.startsWith("default_api:") ? name.substring("default_api:".length()) : name;
         if (n.startsWith("mcp__")) {
             String rest = n.substring("mcp__".length());
@@ -929,7 +1010,7 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         return n;
     }
 
-    private static String cleanSummary(String summary) {
+    static String cleanSummary(String summary) {
         int colon = summary.indexOf(':');
         if (colon > 0) {
             String prefix = summary.substring(0, colon);

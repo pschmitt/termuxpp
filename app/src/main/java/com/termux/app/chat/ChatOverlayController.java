@@ -1114,8 +1114,21 @@ public final class ChatOverlayController {
         recyclerView.post(this::updateScrollToBottomButton);
     }
 
+    /** The "agent is working" row at the end of the list; keeps the list at the bottom when it was there. */
+    private void updateWorkingRow(@Nullable String state) {
+        if (adapter == null) return;
+        boolean atBottom = isAtBottom();
+        boolean shown = adapter.showsWorkingRow();
+        adapter.setAgentState(state, currentDialog != null || "waiting".equals(state));
+        if (atBottom && recyclerView != null && adapter.showsWorkingRow() != shown) {
+            recyclerView.scrollToPosition(Math.max(0, adapter.getItemCount() - 1));
+        }
+        if (recyclerView != null) recyclerView.post(this::updateScrollToBottomButton);
+    }
+
     private void updateHeader(@NonNull ChatModels.Session session, @Nullable String state, @Nullable String prompt) {
         currentAgentState = state;
+        updateWorkingRow(state);
         updateComposerMode();
         if (header != null) {
             boolean showHost = multipleHostsConnected && session.host != null && !session.host.isEmpty();
@@ -1929,6 +1942,9 @@ public final class ChatOverlayController {
         layoutManager = new LinearLayoutManager(activity);
         layoutManager.setStackFromEnd(true);
         recyclerView.setLayoutManager(layoutManager);
+        // A gap between the last message (or the working row) and the composer; messages still scroll under it
+        recyclerView.setPadding(0, 0, 0, dp(14));
+        recyclerView.setClipToPadding(false);
         adapter = new ChatAdapter(
             activity,
             (urls, idx) -> {
