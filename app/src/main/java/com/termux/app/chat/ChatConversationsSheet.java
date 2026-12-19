@@ -23,6 +23,7 @@ import androidx.appcompat.app.AppCompatDialog;
 import androidx.core.content.ContextCompat;
 import androidx.core.graphics.ColorUtils;
 import androidx.core.widget.NestedScrollView;
+import androidx.coordinatorlayout.widget.CoordinatorLayout;
 
 import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.color.MaterialColors;
@@ -70,15 +71,29 @@ public final class ChatConversationsSheet {
          */
         void onCloseSession(@NonNull ChatModels.Session session, @NonNull CloseCallback callback);
 
-        /**
-         * Undo of a close: reopen the conversation. {@code callback} is null when the sheet is gone; the
-         * implementation reports a failure itself.
-         */
-        void onResumeSession(@NonNull ChatModels.Session session, @NonNull ChatClient.CloseResult closed,
-                             @Nullable ResumeCallback callback);
+        /** The closes the snackbar can still undo. The stack lives on the host, so that it outlives the sheet. */
+        @NonNull
+        ChatUndoStack<UndoItem> undoStack();
 
-        /** The sheet was dismissed while its Undo snackbar was showing: offer the Undo elsewhere. */
-        void onUndoHandoff(@NonNull String name, @NonNull Runnable undo);
+        /** Undo: reopen the conversations, in the given order. The implementation reports failures itself. */
+        void onUndoAll(@NonNull List<UndoItem> items);
+
+        /** The sheet went away, or a close finished after it did, with closes pending: show the snackbar there. */
+        void onUndoHandoff();
+    }
+
+    /** A closed conversation the snackbar can reopen. {@code callback} is null once the sheet is gone. */
+    static final class UndoItem {
+        final ChatModels.Session session;
+        final ChatClient.CloseResult closed;
+        @Nullable ResumeCallback callback;
+
+        UndoItem(@NonNull ChatModels.Session session, @NonNull ChatClient.CloseResult closed,
+                 @Nullable ResumeCallback callback) {
+            this.session = session;
+            this.closed = closed;
+            this.callback = callback;
+        }
     }
 
     interface CloseCallback {
@@ -93,9 +108,6 @@ public final class ChatConversationsSheet {
 
         void onFailed(@NonNull String message);
     }
-
-    /** How long the "Closed" snackbar stays. */
-    static final int UNDO_DURATION_MS = 5000;
 
     private ChatConversationsSheet() { }
 
@@ -117,6 +129,8 @@ public final class ChatConversationsSheet {
 
         // Only the bottom presentation is a sheet that is dragged down to close; the sidebars and the centred
         // dialog stay plain dialogs.
+        // Sidebar and dialog styles have no CoordinatorLayout of their own: the sheet goes into one, for the snackbar.
+        CoordinatorLayout[] ownCoordinator = {null};
         AppCompatDialog dialog;
         if (isSidebar || isDialog) {
             dialog = new AppCompatDialog(context);
@@ -298,15 +312,14 @@ public final class ChatConversationsSheet {
         // The snackbar of the last close, while it shows, and whether this sheet is still open.
         Snackbar[] undoBar = {null};
         boolean[] sheetOpen = {true};
-        String[] undoName = {null};
-        Runnable[] undoAction = {null};
+        ChatUndoStack<UndoItem> undoStack = listener.undoStack();
         dialog.setOnDismissListener(d -> {
             sheetOpen[0] = false;
-            Snackbar bar = undoBar[0];
-            if (bar != null && bar.isShownOrQueued() && undoAction[0] != null && undoName[0] != null) {
-                listener.onUndoHandoff(undoName[0], undoAction[0]);
-            }
             undoBar[0] = null;
+            if (undoStack.isEmpty()) return;
+            // The rows are gone: a reopened conversation has no row to come back to.
+            for (UndoItem item : undoStack.items()) item.callback = null;
+            listener.onUndoHandoff();
         });
         int danger = ContextCompat.getColor(context, R.color.ui_danger);
         {
@@ -350,15 +363,7 @@ public final class ChatConversationsSheet {
                     listener.onCloseSession(closing, new CloseCallback() {
                         @Override
                         public void onClosed(@NonNull ChatClient.CloseResult result) {
-                            if (!sheetOpen[0]) {
-                                // Closed on a host while the sheet went away: offer the Undo on the overlay.
-                                if (result.resumable) {
-                                    listener.onUndoHandoff(name,
-                                        () -> listener.onResumeSession(closing, result, null));
-                                }
-                                return;
-                            }
-                            Runnable undo = () -> listener.onResumeSession(closing, result, new ResumeCallback() {
+                            ResumeCallback restore = new ResumeCallback() {
                                 @Override
                                 public void onResumed(@NonNull ChatModels.Session resumed) {
                                     current[0] = resumed;
@@ -372,11 +377,18 @@ public final class ChatConversationsSheet {
                                 public void onFailed(@NonNull String message) {
                                     // The listener tells the user why.
                                 }
-                            });
-                            undoName[0] = name;
-                            undoAction[0] = result.resumable ? undo : null;
-                            undoBar[0] = showClosedSnackbar(context, sheet, dialog, name, result.resumable, undo,
-                                fg, accent, shelf);
+                            };
+                            undoStack.push(name, result.resumable
+                                ? new UndoItem(closing, result, sheetOpen[0] ? restore : null) : null);
+                            if (!sheetOpen[0]) {
+                                // Closed on a host while the sheet went away: the snackbar moves to the overlay.
+                                listener.onUndoHandoff();
+                                return;
+                            }
+                            CoordinatorLayout host = coordinatorOf(dialog, ownCoordinator[0]);
+                            if (host == null) return;
+                            undoBar[0] = ChatUndoSnackbar.show(host, undoStack,
+                                () -> listener.onUndoAll(undoStack.undoAll()), fg, accent, shelf);
                         }
 
                         @Override
@@ -425,7 +437,12 @@ public final class ChatConversationsSheet {
             ChatSheets.show((BottomSheetDialog) dialog, sheet, 0.55f, ViewGroup.LayoutParams.WRAP_CONTENT, false);
             return;
         }
-        dialog.setContentView(sheet);
+        CoordinatorLayout coordinator = new CoordinatorLayout(context);
+        coordinator.addView(sheet, new CoordinatorLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            isSidebar ? ViewGroup.LayoutParams.MATCH_PARENT : ViewGroup.LayoutParams.WRAP_CONTENT));
+        ownCoordinator[0] = coordinator;
+        dialog.setContentView(coordinator);
         Window window = dialog.getWindow();
         if (window != null) {
             window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
@@ -600,28 +617,14 @@ public final class ChatConversationsSheet {
     }
 
     /**
-     * The "Closed X" snackbar with Undo. It lives on the sheet's CoordinatorLayout (the root of a
-     * BottomSheetDialog), so that it can be swiped away, and sits above the sheet so that it covers no row.
+     * The CoordinatorLayout the snackbar goes into: the root of a BottomSheetDialog, else the one the sheet was
+     * put into. It sits in the dialog's window, the only place a view can draw over the dialog.
      */
-    @NonNull
-    private static Snackbar showClosedSnackbar(@NonNull Context context, @NonNull View sheet,
-                                               @NonNull AppCompatDialog dialog, @NonNull String name,
-                                               boolean undoable, @NonNull Runnable undo, int fg, int accent,
-                                               int surface) {
-        Snackbar bar = Snackbar.make(sheet, "Closed " + name, UNDO_DURATION_MS);
-        styleUndoSnackbar(bar, fg, accent, surface);
-        if (undoable) bar.setAction("Undo", v -> undo.run());
-        if (dialog instanceof BottomSheetDialog) bar.setAnchorView(sheet);
-        bar.show();
-        return bar;
-    }
-
-    /** The look of the snackbars of the Chat View: the sheet's surface, its text and accent. */
-    static void styleUndoSnackbar(@NonNull Snackbar bar, int fg, int accent, int surface) {
-        bar.setBackgroundTint(surface);
-        bar.setTextColor(fg);
-        bar.setActionTextColor(accent);
-        bar.setTextMaxLines(2);
+    @Nullable
+    private static CoordinatorLayout coordinatorOf(@NonNull AppCompatDialog dialog,
+                                                   @Nullable CoordinatorLayout own) {
+        if (own != null) return own;
+        return dialog.findViewById(com.google.android.material.R.id.coordinator);
     }
 
     private static String basename(@Nullable String path) {

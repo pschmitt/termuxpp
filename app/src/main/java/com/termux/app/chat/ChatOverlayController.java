@@ -1357,16 +1357,20 @@ public final class ChatOverlayController {
                                 closeConversation(session, callback);
                             }
 
+                            @NonNull
                             @Override
-                            public void onResumeSession(@NonNull ChatModels.Session session,
-                                                        @NonNull ChatClient.CloseResult closed,
-                                                        @Nullable ChatConversationsSheet.ResumeCallback callback) {
-                                resumeConversation(session, closed, callback);
+                            public ChatUndoStack<ChatConversationsSheet.UndoItem> undoStack() {
+                                return undoStack;
                             }
 
                             @Override
-                            public void onUndoHandoff(@NonNull String name, @NonNull Runnable undo) {
-                                showUndoOnOverlay(name, undo);
+                            public void onUndoAll(@NonNull List<ChatConversationsSheet.UndoItem> items) {
+                                undoAll(items);
+                            }
+
+                            @Override
+                            public void onUndoHandoff() {
+                                showUndoOnOverlay();
                             }
                         });
                 }
@@ -1381,6 +1385,8 @@ public final class ChatOverlayController {
     /** Tokens of closed conversations that were the shown one: undoing the close shows it again. */
     private final java.util.Set<String> closedActiveTokens = new java.util.HashSet<>();
     @Nullable private CoordinatorLayout undoHost;
+    /** The closes the "Closed" snackbar can undo; it outlives the conversations sheet. */
+    private final ChatUndoStack<ChatConversationsSheet.UndoItem> undoStack = new ChatUndoStack<>();
 
     /**
      * Closes a conversation on its host. When it is the shown one, the view moves on to the conversation that
@@ -1429,20 +1435,60 @@ public final class ChatOverlayController {
         loadSession(remaining.get(Math.min(index, remaining.size() - 1)));
     }
 
+    /** Reopens the closed conversations one after the other, and tells the user which ones did not come back. */
+    private void undoAll(@NonNull List<ChatConversationsSheet.UndoItem> items) {
+        resumeNext(items, 0, new ArrayList<>(), new ArrayList<>(), new String[] {null});
+    }
+
+    private void resumeNext(@NonNull List<ChatConversationsSheet.UndoItem> items, int index,
+                            @NonNull List<String> reopened, @NonNull List<String> failed,
+                            @NonNull String[] firstError) {
+        if (index >= items.size()) {
+            if (!failed.isEmpty()) {
+                Toast.makeText(activity, ChatUndoStack.failureMessage(failed, firstError[0]), Toast.LENGTH_LONG).show();
+            }
+            if (reopened.size() == 1) {
+                Toast.makeText(activity, "Reopened " + reopened.get(0), Toast.LENGTH_SHORT).show();
+            } else if (reopened.size() > 1) {
+                Toast.makeText(activity, "Reopened " + reopened.size() + " conversations", Toast.LENGTH_SHORT).show();
+            }
+            return;
+        }
+        ChatConversationsSheet.UndoItem item = items.get(index);
+        resumeConversation(item.session, item.closed, item.callback, new ChatClient.Callback<ChatModels.Session>() {
+            @Override
+            public void onSuccess(ChatModels.Session resumed) {
+                // Without a sheet there is no row coming back, so the toast says it.
+                if (item.callback == null) reopened.add(ChatConversationsSheet.rowTitle(resumed));
+                resumeNext(items, index + 1, reopened, failed, firstError);
+            }
+
+            @Override
+            public void onError(@NonNull String message) {
+                if (firstError[0] == null) firstError[0] = message;
+                failed.add(ChatConversationsSheet.rowTitle(item.session));
+                resumeNext(items, index + 1, reopened, failed, firstError);
+            }
+        });
+    }
+
     /** Reopens a closed conversation; the conversation shown when it was closed comes back to the screen. */
     private void resumeConversation(@NonNull ChatModels.Session session, @NonNull ChatClient.CloseResult closed,
-                                    @Nullable ChatConversationsSheet.ResumeCallback callback) {
+                                    @Nullable ChatConversationsSheet.ResumeCallback callback,
+                                    @NonNull ChatClient.Callback<ChatModels.Session> done) {
         String token = closed.token;
-        if (token == null) return;
+        if (token == null) {
+            done.onError("not resumable");
+            return;
+        }
         getClientFor(session.endpointUrl).resumeSession(token, new ChatClient.Callback<ChatModels.Session>() {
             @Override
             public void onSuccess(ChatModels.Session created) {
                 ChatModels.Session resumed = created.withEndpoint(session.host, session.endpointUrl);
                 boolean wasActive = closedActiveTokens.remove(token);
                 if (callback != null) callback.onResumed(resumed);
-                else Toast.makeText(activity, "Reopened " + ChatConversationsSheet.rowTitle(resumed),
-                    Toast.LENGTH_SHORT).show();
                 if (wasActive) loadSession(resumed);
+                done.onSuccess(resumed);
                 if (configuredUrl != null) {
                     ChatClient.discoverAllSessions(configuredUrl, configuredToken, false,
                         new ChatClient.Callback<ChatClient.DiscoveryResult>() {
@@ -1460,41 +1506,43 @@ public final class ChatOverlayController {
 
             @Override
             public void onError(@NonNull String message) {
-                Toast.makeText(activity, "Could not reopen: " + message, Toast.LENGTH_LONG).show();
                 if (callback != null) callback.onFailed(message);
+                done.onError(message);
             }
         });
     }
 
     /**
-     * The "Closed X, Undo" snackbar for when the conversations sheet went away before it ran out. It lives on a
-     * CoordinatorLayout laid over the Chat View (which lets touches through), so that it can be swiped away.
+     * The "Closed X, Undo" snackbar for when the conversations sheet went away before it ran out, or a close
+     * finished after that. It lives on a CoordinatorLayout laid over the Chat View (which lets touches through),
+     * at the bottom of the screen, so that it can be swiped away. A snackbar that shows is replaced, which
+     * restarts the timer.
      */
-    private void showUndoOnOverlay(@NonNull String name, @NonNull Runnable undo) {
-        if (undoHost != null) {
-            hostFrame.removeView(undoHost);
-            undoHost = null;
+    private void showUndoOnOverlay() {
+        if (undoStack.isEmpty()) return;
+        CoordinatorLayout coordinator = undoHost;
+        if (coordinator == null) {
+            coordinator = new CoordinatorLayout(activity);
+            hostFrame.addView(coordinator, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            undoHost = coordinator;
         }
-        CoordinatorLayout coordinator = new CoordinatorLayout(activity);
-        hostFrame.addView(coordinator, new FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        undoHost = coordinator;
+        CoordinatorLayout host = coordinator;
         int fg = ContextCompat.getColor(activity, R.color.ui_on_surface);
         int shelf = ContextCompat.getColor(activity, R.color.ui_session_shelf);
         int accent = configuredAccentColor != null
             ? configuredAccentColor
             : MaterialColors.getColor(hostFrame, dev.pschmitt.termux.shared.R.attr.termuxUiPrimary);
-        Snackbar bar = Snackbar.make(coordinator, "Closed " + name, ChatConversationsSheet.UNDO_DURATION_MS);
-        ChatConversationsSheet.styleUndoSnackbar(bar, fg, accent, shelf);
-        bar.setAction("Undo", v -> undo.run());
+        Snackbar bar = ChatUndoSnackbar.show(host, undoStack, () -> undoAll(undoStack.undoAll()), fg, accent, shelf);
         bar.addCallback(new BaseTransientBottomBar.BaseCallback<Snackbar>() {
             @Override
             public void onDismissed(Snackbar transientBottomBar, int event) {
-                if (undoHost == coordinator) undoHost = null;
-                hostFrame.removeView(coordinator);
+                // A replacement (consecutive) keeps the host for the next snackbar.
+                if (event == DISMISS_EVENT_CONSECUTIVE) return;
+                if (undoHost == host) undoHost = null;
+                hostFrame.removeView(host);
             }
         });
-        bar.show();
     }
 
     private void openNewSessionSheet(@NonNull List<ChatModels.Session> existingSessions) {
