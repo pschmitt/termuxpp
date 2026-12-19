@@ -61,7 +61,7 @@ final class ChatHeader {
     private final TextView status;
     @Nullable private final TextView subtitle;
     private final TextView modelChip;
-    private final TextView modeChip;
+    private final FitChip modeChip;
     private final TextView paceChip;
     private final int warn;
     private final int good;
@@ -156,11 +156,10 @@ final class ChatHeader {
         modelChip.setOnClickListener(v -> listener.onModel());
 
         // Claude's permission mode: icon and label, tapping opens the mode sheet
-        modeChip = new TextView(context);
+        modeChip = new FitChip(context);
         modeChip.setTextColor(compact ? muted : fg);
         modeChip.setTextSize(compact ? 11 : 11.5f);
         modeChip.setSingleLine();
-        modeChip.setEllipsize(TextUtils.TruncateAt.END);
         modeChip.setMaxWidth(dp(112));
         modeChip.setCompoundDrawablePadding(dp(4));
         modeChip.setGravity(Gravity.CENTER_VERTICAL);
@@ -406,9 +405,8 @@ final class ChatHeader {
                 modeChip.setCompoundDrawablesRelative(icon, null, null, null);
             }
             // The plain mode is a subtle icon-only chip: it is the unremarkable case, but still the way to the sheet
-            modeChip.setText(plain ? "" : mode.chipLabel);
-            modeChip.setCompoundDrawablePadding(plain ? 0 : dp(4));
-            modeChip.setPadding(dp(plain ? 7 : 8), dp(compact ? 3 : 2), dp(plain ? 7 : 8), dp(compact ? 3 : 2));
+            // The label stays whole or goes: when it does not fit the chip shows only its icon
+            modeChip.setLabel(plain ? "" : mode.chipLabel, dp(4), dp(8), dp(7), dp(compact ? 3 : 2));
             GradientDrawable bg = new GradientDrawable();
             bg.setCornerRadius(dp(10));
             bg.setColor(ColorUtils.setAlphaComponent(tint, bypass ? 70 : plain ? 22 : compact ? 36 : 40));
@@ -450,6 +448,53 @@ final class ChatHeader {
         paceChip.setBackground(bg);
         paceChip.setContentDescription("Usage pace " + text);
         paceChip.setVisibility(View.VISIBLE);
+    }
+
+    /**
+     * A chip whose label is never cut: measured too narrow for icon, label and padding, it drops the label and
+     * keeps the icon (and its description), like the chip of the plain mode.
+     */
+    private static final class FitChip extends TextView {
+        private String label = "";
+        private int gap;
+        private int padFull;
+        private int padIcon;
+        private int padV;
+
+        FitChip(Context context) {
+            super(context);
+        }
+
+        void setLabel(String label, int gap, int padFull, int padIcon, int padV) {
+            this.label = label;
+            this.gap = gap;
+            this.padFull = padFull;
+            this.padIcon = padIcon;
+            this.padV = padV;
+            apply(!label.isEmpty());
+            requestLayout();
+        }
+
+        private void apply(boolean showLabel) {
+            String text = showLabel ? label : "";
+            if (!text.contentEquals(getText())) setText(text);
+            int h = showLabel ? padFull : padIcon;
+            if (getPaddingLeft() != h || getPaddingTop() != padV) setPadding(h, padV, h, padV);
+            setCompoundDrawablePadding(showLabel ? gap : 0);
+        }
+
+        @Override
+        protected void onMeasure(int widthSpec, int heightSpec) {
+            if (!label.isEmpty()) {
+                Drawable[] d = getCompoundDrawablesRelative();
+                int icon = d[0] != null ? d[0].getBounds().width() : 0;
+                int need = icon + gap + (int) Math.ceil(getPaint().measureText(label)) + 2 * padFull;
+                int avail = MeasureSpec.getMode(widthSpec) == MeasureSpec.UNSPECIFIED
+                    ? Integer.MAX_VALUE : MeasureSpec.getSize(widthSpec);
+                apply(need <= avail && need <= getMaxWidth());
+            }
+            super.onMeasure(widthSpec, heightSpec);
+        }
     }
 
     /** A 48dp (40dp compact) icon button with a round ripple. */
