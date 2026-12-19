@@ -103,7 +103,8 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
     /** The row at the end of the list while the agent works; null otherwise. */
     @Nullable private ChatWorkingIndicator.Model working;
     /** When the row appeared, for a turn the transcript has no start time for. */
-    private long workingShownAtMs;
+    private long workingSeenAtMs;
+    private long agentStateSinceMs;
     @Nullable private ChatWorkingIndicator.Row workingRow;
 
     ChatAdapter(@NonNull Context context,
@@ -368,8 +369,20 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
      * waits for you (dialog) or idles does not.
      */
     void setAgentState(@Nullable String state, boolean dialogOpen) {
+        setAgentState(state, dialogOpen, 0);
+    }
+
+    /** {@code stateSinceMs}: when the daemon says the state began (0 if it does not). */
+    void setAgentState(@Nullable String state, boolean dialogOpen, long stateSinceMs) {
+        if ("working".equals(state)) {
+            // The moment the app saw it work; a later turn or conversation starts again
+            if (!"working".equals(agentState) || workingSeenAtMs == 0) workingSeenAtMs = System.currentTimeMillis();
+        } else {
+            workingSeenAtMs = 0;
+        }
         agentState = state;
         agentDialogOpen = dialogOpen;
+        agentStateSinceMs = stateSinceMs;
         refreshWorking();
     }
 
@@ -379,11 +392,8 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
     }
 
     private void refreshWorking() {
-        ChatWorkingIndicator.Model next = ChatWorkingIndicator.compute(agentState, agentDialogOpen, rawItems);
-        if (next != null && next.sinceMs <= 0) {
-            if (working == null) workingShownAtMs = System.currentTimeMillis();
-            next = new ChatWorkingIndicator.Model(next.status, workingShownAtMs);
-        }
+        ChatWorkingIndicator.Model next = ChatWorkingIndicator.compute(
+            agentState, agentDialogOpen, rawItems, agentStateSinceMs, workingSeenAtMs);
         ChatWorkingIndicator.Model prev = working;
         if (java.util.Objects.equals(prev, next)) return;
         working = next;

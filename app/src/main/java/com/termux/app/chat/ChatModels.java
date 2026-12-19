@@ -294,6 +294,8 @@ public final class ChatModels {
         @Nullable public String model;
         /** Background commands, monitors and subagents of the session; empty from older daemons. */
         @NonNull public List<Task> tasks = Collections.emptyList();
+        /** Unix milliseconds the session has been in {@link #state} since, per the daemon's {@code since}; 0 if unknown. */
+        public long stateSinceMs;
 
         public Session(@NonNull String id, @NonNull String agent, @NonNull String tmuxSession,
                        @NonNull String windowId, int windowIndex, @NonNull String windowName,
@@ -344,7 +346,27 @@ public final class ChatModels {
             copy.look = look;
             copy.model = model;
             copy.tasks = tasks;
+            copy.stateSinceMs = stateSinceMs;
             return copy;
+        }
+
+        /** The same session under another id: the daemon replaced the id of the pane's session. */
+        @NonNull
+        public Session withId(@NonNull String newId) {
+            Session copy = new Session(newId, agent, tmuxSession, windowId, windowIndex, windowName, paneId, cwd,
+                state, prompt, title, lastSnippet, options, host, endpointUrl);
+            copy.look = look;
+            copy.model = model;
+            copy.tasks = tasks;
+            copy.stateSinceMs = stateSinceMs;
+            return copy;
+        }
+
+        /** The daemon's {@code since} (Unix seconds, or milliseconds) as milliseconds; 0 when absent. */
+        static long sinceMs(@NonNull JSONObject obj) {
+            long v = obj.optLong("since", 0);
+            if (v <= 0) return 0;
+            return v < 100_000_000_000L ? v * 1000 : v;
         }
 
         /** The configured agent's label ({@code Claude Work}) when the daemon sent one, else the agent name. */
@@ -385,6 +407,7 @@ public final class ChatModels {
             session.look = AgentLook.fromJson(obj);
             session.model = optNonEmpty(obj, "model");
             session.tasks = Task.listFromJson(obj.optJSONArray("tasks"));
+            session.stateSinceMs = sinceMs(obj);
             return session;
         }
     }

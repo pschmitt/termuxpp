@@ -64,6 +64,17 @@ final class ChatWorkingIndicator {
      */
     @Nullable
     static Model compute(@Nullable String state, boolean dialogOpen, @NonNull List<ChatModels.Item> items) {
+        return compute(state, dialogOpen, items, 0, 0);
+    }
+
+    /**
+     * Like {@link #compute(String, boolean, List)}; the time the row counts from is {@code stateSinceMs} (the
+     * daemon's, 0 if none) or else the later of the last prompt and {@code seenWorkingMs} (when the app saw the
+     * state become working, 0 if unknown): never the time of an old prompt alone.
+     */
+    @Nullable
+    static Model compute(@Nullable String state, boolean dialogOpen, @NonNull List<ChatModels.Item> items,
+                         long stateSinceMs, long seenWorkingMs) {
         if (!"working".equals(state) || dialogOpen) return null;
         long since = 0;
         String status = null;
@@ -78,7 +89,8 @@ final class ChatWorkingIndicator {
                 status = runningLabel(item);
             }
         }
-        return new Model(status != null ? status : "Thinking…", since);
+        long from = ChatSessionResolver.workingSinceMs(stateSinceMs, since, seenWorkingMs);
+        return new Model(status != null ? status : "Thinking…", from);
     }
 
     /** {@code Running Bash · cargo test}, from a tool call's name and summary ({@code Bash: cargo test}). */

@@ -23,6 +23,10 @@ public final class ChatSessionHub {
     public interface Listener {
         /** The live sessions of some host changed, or a host became live or stopped being live. Main thread. */
         void onSessionsChanged();
+
+        /** The daemon gave the session of a pane another id. Main thread; before {@link #onSessionsChanged}. */
+        default void onSessionReplaced(@NonNull String endpointUrl, @NonNull String oldId, @NonNull String newId,
+                                       @NonNull String paneId) { }
     }
 
     private static final String EVENTS_PATH = "/v1/events";
@@ -179,6 +183,9 @@ public final class ChatSessionHub {
                         boolean wasLive = list.isLive();
                         boolean changed = list.apply(text);
                         if (list.isLive() && !wasLive) backoffMs = BACKOFF_START_MS;
+                        for (HostSessionList.Replacement r : list.takeReplacements()) {
+                            for (Listener l : listeners) l.onSessionReplaced(url, r.oldId, r.newId, r.paneId);
+                        }
                         if (changed) notifyChanged();
                     });
                 }

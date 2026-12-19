@@ -458,6 +458,11 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
         }, -1, null, -1, null, null);
     }
 
+    /** The ssh session that connected a Chat View host ended. */
+    public void onChatHostSessionExited(@NonNull String host) {
+        mActivity.onChatHostSessionExited(host);
+    }
+
     private void renameSession(TerminalSession sessionToRename, String text) {
         if (sessionToRename == null) return;
         sessionToRename.mSessionName = text;

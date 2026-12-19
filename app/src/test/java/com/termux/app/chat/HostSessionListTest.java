@@ -173,4 +173,31 @@ public class HostSessionListTest {
         list.apply(summarySnapshot(false, summarized("a", "", "", "[]")));
         assertNull(list.sessionsFor("unix:///s", true));
     }
+
+    @Test
+    public void replacedMovesTheSessionToTheNewIdAndReportsIt() {
+        HostSessionList list = new HostSessionList();
+        list.apply(snapshot("h1", session("guess", "%1", "working"), session("b", "%2", "idle")));
+        assertTrue(list.apply("{\"type\":\"session.replaced\",\"old\":\"guess\",\"new\":\"exact\",\"paneId\":\"%1\"}"));
+        List<ChatModels.Session> sessions = list.sessions(null);
+        assertEquals(2, sessions.size());
+        assertEquals("exact", sessions.get(1).id);
+        assertEquals("%1", sessions.get(1).paneId);
+        List<HostSessionList.Replacement> taken = list.takeReplacements();
+        assertEquals(1, taken.size());
+        assertEquals("guess", taken.get(0).oldId);
+        assertEquals("exact", taken.get(0).newId);
+        assertEquals("%1", taken.get(0).paneId);
+        assertTrue(list.takeReplacements().isEmpty());
+    }
+
+    @Test
+    public void replacedWithoutBothIdsIsIgnored() {
+        HostSessionList list = new HostSessionList();
+        list.apply(snapshot("h1", session("a", "%1", "idle")));
+        assertFalse(list.apply("{\"type\":\"session.replaced\",\"old\":\"a\"}"));
+        assertFalse(list.apply("{\"type\":\"session.replaced\",\"old\":\"a\",\"new\":\"a\"}"));
+        assertEquals("a", list.sessions(null).get(0).id);
+        assertTrue(list.takeReplacements().isEmpty());
+    }
 }

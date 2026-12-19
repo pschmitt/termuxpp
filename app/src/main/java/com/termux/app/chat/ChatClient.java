@@ -51,6 +51,14 @@ public final class ChatClient {
     public interface Callback<T> {
         void onSuccess(T result);
         void onError(@NonNull String message);
+
+        /**
+         * The daemon answered 404: the id is unknown, or replaced ({@code {"error":"replaced","replacedBy":ID}}).
+         * {@code body} is the daemon's answer, possibly empty. Defaults to {@link #onError}.
+         */
+        default void onNotFound(@NonNull String body, @NonNull String message) {
+            onError(message);
+        }
     }
 
     public interface StreamListener {
@@ -1312,6 +1320,11 @@ public final class ChatClient {
     }
 
     private <T> void postError(Callback<T> callback, Exception e) {
+        if (e instanceof HttpError && ((HttpError) e).code == 404) {
+            HttpError h = (HttpError) e;
+            main.post(() -> callback.onNotFound(h.body, h.getMessage()));
+            return;
+        }
         String msg = e instanceof HttpError && (((HttpError) e).code == 409 || ((HttpError) e).code == 501
             || ((HttpError) e).code == 400)
             ? ((HttpError) e).reason()

@@ -162,7 +162,32 @@ public final class ChatOverlayController {
     @Nullable private String configuredToken;
 
     /** The live host lists changed: keep the conversations the view knows current, without asking the hosts. */
-    private final ChatSessionHub.Listener hubListener = () -> {
+    private final ChatSessionHub.Listener hubListener = new ChatSessionHub.Listener() {
+        @Override
+        public void onSessionReplaced(@NonNull String endpointUrl, @NonNull String oldId, @NonNull String newId,
+                                      @NonNull String paneId) {
+            adoptReplacement(endpointUrl, oldId, newId);
+        }
+
+        @Override
+        public void onSessionsChanged() {
+            refreshConversations();
+        }
+    };
+
+    /** Whether the agent state shown comes from the daemon since this conversation was opened (not from a cache). */
+    private boolean stateFresh;
+    /** Replacements followed in a row without a successful load; bounds a chain of replaced ids. */
+    private int replacementDepth;
+    /** The conversation whose 404 on the stream already made us load it again once. */
+    @Nullable private String streamReloadedFor;
+
+    /** A host connected, or lost its connection: look again at the conversations. */
+    public void onHostsChanged() {
+        refreshConversations();
+    }
+
+    private void refreshConversations() {
         if (!visible || configuredUrl == null) return;
         ChatClient.discoverAllSessions(configuredUrl, configuredToken, false,
             new ChatClient.Callback<ChatClient.DiscoveryResult>() {
@@ -177,7 +202,7 @@ public final class ChatOverlayController {
                 public void onError(@NonNull String message) {
                 }
             });
-    };
+    }
 
     public ChatOverlayController(@NonNull TermuxActivity activity, @NonNull FrameLayout hostFrame) {
         ChatSessionHub.get().addListener(hubListener);
@@ -556,6 +581,31 @@ public final class ChatOverlayController {
             });
     }
 
+    /**
+     * The user picked tmux window {@code windowId} (sidebar, switcher, palette): show its conversation, on the
+     * host of the terminal session; a window without one leaves the shown conversation.
+     */
+    public void onWindowSelected(@NonNull String windowId) {
+        if (!visible || client == null || configuredUrl == null) return;
+        String[] context = activity.getCurrentTmuxPaneContext();
+        String host = context != null ? context[0] : activeSession != null ? activeSession.host : null;
+        ChatClient.discoverAllSessions(configuredUrl, configuredToken, false,
+            new ChatClient.Callback<ChatClient.DiscoveryResult>() {
+                @Override
+                public void onSuccess(ChatClient.DiscoveryResult result) {
+                    if (!visible) return;
+                    recordConnectedHosts(result);
+                    ChatModels.Session next = ChatSessionResolver.pickForWindow(result.sessions, windowId, host, null);
+                    if (next == null || isSameConversation(activeSession, next)) return;
+                    loadSession(next);
+                }
+
+                @Override
+                public void onError(@NonNull String message) {
+                }
+            });
+    }
+
     public void onWindowChanged(@Nullable String activeWindowId) {
         if (!visible || client == null) return;
         attachToWindow(activeWindowId);
@@ -671,6 +721,59 @@ public final class ChatOverlayController {
             updateMultiHostFlag(result.sessions);
         }
         refreshActivity(result.sessions);
+        followPaneIfGone(result);
+    }
+
+    /**
+     * The shown conversation is not in its host's list, but its pane has another session: the daemon replaced the
+     * id (this daemon may not tell). Follow it. With no session in the pane nothing changes here: a load or a
+     * stream that fails with 404 says the conversation is gone.
+     */
+    private void followPaneIfGone(@NonNull ChatClient.DiscoveryResult result) {
+        ChatModels.Session active = activeSession;
+        if (active == null || !visible) return;
+        if (active.host != null && !active.host.isEmpty() && !result.connectedHosts.containsKey(active.host)) return;
+        if (ChatSessionResolver.contains(result.sessions, active)) return;
+        ChatModels.Session next = ChatSessionResolver.findByPane(result.sessions, active);
+        if (next != null) followTo(active, next);
+    }
+
+    /** Switches from {@code stale} to {@code next}, its replacement, and moves what is kept per id along. */
+    private void followTo(@NonNull ChatModels.Session stale, @NonNull ChatModels.Session next) {
+        if (replacementDepth >= 4) return;
+        replacementDepth++;
+        moveSessionState(stale.id, next.id);
+        loadSession(next.endpointUrl == null ? next.withEndpoint(stale.host, stale.endpointUrl) : next);
+    }
+
+    /** Per-id state of a replaced session: the cached page goes, drafts and list entries follow the new id. */
+    private void moveSessionState(@NonNull String oldId, @NonNull String newId) {
+        pageCache.remove(oldId);
+        String draft = sessionDrafts.remove(oldId);
+        if (draft != null && !sessionDrafts.containsKey(newId)) sessionDrafts.put(newId, draft);
+        String terminal = terminalDrafts.remove(oldId);
+        if (terminal != null && !terminalDrafts.containsKey(newId)) terminalDrafts.put(newId, terminal);
+        List<ChatModels.Session> renamed = new ArrayList<>(knownConversations.size());
+        boolean haveNew = false;
+        for (ChatModels.Session s : knownConversations) if (s.id.equals(newId)) haveNew = true;
+        for (ChatModels.Session s : knownConversations) {
+            if (s.id.equals(oldId)) {
+                if (!haveNew) renamed.add(s.withId(newId));
+            } else {
+                renamed.add(s);
+            }
+        }
+        knownConversations = renamed;
+    }
+
+    /** The {@code session.replaced} event, or a 404 body naming the replacement: {@code oldId} is {@code newId}. */
+    private void adoptReplacement(@NonNull String endpointUrl, @NonNull String oldId, @NonNull String newId) {
+        ChatModels.Session active = activeSession;
+        if (active == null || !active.id.equals(oldId) || !endpointUrl.equals(active.endpointUrl)) {
+            moveSessionState(oldId, newId);
+            return;
+        }
+        followTo(active, active.withId(newId));
     }
 
     /** The model and tasks of the shown conversation change on the event stream, not in its own websocket. */
@@ -699,6 +802,7 @@ public final class ChatOverlayController {
                     recordConnectedHosts(result);
                     List<ChatModels.Session> sessions = result.sessions;
                     if (sessions.isEmpty()) {
+                        activity.recoverStaleChatHosts();
                         List<String> connecting = activity.getConnectingChatHosts();
                         showReconnect(connecting.isEmpty());
                         setStatus(connecting.isEmpty() ? "No active coding agent found"
@@ -716,6 +820,7 @@ public final class ChatOverlayController {
                 public void onError(@NonNull String err) {
                     // Hosts still connecting (sessions.bookmarks, a host chosen in the new-session sheet): wait
                     // for them, onHostConnected attaches again once a socket is there.
+                    activity.recoverStaleChatHosts();
                     List<String> connecting = activity.getConnectingChatHosts();
                     showReconnect(connecting.isEmpty());
                     setStatus(connecting.isEmpty() ? "Cannot reach the chat daemon (" + err + ")"
@@ -727,10 +832,7 @@ public final class ChatOverlayController {
     /** Whether two host names are the same host: equal, or equal up to the first dot (fnuc, fnuc.lan). */
     static boolean sameHost(@Nullable String a, @Nullable String b) {
         if (a == null || b == null || a.isEmpty() || b.isEmpty()) return false;
-        if (a.equalsIgnoreCase(b)) return true;
-        String shortA = a.split("\\.", 2)[0];
-        String shortB = b.split("\\.", 2)[0];
-        return shortA.equalsIgnoreCase(shortB);
+        return ChatSessionResolver.sameHost(a, b);
     }
 
     @Nullable
@@ -781,7 +883,11 @@ public final class ChatOverlayController {
         dismissedPaneError = null;
         updateModalBanner();
         saveCurrentDraft();
+        boolean sameConversation = isSameConversation(activeSession, session);
         activeSession = session;
+        // The state of a conversation just opened is the daemon's once its page (or its stream) has answered
+        stateFresh = false;
+        if (!sameConversation) streamReloadedFor = null;
         updateHeader(session, session.state, session.prompt);
         ChatModels.MessagesPage cached = pageCache.get(session.id);
         if (cached != null && adapter != null) {
@@ -796,6 +902,8 @@ public final class ChatOverlayController {
                 pageCache.put(session.id, page);
                 // A faster switch moved on to another conversation meanwhile.
                 if (activeSession == null || !activeSession.id.equals(session.id)) return;
+                replacementDepth = 0;
+                stateFresh = true;
                 prefetchNeighbours(session);
                 ChatModels.Session resolved = page.session.withEndpoint(session.host, session.endpointUrl);
                 activeSession = resolved;
@@ -831,9 +939,90 @@ public final class ChatOverlayController {
             @Override
             public void onError(@NonNull String message) {
                 if (activeSession == null || !activeSession.id.equals(session.id)) return;
+                // No fresh state: a cached page stays (offline), a working row does not
+                stateFresh = false;
+                updateWorkingRow(session.state);
                 setStatus("Load failed: " + message);
+                // The socket may be a stale file: connect that host again
+                activity.recoverStaleChatHosts();
+            }
+
+            @Override
+            public void onNotFound(@NonNull String body, @NonNull String message) {
+                if (activeSession == null || !activeSession.id.equals(session.id)) return;
+                handleSessionGone(session, ChatSessionResolver.replacedBy(body));
             }
         });
+    }
+
+    /**
+     * The daemon does not know the shown conversation (404). Never keep its cached messages: follow the
+     * replacement it names, else the session now in the same pane, else show that it is gone.
+     */
+    private void handleSessionGone(@NonNull ChatModels.Session stale, @Nullable String replacedBy) {
+        stopStream();
+        pageCache.remove(stale.id);
+        stateFresh = false;
+        updateWorkingRow(null);
+        if (replacedBy != null && !replacedBy.equals(stale.id) && replacementDepth < 4) {
+            setStatus("Not found \u2014 reconnecting");
+            ChatModels.Session known = null;
+            for (ChatModels.Session s : knownConversations) {
+                if (s.id.equals(replacedBy) && ChatSessionResolver.sameHost(s.host, stale.host)) known = s;
+            }
+            followTo(stale, known != null ? known : stale.withId(replacedBy));
+            return;
+        }
+        if (adapter != null) adapter.submitList(new ArrayList<>());
+        setStatus("Not found \u2014 reconnecting");
+        if (configuredUrl == null) {
+            setStatus("Session not found");
+            return;
+        }
+        ChatClient.discoverAllSessions(configuredUrl, configuredToken, false,
+            new ChatClient.Callback<ChatClient.DiscoveryResult>() {
+                @Override
+                public void onSuccess(ChatClient.DiscoveryResult result) {
+                    if (activeSession == null || !activeSession.id.equals(stale.id)) return;
+                    recordConnectedHosts(result);
+                    if (activeSession == null || !activeSession.id.equals(stale.id)) return;
+                    ChatModels.Session next = ChatSessionResolver.findByPane(result.sessions, stale);
+                    if (next != null && replacementDepth < 4) {
+                        followTo(stale, next);
+                        return;
+                    }
+                    if (ChatSessionResolver.contains(result.sessions, stale)) {
+                        // The list still has it (a daemon that lists what it cannot serve): try once more
+                        setStatus("Session not found");
+                        return;
+                    }
+                    switchToNeighbourOrEmpty(stale, result.sessions);
+                }
+
+                @Override
+                public void onError(@NonNull String message) {
+                    if (activeSession == null || !activeSession.id.equals(stale.id)) return;
+                    setStatus("Session not found");
+                }
+            });
+    }
+
+    /** The conversation vanished: the one next to it in the list, or the empty state. */
+    private void switchToNeighbourOrEmpty(@NonNull ChatModels.Session stale,
+                                          @NonNull List<ChatModels.Session> sessions) {
+        List<ChatModels.Session> remaining = new ArrayList<>();
+        int index = 0;
+        for (ChatModels.Session s : knownConversations) {
+            if (isSameConversation(stale, s)) {
+                index = remaining.size();
+            } else {
+                remaining.add(s);
+            }
+        }
+        if (remaining.isEmpty()) remaining.addAll(sessions);
+        knownConversations = remaining;
+        replacementDepth = 0;
+        switchAwayFromClosed(remaining, index);
     }
 
     /** Load the message pages of the conversations next to this one into the cache, for the next swipe. */
@@ -902,6 +1091,7 @@ public final class ChatOverlayController {
                 if ("working".equals(state) || queued) {
                     clearPendingDelivery();
                 }
+                stateFresh = true;
                 if (adapter != null) adapter.setQueued(queued);
                 currentModalLabel = modal;
                 currentDialog = dialog;
@@ -942,6 +1132,15 @@ public final class ChatOverlayController {
             @Override
             public void onDisconnected(@NonNull String reason) {
                 if (!visible) return;
+                ChatModels.Session shown = activeSession;
+                if (shown != null && shown.id.equals(sessionId) && ChatSessionResolver.isNotFoundReason(reason)
+                    && !sessionId.equals(streamReloadedFor)) {
+                    // The daemon does not know it: let the load say whether it was replaced
+                    streamReloadedFor = sessionId;
+                    setStatus("Not found \u2014 reconnecting");
+                    loadSession(shown);
+                    return;
+                }
                 setStatus("Reconnecting…");
                 scheduleReconnect(sessionId);
             }
@@ -1119,7 +1318,12 @@ public final class ChatOverlayController {
         if (adapter == null) return;
         boolean atBottom = isAtBottom();
         boolean shown = adapter.showsWorkingRow();
-        adapter.setAgentState(state, currentDialog != null || "waiting".equals(state));
+        ChatModels.Session current = activeSession;
+        // Only a state the daemon told us counts, and its own since-time only for the state it belongs to
+        String effective = stateFresh ? state : null;
+        long since = current != null && stateFresh && state != null && state.equals(current.state)
+            ? current.stateSinceMs : 0;
+        adapter.setAgentState(effective, currentDialog != null || "waiting".equals(effective), since);
         if (atBottom && recyclerView != null && adapter.showsWorkingRow() != shown) {
             recyclerView.scrollToPosition(Math.max(0, adapter.getItemCount() - 1));
         }

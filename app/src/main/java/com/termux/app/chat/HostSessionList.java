@@ -24,6 +24,28 @@ final class HostSessionList {
     @Nullable private String host;
     private boolean live;
     private boolean summaries;
+    private final List<Replacement> replacements = new ArrayList<>();
+
+    /** A {@code session.replaced} frame: the session of {@code paneId} is {@code newId} now, not {@code oldId}. */
+    static final class Replacement {
+        @NonNull final String oldId;
+        @NonNull final String newId;
+        @NonNull final String paneId;
+
+        Replacement(@NonNull String oldId, @NonNull String newId, @NonNull String paneId) {
+            this.oldId = oldId;
+            this.newId = newId;
+            this.paneId = paneId;
+        }
+    }
+
+    /** The replacements applied since the last call, oldest first. */
+    @NonNull
+    synchronized List<Replacement> takeReplacements() {
+        List<Replacement> out = new ArrayList<>(replacements);
+        replacements.clear();
+        return out;
+    }
 
     /** Applies one text frame; true if the list or the host changed. */
     synchronized boolean apply(@NonNull String frame) {
@@ -60,6 +82,18 @@ final class HostSessionList {
                 if (s == null) return false;
                 ChatModels.Session old = sessions.put(s.id, s);
                 return old == null || !same(old, s);
+            }
+            case "session.replaced": {
+                // The pane's session got another id: move it at once, the new one's frame fills in the details.
+                String oldId = obj.optString("old", "");
+                String newId = obj.optString("new", "");
+                if (oldId.isEmpty() || newId.isEmpty() || oldId.equals(newId)) return false;
+                String paneId = obj.optString("paneId", "");
+                ChatModels.Session old = sessions.remove(oldId);
+                if (old != null && !sessions.containsKey(newId)) sessions.put(newId, old.withId(newId));
+                if (paneId.isEmpty() && old != null) paneId = old.paneId;
+                replacements.add(new Replacement(oldId, newId, paneId));
+                return true;
             }
             case "session.removed": {
                 String id = obj.optString("id", "");
@@ -138,6 +172,6 @@ final class HostSessionList {
             && java.util.Objects.equals(a.prompt, b.prompt) && java.util.Objects.equals(a.title, b.title)
             && java.util.Objects.equals(a.lastSnippet, b.lastSnippet) && a.options.equals(b.options)
             && java.util.Objects.equals(a.look, b.look) && java.util.Objects.equals(a.model, b.model)
-            && a.tasks.equals(b.tasks);
+            && a.tasks.equals(b.tasks) && a.stateSinceMs == b.stateSinceMs;
     }
 }

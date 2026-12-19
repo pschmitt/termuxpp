@@ -933,10 +933,54 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
         return index;
     }
 
+    /** The ssh sessions started per host for the Chat View; here, not in the activity, so a restart keeps them. */
+    private final java.util.Map<String, TerminalSession> mChatHostSessions = new java.util.HashMap<>();
+    private final java.util.Map<String, Long> mChatHostStarted = new java.util.HashMap<>();
+
+    /** Remembers the session started to connect {@code host}. */
+    public synchronized void registerChatHostSession(@NonNull String host, @NonNull TerminalSession session) {
+        mChatHostSessions.put(host, session);
+        mChatHostStarted.put(host, android.os.SystemClock.uptimeMillis());
+    }
+
+    @Nullable
+    public synchronized TerminalSession getChatHostSession(@NonNull String host) {
+        TerminalSession session = mChatHostSessions.get(host);
+        return session != null && session.isRunning() ? session : null;
+    }
+
+    /** Whether the session for {@code host} is running and was started less than {@code windowMs} ago. */
+    public synchronized boolean isChatHostConnecting(@NonNull String host, long windowMs) {
+        Long started = mChatHostStarted.get(host);
+        return getChatHostSession(host) != null && started != null
+            && android.os.SystemClock.uptimeMillis() - started < windowMs;
+    }
+
+    /** Forgets the host sessions that ended with {@code session}; returns their hosts. */
+    @NonNull
+    private synchronized List<String> forgetChatHostSession(@NonNull TerminalSession session) {
+        List<String> hosts = new ArrayList<>();
+        for (java.util.Iterator<java.util.Map.Entry<String, TerminalSession>> it = mChatHostSessions.entrySet().iterator();
+             it.hasNext(); ) {
+            java.util.Map.Entry<String, TerminalSession> e = it.next();
+            if (e.getValue() == session) {
+                hosts.add(e.getKey());
+                mChatHostStarted.remove(e.getKey());
+                it.remove();
+            }
+        }
+        return hosts;
+    }
+
     /** Callback received when a {@link TermuxSession} finishes. */
     @Override
     public void onTermuxSessionExited(final TermuxSession termuxSession) {
         if (termuxSession != null) {
+            // A host session that ended: that host is not connected any more
+            for (String host : forgetChatHostSession(termuxSession.getTerminalSession())) {
+                if (mTermuxTerminalSessionActivityClient != null)
+                    mTermuxTerminalSessionActivityClient.onChatHostSessionExited(host);
+            }
             ExecutionCommand executionCommand = termuxSession.getExecutionCommand();
 
             Logger.logVerbose(LOG_TAG, "The onTermuxSessionExited() callback called for \"" + executionCommand.getCommandIdAndLabelLogString() + "\" TermuxSession command");

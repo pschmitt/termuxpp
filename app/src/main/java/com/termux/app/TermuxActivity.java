@@ -52,6 +52,7 @@ import com.termux.app.terminal.TermuxActivityRootView;
 import com.termux.app.terminal.TermuxContextMenuSheet;
 import com.termux.app.terminal.TermuxTerminalSessionActivityClient;
 import com.termux.app.chat.ChatClient;
+import com.termux.app.chat.ChatHostProbe;
 import com.termux.app.chat.ChatOverlayController;
 import com.termux.app.chat.ChatSessionHub;
 import com.termux.app.terminal.TmuxAgentStateIcon;
@@ -576,12 +577,12 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         }
     }
 
-    /** The ssh sessions this activity started per host, so a second request waits on the same one. */
-    private final java.util.Map<String, TerminalSession> mChatHostSessions = new java.util.HashMap<>();
-    /** When each of {@link #mChatHostSessions} was started ({@code SystemClock.uptimeMillis}). */
-    private final java.util.Map<String, Long> mChatHostStarted = new java.util.HashMap<>();
     /** How long a host's ssh session counts as still connecting. */
     private static final long CHAT_HOST_CONNECT_MS = 45_000;
+    private static final int CHAT_PROBE_TIMEOUT_MS = 1500;
+    /** Least time between two automatic reconnects of a host with a stale socket ({@code uptimeMillis}). */
+    private static final long CHAT_RECONNECT_BACKOFF_MS = 60_000;
+    private final java.util.Map<String, Long> mChatReconnectAt = new java.util.HashMap<>();
 
     /** The path of the Chat View socket the ssh configuration forwards for {@code host}. */
     @NonNull
@@ -609,8 +610,14 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
     @NonNull
     public List<String> getConnectingChatHosts() {
         List<String> hosts = new ArrayList<>();
-        for (String host : mChatHostSessions.keySet())
-            if (isChatHostConnecting(host) && !chatSocketFor(host).exists()) hosts.add(host);
+        if (mTermuxService == null) return hosts;
+        java.io.File[] files = new java.io.File(TermuxConstants.TERMUX_TMP_PREFIX_DIR_PATH).listFiles(
+            (dir, name) -> name.startsWith("tpp-chatd-") && name.endsWith(".sock"));
+        java.util.Set<String> candidates = new java.util.LinkedHashSet<>(getBookmarkChatHosts());
+        if (files != null) for (java.io.File f : files)
+            candidates.add(f.getName().substring("tpp-chatd-".length(), f.getName().length() - ".sock".length()));
+        // The socket file may be stale, so a running session decides, not the file
+        for (String host : candidates) if (isChatHostConnecting(host)) hosts.add(host);
         return hosts;
     }
 
@@ -627,7 +634,10 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
     @Nullable
     public TerminalSession openSessionBookmark(@NonNull TermuxSharedProperties.SessionBookmark bookmark, boolean show) {
         if (mTermuxService == null) return null;
-        if (bookmark.host != null) return startChatHostSession(bookmark.host, bookmark.command, bookmark.name, show);
+        if (bookmark.host != null) {
+            startChatHostSession(bookmark.host, bookmark.command, bookmark.name, show, null);
+            return null;
+        }
         TermuxSession session = mTermuxService.createStartupSession(bookmark.command,
             mProperties.getDefaultWorkingDirectory(), bookmark.name);
         if (session == null) return null;
@@ -654,45 +664,115 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
 
     /**
      * Start a session connecting {@code host}: the host's bookmark when there is one, else
-     * {@code sessions.chat.connect-command} (default {@code ssh HOST}).
+     * {@code sessions.chat.connect-command} (default {@code ssh HOST}). {@code done} gets true when the host is
+     * connected or being connected, false when nothing could be started.
      */
-    @Nullable
-    private TerminalSession startChatHostSession(@NonNull String host, boolean show) {
-        if (mProperties == null) return null;
+    private void startChatHostSession(@NonNull String host, boolean show, @Nullable java.util.function.Consumer<Boolean> done) {
+        if (mProperties == null) {
+            if (done != null) done.accept(false);
+            return;
+        }
         for (TermuxSharedProperties.SessionBookmark bookmark : mProperties.getSessionBookmarks())
-            if (host.equals(bookmark.host)) return startChatHostSession(host, bookmark.command, bookmark.name, show);
+            if (host.equals(bookmark.host)) {
+                startChatHostSession(host, bookmark.command, bookmark.name, show, done);
+                return;
+            }
         String command = mProperties.getChatConnectCommand(host);
-        return command == null ? null : startChatHostSession(host, command, host, show);
+        if (command == null) {
+            if (done != null) done.accept(false);
+            return;
+        }
+        startChatHostSession(host, command, host, show, done);
     }
 
     /**
-     * Start a session running {@code command} for {@code host} (in the login shell, which takes over when it
-     * ends), unless one this activity started is still connecting. It becomes the current session only when
-     * {@code show} is set.
+     * Connect {@code host} by running {@code command} (in the login shell, which takes over when it ends). The
+     * socket is probed first, off the main thread: one that answers means the host is connected, and no second
+     * session is started (nor its socket deleted); a session still connecting is waited for; only a socket nobody
+     * listens on is deleted as stale. See {@link ChatHostProbe#decide}. It becomes the current session only
+     * when {@code show} is set.
      */
-    @Nullable
-    private TerminalSession startChatHostSession(@NonNull String host, @NonNull String command, @NonNull String name,
-                                                 boolean show) {
-        if (mTermuxService == null || !TermuxSharedProperties.isSafeSshHost(host)) return null;
-        if (isChatHostConnecting(host)) return mChatHostSessions.get(host);
-        // The host counts as disconnected, so a socket file left from an earlier connection is stale: without
-        // this, the Chat View would take the host for connected before ssh has set up the forward.
-        java.io.File staleSocket = chatSocketFor(host);
-        if (staleSocket.exists() && !staleSocket.delete())
-            Logger.logDebug(LOG_TAG, "Could not remove stale chat socket " + staleSocket);
-        TermuxSession session = mTermuxService.createStartupSession(command,
-            mProperties.getDefaultWorkingDirectory(), name);
-        if (session == null) return null;
-        TerminalSession terminalSession = session.getTerminalSession();
-        mChatHostSessions.put(host, terminalSession);
-        mChatHostStarted.put(host, android.os.SystemClock.uptimeMillis());
-        if (show) mTermuxTerminalSessionActivityClient.setCurrentSession(terminalSession);
-        else startInBackground(terminalSession);
-        // A Chat View that is waiting for a host picks it up once its socket is there.
-        waitForChatSocket(host, CHAT_HOST_CONNECT_MS, endpoint -> {
-            if (chatOverlay != null) chatOverlay.onHostConnected();
-        });
-        return terminalSession;
+    private void startChatHostSession(@NonNull String host, @NonNull String command, @NonNull String name,
+                                      boolean show, @Nullable java.util.function.Consumer<Boolean> done) {
+        if (mTermuxService == null || !TermuxSharedProperties.isSafeSshHost(host)) {
+            if (done != null) done.accept(false);
+            return;
+        }
+        java.io.File socket = chatSocketFor(host);
+        new Thread(() -> {
+            ChatHostProbe.Result probe = ChatHostProbe.probe(socket, CHAT_PROBE_TIMEOUT_MS);
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed() || mTermuxService == null) return;
+                ChatHostProbe.Action action = ChatHostProbe.decide(probe, isChatHostConnecting(host));
+                TerminalSession running = mTermuxService.getChatHostSession(host);
+                switch (action) {
+                    case CONNECTED:
+                        if (chatOverlay != null) chatOverlay.onHostConnected();
+                        // fall through
+                    case WAIT:
+                        if (show && running != null) mTermuxTerminalSessionActivityClient.setCurrentSession(running);
+                        if (done != null) done.accept(true);
+                        return;
+                    case DELETE_STALE_AND_START:
+                        if (!socket.delete()) Logger.logDebug(LOG_TAG, "Could not remove stale chat socket " + socket);
+                        break;
+                    default:
+                        break;
+                }
+                TermuxSession session = mTermuxService.createStartupSession(command,
+                    mProperties.getDefaultWorkingDirectory(), name);
+                if (session == null) {
+                    if (done != null) done.accept(false);
+                    return;
+                }
+                TerminalSession terminalSession = session.getTerminalSession();
+                mTermuxService.registerChatHostSession(host, terminalSession);
+                if (show) mTermuxTerminalSessionActivityClient.setCurrentSession(terminalSession);
+                else startInBackground(terminalSession);
+                // A Chat View that is waiting for a host picks it up once its socket answers.
+                waitForChatSocket(host, CHAT_HOST_CONNECT_MS, endpoint -> {
+                    if (chatOverlay != null) chatOverlay.onHostConnected();
+                });
+                if (done != null) done.accept(true);
+            });
+        }, "chat-host-probe").start();
+    }
+
+    /** The ssh session that connected {@code host} ended: its socket, if any, is stale; connect again. */
+    public void onChatHostSessionExited(@NonNull String host) {
+        recoverChatHost(host, true);
+    }
+
+    /**
+     * Looks for chat sockets that are there but that nobody listens on, and connects those hosts again (at most
+     * once a minute per host). Cheap when there are none. Call when a host cannot be reached.
+     */
+    public void recoverStaleChatHosts() {
+        java.io.File[] files = new java.io.File(TermuxConstants.TERMUX_TMP_PREFIX_DIR_PATH).listFiles(
+            (dir, name) -> name.startsWith("tpp-chatd-") && name.endsWith(".sock"));
+        if (files == null) return;
+        for (java.io.File f : files)
+            recoverChatHost(f.getName().substring("tpp-chatd-".length(), f.getName().length() - ".sock".length()), false);
+    }
+
+    private void recoverChatHost(@NonNull String host, boolean sessionEnded) {
+        if (mTermuxService == null || !TermuxSharedProperties.isSafeSshHost(host)) return;
+        java.io.File socket = chatSocketFor(host);
+        new Thread(() -> {
+            ChatHostProbe.Result probe = ChatHostProbe.probe(socket, CHAT_PROBE_TIMEOUT_MS);
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed() || mTermuxService == null) return;
+                if (chatOverlay != null && sessionEnded) chatOverlay.onHostsChanged();
+                if (probe != ChatHostProbe.Result.REFUSED || isChatHostConnecting(host)) return;
+                Long last = mChatReconnectAt.get(host);
+                long now = android.os.SystemClock.uptimeMillis();
+                if (last != null && now - last < CHAT_RECONNECT_BACKOFF_MS) return;
+                mChatReconnectAt.put(host, now);
+                // startChatHostSession probes again, deletes the stale file and starts ssh
+                startChatHostSession(host, false, null);
+                if (chatOverlay != null) chatOverlay.onHostsChanged();
+            });
+        }, "chat-host-recover").start();
     }
 
     /** Receives the endpoint URL of a host's Chat View socket, or {@code null} when it did not appear in time. */
@@ -701,48 +781,48 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
     }
 
     /**
-     * Connect the Chat View to {@code host}: open an ssh session to it in the background (unless one is running)
-     * and report the forwarded socket once ssh has set it up.
+     * Connect the Chat View to {@code host}: open an ssh session to it in the background (unless the host is
+     * connected or a session is running) and report the forwarded socket once it answers.
      */
     public void connectChatHost(@NonNull String host, @NonNull ChatHostConnectCallback callback) {
         if (!TermuxSharedProperties.isSafeSshHost(host)) {
             callback.onResult(null);
             return;
         }
-        if (!isChatHostConnecting(host)) {
-            if (startChatHostSession(host, false) == null) {
-                callback.onResult(null);
-                return;
-            }
-        }
-        waitForChatSocket(host, 30_000, callback);
+        startChatHostSession(host, false, ok -> {
+            if (!ok) callback.onResult(null);
+            else waitForChatSocket(host, 30_000, callback);
+        });
     }
 
-    /** Whether an ssh session this activity started for {@code host} is still within its connect time. */
+    /** Whether an ssh session started for {@code host} is still running and within its connect time. */
     private boolean isChatHostConnecting(@NonNull String host) {
-        TerminalSession session = mChatHostSessions.get(host);
-        Long started = mChatHostStarted.get(host);
-        return session != null && session.isRunning() && started != null
-            && android.os.SystemClock.uptimeMillis() - started < CHAT_HOST_CONNECT_MS;
+        return mTermuxService != null && mTermuxService.isChatHostConnecting(host, CHAT_HOST_CONNECT_MS);
     }
 
+    /** Waits until the socket of {@code host} answers (not just exists: a file may be left from before). */
     private void waitForChatSocket(@NonNull String host, long timeoutMs, @NonNull ChatHostConnectCallback callback) {
         java.io.File socket = chatSocketFor(host);
         long deadline = android.os.SystemClock.uptimeMillis() + timeoutMs;
-        android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
-        handler.post(new Runnable() {
-            @Override
-            public void run() {
-                if (isFinishing() || isDestroyed()) return;
-                if (socket.exists()) {
-                    callback.onResult("unix://" + socket.getAbsolutePath());
-                } else if (android.os.SystemClock.uptimeMillis() >= deadline) {
-                    callback.onResult(null);
-                } else {
-                    handler.postDelayed(this, 400);
+        new Thread(() -> {
+            boolean answers = false;
+            while (!answers && android.os.SystemClock.uptimeMillis() < deadline && !isFinishing() && !isDestroyed()) {
+                answers = ChatHostProbe.probe(socket, CHAT_PROBE_TIMEOUT_MS) == ChatHostProbe.Result.ANSWERS;
+                if (!answers) {
+                    try {
+                        Thread.sleep(400);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        break;
+                    }
                 }
             }
-        });
+            boolean found = answers;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                callback.onResult(found ? "unix://" + socket.getAbsolutePath() : null);
+            });
+        }, "chat-host-wait").start();
     }
 
     /** The agent conversations of every connected chat daemon, for the command palette. */
@@ -1529,6 +1609,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         String id = mTermuxService.getAdjacentTmuxWindow(session, forward);
         if (id != null) {
             requestTmuxWindowSwitch(session, id);
+            if (chatOverlay != null && chatOverlay.isVisible()) chatOverlay.onWindowSelected(id);
             return;
         }
         int windows = mTermuxService.getTmuxWindows(session).length();
@@ -2020,7 +2101,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         drawer.closeDrawers();
         drawer.post(() -> {
             requestTmuxWindowSwitch(session, id);
-            if (chatOverlay != null && chatOverlay.isVisible()) chatOverlay.onWindowChanged(id);
+            if (chatOverlay != null && chatOverlay.isVisible()) chatOverlay.onWindowSelected(id);
         });
     }
 
