@@ -5,13 +5,16 @@ import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.animation.ValueAnimator;
 import android.text.InputType;
 import android.view.Gravity;
+import android.view.View;
 import android.view.ViewGroup;
 import android.widget.EditText;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -22,7 +25,9 @@ import com.termux.R;
 /**
  * The Chat View's prompt pill: attach, the growing text field, voice input while the field is empty and a round
  * send button in the agent's colour (a red stop square while the agent works and there is nothing to send). The
- * controller owns what the buttons do; this class is the look and the states.
+ * stop needs a confirmation: the first tap widens the square into a red "Stop" pill, a second tap within
+ * {@link #STOP_CONFIRM_MS} stops the agent, otherwise it shrinks back. The controller owns what the buttons do;
+ * this class is the look and the states.
  */
 final class ChatComposerBar {
     interface Listener {
@@ -37,6 +42,10 @@ final class ChatComposerBar {
     final ImageButton attachBtn;
     final ImageButton micBtn;
     final ImageButton sendBtn;
+    /** The widened stop button that asks for the second tap. */
+    final TextView stopConfirm;
+
+    static final long STOP_CONFIRM_MS = 3000;
 
     private final Context context;
     private final Listener listener;
@@ -44,6 +53,10 @@ final class ChatComposerBar {
     private boolean working;
     private int sendState = -1;
     private int sendColor;
+    private boolean stopArmed;
+    @Nullable private ValueAnimator stopAnim;
+    private final Runnable disarmStop = this::disarmStop;
+    private final android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
 
     ChatComposerBar(@NonNull Context context, int surface, int fg, int muted, @NonNull Listener listener) {
         this.context = context;
@@ -87,12 +100,39 @@ final class ChatComposerBar {
         sendBtn.setPadding(dp(10), dp(10), dp(10), dp(10));
         sendBtn.setOnClickListener(v -> {
             if (this.composing) listener.onSend();
-            else if (this.working) listener.onStop();
+            else if (this.working) armStop();
         });
         LinearLayout.LayoutParams sendLp = new LinearLayout.LayoutParams(dp(40), dp(40));
         sendLp.bottomMargin = dp(2);
         sendLp.setMarginStart(dp(2));
         pill.addView(sendBtn, sendLp);
+
+        stopConfirm = new TextView(context);
+        stopConfirm.setText("Stop");
+        stopConfirm.setTextColor(Color.WHITE);
+        stopConfirm.setTextSize(15);
+        stopConfirm.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        stopConfirm.setGravity(Gravity.CENTER);
+        stopConfirm.setSingleLine(true);
+        stopConfirm.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ui_ic_stop, 0, 0, 0);
+        stopConfirm.setCompoundDrawableTintList(ColorStateList.valueOf(Color.WHITE));
+        stopConfirm.setCompoundDrawablePadding(dp(6));
+        stopConfirm.setPadding(dp(12), 0, dp(14), 0);
+        GradientDrawable confirmBg = new GradientDrawable();
+        confirmBg.setCornerRadius(dp(20));
+        confirmBg.setColor(STOP_COLOR);
+        stopConfirm.setBackground(confirmBg);
+        stopConfirm.setContentDescription("Tap again to stop the agent");
+        stopConfirm.setClickable(true);
+        stopConfirm.setOnClickListener(v -> {
+            disarmStop();
+            if (this.working && !this.composing) listener.onStop();
+        });
+        stopConfirm.setVisibility(View.GONE);
+        LinearLayout.LayoutParams confirmLp = new LinearLayout.LayoutParams(dp(40), dp(40));
+        confirmLp.bottomMargin = dp(2);
+        confirmLp.setMarginStart(dp(2));
+        pill.addView(stopConfirm, confirmLp);
         update(false, false, 0xFF5E81AC);
     }
 
@@ -110,11 +150,12 @@ final class ChatComposerBar {
     void update(boolean composing, boolean working, int agentColor) {
         this.composing = composing;
         this.working = working;
-        int micVisibility = composing ? android.view.View.GONE : android.view.View.VISIBLE;
+        int micVisibility = composing || stopArmed ? View.GONE : View.VISIBLE;
         if (micBtn.getVisibility() != micVisibility) micBtn.setVisibility(micVisibility);
         boolean showStop = !composing && working;
         boolean enabled = composing || showStop;
-        int color = showStop ? 0xFFD9534F : agentColor;
+        if (!showStop && stopArmed) disarmStop();
+        int color = showStop ? STOP_COLOR : agentColor;
         int state = (showStop ? 1 : 0) | (enabled ? 2 : 0);
         if (state == sendState && color == sendColor) return;
         sendState = state;
@@ -129,6 +170,51 @@ final class ChatComposerBar {
         sendBtn.setEnabled(enabled);
         // Still visible when there is nothing to send
         sendBtn.setAlpha(enabled ? 1f : 0.4f);
+    }
+
+    private static final int STOP_COLOR = 0xFFD9534F;
+
+    /** First tap on the stop square: widen it into the "Stop" pill and wait for the second tap. */
+    void armStop() {
+        if (stopArmed) return;
+        stopArmed = true;
+        micBtn.setVisibility(View.GONE);
+        sendBtn.setVisibility(View.GONE);
+        stopConfirm.setVisibility(View.VISIBLE);
+        int from = dp(40);
+        int to = dp(104);
+        animateConfirmWidth(from, to);
+        handler.removeCallbacks(disarmStop);
+        handler.postDelayed(disarmStop, STOP_CONFIRM_MS);
+    }
+
+    /** Back to the square: after the timeout, after the stop, or when there is nothing to stop any more. */
+    void disarmStop() {
+        if (!stopArmed) return;
+        stopArmed = false;
+        handler.removeCallbacks(disarmStop);
+        if (stopAnim != null) stopAnim.cancel();
+        stopConfirm.setVisibility(View.GONE);
+        stopConfirm.getLayoutParams().width = dp(40);
+        sendBtn.setVisibility(View.VISIBLE);
+        micBtn.setVisibility(composing ? View.GONE : View.VISIBLE);
+    }
+
+    boolean isStopArmed() {
+        return stopArmed;
+    }
+
+    private void animateConfirmWidth(int from, int to) {
+        if (stopAnim != null) stopAnim.cancel();
+        ViewGroup.LayoutParams lp = stopConfirm.getLayoutParams();
+        // ValueAnimator honours the system's animator scale: with animations off it jumps to the end.
+        stopAnim = ValueAnimator.ofInt(from, to);
+        stopAnim.setDuration(160);
+        stopAnim.addUpdateListener(a -> {
+            lp.width = (int) a.getAnimatedValue();
+            stopConfirm.setLayoutParams(lp);
+        });
+        stopAnim.start();
     }
 
     @NonNull

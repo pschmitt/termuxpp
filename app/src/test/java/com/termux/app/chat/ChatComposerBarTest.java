@@ -79,9 +79,45 @@ public class ChatComposerBarTest {
         bar.update(false, true, 0xFF5E81AC);
         assertTrue(bar.sendBtn.isEnabled());
         assertEquals("Stop agent", bar.sendBtn.getContentDescription().toString());
+        // The first tap only asks: the square widens into the "Stop" pill
         bar.sendBtn.performClick();
+        assertEquals(0, taps[3]);
+        assertTrue(bar.isStopArmed());
+        assertEquals(View.VISIBLE, bar.stopConfirm.getVisibility());
+        assertEquals(View.GONE, bar.sendBtn.getVisibility());
+        assertEquals(View.GONE, bar.micBtn.getVisibility());
+        // The second tap stops
+        bar.stopConfirm.performClick();
         assertEquals(1, taps[3]);
         assertEquals(0, taps[2]);
+        assertFalse(bar.isStopArmed());
+        assertEquals(View.VISIBLE, bar.sendBtn.getVisibility());
+    }
+
+    @Test
+    public void anUnconfirmedStopShrinksBack() {
+        ChatComposerBar bar = bar();
+        bar.update(false, true, 0xFF5E81AC);
+        bar.sendBtn.performClick();
+        assertTrue(bar.isStopArmed());
+        // No second tap: after the timeout it is the square again and nothing was stopped
+        org.robolectric.shadows.ShadowLooper.idleMainLooper(ChatComposerBar.STOP_CONFIRM_MS + 100,
+            java.util.concurrent.TimeUnit.MILLISECONDS);
+        assertFalse(bar.isStopArmed());
+        assertEquals(View.GONE, bar.stopConfirm.getVisibility());
+        assertEquals(View.VISIBLE, bar.sendBtn.getVisibility());
+        assertEquals(0, taps[3]);
+        // The agent finished meanwhile: nothing left to confirm
+        bar.sendBtn.performClick();
+        assertTrue(bar.isStopArmed());
+        bar.update(false, false, 0xFF5E81AC);
+        assertFalse(bar.isStopArmed());
+        // Typing turns it back into send as well
+        bar.update(false, true, 0xFF5E81AC);
+        bar.sendBtn.performClick();
+        bar.update(true, true, 0xFF5E81AC);
+        assertFalse(bar.isStopArmed());
+        assertEquals(0, taps[3]);
     }
 
     @Test
