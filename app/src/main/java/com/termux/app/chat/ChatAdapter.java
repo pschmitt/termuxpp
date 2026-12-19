@@ -502,6 +502,11 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         return true;
     }
 
+    /** Draws the card again from its model (a free-text answer was taken); the selection is the model's. */
+    void refreshQuestionCard() {
+        if (card != null) notifyItemChanged(rows.size());
+    }
+
     /** The dialog shown now, or null. */
     @Nullable
     ChatQuestionModel questionCard() {
@@ -670,6 +675,16 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
                 @Override
                 public void onEscape() {
                     if (cardListener != null) cardListener.onEscape();
+                }
+
+                @Override
+                public void onAnswers(@NonNull org.json.JSONArray answers, @NonNull String summary) {
+                    if (cardListener != null) cardListener.onAnswers(answers, summary);
+                }
+
+                @Override
+                public void onOther(int question) {
+                    if (cardListener != null) cardListener.onOther(question);
                 }
             });
         view.bind(model);

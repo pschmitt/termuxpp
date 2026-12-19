@@ -49,6 +49,14 @@ public class ChatQuestionScreenshotTest {
     @Config(qualifiers = "w360dp-h800dp-night-xxhdpi")
     public void approvalDark() throws Exception { render("approval", "dark", true); }
 
+    @Test
+    @Config(qualifiers = "w360dp-h800dp-xxhdpi")
+    public void structuredLight() throws Exception { render("structured", "light", false); }
+
+    @Test
+    @Config(qualifiers = "w360dp-h800dp-night-xxhdpi")
+    public void structuredDark() throws Exception { render("structured", "dark", false); }
+
     private void render(String name, String mode, boolean approval) throws Exception {
         String dir = System.getenv("TPP_SCREENSHOTS");
         if (dir == null || dir.isEmpty()) return;
@@ -71,7 +79,8 @@ public class ChatQuestionScreenshotTest {
                 Collections.emptyList())));
         adapter.submitList(items);
         adapter.addSummary("Answered: Run the plan check");
-        ChatModels.ApprovalDialog dialog = approval ? ChatQuestionTest.bashApproval() : ChatQuestionTest.tofuQuestion();
+        ChatModels.ApprovalDialog dialog = name.equals("structured") ? ChatStructuredQuestionTest.twoQuestions()
+            : approval ? ChatQuestionTest.bashApproval() : ChatQuestionTest.tofuQuestion();
         adapter.setQuestionCard(ChatQuestionModel.from(dialog));
 
         RecyclerView rv = new RecyclerView(c);
@@ -96,6 +105,7 @@ public class ChatQuestionScreenshotTest {
             @Override public void onStop() { }
         });
         bar.setQuestionOpen(!approval);
+        if (name.equals("structured")) bar.setQuestionTarget("Hosts");
         bar.setAgentLabel("Claude");
         bar.update(false, false, 0xFFD97757);
         LinearLayout composer = new LinearLayout(c);

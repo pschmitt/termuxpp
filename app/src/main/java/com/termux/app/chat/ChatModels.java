@@ -89,6 +89,8 @@ public final class ChatModels {
         @NonNull public final List<ApprovalOption> options;
         /** The question takes several answers (checkboxes); false from daemons that do not say. */
         public final boolean multiSelect;
+        /** The structured questions of an {@code AskUserQuestion} (newer daemons); empty otherwise. */
+        @NonNull public final List<DialogQuestion> questions;
 
         public ApprovalDialog(@Nullable String title, @NonNull String question, @NonNull List<String> detail,
                       @NonNull List<ApprovalOption> options) {
@@ -97,6 +99,13 @@ public final class ChatModels {
 
         public ApprovalDialog(@Nullable String title, @NonNull String question, @NonNull List<String> detail,
                       @NonNull List<ApprovalOption> options, boolean multiSelect) {
+            this(title, question, detail, options, multiSelect, java.util.Collections.emptyList());
+        }
+
+        public ApprovalDialog(@Nullable String title, @NonNull String question, @NonNull List<String> detail,
+                      @NonNull List<ApprovalOption> options, boolean multiSelect,
+                      @NonNull List<DialogQuestion> questions) {
+            this.questions = questions;
             this.multiSelect = multiSelect;
             this.title = title;
             this.question = question;
@@ -126,8 +135,71 @@ public final class ChatModels {
             if (lines != null) {
                 for (int i = 0; i < lines.length(); i++) detail.add(lines.optString(i, ""));
             }
+            List<DialogQuestion> questions = new ArrayList<>();
+            JSONArray qs = obj.optJSONArray("questions");
+            for (int i = 0; qs != null && i < qs.length(); i++) {
+                DialogQuestion q = DialogQuestion.fromJson(qs.optJSONObject(i));
+                if (q == null) {
+                    // One malformed question: indexes would no longer match the daemon's, so none is used
+                    questions.clear();
+                    break;
+                }
+                questions.add(q);
+            }
             return new ApprovalDialog(optNonEmpty(obj, "title"), question, detail, options,
-                obj.optBoolean("multiSelect", false));
+                obj.optBoolean("multiSelect", false), questions);
+        }
+    }
+
+    /** One question of the dialog's structured {@code questions}: its options carry description and recommendation. */
+    public static final class DialogQuestion {
+        @NonNull public final String header;
+        @NonNull public final String question;
+        public final boolean multiSelect;
+        @NonNull public final List<QuestionOption> options;
+
+        public DialogQuestion(@NonNull String header, @NonNull String question, boolean multiSelect,
+                              @NonNull List<QuestionOption> options) {
+            this.header = header;
+            this.question = question;
+            this.multiSelect = multiSelect;
+            this.options = options;
+        }
+
+        @Nullable
+        static DialogQuestion fromJson(@Nullable JSONObject obj) {
+            if (obj == null) return null;
+            String question = optNonEmpty(obj, "question");
+            JSONArray opts = obj.optJSONArray("options");
+            if (question == null || opts == null) return null;
+            List<QuestionOption> options = new ArrayList<>(opts.length());
+            for (int i = 0; i < opts.length(); i++) {
+                JSONObject o = opts.optJSONObject(i);
+                String key = o == null ? "" : o.optString("key");
+                String label = o == null ? "" : o.optString("label");
+                if (key.isEmpty() || label.isEmpty()) return null;
+                options.add(new QuestionOption(key, label, o.optString("description", ""),
+                    o.optBoolean("recommended", false)));
+            }
+            if (options.isEmpty()) return null;
+            String header = obj.optString("header", "");
+            return new DialogQuestion(header, question, obj.optBoolean("multiSelect", false), options);
+        }
+    }
+
+    /** An option of a {@link DialogQuestion}; the label has no "(Recommended)" suffix. */
+    public static final class QuestionOption {
+        @NonNull public final String key;
+        @NonNull public final String label;
+        @NonNull public final String description;
+        public final boolean recommended;
+
+        public QuestionOption(@NonNull String key, @NonNull String label, @NonNull String description,
+                              boolean recommended) {
+            this.key = key;
+            this.label = label;
+            this.description = description;
+            this.recommended = recommended;
         }
     }
 

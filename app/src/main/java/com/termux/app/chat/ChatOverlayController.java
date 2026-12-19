@@ -48,6 +48,8 @@ import com.termux.app.terminal.TmuxProgramIcon;
 
 import dev.pschmitt.termux.shared.termux.settings.properties.TerminalGestureAction;
 
+import org.json.JSONArray;
+
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.InputStream;
@@ -1661,6 +1663,18 @@ public final class ChatOverlayController {
         }
 
         @Override
+        public void onAnswers(@NonNull JSONArray answers, @NonNull String summary) {
+            cardAnswered(summary);
+            respondAnswers(answers, ChatOverlayController.this::cardAnswerFailed);
+        }
+
+        @Override
+        public void onOther(int question) {
+            updateComposerMode();
+            if (question >= 0) focusComposer();
+        }
+
+        @Override
         public void onEscape() {
             cardAnswered("Dismissed");
             respond("escape", null, ChatOverlayController.this::cardAnswerFailed);
@@ -2193,6 +2207,22 @@ public final class ChatOverlayController {
                 return;
             }
             String payload = ChatQuestionModel.freeText(text, paths);
+            ChatQuestionModel card = adapter != null ? adapter.questionCard() : null;
+            if (card != null && !card.questions.isEmpty() && card == shown) {
+                // A structured card: the text answers one question; the card waits for Answer unless this
+                // was the last one open
+                boolean complete = card.setOther(card.composerTarget(), payload);
+                if (complete && card.allAnswered()) {
+                    String summary = card.answersSummary();
+                    JSONArray answers = card.answersPayload();
+                    cardAnswered(summary);
+                    respondAnswers(answers, this::cardAnswerFailed);
+                } else {
+                    adapter.refreshQuestionCard();
+                    updateComposerMode();
+                }
+                return;
+            }
             String shownText = !text.isEmpty() ? text : paths.size() == 1 ? "1 image" : paths.size() + " images";
             cardAnswered("Answered: " + ChatQuestionModel.clip(shownText, 80));
             if (otherKey != null) {
@@ -2320,6 +2350,28 @@ public final class ChatOverlayController {
             return;
         }
         client.sendResponse(activeSession.id, action, text, new ChatClient.Callback<Void>() {
+            @Override
+            public void onSuccess(Void result) {
+                if (approvalBar != null) approvalBar.setVisibility(View.GONE);
+            }
+
+            @Override
+            public void onError(@NonNull String message) {
+                Toast.makeText(activity, "Action failed: " + message, Toast.LENGTH_SHORT).show();
+                onFailure.run();
+            }
+        });
+    }
+
+    /** Answers all questions of a structured dialog at once; {@code onFailure} as for {@link #respond}. */
+    private void respondAnswers(@NonNull JSONArray answers, @NonNull Runnable onFailure) {
+        if (client == null || activeSession == null) return;
+        if (sessionSocket != null && sessionSocket.isOpen()) {
+            sessionSocket.sendAnswers(answers);
+            if (approvalBar != null) approvalBar.setVisibility(View.GONE);
+            return;
+        }
+        client.sendAnswers(activeSession.id, answers, new ChatClient.Callback<Void>() {
             @Override
             public void onSuccess(Void result) {
                 if (approvalBar != null) approvalBar.setVisibility(View.GONE);
@@ -2549,6 +2601,13 @@ public final class ChatOverlayController {
         if (composerBar == null) return;
         ChatModels.Session session = activeSession;
         composerBar.setQuestionOpen(questionCardOpen());
+        ChatQuestionModel shownCard = adapter != null ? adapter.questionCard() : null;
+        String target = null;
+        if (shownCard != null && shownCard.questions.size() > 1) {
+            String header = shownCard.questions.get(shownCard.composerTarget()).header;
+            target = header.isEmpty() ? "Question" : header;
+        }
+        composerBar.setQuestionTarget(target);
         composerBar.setAgentLabel(session != null ? session.agentLabel() : null);
         Integer agent = session != null ? session.agentColor() : null;
         composerBar.update(isComposing(), "working".equals(currentAgentState), agent != null ? agent : accentColor());

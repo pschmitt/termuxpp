@@ -32,6 +32,8 @@ import androidx.core.view.accessibility.AccessibilityNodeInfoCompat;
 
 import com.termux.R;
 
+import org.json.JSONArray;
+
 import java.util.ArrayList;
 import java.util.List;
 
@@ -51,6 +53,12 @@ final class ChatQuestionCard extends LinearLayout {
         void onOptions(@NonNull List<String> keys, @NonNull String summary);
 
         void onEscape();
+
+        /** A structured dialog was answered: one answer per question ({@code answers} of the respond call). */
+        default void onAnswers(@NonNull JSONArray answers, @NonNull String summary) { }
+
+        /** The composer now answers question {@code question} (its "Other…" row was tapped), or none (-1). */
+        default void onOther(int question) { }
     }
 
     /** Lines of a command shown before a tap expands it. */
@@ -66,6 +74,11 @@ final class ChatQuestionCard extends LinearLayout {
     private final List<ImageView> radios = new ArrayList<>();
     private final List<View> rows = new ArrayList<>();
     @Nullable private ChatQuestionModel model;
+    /** Structured card: per question the radio icons and rows of its options, the last one being "Other…". */
+    private final List<List<ImageView>> qRadios = new ArrayList<>();
+    private final List<List<View>> qRows = new ArrayList<>();
+    private final List<TextView> otherLabels = new ArrayList<>();
+    @Nullable private Button answerButton;
 
     ChatQuestionCard(@NonNull Context context, float scale, int surface, int accent, int onAccent, int fg, int muted,
                      @NonNull Listener listener) {
@@ -113,6 +126,14 @@ final class ChatQuestionCard extends LinearLayout {
         removeAllViews();
         radios.clear();
         rows.clear();
+        qRadios.clear();
+        qRows.clear();
+        otherLabels.clear();
+        answerButton = null;
+        if (!next.questions.isEmpty()) {
+            bindStructured(next);
+            return;
+        }
         addView(chip(next));
         TextView question = text(next.text, 17, true, fg);
         question.setLineSpacing(0, 1.1f);
@@ -128,6 +149,10 @@ final class ChatQuestionCard extends LinearLayout {
     }
 
     private View chip(@NonNull ChatQuestionModel m) {
+        return chip(m.chip, m.approval);
+    }
+
+    private View chip(@NonNull String chipText, boolean approval) {
         LinearLayout chip = new LinearLayout(getContext());
         chip.setOrientation(HORIZONTAL);
         chip.setGravity(Gravity.CENTER_VERTICAL);
@@ -137,11 +162,11 @@ final class ChatQuestionCard extends LinearLayout {
         bg.setColor(ColorUtils.setAlphaComponent(accent, night ? 56 : 38));
         chip.setBackground(bg);
         ImageView icon = new ImageView(getContext());
-        icon.setImageResource(m.approval ? R.drawable.ui_ic_shield : R.drawable.ui_ic_help);
+        icon.setImageResource(approval ? R.drawable.ui_ic_shield : R.drawable.ui_ic_help);
         icon.setImageTintList(ColorStateList.valueOf(accent));
         icon.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         chip.addView(icon, new LayoutParams(dp(16), dp(16)));
-        TextView label = text(m.chip, 13, true, accent);
+        TextView label = text(chipText, 13, true, accent);
         label.setSingleLine(true);
         label.setEllipsize(TextUtils.TruncateAt.END);
         label.setPadding(dp(6), 0, 0, 0);
@@ -292,6 +317,210 @@ final class ChatQuestionCard extends LinearLayout {
         } else {
             listener.onOption(keys.get(0), summary);
         }
+    }
+
+    // ---- Structured questions: all of them in one card ----
+
+    private void bindStructured(@NonNull ChatQuestionModel m) {
+        for (int qi = 0; qi < m.questions.size(); qi++) {
+            ChatQuestionModel.Question q = m.questions.get(qi);
+            View chip = chip(q.header.isEmpty() ? "Question" : q.header, false);
+            LayoutParams chipLp = new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+            chipLp.topMargin = qi == 0 ? 0 : dp(24);
+            addView(chip, chipLp);
+            TextView question = text(q.text, 17, true, fg);
+            question.setLineSpacing(0, 1.1f);
+            LayoutParams qlp = new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+            qlp.topMargin = dp(12);
+            addView(question, qlp);
+            if (q.multi) {
+                TextView hint = text("Select all that apply", 13, false, muted);
+                LayoutParams hlp = new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+                hlp.topMargin = dp(2);
+                addView(hint, hlp);
+            }
+            LinearLayout list = new LinearLayout(getContext());
+            list.setOrientation(VERTICAL);
+            List<ImageView> radiosOf = new ArrayList<>();
+            List<View> rowsOf = new ArrayList<>();
+            qRadios.add(radiosOf);
+            qRows.add(rowsOf);
+            for (int i = 0; i <= q.options.size(); i++) {
+                if (i > 0) {
+                    View divider = new View(getContext());
+                    divider.setBackgroundColor(ColorUtils.setAlphaComponent(muted, 60));
+                    list.addView(divider, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)));
+                }
+                list.addView(i < q.options.size() ? structuredRow(m, qi, i) : otherRow(m, qi),
+                    new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            }
+            LayoutParams llp = new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+            llp.topMargin = dp(8);
+            addView(list, llp);
+        }
+        LinearLayout buttons = new LinearLayout(getContext());
+        buttons.setOrientation(HORIZONTAL);
+        Button esc = button("Esc", false, 0, v -> listener.onEscape());
+        esc.setContentDescription("Dismiss the questions (Escape)");
+        buttons.addView(esc, new LayoutParams(0, dp(52), 1f));
+        buttons.addView(new View(getContext()), new LayoutParams(dp(12), 1));
+        Button answer = button("Answer", true, 0, v -> answerStructured());
+        answerButton = answer;
+        buttons.addView(answer, new LayoutParams(0, dp(52), 1f));
+        LayoutParams blp = new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT);
+        blp.topMargin = dp(20);
+        addView(buttons, blp);
+        paintStructured(m);
+    }
+
+    /** A row with a radio or checkbox icon; the caller fills the column. */
+    private LinearLayout baseRow(int question, @NonNull LinearLayout column) {
+        LinearLayout row = new LinearLayout(getContext());
+        row.setOrientation(HORIZONTAL);
+        row.setMinimumHeight(dp(48));
+        row.setPadding(0, dp(12), 0, dp(12));
+        row.setClickable(true);
+        row.setFocusable(true);
+        row.setBackground(new RippleDrawable(ColorStateList.valueOf(ColorUtils.setAlphaComponent(accent, 40)),
+            null, null));
+        ImageView radio = new ImageView(getContext());
+        radio.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        qRadios.get(question).add(radio);
+        qRows.get(question).add(row);
+        LayoutParams rlp = new LayoutParams(dp(24), dp(24));
+        rlp.topMargin = Math.round(dp(1) * scale);
+        row.addView(radio, rlp);
+        LayoutParams clp = new LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        clp.setMarginStart(dp(14));
+        row.addView(column, clp);
+        return row;
+    }
+
+    private View structuredRow(@NonNull ChatQuestionModel m, int question, int index) {
+        ChatQuestionModel.Question q = m.questions.get(question);
+        ChatQuestionModel.Option option = q.options.get(index);
+        LinearLayout column = new LinearLayout(getContext());
+        column.setOrientation(VERTICAL);
+        LinearLayout labelRow = new LinearLayout(getContext());
+        labelRow.setOrientation(HORIZONTAL);
+        labelRow.setGravity(Gravity.CENTER_VERTICAL);
+        labelRow.addView(text(option.label, 17, true, fg), new LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        if (option.recommended) labelRow.addView(recommendedBadge());
+        column.addView(labelRow);
+        if (!option.description.isEmpty()) {
+            TextView desc = text(option.description, 15, false, muted);
+            desc.setLineSpacing(0, 1.05f);
+            LayoutParams dlp = new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+            dlp.topMargin = dp(3);
+            column.addView(desc, dlp);
+        }
+        LinearLayout row = baseRow(question, column);
+        row.setOnClickListener(v -> chooseStructured(question, index));
+        ViewCompat.setAccessibilityDelegate(row, new AccessibilityDelegateCompat() {
+            @Override
+            public void onInitializeAccessibilityNodeInfo(@NonNull View host,
+                                                          @NonNull AccessibilityNodeInfoCompat info) {
+                super.onInitializeAccessibilityNodeInfo(host, info);
+                info.setClassName(q.multi ? "android.widget.CheckBox" : "android.widget.RadioButton");
+                info.setCheckable(true);
+                info.setChecked(q.selection.get(index));
+                StringBuilder sb = new StringBuilder(option.label);
+                if (option.recommended) sb.append(", recommended");
+                if (!option.description.isEmpty()) sb.append(". ").append(option.description);
+                info.setContentDescription(sb);
+            }
+        });
+        return row;
+    }
+
+    /** The row that makes the composer answer this question; it shows the typed answer once there is one. */
+    private View otherRow(@NonNull ChatQuestionModel m, int question) {
+        LinearLayout column = new LinearLayout(getContext());
+        column.setOrientation(VERTICAL);
+        TextView label = text("Other…", 17, true, fg);
+        otherLabels.add(label);
+        column.addView(label);
+        LinearLayout row = baseRow(question, column);
+        row.setOnClickListener(v -> {
+            ChatQuestionModel cur = model;
+            if (cur == null) return;
+            cur.otherTarget = question;
+            paintStructured(cur);
+            listener.onOther(question);
+        });
+        row.setContentDescription("Other: answer in the message box");
+        return row;
+    }
+
+    private View recommendedBadge() {
+        TextView badge = text("Recommended", 12, true, night ? 0xFF81C784 : 0xFF1B6E2D);
+        badge.setPadding(dp(8), dp(2), dp(8), dp(2));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(40));
+        bg.setColor(night ? 0x3381C784 : 0x2E2E9E48);
+        badge.setBackground(bg);
+        LayoutParams blp = new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT);
+        blp.setMarginStart(dp(8));
+        badge.setLayoutParams(blp);
+        return badge;
+    }
+
+    private void paintStructured(@NonNull ChatQuestionModel m) {
+        for (int qi = 0; qi < m.questions.size(); qi++) {
+            ChatQuestionModel.Question q = m.questions.get(qi);
+            for (int i = 0; i <= q.options.size(); i++) {
+                boolean other = i == q.options.size();
+                boolean on = other ? q.other != null : q.selection.get(i);
+                int res = q.multi
+                    ? (on ? R.drawable.ui_ic_checkbox_on : R.drawable.ui_ic_checkbox_off)
+                    : (on ? R.drawable.ui_ic_radio_on : R.drawable.ui_ic_circle_outline);
+                ImageView radio = qRadios.get(qi).get(i);
+                radio.setImageResource(res);
+                boolean waiting = other && !on && m.otherTarget == qi;
+                radio.setImageTintList(ColorStateList.valueOf(on || waiting ? accent : muted));
+                qRows.get(qi).get(i).setSelected(on);
+            }
+            TextView label = otherLabels.get(qi);
+            if (q.other != null) {
+                label.setText(ChatQuestionModel.clip(q.other, 80));
+            } else if (m.otherTarget == qi) {
+                label.setText("Type your answer below…");
+            } else {
+                label.setText("Other…");
+            }
+            label.setTextColor(q.other != null || m.otherTarget == qi ? accent : fg);
+        }
+        Button answer = answerButton;
+        if (answer != null) {
+            boolean ready = m.allAnswered();
+            answer.setEnabled(ready);
+            answer.setAlpha(ready ? 1f : 0.4f);
+        }
+    }
+
+    private void chooseStructured(int question, int option) {
+        ChatQuestionModel m = model;
+        if (m == null) return;
+        m.choose(question, option);
+        paintStructured(m);
+        qRows.get(question).get(option).sendAccessibilityEvent(
+            android.view.accessibility.AccessibilityEvent.TYPE_VIEW_SELECTED);
+        // The composer was aimed at this question: its hint returns to the default
+        listener.onOther(m.otherTarget);
+    }
+
+    private void answerStructured() {
+        ChatQuestionModel m = model;
+        if (m == null || !m.allAnswered()) return;
+        listener.onAnswers(m.answersPayload(), m.answersSummary());
     }
 
     // ---- Approvals ----

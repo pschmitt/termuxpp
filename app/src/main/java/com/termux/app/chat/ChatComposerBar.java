@@ -160,13 +160,21 @@ final class ChatComposerBar {
     /** A question card is open: the field answers it, and says so. */
     private boolean questionOpen;
 
+    /** The header of the question the field answers when a card holds several, else null. */
+    @Nullable private String questionTarget;
+
     void setQuestionOpen(boolean open) {
         questionOpen = open;
     }
 
+    void setQuestionTarget(@Nullable String header) {
+        questionTarget = header;
+    }
+
     /** The hint names the agent: {@code Message Claude…}; without a label just {@code Message…}. */
     void setAgentLabel(@Nullable String label) {
-        String hint = questionOpen ? "Or type another answer…"
+        String hint = questionOpen && questionTarget != null ? "Answer “" + questionTarget + "”…"
+            : questionOpen ? "Or type another answer…"
             : label != null && !label.isEmpty() ? "Message " + label + "…" : "Message…";
         CharSequence shown = input.getHint();
         if (shown == null || !hint.contentEquals(shown)) input.setHint(hint);

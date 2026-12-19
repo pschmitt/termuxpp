@@ -592,6 +592,17 @@ public final class ChatClient {
             } catch (Exception ignored) { }
         }
 
+        /** Answers all questions of an {@code AskUserQuestion} at once. */
+        public void sendAnswers(@NonNull JSONArray answers) {
+            try {
+                JSONObject obj = new JSONObject();
+                obj.put("type", "respond");
+                obj.put("action", "answers");
+                obj.put("answers", answers);
+                ws.sendText(obj.toString());
+            } catch (Exception ignored) { }
+        }
+
         public void sendResponse(@NonNull String action, @Nullable String text) {
             try {
                 JSONObject obj = new JSONObject();
@@ -859,6 +870,22 @@ public final class ChatClient {
                 JSONObject body = new JSONObject();
                 body.put("action", action);
                 if (text != null) body.put("text", text);
+                postJson("/v1/sessions/" + URLEncoder.encode(sessionId, "UTF-8") + "/respond", body);
+                main.post(() -> callback.onSuccess(null));
+            } catch (Exception e) {
+                postError(callback, e);
+            }
+        });
+    }
+
+    /** Answers all questions of an {@code AskUserQuestion} at once ({@code action: "answers"}). */
+    public void sendAnswers(@NonNull String sessionId, @NonNull JSONArray answers,
+                            @NonNull Callback<Void> callback) {
+        pool.execute(() -> {
+            try {
+                JSONObject body = new JSONObject();
+                body.put("action", "answers");
+                body.put("answers", answers);
                 postJson("/v1/sessions/" + URLEncoder.encode(sessionId, "UTF-8") + "/respond", body);
                 main.post(() -> callback.onSuccess(null));
             } catch (Exception e) {
