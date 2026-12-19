@@ -68,11 +68,23 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         final String id;
         @Nullable final ChatModels.Item single;
         @Nullable final List<ChatModels.Item> activity;
+        /** The line left by an answered question or approval; neither of the other two. */
+        @Nullable final String summary;
 
         private DisplayRow(String id, @Nullable ChatModels.Item single, @Nullable List<ChatModels.Item> activity) {
+            this(id, single, activity, null);
+        }
+
+        private DisplayRow(String id, @Nullable ChatModels.Item single, @Nullable List<ChatModels.Item> activity,
+                           @Nullable String summary) {
             this.id = id;
             this.single = single;
             this.activity = activity;
+            this.summary = summary;
+        }
+
+        static DisplayRow summary(String id, String text) {
+            return new DisplayRow(id, null, null, text);
         }
 
         static DisplayRow single(ChatModels.Item item) {
@@ -98,6 +110,26 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
     private final Set<String> expandedIds = new HashSet<>();
     private static final int TYPE_ROW = 0;
     private static final int TYPE_WORKING = 1;
+    private static final int TYPE_CARD = 2;
+    /** The open question or approval: the row after the last message, before the "working" row. */
+    @Nullable private ChatQuestionModel card;
+    @Nullable private ChatQuestionCard.Listener cardListener;
+
+    /** An answered question: its line stays after the item that was last when it was answered. */
+    private static final class Summary {
+        final String id;
+        @Nullable final String afterItemId;
+        final String text;
+
+        Summary(String id, @Nullable String afterItemId, String text) {
+            this.id = id;
+            this.afterItemId = afterItemId;
+            this.text = text;
+        }
+    }
+
+    private final List<Summary> summaries = new ArrayList<>();
+    private int summarySeq;
     /** The agent's state and whether its dialog is open: they decide the "working" row at the end of the list. */
     @Nullable private String agentState;
     private boolean agentDialogOpen;
@@ -387,6 +419,13 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
     private void rebuildRows() {
         rows.clear();
         List<ChatModels.Item> run = null;
+        Set<String> placed = new HashSet<>();
+        for (Summary s : summaries) {
+            if (s.afterItemId == null) {
+                rows.add(DisplayRow.summary(s.id, s.text));
+                placed.add(s.id);
+            }
+        }
         for (ChatModels.Item item : rawItems) {
             if (isActivityKind(item.kind)) {
                 if (run == null) run = new ArrayList<>();
@@ -398,9 +437,22 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
                 }
                 rows.add(DisplayRow.single(item));
             }
+            for (Summary s : summaries) {
+                if (item.id.equals(s.afterItemId) && placed.add(s.id)) {
+                    if (run != null) {
+                        rows.add(DisplayRow.activity(run));
+                        run = null;
+                    }
+                    rows.add(DisplayRow.summary(s.id, s.text));
+                }
+            }
         }
         if (run != null) {
             rows.add(DisplayRow.activity(run));
+        }
+        // An anchor that is gone (the list was replaced): the line goes to the end
+        for (Summary s : summaries) {
+            if (placed.add(s.id)) rows.add(DisplayRow.summary(s.id, s.text));
         }
     }
 
@@ -412,12 +464,71 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
 
     @Override
     public int getItemCount() {
-        return rows.size() + (working != null ? 1 : 0);
+        return rows.size() + (card != null ? 1 : 0) + (working != null ? 1 : 0);
     }
 
     @Override
     public int getItemViewType(int position) {
-        return position >= rows.size() ? TYPE_WORKING : TYPE_ROW;
+        if (position < rows.size()) return TYPE_ROW;
+        return card != null && position == rows.size() ? TYPE_CARD : TYPE_WORKING;
+    }
+
+    /** Where the "working" row sits: after the rows and the card. */
+    private int workingPosition() {
+        return rows.size() + (card != null ? 1 : 0);
+    }
+
+    void setQuestionCardListener(@Nullable ChatQuestionCard.Listener listener) {
+        this.cardListener = listener;
+    }
+
+    /**
+     * Shows the question or approval as the last row, or removes it (null). A dialog with the signature of the one
+     * shown changes nothing, so the card is not rebound while the state frames repeat. Returns whether the list
+     * changed.
+     */
+    boolean setQuestionCard(@Nullable ChatQuestionModel next) {
+        if (card == null && next == null) return false;
+        if (card != null && next != null && card.signature.equals(next.signature)) return false;
+        boolean had = card != null;
+        card = next;
+        if (!had) {
+            notifyItemInserted(rows.size());
+        } else if (next == null) {
+            notifyItemRemoved(rows.size());
+        } else {
+            notifyItemChanged(rows.size());
+        }
+        return true;
+    }
+
+    /** The dialog shown now, or null. */
+    @Nullable
+    ChatQuestionModel questionCard() {
+        return card;
+    }
+
+    /** Leaves a one-line summary of an answer after the last message. */
+    void addSummary(@NonNull String text) {
+        String after = rawItems.isEmpty() ? null : rawItems.get(rawItems.size() - 1).id;
+        Summary summary = new Summary("sum:" + (summarySeq++), after, text);
+        summaries.add(summary);
+        rows.add(DisplayRow.summary(summary.id, summary.text));
+        notifyItemInserted(rows.size() - 1);
+    }
+
+    void removeLastSummary() {
+        if (summaries.isEmpty()) return;
+        summaries.remove(summaries.size() - 1);
+        rebuildRows();
+        notifyDataSetChanged();
+    }
+
+    void clearSummaries() {
+        if (summaries.isEmpty()) return;
+        summaries.clear();
+        rebuildRows();
+        notifyDataSetChanged();
     }
 
     /**
@@ -454,14 +565,14 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         if (java.util.Objects.equals(prev, next)) return;
         working = next;
         if (prev == null) {
-            notifyItemInserted(rows.size());
+            notifyItemInserted(workingPosition());
         } else if (next == null) {
             workingRow = null;
-            notifyItemRemoved(rows.size());
+            notifyItemRemoved(workingPosition());
         } else if (workingRow != null) {
             workingRow.bind(next);
         } else {
-            notifyItemChanged(rows.size());
+            notifyItemChanged(workingPosition());
         }
     }
 
@@ -482,10 +593,18 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         root.setOnLongClickListener(null);
         root.setLongClickable(false);
         if (position >= rows.size()) {
-            bindWorking(root);
+            if (card != null && position == rows.size()) {
+                bindCard(root, card);
+            } else {
+                bindWorking(root);
+            }
             return;
         }
         DisplayRow row = rows.get(position);
+        if (row.summary != null) {
+            bindSummary(root, row.summary);
+            return;
+        }
 
         int fg = ContextCompat.getColor(context, R.color.ui_on_surface);
         int muted = ContextCompat.getColor(context, R.color.ui_on_surface_variant);
@@ -517,6 +636,67 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
             root.setPadding(dp(18), dp(2), dp(18), dp(2));
             bindActivityGroup(root, row.id, row.activity, fg, muted, shelf, position);
         }
+    }
+
+    private void bindCard(LinearLayout root, @NonNull ChatQuestionModel model) {
+        root.setGravity(Gravity.START);
+        root.setPadding(dp(14), dp(6), dp(14), dp(6));
+        int fg = ContextCompat.getColor(context, R.color.ui_on_surface);
+        int muted = ContextCompat.getColor(context, R.color.ui_on_surface_variant);
+        int shelf = ContextCompat.getColor(context, R.color.ui_session_shelf);
+        int accent = customUserBubbleColor != null
+            ? customUserBubbleColor
+            : MaterialColors.getColor(root, dev.pschmitt.termux.shared.R.attr.termuxUiPrimary);
+        int onAccent;
+        if (customUserTextColor != null) {
+            onAccent = customUserTextColor;
+        } else if (customUserBubbleColor != null) {
+            onAccent = ColorUtils.calculateLuminance(accent) < 0.45 ? Color.WHITE : 0xFF141218;
+        } else {
+            onAccent = MaterialColors.getColor(root, dev.pschmitt.termux.shared.R.attr.termuxUiOnPrimary);
+        }
+        ChatQuestionCard view = new ChatQuestionCard(context, fontSizeSp / 16f, shelf, accent, onAccent, fg, muted,
+            new ChatQuestionCard.Listener() {
+                @Override
+                public void onOption(@NonNull String key, @NonNull String summary) {
+                    if (cardListener != null) cardListener.onOption(key, summary);
+                }
+
+                @Override
+                public void onOptions(@NonNull List<String> keys, @NonNull String summary) {
+                    if (cardListener != null) cardListener.onOptions(keys, summary);
+                }
+
+                @Override
+                public void onEscape() {
+                    if (cardListener != null) cardListener.onEscape();
+                }
+            });
+        view.bind(model);
+        root.addView(view, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    }
+
+    private void bindSummary(LinearLayout root, @NonNull String text) {
+        root.setGravity(Gravity.START);
+        root.setPadding(dp(18), dp(4), dp(18), dp(4));
+        int muted = ContextCompat.getColor(context, R.color.ui_on_surface_variant);
+        TextView tv = new TextView(context);
+        tv.setText(text);
+        tv.setTextColor(muted);
+        tv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, fontSizeSp * 0.875f);
+        tv.setSingleLine(true);
+        tv.setEllipsize(TextUtils.TruncateAt.END);
+        android.graphics.drawable.Drawable check = ContextCompat.getDrawable(context, R.drawable.ui_ic_check);
+        if (check != null) {
+            check = check.mutate();
+            check.setTint(muted);
+            check.setBounds(0, 0, dp(16), dp(16));
+            tv.setCompoundDrawablesRelative(check, null, null, null);
+            tv.setCompoundDrawablePadding(dp(8));
+        }
+        root.addView(tv, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
     }
 
     private void bindWorking(LinearLayout root) {

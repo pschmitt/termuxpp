@@ -63,8 +63,8 @@ import java.util.Map;
  * supports inline/attached images, and relays prompts and approvals to the active tmux pane.
  */
 public final class ChatOverlayController {
-    /** Lines of an approval dialog's command or diff shown before a tap expands it. */
-    private static final int APPROVAL_DETAIL_LINES = 6;
+    /** How long an answered card stays hidden when the daemon still shows the same dialog before it is offered again. */
+    private static final long ANSWER_GRACE_MS = 3000L;
 
     private static final class StagedAttachment {
         final byte[] bytes;
@@ -95,10 +95,6 @@ public final class ChatOverlayController {
     private final Map<String, List<ChatClient.HostAgent>> hostAgentsByUrl = new HashMap<>();
     @Nullable private LinearLayout approvalBar;
     @Nullable private TextView approvalPromptView;
-    @Nullable private TextView approvalDetailView;
-    @Nullable private LinearLayout approvalOptionsColumn;
-    @Nullable private LinearLayout approvalLegacyRow;
-    @Nullable private Button approvalEscButton;
     @Nullable private LinearLayout warningBar;
     @Nullable private TextView warningTextView;
     @Nullable private LinearLayout warningBtnRow;
@@ -149,6 +145,12 @@ public final class ChatOverlayController {
     @Nullable private String currentModalLabel;
     /** The approval dialog the daemon read from the pane; null with an older daemon or none open. */
     @Nullable private ChatModels.ApprovalDialog currentDialog;
+    /**
+     * Signature of the card the user just answered: while the daemon still reports that dialog, it is not shown
+     * again. Cleared when the dialog changes or goes, or after {@link #ANSWER_GRACE_MS} (the answer did not arrive).
+     */
+    @Nullable private String answeredSignature;
+    @Nullable private Runnable answerGraceCheck;
     @Nullable private String currentPaneError;
     @Nullable private String dismissedPaneError;
     @Nullable private String pendingDeliveryText;
@@ -899,6 +901,9 @@ public final class ChatOverlayController {
         if (adapter != null) adapter.setClient(targetClient);
         currentModalLabel = null;
         currentDialog = null;
+        answeredSignature = null;
+        cancelAnswerGraceCheck();
+        if (adapter != null) adapter.setQuestionCard(null);
         currentPaneError = null;
         dismissedPaneError = null;
         updateModalBanner();
@@ -1120,6 +1125,7 @@ public final class ChatOverlayController {
                 if (adapter != null) adapter.setQueued(queued);
                 currentModalLabel = modal;
                 currentDialog = dialog;
+                updateQuestionCard();
                 if (paneError == null || paneError.isEmpty()) {
                     currentPaneError = null;
                     dismissedPaneError = null;
@@ -1246,7 +1252,12 @@ public final class ChatOverlayController {
     }
 
     private void updateModalBanner() {
-        if (currentModalLabel != null && !currentModalLabel.isEmpty()) {
+        if (currentModalLabel != null && !currentModalLabel.isEmpty() && !modalBannerShown(currentModalLabel, currentDialog)) {
+            // The card at the end of the conversation is the dialog; no banner for it
+            if (warningBar != null && pendingDeliveryText == null && currentPaneError == null) {
+                warningBar.setVisibility(View.GONE);
+            }
+        } else if (currentModalLabel != null && !currentModalLabel.isEmpty()) {
             showWarningBanner(
                 "Menu open in terminal (" + currentModalLabel + ")",
                 true,
@@ -1371,9 +1382,9 @@ public final class ChatOverlayController {
         }
         if (approvalBar != null) {
             ChatModels.ApprovalDialog dialog = currentDialog;
-            boolean waiting = "waiting".equals(state) || dialog != null;
+            boolean waiting = "waiting".equals(state) && dialog == null;
             approvalBar.setVisibility(waiting ? View.VISIBLE : View.GONE);
-            if (waiting) bindApprovalBar(prompt, dialog);
+            if (waiting) bindApprovalBar(prompt);
         }
     }
 
@@ -1544,58 +1555,130 @@ public final class ChatOverlayController {
     }
 
     /**
-     * Fills the approval bar: with the dialog the daemon read from the pane, its question, the command or diff
-     * (monospace, six lines, tap to expand) and one button per numbered option; without one, the hook's message
-     * and Approve / Deny / Esc as before.
+     * Fills the legacy approval bar, shown when the agent waits and the daemon read no dialog (an older daemon):
+     * its message and Approve / Deny / Esc. A dialog is a card at the end of the conversation instead
+     * ({@link #updateQuestionCard}).
      */
-    private void bindApprovalBar(@Nullable String prompt, @Nullable ChatModels.ApprovalDialog dialog) {
-        if (approvalPromptView == null || approvalDetailView == null || approvalOptionsColumn == null
-            || approvalLegacyRow == null || approvalEscButton == null) return;
-        boolean dialogShown = dialog != null;
-        approvalLegacyRow.setVisibility(dialogShown ? View.GONE : View.VISIBLE);
-        approvalOptionsColumn.setVisibility(dialogShown ? View.VISIBLE : View.GONE);
-        approvalEscButton.setVisibility(dialogShown ? View.VISIBLE : View.GONE);
-        approvalOptionsColumn.removeAllViews();
-        if (dialog == null) {
-            approvalDetailView.setVisibility(View.GONE);
-            approvalPromptView.setMaxLines(2);
-            approvalPromptView.setText(prompt != null && !prompt.isEmpty()
-                ? prompt : "Agent is waiting for approval");
-            return;
-        }
-        approvalPromptView.setMaxLines(3);
-        approvalPromptView.setText(dialog.title != null
-            ? dialog.title + "\n" + dialog.question : dialog.question);
-        if (dialog.detail.isEmpty()) {
-            approvalDetailView.setVisibility(View.GONE);
-        } else {
-            approvalDetailView.setText(TextUtils.join("\n", dialog.detail));
-            approvalDetailView.setMaxLines(APPROVAL_DETAIL_LINES);
-            approvalDetailView.setVisibility(View.VISIBLE);
-        }
-        int fg = ContextCompat.getColor(activity, R.color.ui_on_surface);
-        int shelf = ContextCompat.getColor(activity, R.color.ui_session_shelf);
-        for (int i = 0; i < dialog.options.size(); i++) {
-            ChatModels.ApprovalOption option = dialog.options.get(i);
-            int bg = shelf;
-            int text = fg;
-            if (i == 0) {
-                bg = 0xFFA3BE8C;
-                text = 0xFF1B1F23;
-            } else if (option.isNegative()) {
-                bg = 0xFFBF616A;
-                text = 0xFFFFFFFF;
+    private void bindApprovalBar(@Nullable String prompt) {
+        if (approvalPromptView == null) return;
+        approvalPromptView.setText(prompt != null && !prompt.isEmpty()
+            ? prompt : "Agent is waiting for approval");
+    }
+
+    /**
+     * The question or approval the daemon read from the pane as the last row of the conversation. The card is
+     * rebound only when the dialog changed; a card that appears scrolls into view when the list was at the end.
+     */
+    private void updateQuestionCard() {
+        if (adapter == null) return;
+        ChatModels.ApprovalDialog dialog = currentDialog;
+        ChatQuestionModel next = null;
+        if (dialog != null) {
+            ChatQuestionModel parsed = ChatQuestionModel.from(dialog);
+            if (!parsed.signature.equals(answeredSignature)) {
+                // Another dialog than the one answered: the answer arrived
+                answeredSignature = null;
+                cancelAnswerGraceCheck();
+                next = parsed;
             }
-            Button button = makeActionChip(option.label, bg, text, v -> sendApproval("option:" + option.key));
-            button.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
-            button.setMaxLines(3);
-            button.setEllipsize(TextUtils.TruncateAt.END);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.bottomMargin = dp(6);
-            button.setLayoutParams(lp);
-            approvalOptionsColumn.addView(button);
+        } else {
+            answeredSignature = null;
+            cancelAnswerGraceCheck();
         }
+        boolean atBottom = isAtBottom();
+        if (!adapter.setQuestionCard(next)) return;
+        if (next != null && atBottom && recyclerView != null) {
+            scrollToQuestionCard();
+        }
+        if (recyclerView != null) recyclerView.post(this::updateScrollToBottomButton);
+    }
+
+    /** Scrolls to the card: its end shows; a card taller than the list shows its top. */
+    private void scrollToQuestionCard() {
+        if (recyclerView == null || layoutManager == null || adapter == null) return;
+        int last = adapter.getItemCount() - 1;
+        if (adapter.showsWorkingRow()) last--;
+        final int position = Math.max(0, last);
+        recyclerView.scrollToPosition(position);
+        recyclerView.post(() -> {
+            if (recyclerView == null || layoutManager == null) return;
+            View card = layoutManager.findViewByPosition(position);
+            if (card != null && card.getTop() < 0) recyclerView.scrollBy(0, card.getTop() - dp(8));
+            updateScrollToBottomButton();
+        });
+    }
+
+    private void cancelAnswerGraceCheck() {
+        if (answerGraceCheck != null) {
+            mainHandler.removeCallbacks(answerGraceCheck);
+            answerGraceCheck = null;
+        }
+    }
+
+    /** The user answered the card: its line goes into the conversation, the card goes. */
+    private void cardAnswered(@NonNull String summary) {
+        ChatQuestionModel shown = adapter != null ? adapter.questionCard() : null;
+        if (adapter == null || shown == null) return;
+        answeredSignature = shown.signature;
+        adapter.setQuestionCard(null);
+        adapter.addSummary(summary);
+        if (recyclerView != null && isAtBottom()) {
+            recyclerView.scrollToPosition(Math.max(0, adapter.getItemCount() - 1));
+        }
+        cancelAnswerGraceCheck();
+        answerGraceCheck = this::cardAnswerFailed;
+        mainHandler.postDelayed(answerGraceCheck, ANSWER_GRACE_MS);
+        updateComposerMode();
+    }
+
+    /** The daemon still shows the dialog after an answer (or refused it): the card comes back, the line goes. */
+    private void cardAnswerFailed() {
+        answerGraceCheck = null;
+        if (answeredSignature == null) return;
+        if (currentDialog != null && ChatQuestionModel.from(currentDialog).signature.equals(answeredSignature)) {
+            if (adapter != null) adapter.removeLastSummary();
+            answeredSignature = null;
+            updateQuestionCard();
+            updateComposerMode();
+        } else {
+            answeredSignature = null;
+        }
+    }
+
+    private final ChatQuestionCard.Listener questionCardListener = new ChatQuestionCard.Listener() {
+        @Override
+        public void onOption(@NonNull String key, @NonNull String summary) {
+            cardAnswered(summary);
+            respond("option:" + key, null, ChatOverlayController.this::cardAnswerFailed);
+        }
+
+        @Override
+        public void onOptions(@NonNull List<String> keys, @NonNull String summary) {
+            cardAnswered(summary);
+            for (String key : keys) respond("option:" + key, null, ChatOverlayController.this::cardAnswerFailed);
+        }
+
+        @Override
+        public void onEscape() {
+            cardAnswered("Dismissed");
+            respond("escape", null, ChatOverlayController.this::cardAnswerFailed);
+        }
+    };
+
+    /** True while a question (not an approval) is open: the composer answers it. */
+    private boolean questionCardOpen() {
+        return composerAnswersQuestion(currentDialog, answeredSignature);
+    }
+
+    /** The "Menu open in terminal" banner is for menus the app cannot render: not for a dialog the card shows. */
+    static boolean modalBannerShown(@Nullable String modalLabel, @Nullable ChatModels.ApprovalDialog dialog) {
+        return modalLabel != null && !modalLabel.isEmpty() && dialog == null;
+    }
+
+    /** The composer answers a question card that is open and not yet answered; an approval is answered on its card. */
+    static boolean composerAnswersQuestion(@Nullable ChatModels.ApprovalDialog dialog,
+                                           @Nullable String answeredSignature) {
+        return dialog != null && answeredSignature == null && !ChatQuestionModel.isApproval(dialog);
     }
 
     private void showReconnect(boolean show) {
@@ -2040,6 +2123,14 @@ public final class ChatOverlayController {
         if (client == null || activeSession == null || composerInput == null) return;
         String text = composerInput.getText().toString().trim();
         if (text.isEmpty() && stagedAttachments.isEmpty()) return;
+        if (questionCardOpen()) {
+            answerQuestionWithComposer(text);
+            return;
+        }
+        if (currentDialog != null && answeredSignature == null) {
+            Toast.makeText(activity, "Allow or deny the request first", Toast.LENGTH_SHORT).show();
+            return;
+        }
         if (currentModalLabel != null && !currentModalLabel.isEmpty()) {
             showWarningBanner(
                 "Close \"" + currentModalLabel + "\" in terminal first (or tap Send Esc)",
@@ -2067,6 +2158,72 @@ public final class ChatOverlayController {
         }
         schedulePendingDelivery(text);
         uploadAndSend(sid, plan.text, toUpload, 0, new ArrayList<>(), clearFirst, plan.replaces, true);
+    }
+
+    /**
+     * The composer answers the open question with what was typed (the picker's "type your own answer"), staged
+     * images included. The images are uploaded first and go the way a normal send delivers them: their paths on
+     * the host, one per line, then the text. The daemon takes the answer as a {@code keys} response; when the
+     * picker lists its "Type something." row the row is chosen first.
+     */
+    private void answerQuestionWithComposer(@NonNull String text) {
+        ChatClient c = client;
+        ChatModels.Session session = activeSession;
+        ChatQuestionModel shown = adapter != null ? adapter.questionCard() : null;
+        if (c == null || session == null || composerInput == null) return;
+        String sid = session.id;
+        String otherKey = shown != null ? shown.otherKey : null;
+        List<StagedAttachment> toUpload = new ArrayList<>(stagedAttachments);
+        sessionDrafts.remove(sid);
+        setComposerTextProgrammatically("");
+        stagedAttachments.clear();
+        refreshStagedAttachments();
+        updateComposerMode();
+        uploadForAnswer(c, sid, toUpload, 0, new ArrayList<>(), paths -> {
+            if (paths == null) {
+                // The upload failed: what was typed and staged is back in the composer
+                if (composerInput != null && composerInput.getText().toString().trim().isEmpty()) {
+                    setComposerTextProgrammatically(text);
+                }
+                stagedAttachments.addAll(toUpload);
+                refreshStagedAttachments();
+                updateComposerMode();
+                return;
+            }
+            String payload = ChatQuestionModel.freeText(text, paths);
+            String shownText = !text.isEmpty() ? text : paths.size() == 1 ? "1 image" : paths.size() + " images";
+            cardAnswered("Answered: " + ChatQuestionModel.clip(shownText, 80));
+            if (otherKey != null) {
+                respond("option:" + otherKey, null, this::cardAnswerFailed);
+                // The picker opens its text field first
+                mainHandler.postDelayed(() -> respond("keys", payload, this::cardAnswerFailed), 350L);
+            } else {
+                respond("keys", payload, this::cardAnswerFailed);
+            }
+        });
+    }
+
+    private void uploadForAnswer(@NonNull ChatClient c, @NonNull String sid, @NonNull List<StagedAttachment> files,
+                                 int index, @NonNull List<String> paths,
+                                 @NonNull java.util.function.Consumer<List<String>> done) {
+        if (index >= files.size()) {
+            done.accept(paths);
+            return;
+        }
+        StagedAttachment file = files.get(index);
+        c.uploadFileWithPath(sid, file.mimeType, file.filename, file.bytes, new ChatClient.Callback<String[]>() {
+            @Override
+            public void onSuccess(String[] result) {
+                if (!result[1].isEmpty()) paths.add(result[1]);
+                uploadForAnswer(c, sid, files, index + 1, paths, done);
+            }
+
+            @Override
+            public void onError(@NonNull String message) {
+                Toast.makeText(activity, "File upload failed: " + message, Toast.LENGTH_SHORT).show();
+                done.accept(null);
+            }
+        });
     }
 
     /** What goes to the daemon when the user sends: the text and whether the agent's composer is cleared first. */
@@ -2149,13 +2306,18 @@ public final class ChatOverlayController {
     }
 
     private void sendApproval(String action) {
+        respond(action, null, () -> { });
+    }
+
+    /** Answers the dialog the agent shows; {@code onFailure} runs when the daemon refused (not for a socket). */
+    private void respond(@NonNull String action, @Nullable String text, @NonNull Runnable onFailure) {
         if (client == null || activeSession == null) return;
         if (sessionSocket != null && sessionSocket.isOpen()) {
-            sessionSocket.sendResponse(action, null);
+            sessionSocket.sendResponse(action, text);
             if (approvalBar != null) approvalBar.setVisibility(View.GONE);
             return;
         }
-        client.sendResponse(activeSession.id, action, null, new ChatClient.Callback<Void>() {
+        client.sendResponse(activeSession.id, action, text, new ChatClient.Callback<Void>() {
             @Override
             public void onSuccess(Void result) {
                 if (approvalBar != null) approvalBar.setVisibility(View.GONE);
@@ -2164,6 +2326,7 @@ public final class ChatOverlayController {
             @Override
             public void onError(@NonNull String message) {
                 Toast.makeText(activity, "Action failed: " + message, Toast.LENGTH_SHORT).show();
+                onFailure.run();
             }
         });
     }
@@ -2383,6 +2546,7 @@ public final class ChatOverlayController {
     private void updateComposerMode() {
         if (composerBar == null) return;
         ChatModels.Session session = activeSession;
+        composerBar.setQuestionOpen(questionCardOpen());
         composerBar.setAgentLabel(session != null ? session.agentLabel() : null);
         Integer agent = session != null ? session.agentColor() : null;
         composerBar.update(isComposing(), "working".equals(currentAgentState), agent != null ? agent : accentColor());
@@ -2471,6 +2635,7 @@ public final class ChatOverlayController {
                 }
             });
         adapter.setTypography(configuredTypeface, configuredFontSizeSp);
+        adapter.setQuestionCardListener(questionCardListener);
         recyclerView.setAdapter(adapter);
         recyclerView.addOnItemTouchListener(new ConversationSwipeListener());
         recyclerView.addOnScrollListener(new RecyclerView.OnScrollListener() {
@@ -2615,38 +2780,7 @@ public final class ChatOverlayController {
         approvalPromptView.setTextSize(12);
         approvalPromptView.setMaxLines(2);
         approvalBar.addView(approvalPromptView);
-        // The command or diff of a dialog: six lines, a tap shows more.
-        approvalDetailView = new TextView(activity);
-        approvalDetailView.setTypeface(android.graphics.Typeface.MONOSPACE);
-        approvalDetailView.setTextColor(fg);
-        approvalDetailView.setTextSize(11);
-        approvalDetailView.setEllipsize(TextUtils.TruncateAt.END);
-        approvalDetailView.setMaxLines(APPROVAL_DETAIL_LINES);
-        approvalDetailView.setPadding(dp(8), dp(6), dp(8), dp(6));
-        GradientDrawable detailBg = new GradientDrawable();
-        detailBg.setCornerRadius(dp(8));
-        detailBg.setColor(ColorUtils.setAlphaComponent(0xFF000000, 48));
-        approvalDetailView.setBackground(detailBg);
-        approvalDetailView.setVisibility(View.GONE);
-        approvalDetailView.setOnClickListener(v -> {
-            TextView detail = (TextView) v;
-            detail.setMaxLines(detail.getMaxLines() == APPROVAL_DETAIL_LINES ? 40 : APPROVAL_DETAIL_LINES);
-        });
-        LinearLayout.LayoutParams detailLp = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        detailLp.topMargin = dp(6);
-        approvalBar.addView(approvalDetailView, detailLp);
-        // One button per numbered option of the dialog, filled in by bindApprovalBar.
-        approvalOptionsColumn = new LinearLayout(activity);
-        approvalOptionsColumn.setOrientation(LinearLayout.VERTICAL);
-        approvalOptionsColumn.setPadding(0, dp(6), 0, 0);
-        approvalOptionsColumn.setVisibility(View.GONE);
-        approvalBar.addView(approvalOptionsColumn);
-        approvalEscButton = makeActionChip("Esc", shelf, fg, v -> sendApproval("escape"));
-        approvalEscButton.setVisibility(View.GONE);
-        approvalBar.addView(approvalEscButton);
         LinearLayout btnRow = new LinearLayout(activity);
-        approvalLegacyRow = btnRow;
         btnRow.setPadding(0, dp(6), 0, 0);
         btnRow.addView(makeActionChip("Approve", 0xFFA3BE8C, 0xFF1B1F23, v -> sendApproval("approve")));
         btnRow.addView(makeActionChip("Deny", 0xFFBF616A, 0xFFFFFFFF, v -> sendApproval("deny")));

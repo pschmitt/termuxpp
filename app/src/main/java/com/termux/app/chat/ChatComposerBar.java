@@ -157,9 +157,17 @@ final class ChatComposerBar {
         if (typeface != null) input.setTypeface(typeface);
     }
 
+    /** A question card is open: the field answers it, and says so. */
+    private boolean questionOpen;
+
+    void setQuestionOpen(boolean open) {
+        questionOpen = open;
+    }
+
     /** The hint names the agent: {@code Message Claude…}; without a label just {@code Message…}. */
     void setAgentLabel(@Nullable String label) {
-        String hint = label != null && !label.isEmpty() ? "Message " + label + "…" : "Message…";
+        String hint = questionOpen ? "Or type another answer…"
+            : label != null && !label.isEmpty() ? "Message " + label + "…" : "Message…";
         CharSequence shown = input.getHint();
         if (shown == null || !hint.contentEquals(shown)) input.setHint(hint);
     }

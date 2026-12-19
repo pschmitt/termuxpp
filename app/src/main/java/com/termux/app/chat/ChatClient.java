@@ -790,13 +790,30 @@ public final class ChatClient {
     public void uploadFile(@NonNull String sessionId, @NonNull String mimeType,
                            @Nullable String filename, @NonNull byte[] bytes,
                            @NonNull Callback<String> callback) {
+        uploadFileWithPath(sessionId, mimeType, filename, bytes, new Callback<String[]>() {
+            @Override
+            public void onSuccess(String[] result) {
+                callback.onSuccess(result[0]);
+            }
+
+            @Override
+            public void onError(@NonNull String message) {
+                callback.onError(message);
+            }
+        });
+    }
+
+    /** Like {@link #uploadFile}; the result is {@code {id, path}}, the path being the file on the host. */
+    public void uploadFileWithPath(@NonNull String sessionId, @NonNull String mimeType,
+                                   @Nullable String filename, @NonNull byte[] bytes,
+                                   @NonNull Callback<String[]> callback) {
         pool.execute(() -> {
             try {
                 String path = "/v1/sessions/" + URLEncoder.encode(sessionId, "UTF-8") + "/upload";
                 byte[] resp = requestBytes(path, "POST", mimeType, filename, bytes);
                 JSONObject obj = new JSONObject(new String(resp, StandardCharsets.UTF_8));
-                String id = obj.getString("id");
-                main.post(() -> callback.onSuccess(id));
+                String[] result = {obj.getString("id"), obj.optString("path", "")};
+                main.post(() -> callback.onSuccess(result));
             } catch (Exception e) {
                 postError(callback, e);
             }

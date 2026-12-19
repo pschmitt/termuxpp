@@ -87,9 +87,17 @@ public final class ChatModels {
         @NonNull public final String question;
         @NonNull public final List<String> detail;
         @NonNull public final List<ApprovalOption> options;
+        /** The question takes several answers (checkboxes); false from daemons that do not say. */
+        public final boolean multiSelect;
 
         public ApprovalDialog(@Nullable String title, @NonNull String question, @NonNull List<String> detail,
                       @NonNull List<ApprovalOption> options) {
+            this(title, question, detail, options, false);
+        }
+
+        public ApprovalDialog(@Nullable String title, @NonNull String question, @NonNull List<String> detail,
+                      @NonNull List<ApprovalOption> options, boolean multiSelect) {
+            this.multiSelect = multiSelect;
             this.title = title;
             this.question = question;
             this.detail = detail;
@@ -118,7 +126,8 @@ public final class ChatModels {
             if (lines != null) {
                 for (int i = 0; i < lines.length(); i++) detail.add(lines.optString(i, ""));
             }
-            return new ApprovalDialog(optNonEmpty(obj, "title"), question, detail, options);
+            return new ApprovalDialog(optNonEmpty(obj, "title"), question, detail, options,
+                obj.optBoolean("multiSelect", false));
         }
     }
 
