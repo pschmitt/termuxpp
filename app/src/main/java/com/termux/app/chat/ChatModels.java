@@ -257,6 +257,64 @@ public final class ChatModels {
         }
     }
 
+    /** A Claude artifact a conversation created or updated ({@code artifacts} of a session; absent from older daemons). */
+    public static final class Artifact {
+        @NonNull public final String url;
+        @NonNull public final String title;
+        @NonNull public final String slug;
+        /** The artifact type's title ({@code Design}), when known. */
+        @Nullable public final String kind;
+        /** Unix milliseconds of the latest create or update. */
+        public final long updatedAt;
+        /** Whether the conversation created it (else it updated it). */
+        public final boolean created;
+
+        public Artifact(@NonNull String url, @NonNull String title, @NonNull String slug, @Nullable String kind,
+                        long updatedAt, boolean created) {
+            this.url = url;
+            this.title = title;
+            this.slug = slug;
+            this.kind = kind;
+            this.updatedAt = updatedAt;
+            this.created = created;
+        }
+
+        @Nullable
+        public static Artifact fromJson(@Nullable JSONObject o) {
+            if (o == null) return null;
+            String url = o.optString("url", "");
+            if (url.isEmpty()) return null;
+            String slug = o.optString("slug", "");
+            String title = o.optString("title", "");
+            return new Artifact(url, title.isEmpty() ? "Artifact" : title, slug.isEmpty() ? url : slug,
+                optNonEmpty(o, "kind"), o.optLong("updatedAt", 0), o.optBoolean("created", false));
+        }
+
+        @NonNull
+        public static List<Artifact> listFromJson(@Nullable JSONArray arr) {
+            if (arr == null || arr.length() == 0) return Collections.emptyList();
+            List<Artifact> list = new ArrayList<>(arr.length());
+            for (int i = 0; i < arr.length(); i++) {
+                Artifact a = fromJson(arr.optJSONObject(i));
+                if (a != null) list.add(a);
+            }
+            return list;
+        }
+
+        @Override
+        public boolean equals(@Nullable Object o) {
+            if (!(o instanceof Artifact)) return false;
+            Artifact a = (Artifact) o;
+            return url.equals(a.url) && title.equals(a.title) && slug.equals(a.slug)
+                && Objects.equals(kind, a.kind) && updatedAt == a.updatedAt && created == a.created;
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(url, title, updatedAt);
+        }
+    }
+
     /** A model a host's agent entry offers ({@code models} of {@code /v1/agents}). */
     public static final class ModelOption {
         @NonNull public final String id;
@@ -309,6 +367,8 @@ public final class ChatModels {
         @Nullable public String hooks;
         /** Background commands, monitors and subagents of the session; empty from older daemons. */
         @NonNull public List<Task> tasks = Collections.emptyList();
+        /** Claude artifacts the conversation created or updated; empty from older daemons and other agents. */
+        @NonNull public List<Artifact> artifacts = Collections.emptyList();
         /** Unix milliseconds the session has been in {@link #state} since, per the daemon's {@code since}; 0 if unknown. */
         public long stateSinceMs;
 
@@ -363,6 +423,7 @@ public final class ChatModels {
             copy.permissionMode = permissionMode;
             copy.hooks = hooks;
             copy.tasks = tasks;
+            copy.artifacts = artifacts;
             copy.stateSinceMs = stateSinceMs;
             return copy;
         }
@@ -377,6 +438,7 @@ public final class ChatModels {
             copy.permissionMode = permissionMode;
             copy.hooks = hooks;
             copy.tasks = tasks;
+            copy.artifacts = artifacts;
             copy.stateSinceMs = stateSinceMs;
             return copy;
         }
@@ -391,6 +453,7 @@ public final class ChatModels {
             copy.permissionMode = permissionMode;
             copy.hooks = hooks;
             copy.tasks = tasks;
+            copy.artifacts = artifacts;
             copy.stateSinceMs = stateSinceMs;
             return copy;
         }
@@ -442,6 +505,7 @@ public final class ChatModels {
             session.permissionMode = optNonEmpty(obj, "permissionMode");
             session.hooks = optNonEmpty(obj, "hooks");
             session.tasks = Task.listFromJson(obj.optJSONArray("tasks"));
+            session.artifacts = Artifact.listFromJson(obj.optJSONArray("artifacts"));
             session.stateSinceMs = sinceMs(obj);
             return session;
         }

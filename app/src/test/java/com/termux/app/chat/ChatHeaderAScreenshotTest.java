@@ -114,6 +114,27 @@ public class ChatHeaderAScreenshotTest {
         System.out.println("SCREENSHOT=" + out);
     }
 
+    private void sheetWithArtifacts(String night, String suffix) throws Exception {
+        RuntimeEnvironment.setQualifiers(night);
+        Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
+        activity.setTheme(R.style.Theme_TermuxApp_DayNight_NoActionBar);
+        long now = System.currentTimeMillis();
+        String artifacts = ",\"permissionMode\":\"acceptEdits\",\"artifacts\":["
+            + "{\"url\":\"https://claude.ai/artifact/a\",\"slug\":\"a\",\"kind\":\"Design\","
+            + "\"title\":\"Chat View question dialog directions\",\"created\":true,\"updatedAt\":" + (now - 4 * 60_000L) + "},"
+            + "{\"url\":\"https://claude.ai/artifact/b\",\"slug\":\"b\",\"kind\":\"Design\","
+            + "\"title\":\"Chat View header directions\",\"created\":true,\"updatedAt\":" + (now - 5 * 3_600_000L) + "},"
+            + "{\"url\":\"https://claude.ai/artifact/c\",\"slug\":\"c\",\"title\":\"Release notes\","
+            + "\"created\":true,\"updatedAt\":" + (now - 26 * 3_600_000L) + "}]";
+        java.time.Instant reset = java.time.Instant.now().plusSeconds(3L * 24 * 3600 + 5 * 3600);
+        ChatClient.AgentUsage usage = ChatPaceSheetTest.usage("{\"agentId\":\"claude\",\"primaryPercent\":38,"
+            + "\"reset\":\"7:53 PM\",\"secondaryPercent\":61,\"weeklyPercent\":61,\"weeklyResetAt\":\"" + reset
+            + "\",\"pace\":12,\"paceSource\":\"homeassistant\"}");
+        ChatConversationSheet.show(activity, session("fnuc", artifacts), 0xFF5E81AC, usage,
+            cb -> { }, m -> { }, () -> { }, () -> { });
+        dialogShot(activity, "artifacts-sheet-" + suffix + ".png");
+    }
+
     private void sheet(String night, String suffix) throws Exception {
         RuntimeEnvironment.setQualifiers(night);
         Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
@@ -187,6 +208,8 @@ public class ChatHeaderAScreenshotTest {
     @Test public void headerDark() throws Exception { header("+night", "dark"); }
     @Test public void sheetLight() throws Exception { sheet("+notnight", "light"); }
     @Test public void sheetDark() throws Exception { sheet("+night", "dark"); }
+    @Test public void artifactsSheetLight() throws Exception { sheetWithArtifacts("+notnight", "light"); }
+    @Test public void artifactsSheetDark() throws Exception { sheetWithArtifacts("+night", "dark"); }
     @Test public void composerLight() throws Exception { composer("+notnight", "light"); }
     @Test public void composerDark() throws Exception { composer("+night", "dark"); }
 }

@@ -1,6 +1,14 @@
 package com.termux.app.chat;
 
+import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
+import android.text.format.DateUtils;
+import android.widget.Toast;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -25,16 +33,64 @@ import androidx.core.widget.NestedScrollView;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.termux.R;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.function.Consumer;
 
 /**
  * The one sheet behind the header's avatar and text: the conversation's title and host, its model and (for Claude)
  * permission mode as rows that lead to their pickers, the agent's usage inline and, when the agent runs without
- * its hooks, the note on that. The pickers themselves are the model and mode sheets.
+ * its hooks, the note on that. The artifacts the conversation created or updated (Claude) are rows between the
+ * permission mode and the usage, newest first. The pickers themselves are the model and mode sheets.
  */
 final class ChatConversationSheet {
     private ChatConversationSheet() { }
+
+    /** Artifacts shown before "Show all". */
+    static final int COLLAPSED_ARTIFACTS = 5;
+
+    /** Where the sheet reads the conversation's artifacts when they change while it is open. */
+    interface LiveArtifacts {
+        /** The current artifacts, or null when unknown. */
+        @Nullable List<ChatModels.Artifact> current();
+
+        /** Calls {@code onChanged} when sessions may have changed; returns the unsubscribe. */
+        @NonNull Runnable subscribe(@NonNull Runnable onChanged);
+    }
+
+    /** The artifacts of {@code session} as the session hub has them. */
+    @NonNull
+    static LiveArtifacts hubArtifacts(@NonNull ChatModels.Session session) {
+        return new LiveArtifacts() {
+            @Nullable
+            @Override
+            public List<ChatModels.Artifact> current() {
+                if (session.endpointUrl == null) return null;
+                List<ChatModels.Session> live = ChatSessionHub.get().liveSessions(session.endpointUrl);
+                if (live == null) return null;
+                for (ChatModels.Session s : live) {
+                    if (s.id.equals(session.id)) return s.artifacts;
+                }
+                return null;
+            }
+
+            @NonNull
+            @Override
+            public Runnable subscribe(@NonNull Runnable onChanged) {
+                ChatSessionHub.Listener l = new ChatSessionHub.Listener() {
+                    @Override
+                    public void onSessionsChanged() {
+                        onChanged.run();
+                    }
+                };
+                ChatSessionHub.get().addListener(l);
+                return () -> ChatSessionHub.get().removeListener(l);
+            }
+        };
+    }
 
     /** The views of the sheet, kept for tests. */
     static final class Content {
@@ -42,11 +98,18 @@ final class ChatConversationSheet {
         final View modelRow;
         @Nullable final View modeRow;
         @Nullable final View hooksNote;
+        /** The "Artifacts" section; hidden while there are none. */
+        final LinearLayout artifactsSection;
         private final LinearLayout usageSection;
         private final ChatPaceSheet.Content usage;
+        private List<ChatModels.Artifact> shownArtifacts = Collections.emptyList();
+        private boolean artifactsExpanded;
+        private int artifactsFg;
+        private int artifactsMuted;
 
         private Content(LinearLayout view, View modelRow, @Nullable View modeRow, @Nullable View hooksNote,
-                        LinearLayout usageSection, ChatPaceSheet.Content usage) {
+                        LinearLayout artifactsSection, LinearLayout usageSection, ChatPaceSheet.Content usage) {
+            this.artifactsSection = artifactsSection;
             this.view = view;
             this.modelRow = modelRow;
             this.modeRow = modeRow;
@@ -59,6 +122,34 @@ final class ChatConversationSheet {
         void bindUsage(@Nullable ChatClient.AgentUsage agentUsage) {
             usageSection.setVisibility(agentUsage == null ? View.GONE : View.VISIBLE);
             usage.bind(agentUsage);
+        }
+
+        /** Shows {@code artifacts}, newest first; only redraws when the list differs from the one shown. */
+        void bindArtifacts(@Nullable List<ChatModels.Artifact> artifacts) {
+            List<ChatModels.Artifact> sorted = new ArrayList<>(artifacts != null ? artifacts : Collections.emptyList());
+            sorted.sort((a, b) -> Long.compare(b.updatedAt, a.updatedAt));
+            if (sorted.equals(shownArtifacts)) return;
+            shownArtifacts = sorted;
+            renderArtifacts();
+        }
+
+        private void renderArtifacts() {
+            // The first child is the section label
+            artifactsSection.removeViews(1, artifactsSection.getChildCount() - 1);
+            artifactsSection.setVisibility(shownArtifacts.isEmpty() ? View.GONE : View.VISIBLE);
+            Context context = artifactsSection.getContext();
+            int shown = artifactsExpanded ? shownArtifacts.size()
+                : Math.min(COLLAPSED_ARTIFACTS, shownArtifacts.size());
+            for (int i = 0; i < shown; i++) {
+                artifactsSection.addView(artifactRow(context, shownArtifacts.get(i), artifactsFg, artifactsMuted),
+                    rowLp(context));
+            }
+            if (shown < shownArtifacts.size()) {
+                artifactsSection.addView(showAllRow(context, shownArtifacts.size(), artifactsMuted, v -> {
+                    artifactsExpanded = true;
+                    renderArtifacts();
+                }), rowLp(context));
+            }
         }
 
         void setUsageNote(@Nullable String note) {
@@ -122,17 +213,15 @@ final class ChatConversationSheet {
             body.addView(modeRow, rowLp(context));
         }
 
+        LinearLayout artifactsSection = new LinearLayout(context);
+        artifactsSection.setOrientation(LinearLayout.VERTICAL);
+        artifactsSection.addView(sectionLabel(context, "Artifacts", muted));
+        artifactsSection.setVisibility(View.GONE);
+        body.addView(artifactsSection);
+
         LinearLayout usageSection = new LinearLayout(context);
         usageSection.setOrientation(LinearLayout.VERTICAL);
-        TextView usageTitle = new TextView(context);
-        usageTitle.setText("Usage");
-        usageTitle.setTextColor(muted);
-        usageTitle.setTextSize(12);
-        usageTitle.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
-        usageTitle.setAllCaps(true);
-        usageTitle.setLetterSpacing(0.05f);
-        usageTitle.setPadding(dp(context, 4), dp(context, 12), 0, dp(context, 6));
-        usageSection.addView(usageTitle);
+        usageSection.addView(sectionLabel(context, "Usage", muted));
         ChatPaceSheet.Content usage = ChatPaceSheet.Content.inline(context);
         usageSection.addView(usage.view);
         body.addView(usageSection);
@@ -142,7 +231,10 @@ final class ChatConversationSheet {
             hooks = ChatModeSheet.hooksNote(context, muted, warn);
             body.addView(hooks);
         }
-        Content content = new Content(sheet, modelRow, modeRow, hooks, usageSection, usage);
+        Content content = new Content(sheet, modelRow, modeRow, hooks, artifactsSection, usageSection, usage);
+        content.artifactsFg = fg;
+        content.artifactsMuted = muted;
+        content.bindArtifacts(session.artifacts);
         content.bindUsage(known);
         return content;
     }
@@ -152,8 +244,25 @@ final class ChatConversationSheet {
                      @Nullable ChatClient.AgentUsage known, @NonNull ChatPaceSheet.Fetcher fetcher,
                      @NonNull Consumer<Map<String, ChatClient.AgentUsage>> onFresh,
                      @NonNull Runnable onModel, @NonNull Runnable onMode) {
+        show(context, session, accent, known, fetcher, onFresh, onModel, onMode, null);
+    }
+
+    /** Like the above; {@code live} keeps the artifacts current while the sheet is open. */
+    static void show(@NonNull Context context, @NonNull ChatModels.Session session, int accent,
+                     @Nullable ChatClient.AgentUsage known, @NonNull ChatPaceSheet.Fetcher fetcher,
+                     @NonNull Consumer<Map<String, ChatClient.AgentUsage>> onFresh,
+                     @NonNull Runnable onModel, @NonNull Runnable onMode, @Nullable LiveArtifacts live) {
         BottomSheetDialog dialog = ChatSheets.create(context);
         Content content = build(context, dialog, session, accent, known, onModel, onMode);
+        if (live != null) {
+            List<ChatModels.Artifact> now = live.current();
+            if (now != null) content.bindArtifacts(now);
+            Runnable unsubscribe = live.subscribe(() -> {
+                List<ChatModels.Artifact> latest = live.current();
+                if (latest != null && dialog.isShowing()) content.bindArtifacts(latest);
+            });
+            dialog.setOnDismissListener(d -> unsubscribe.run());
+        }
         ChatSheets.show(dialog, content.view, 0.5f, ViewGroup.LayoutParams.WRAP_CONTENT, false);
         String agentId = session.agentVariant();
         fetcher.fetch(new ChatClient.Callback<Map<String, ChatClient.AgentUsage>>() {
@@ -178,6 +287,133 @@ final class ChatConversationSheet {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.bottomMargin = dp(context, 8);
         return lp;
+    }
+
+    @NonNull
+    private static TextView sectionLabel(@NonNull Context context, @NonNull String text, int muted) {
+        TextView label = new TextView(context);
+        label.setText(text);
+        label.setTextColor(muted);
+        label.setTextSize(12);
+        label.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
+        label.setAllCaps(true);
+        label.setLetterSpacing(0.05f);
+        label.setPadding(dp(context, 4), dp(context, 12), 0, dp(context, 6));
+        return label;
+    }
+
+    @NonNull
+    private static GradientDrawable cardFill(@NonNull Context context, int muted) {
+        GradientDrawable fill = new GradientDrawable();
+        fill.setCornerRadius(dp(context, 14));
+        fill.setColor(ColorUtils.setAlphaComponent(muted, 26));
+        return fill;
+    }
+
+    private static void cardBackground(@NonNull View row, int muted) {
+        Context context = row.getContext();
+        GradientDrawable mask = new GradientDrawable();
+        mask.setCornerRadius(dp(context, 14));
+        mask.setColor(Color.BLACK);
+        row.setBackground(new LayerDrawable(new android.graphics.drawable.Drawable[] {cardFill(context, muted),
+            new RippleDrawable(ColorStateList.valueOf(ColorUtils.setAlphaComponent(muted, 70)), null, mask)}));
+    }
+
+    /** "Design · updated 12 minutes ago": the kind (when known), then created or updated, relative to now. */
+    @NonNull
+    static String artifactSubtitle(@NonNull ChatModels.Artifact a, long now) {
+        StringBuilder sb = new StringBuilder();
+        if (a.kind != null) sb.append(a.kind).append(" · ");
+        sb.append(a.created ? "created " : "updated ");
+        sb.append(a.updatedAt > 0
+            ? DateUtils.getRelativeTimeSpanString(a.updatedAt, now, DateUtils.MINUTE_IN_MILLIS).toString()
+                .toLowerCase(Locale.ROOT)
+            : "earlier");
+        return sb.toString();
+    }
+
+    @DrawableRes
+    static int artifactIcon(@NonNull ChatModels.Artifact a) {
+        String kind = a.kind != null ? a.kind.toLowerCase(Locale.ROOT) : "";
+        return kind.contains("design") || kind.contains("canvas") ? R.drawable.ui_ic_palette
+            : R.drawable.ui_ic_article;
+    }
+
+    /** One artifact: tap opens its link, long press copies it. */
+    @NonNull
+    private static View artifactRow(@NonNull Context context, @NonNull ChatModels.Artifact a, int fg, int muted) {
+        LinearLayout row = new LinearLayout(context);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(dp(context, 56));
+        row.setPadding(dp(context, 14), dp(context, 8), dp(context, 10), dp(context, 8));
+        cardBackground(row, muted);
+        row.setClickable(true);
+        row.setFocusable(true);
+        row.setOnClickListener(v -> {
+            Intent view = new Intent(Intent.ACTION_VIEW, Uri.parse(a.url));
+            if (!(context instanceof Activity)) view.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            try {
+                context.startActivity(view);
+            } catch (ActivityNotFoundException e) {
+                Toast.makeText(context, "No app can open this link", Toast.LENGTH_SHORT).show();
+            }
+        });
+        row.setOnLongClickListener(v -> {
+            ClipboardManager cm = (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("Artifact link", a.url));
+            Toast.makeText(context, "Link copied", Toast.LENGTH_SHORT).show();
+            return true;
+        });
+        row.setContentDescription("Artifact: " + a.title);
+
+        ImageView lead = new ImageView(context);
+        lead.setImageResource(artifactIcon(a));
+        lead.setImageTintList(ColorStateList.valueOf(muted));
+        LinearLayout.LayoutParams leadLp = new LinearLayout.LayoutParams(dp(context, 22), dp(context, 22));
+        leadLp.setMarginEnd(dp(context, 14));
+        row.addView(lead, leadLp);
+
+        LinearLayout col = new LinearLayout(context);
+        col.setOrientation(LinearLayout.VERTICAL);
+        TextView name = new TextView(context);
+        name.setText(a.title);
+        name.setTextColor(fg);
+        name.setTextSize(16);
+        name.setSingleLine();
+        name.setEllipsize(TextUtils.TruncateAt.END);
+        col.addView(name);
+        TextView sub = new TextView(context);
+        sub.setText(artifactSubtitle(a, System.currentTimeMillis()));
+        sub.setTextColor(muted);
+        sub.setTextSize(13);
+        sub.setSingleLine();
+        sub.setEllipsize(TextUtils.TruncateAt.END);
+        col.addView(sub);
+        row.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+
+        ImageView open = new ImageView(context);
+        open.setImageResource(R.drawable.ui_ic_open_in_new);
+        open.setImageTintList(ColorStateList.valueOf(muted));
+        LinearLayout.LayoutParams openLp = new LinearLayout.LayoutParams(dp(context, 20), dp(context, 20));
+        openLp.setMarginStart(dp(context, 8));
+        openLp.setMarginEnd(dp(context, 2));
+        row.addView(open, openLp);
+        return row;
+    }
+
+    @NonNull
+    private static View showAllRow(@NonNull Context context, int count, int muted, @NonNull View.OnClickListener click) {
+        TextView row = new TextView(context);
+        row.setText("Show all " + count);
+        row.setTextColor(muted);
+        row.setTextSize(14);
+        row.setGravity(Gravity.CENTER);
+        row.setMinimumHeight(dp(context, 56));
+        cardBackground(row, muted);
+        row.setClickable(true);
+        row.setFocusable(true);
+        row.setOnClickListener(click);
+        return row;
     }
 
     /** A tappable row, at least 48dp tall: icon, label over value, chevron. */

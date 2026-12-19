@@ -802,12 +802,14 @@ public final class ChatOverlayController {
             if (!s.id.equals(active.id)
                 || !java.util.Objects.equals(s.endpointUrl, active.endpointUrl)) continue;
             if (java.util.Objects.equals(s.model, active.model) && s.tasks.equals(active.tasks)
+                && s.artifacts.equals(active.artifacts)
                 && java.util.Objects.equals(s.permissionMode, active.permissionMode)
                 && java.util.Objects.equals(s.hooks, active.hooks)) return;
             active.model = s.model;
             active.permissionMode = s.permissionMode;
             active.hooks = s.hooks;
             active.tasks = s.tasks;
+            active.artifacts = s.artifacts;
             bindActivity(active);
             return;
         }
@@ -1481,7 +1483,7 @@ public final class ChatOverlayController {
             usageRequestedAt.put(endpoint, android.os.SystemClock.elapsedRealtime());
             ChatSessionHub.get().putUsage(endpoint, usage);
             if (visible) bindPace();
-        }, this::openModelSheet, this::openModeSheet);
+        }, this::openModelSheet, this::openModeSheet, ChatConversationSheet.hubArtifacts(session));
     }
 
     private void openModeSheet() {

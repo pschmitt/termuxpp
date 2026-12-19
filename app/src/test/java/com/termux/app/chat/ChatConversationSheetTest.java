@@ -116,4 +116,87 @@ public class ChatConversationSheetTest {
         List<String> after = ChatPaceSheetTest.texts(content.view, new ArrayList<>());
         assertTrue(after.toString(), after.contains("5 h window"));
     }
+
+    private static String artifactsJson(int n) {
+        StringBuilder sb = new StringBuilder(",\"artifacts\":[");
+        for (int i = 0; i < n; i++) {
+            if (i > 0) sb.append(',');
+            sb.append("{\"url\":\"https://claude.ai/artifact/a").append(i).append("\",\"title\":\"Artifact ")
+                .append(i).append("\",\"slug\":\"a").append(i).append("\",\"kind\":\"")
+                .append(i % 2 == 0 ? "Design" : "Page").append("\",\"updatedAt\":")
+                .append(1_000_000L + i * 60_000L).append(",\"created\":").append(i % 2 == 0).append('}');
+        }
+        return sb.append(']').toString();
+    }
+
+    private static List<String> titlesOf(ChatConversationSheet.Content content) {
+        List<String> titles = new ArrayList<>();
+        for (int i = 1; i < content.artifactsSection.getChildCount(); i++) {
+            List<String> t = ChatPaceSheetTest.texts(content.artifactsSection.getChildAt(i), new ArrayList<>());
+            titles.add(t.get(0));
+        }
+        return titles;
+    }
+
+    @Test
+    public void artifactsSectionIsHiddenWithoutArtifacts() throws Exception {
+        ChatConversationSheet.Content content = build(session("claude", ""), null, () -> { }, () -> { });
+        assertEquals(View.GONE, content.artifactsSection.getVisibility());
+        assertEquals(1, content.artifactsSection.getChildCount());
+    }
+
+    @Test
+    public void artifactsRenderNewestFirstWithKindAndAge() throws Exception {
+        ChatConversationSheet.Content content = build(session("claude", artifactsJson(3)), null, () -> { }, () -> { });
+        assertEquals(View.VISIBLE, content.artifactsSection.getVisibility());
+        assertEquals(List.of("Artifact 2", "Artifact 1", "Artifact 0"), titlesOf(content));
+        List<String> t = ChatPaceSheetTest.texts(content.view, new ArrayList<>());
+        assertTrue(t.toString(), t.contains("Artifacts"));
+        assertTrue(t.toString(), t.stream().anyMatch(x -> x.startsWith("Design \u00b7 created ")));
+        assertTrue(t.toString(), t.stream().anyMatch(x -> x.startsWith("Page \u00b7 updated ")));
+    }
+
+    @Test
+    public void tappingAnArtifactOpensItsLinkAndLongPressCopiesIt() throws Exception {
+        ChatConversationSheet.Content content = build(session("claude", artifactsJson(2)), null, () -> { }, () -> { });
+        View newest = content.artifactsSection.getChildAt(1);
+        newest.performClick();
+        android.content.Intent started = org.robolectric.Shadows.shadowOf(RuntimeEnvironment.getApplication())
+            .getNextStartedActivity();
+        assertNotNull(started);
+        assertEquals(android.content.Intent.ACTION_VIEW, started.getAction());
+        assertEquals("https://claude.ai/artifact/a1", started.getData().toString());
+
+        assertTrue(newest.performLongClick());
+        android.content.ClipboardManager cm = (android.content.ClipboardManager) RuntimeEnvironment.getApplication()
+            .getSystemService(Context.CLIPBOARD_SERVICE);
+        assertEquals("https://claude.ai/artifact/a1", cm.getPrimaryClip().getItemAt(0).getText().toString());
+        assertEquals("Link copied", org.robolectric.shadows.ShadowToast.getTextOfLatestToast());
+    }
+
+    @Test
+    public void moreThanFiveCollapseUntilShowAll() throws Exception {
+        ChatConversationSheet.Content content = build(session("claude", artifactsJson(8)), null, () -> { }, () -> { });
+        assertEquals(6, content.artifactsSection.getChildCount() - 1);
+        List<String> before = titlesOf(content);
+        assertEquals("Artifact 7", before.get(0));
+        assertEquals("Show all 8", before.get(5));
+        content.artifactsSection.getChildAt(6).performClick();
+        assertEquals(8, content.artifactsSection.getChildCount() - 1);
+        assertEquals("Artifact 0", titlesOf(content).get(7));
+    }
+
+    @Test
+    public void bindingTheSameListKeepsTheRowsAndANewOneUpdatesThem() throws Exception {
+        ChatConversationSheet.Content content = build(session("claude", artifactsJson(2)), null, () -> { }, () -> { });
+        View first = content.artifactsSection.getChildAt(1);
+        content.bindArtifacts(ChatModels.Session.fromJson(new JSONObject("{\"id\":\"s\"" + artifactsJson(2) + "}"))
+            .artifacts);
+        assertTrue(first == content.artifactsSection.getChildAt(1));
+        content.bindArtifacts(ChatModels.Session.fromJson(new JSONObject("{\"id\":\"s\"" + artifactsJson(3) + "}"))
+            .artifacts);
+        assertEquals(3, content.artifactsSection.getChildCount() - 1);
+        content.bindArtifacts(null);
+        assertEquals(View.GONE, content.artifactsSection.getVisibility());
+    }
 }
