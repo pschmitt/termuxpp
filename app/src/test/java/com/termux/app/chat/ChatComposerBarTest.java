@@ -135,4 +135,33 @@ public class ChatComposerBarTest {
         assertEquals(1, taps[0]);
         assertEquals(1, taps[1]);
     }
+
+    @Test
+    public void textAndHintFollowTheChatFontSize() {
+        ChatComposerBar bar = bar();
+        float density = RuntimeEnvironment.getApplication().getResources().getDisplayMetrics().scaledDensity;
+        bar.setTypography(null, 18f);
+        assertEquals(18f * density, bar.input.getTextSize(), 0.01f);
+        bar.setTypography(null, 24f);
+        assertEquals(24f * density, bar.input.getTextSize(), 0.01f);
+        // The same size as the messages, which are limited to 11..28
+        bar.setTypography(null, 40f);
+        assertEquals(28f * density, bar.input.getTextSize(), 0.01f);
+        bar.setTypography(null, 2f);
+        assertEquals(11f * density, bar.input.getTextSize(), 0.01f);
+    }
+
+    @Test
+    public void buttonsStayAtTheBottomWhenTheFieldGrows() {
+        ChatComposerBar bar = bar();
+        bar.setTypography(null, 28f);
+        bar.input.setText("one\ntwo\nthree\nfour");
+        bar.pill.measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        bar.pill.layout(0, 0, bar.pill.getMeasuredWidth(), bar.pill.getMeasuredHeight());
+        assertTrue(bar.input.getHeight() > bar.attachBtn.getHeight());
+        assertEquals(bar.pill.getHeight() - bar.pill.getPaddingBottom(), bar.attachBtn.getBottom());
+        assertEquals(bar.attachBtn.getBottom(), bar.sendBtn.getBottom() + ((android.view.ViewGroup.MarginLayoutParams)
+            bar.sendBtn.getLayoutParams()).bottomMargin);
+    }
 }

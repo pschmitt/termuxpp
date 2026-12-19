@@ -136,6 +136,16 @@ final class ChatComposerBar {
         update(false, false, 0xFF5E81AC);
     }
 
+    /**
+     * The field and its hint follow the chat font size ({@code sessions.chat.font-size}, 11 to 28) and font like
+     * the messages do. The field grows with the text (up to five lines); the buttons stay at the bottom.
+     */
+    void setTypography(@Nullable android.graphics.Typeface typeface, float sizeSp) {
+        float sp = Math.max(11f, Math.min(28f, sizeSp));
+        input.setTextSize(sp);
+        if (typeface != null) input.setTypeface(typeface);
+    }
+
     /** The hint names the agent: {@code Message Claude…}; without a label just {@code Message…}. */
     void setAgentLabel(@Nullable String label) {
         String hint = label != null && !label.isEmpty() ? "Message " + label + "…" : "Message…";

@@ -109,10 +109,11 @@ public class ChatWorkingIndicatorTest {
 
     @Test
     public void formatsElapsedTime() {
-        assertEquals("0s", ChatWorkingIndicator.elapsed(-5));
-        assertEquals("8s", ChatWorkingIndicator.elapsed(8999));
-        assertEquals("1m 05s", ChatWorkingIndicator.elapsed(65_000));
-        assertEquals("2h 03m", ChatWorkingIndicator.elapsed(2 * 3600_000L + 3 * 60_000L + 9_000));
+        assertEquals("0:00", ChatWorkingIndicator.elapsed(-5));
+        assertEquals("0:08", ChatWorkingIndicator.elapsed(8999));
+        assertEquals("0:42", ChatWorkingIndicator.elapsed(42_000));
+        assertEquals("1:05", ChatWorkingIndicator.elapsed(65_000));
+        assertEquals("2:03:09", ChatWorkingIndicator.elapsed(2 * 3600_000L + 3 * 60_000L + 9_000));
     }
 
     @Test
@@ -130,9 +131,34 @@ public class ChatWorkingIndicatorTest {
     @Test
     public void rowDescribesItselfToAccessibility() {
         Context c = org.robolectric.RuntimeEnvironment.getApplication();
-        ChatWorkingIndicator.Row row = new ChatWorkingIndicator.Row(c, Color.GRAY, Color.DKGRAY);
+        ChatWorkingIndicator.Row row = new ChatWorkingIndicator.Row(c, Color.DKGRAY);
         row.bind(new ChatWorkingIndicator.Model("Running Bash · ls", System.currentTimeMillis() - 12_000));
         assertEquals("Agent is working. Running Bash · ls", row.getContentDescription().toString());
+    }
+
+    @Test
+    public void rowIsAPlainLineOfDotsAndLabelWithoutBackground() {
+        Context c = org.robolectric.RuntimeEnvironment.getApplication();
+        float d = c.getResources().getDisplayMetrics().density;
+        ChatWorkingIndicator.Row row = new ChatWorkingIndicator.Row(c, Color.DKGRAY);
+        row.bind(new ChatWorkingIndicator.Model("Running Bash · cargo test", System.currentTimeMillis() - 42_000));
+        assertNull(row.getBackground());
+        assertEquals(0, row.getPaddingLeft() + row.getPaddingTop() + row.getPaddingRight() + row.getPaddingBottom());
+        assertEquals(2, row.getChildCount());
+        View dots = row.getChildAt(0);
+        assertTrue(dots instanceof ChatWorkingIndicator.Dots);
+        android.widget.TextView label = (android.widget.TextView) row.getChildAt(1);
+        assertEquals("Running Bash · cargo test · 0:42", label.getText().toString());
+        assertEquals("Running Bash · cargo test · 0:42", row.label());
+        assertEquals(13f, label.getTextSize() / c.getResources().getDisplayMetrics().scaledDensity, 0.01f);
+        assertEquals(Color.DKGRAY, label.getCurrentTextColor());
+        assertNull(label.getBackground());
+        // Three 6dp dots with a 6dp gap: 30dp wide, 6dp high; the label starts 10dp after them
+        dots.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
+        assertEquals(Math.round(3 * 6 * d + 2 * 6 * d), dots.getMeasuredWidth(), 1);
+        assertEquals(Math.round(6 * d), dots.getMeasuredHeight(), 1);
+        assertEquals(Math.round(10 * d),
+            ((android.widget.LinearLayout.LayoutParams) label.getLayoutParams()).getMarginStart());
     }
 
     @Test
@@ -154,37 +180,54 @@ public class ChatWorkingIndicatorTest {
         assertEquals(false, adapter.showsWorkingRow());
     }
 
-    /** Renders the row to PNGs in $TPP_SCREENSHOTS (light and dark); skipped when unset. */
+    /** Renders a chat with the row at its end to PNGs in $TPP_SCREENSHOTS; skipped when unset. */
     @Test
-    public void rendersScreenshots() throws Exception {
+    public void rendersScreenshotsLight() throws Exception {
+        render("light");
+    }
+
+    @Test
+    @org.robolectric.annotation.Config(qualifiers = "night")
+    public void rendersScreenshotsDark() throws Exception {
+        render("dark");
+    }
+
+    private void render(String mode) throws Exception {
         String dir = System.getenv("TPP_SCREENSHOTS");
         if (dir == null || dir.isEmpty()) return;
-        Context c = org.robolectric.RuntimeEnvironment.getApplication();
         new File(dir).mkdirs();
-        for (boolean dark : new boolean[] {false, true}) {
-            int bg = dark ? 0xFF141218 : 0xFFFEF7FF;
-            int pill = dark ? 0xFF2B2930 : 0xFFECE6F0;
-            int muted = dark ? 0xFFCAC4D0 : 0xFF49454F;
-            android.widget.LinearLayout col = new android.widget.LinearLayout(c);
-            col.setOrientation(android.widget.LinearLayout.VERTICAL);
-            col.setBackgroundColor(bg);
-            col.setPadding(48, 24, 48, 24);
-            String[] statuses = {"Thinking…", "Running Bash · cargo test --workspace"};
-            for (String status : statuses) {
-                ChatWorkingIndicator.Row row = new ChatWorkingIndicator.Row(c, pill, muted);
-                row.bind(new ChatWorkingIndicator.Model(status, System.currentTimeMillis() - 73_000));
-                android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(
-                    android.view.ViewGroup.LayoutParams.WRAP_CONTENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
-                lp.topMargin = 24;
-                col.addView(row, lp);
-            }
-            col.measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
-            col.layout(0, 0, col.getMeasuredWidth(), col.getMeasuredHeight());
-            Bitmap bmp = Bitmap.createBitmap(col.getMeasuredWidth(), col.getMeasuredHeight(), Bitmap.Config.ARGB_8888);
-            col.draw(new Canvas(bmp));
-            try (FileOutputStream out = new FileOutputStream(new File(dir, "working-" + (dark ? "dark" : "light") + ".png"))) {
-                bmp.compress(Bitmap.CompressFormat.PNG, 100, out);
+        {
+            for (boolean tool : new boolean[] {false, true}) {
+                Context c = new androidx.appcompat.view.ContextThemeWrapper(
+                    org.robolectric.RuntimeEnvironment.getApplication(),
+                    com.termux.R.style.Theme_TermuxApp_DayNight_NoActionBar);
+                ChatAdapter adapter = new ChatAdapter(c, (urls, i) -> { }, p -> { });
+                List<ChatModels.Item> items = new ArrayList<>(Arrays.asList(
+                    new ChatModels.Item("u", ChatModels.Kind.USER, "2026-01-02T03:04:05Z", "Run the tests", null, null,
+                        null, null, null, Collections.emptyList()),
+                    new ChatModels.Item("a", ChatModels.Kind.ASSISTANT, null,
+                        "Sure. I will run the whole workspace suite and report what fails.", null, null, null, null,
+                        null, Collections.emptyList())));
+                if (tool) items.add(tool("Bash", "Bash: cargo test", "running"));
+                adapter.submitList(items);
+                adapter.setAgentState("working", false, System.currentTimeMillis() - (tool ? 42_000 : 7_000));
+                int w = 1080;
+                android.widget.FrameLayout holderParent = new android.widget.FrameLayout(c);
+                androidx.recyclerview.widget.RecyclerView rv = new androidx.recyclerview.widget.RecyclerView(c);
+                rv.setLayoutManager(new androidx.recyclerview.widget.LinearLayoutManager(c));
+                rv.setAdapter(adapter);
+                rv.setBackgroundColor(androidx.core.content.ContextCompat.getColor(c, com.termux.R.color.ui_surface));
+                holderParent.addView(rv);
+                int h = 520;
+                holderParent.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
+                holderParent.layout(0, 0, w, h);
+                Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+                holderParent.draw(new Canvas(bmp));
+                try (FileOutputStream out = new FileOutputStream(new File(dir,
+                    "working-" + (tool ? "tool-" : "thinking-") + mode + ".png"))) {
+                    bmp.compress(Bitmap.CompressFormat.PNG, 100, out);
+                }
             }
         }
     }

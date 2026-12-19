@@ -4,7 +4,6 @@ import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
-import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.text.TextUtils;
 import android.view.Gravity;
@@ -15,7 +14,6 @@ import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import androidx.core.graphics.ColorUtils;
 
 import java.text.ParsePosition;
 import java.text.SimpleDateFormat;
@@ -109,14 +107,12 @@ final class ChatWorkingIndicator {
             : "Running " + name + " · " + detail.replaceAll("\\s+", " ");
     }
 
-    /** {@code 8s}, {@code 1m 05s}, {@code 2h 03m}. */
+    /** {@code 0:08}, {@code 1:05}, {@code 2:03:09}. */
     @NonNull
     static String elapsed(long ms) {
         long s = Math.max(0, ms) / 1000;
-        if (s < 60) return s + "s";
-        long m = s / 60;
-        if (m < 60) return String.format(Locale.ROOT, "%dm %02ds", m, s % 60);
-        return String.format(Locale.ROOT, "%dh %02dm", m / 60, m % 60);
+        if (s < 3600) return String.format(Locale.ROOT, "%d:%02d", s / 60, s % 60);
+        return String.format(Locale.ROOT, "%d:%02d:%02d", s / 3600, (s / 60) % 60, s % 60);
     }
 
     /** Unix milliseconds of an ISO-8601 instant ({@code 2026-01-02T03:04:05.678Z}) or of epoch milliseconds; 0 if neither. */
@@ -161,6 +157,7 @@ final class ChatWorkingIndicator {
     /** Three dots that pulse one after the other; static when the system's animations are off. */
     static final class Dots extends View {
         private static final float CYCLE_MS = 1200f;
+        private static final float STATIC_ALPHA = 0.6f;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final float radius;
         private final float gap;
@@ -170,14 +167,14 @@ final class ChatWorkingIndicator {
         Dots(@NonNull Context context, int color) {
             super(context);
             float d = context.getResources().getDisplayMetrics().density;
-            radius = 3.5f * d;
-            gap = 5f * d;
+            radius = 3f * d;
+            gap = 6f * d;
             paint.setColor(color);
         }
 
         @Override
         protected void onMeasure(int w, int h) {
-            setMeasuredDimension(Math.round(6 * radius + 2 * gap + 2), Math.round(2 * radius * 1.3f + 2));
+            setMeasuredDimension(Math.round(6 * radius + 2 * gap), Math.round(2 * radius));
         }
 
         @Override
@@ -185,10 +182,10 @@ final class ChatWorkingIndicator {
             boolean animated = animator != null;
             float cy = getHeight() / 2f;
             for (int i = 0; i < 3; i++) {
-                float wave = animated ? dotWave(i, phase) : 0.5f;
-                paint.setAlpha(Math.round(255 * (0.3f + 0.7f * wave)));
-                float r = radius * (0.75f + 0.25f * wave);
-                canvas.drawCircle(1 + radius + i * (2 * radius + gap), cy, r, paint);
+                // Only the opacity pulses; the dots keep their 6dp size
+                float alpha = animated ? 0.25f + 0.75f * dotWave(i, phase) : STATIC_ALPHA;
+                paint.setAlpha(Math.round(255 * alpha));
+                canvas.drawCircle(radius + i * (2 * radius + gap), cy, radius, paint);
             }
         }
 
@@ -217,10 +214,15 @@ final class ChatWorkingIndicator {
         }
     }
 
-    /** The row: a pill on the assistant's side with the dots, the status and the elapsed time. */
+    /**
+     * The row: no background, bubble or border. Three dots, a 10dp gap and the status with the elapsed time,
+     * in muted colours, left-aligned with the assistant's text column (the adapter supplies the 18dp margin and
+     * the vertical padding).
+     */
     static final class Row extends LinearLayout {
         private final TextView text;
         @Nullable private Model model;
+        @Nullable private String shown;
         private final Runnable tick = new Runnable() {
             @Override
             public void run() {
@@ -229,19 +231,15 @@ final class ChatWorkingIndicator {
             }
         };
 
-        Row(@NonNull Context context, int pillColor, int mutedColor) {
+        Row(@NonNull Context context, int mutedColor) {
             super(context);
             float d = context.getResources().getDisplayMetrics().density;
             setOrientation(HORIZONTAL);
             setGravity(Gravity.CENTER_VERTICAL);
-            setPadding(Math.round(14 * d), Math.round(9 * d), Math.round(14 * d), Math.round(9 * d));
-            GradientDrawable bg = new GradientDrawable();
-            bg.setCornerRadius(18 * d);
-            bg.setColor(pillColor);
-            setBackground(bg);
+            setBackground(null);
             addView(new Dots(context, mutedColor));
             text = new TextView(context);
-            text.setTextColor(ColorUtils.setAlphaComponent(mutedColor, 230));
+            text.setTextColor(mutedColor);
             text.setTextSize(13f);
             text.setSingleLine(true);
             text.setEllipsize(TextUtils.TruncateAt.END);
@@ -259,17 +257,39 @@ final class ChatWorkingIndicator {
             refreshText();
         }
 
+        /** The label as shown: {@code Running Bash · cargo test · 0:42}. */
+        @NonNull
+        String label() {
+            return text.getText().toString();
+        }
 
         private void refreshText() {
             if (model == null) return;
-            text.setText(model.status + " · " + elapsed(System.currentTimeMillis() - model.sinceMs));
+            String next = model.status + " · " + elapsed(System.currentTimeMillis() - model.sinceMs);
+            if (next.equals(shown)) return;
+            shown = next;
+            text.setText(next);
+        }
+
+        /** The timer ticks only while the row is on screen: not detached, not in a hidden window. */
+        private void startTicking() {
+            removeCallbacks(tick);
+            if (isAttachedToWindow() && getWindowVisibility() == VISIBLE) {
+                refreshText();
+                postDelayed(tick, 1000);
+            }
         }
 
         @Override
         protected void onAttachedToWindow() {
             super.onAttachedToWindow();
-            removeCallbacks(tick);
-            postDelayed(tick, 1000);
+            startTicking();
+        }
+
+        @Override
+        protected void onWindowVisibilityChanged(int visibility) {
+            super.onWindowVisibilityChanged(visibility);
+            startTicking();
         }
 
         @Override

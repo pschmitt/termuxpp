@@ -103,6 +103,7 @@ public final class ChatOverlayController {
     @Nullable private TextView warningTextView;
     @Nullable private LinearLayout warningBtnRow;
     @Nullable private LinearLayout stagedAttachmentsRow;
+    @Nullable private ChatActivityChip activityChip;
     @Nullable private EditText composerInput;
     @Nullable private ChatComposerBar composerBar;
     @Nullable private ImageButton scrollToBottomBtn;
@@ -221,10 +222,7 @@ public final class ChatOverlayController {
         if (adapter != null) {
             adapter.setTypography(configuredTypeface, configuredFontSizeSp);
         }
-        if (composerInput != null) {
-            composerInput.setTextSize(configuredFontSizeSp);
-            if (configuredTypeface != null) composerInput.setTypeface(configuredTypeface);
-        }
+        if (composerBar != null) composerBar.setTypography(configuredTypeface, configuredFontSizeSp);
     }
 
     public void applyColors(@Nullable Integer accentColor,
@@ -1345,6 +1343,7 @@ public final class ChatOverlayController {
         updateComposerMode();
         if (header != null) {
             header.bind(session, state);
+            bindActivityChip(session);
             bindPace();
             refreshUsage();
         }
@@ -1361,8 +1360,21 @@ public final class ChatOverlayController {
             : MaterialColors.getColor(hostFrame, dev.pschmitt.termux.shared.R.attr.termuxUiPrimary);
     }
 
+    /** Shows the activity button; while it floats there, the end of the list gets room so that it covers nothing. */
+    private void bindActivityChip(@NonNull ChatModels.Session session) {
+        if (activityChip == null) return;
+        activityChip.bind(session.tasks);
+        if (recyclerView == null) return;
+        int bottom = activityChip.isShown() ? dp(50) : dp(14);
+        if (recyclerView.getPaddingBottom() == bottom) return;
+        recyclerView.setClipToPadding(false);
+        recyclerView.setPadding(recyclerView.getPaddingLeft(), recyclerView.getPaddingTop(),
+            recyclerView.getPaddingRight(), bottom);
+    }
+
     private void bindActivity(@NonNull ChatModels.Session session) {
         if (header != null) header.bindActivity(session);
+        bindActivityChip(session);
     }
 
     private void openActivitySheet() {
@@ -1983,7 +1995,8 @@ public final class ChatOverlayController {
         }
         String sid = activeSession.id;
         String fromTerm = terminalDrafts.remove(sid);
-        boolean clearFirst = fromTerm != null && !fromTerm.isEmpty();
+        SendPlan plan = planSend(composerInput.getText().toString(), fromTerm, !stagedAttachments.isEmpty());
+        boolean clearFirst = plan.clearFirst;
         sessionDrafts.remove(sid);
         setComposerTextProgrammatically("");
         List<StagedAttachment> toUpload = new ArrayList<>(stagedAttachments);
@@ -1997,7 +2010,38 @@ public final class ChatOverlayController {
             }
         }
         schedulePendingDelivery(text);
-        uploadAndSend(sid, text, toUpload, 0, new ArrayList<>(), clearFirst, true);
+        uploadAndSend(sid, plan.text, toUpload, 0, new ArrayList<>(), clearFirst, true);
+    }
+
+    /** What goes to the daemon when the user sends: the text and whether the agent's composer is cleared first. */
+    static final class SendPlan {
+        final String text;
+        final boolean clearFirst;
+
+        SendPlan(@NonNull String text, boolean clearFirst) {
+            this.text = text;
+            this.clearFirst = clearFirst;
+        }
+    }
+
+    /**
+     * Decides the payload of a send. {@code paneDraft} is the last draft the agent's composer reported (null or
+     * empty if none), {@code hasStaged} whether files staged in the app still have to be uploaded.
+     *
+     * <p>When the composer still shows what the pane showed, apart from blanks at the ends, the draft is already
+     * in the agent's composer, with any image it pasted there as {@code [Image #N]}. The text goes out exactly
+     * as the pane has it and without {@code clearFirst}: clearing would wipe the image tokens (the daemon can
+     * only retype its own text) and the daemon just presses Enter for a send that matches. Otherwise the app
+     * has edited the text, or has files of its own to add, and the pane's draft is cleared first as before.
+     */
+    @NonNull
+    static SendPlan planSend(@NonNull String composerText, @Nullable String paneDraft, boolean hasStaged) {
+        String text = composerText.trim();
+        boolean hasPaneDraft = paneDraft != null && !paneDraft.isEmpty();
+        if (hasPaneDraft && !hasStaged && text.equals(paneDraft.trim())) {
+            return new SendPlan(paneDraft, false);
+        }
+        return new SendPlan(text, hasPaneDraft);
     }
 
     private void uploadAndSend(String sessionId, String text, List<StagedAttachment> toUpload,
@@ -2085,6 +2129,7 @@ public final class ChatOverlayController {
                 frame.setColor(shelf);
                 iv.setBackground(frame);
                 FrameLayout.LayoutParams ivLp = new FrameLayout.LayoutParams(dp(56), dp(56), Gravity.BOTTOM | Gravity.START);
+                iv.setContentDescription("Preview image " + (removeIdx + 1));
                 iv.setOnClickListener(v -> ChatImageViewerDialog.show(activity, client, remote.imageUrl));
                 wrap.addView(iv, ivLp);
 
@@ -2140,23 +2185,23 @@ public final class ChatOverlayController {
             final int idx = i;
             StagedAttachment item = stagedAttachments.get(i);
             if (item.thumb != null) {
-                FrameLayout wrap = new FrameLayout(activity);
-                ImageView iv = new ImageView(activity);
-                iv.setImageBitmap(item.thumb);
-                iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                iv.setClipToOutline(true);
-                GradientDrawable frame = new GradientDrawable();
-                frame.setCornerRadius(dp(10));
-                iv.setBackground(frame);
-                FrameLayout.LayoutParams ivLp = new FrameLayout.LayoutParams(dp(56), dp(56), Gravity.BOTTOM | Gravity.START);
-                wrap.addView(iv, ivLp);
-
-                wrap.addView(makeRemoveBadge(v -> {
-                    stagedAttachments.remove(idx);
-                    refreshStagedAttachments();
-                    updateComposerMode();
-                }));
-
+                // The images among the staged files, in order: the preview pages through them
+                List<byte[]> images = new ArrayList<>();
+                int number = 0;
+                for (int j = 0; j < stagedAttachments.size(); j++) {
+                    StagedAttachment other = stagedAttachments.get(j);
+                    if (other.thumb == null) continue;
+                    images.add(other.bytes);
+                    if (j <= idx) number++;
+                }
+                final int imageIndex = number - 1;
+                FrameLayout wrap = ChatStagedThumb.create(activity, item.thumb, number,
+                    () -> ChatImageViewerDialog.showLocal(activity, images, imageIndex),
+                    () -> {
+                        stagedAttachments.remove(idx);
+                        refreshStagedAttachments();
+                        updateComposerMode();
+                    });
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(64), dp(64));
                 lp.setMarginEnd(dp(6));
                 stagedAttachmentsRow.addView(wrap, lp);
@@ -2338,7 +2383,6 @@ public final class ChatOverlayController {
                     }
                 }
                 @Override public void onDetails() { openConversationSheet(); }
-                @Override public void onActivity() { openActivitySheet(); }
                 @Override public void onTerminal() { hide(); }
             });
         overlay.addView(header.view(), new LinearLayout.LayoutParams(
@@ -2415,6 +2459,16 @@ public final class ChatOverlayController {
         } else {
             listFrame.addView(scrollToBottomBtn, stbLp);
         }
+
+        // The background-activity button floats at the bottom-left, above the composer: no row of its own.
+        // The scroll-to-bottom arrow may sit there too (setting "left"); then it stacks on top of the arrow.
+        activityChip = new ChatActivityChip(activity, surface, muted, accent, this::openActivitySheet);
+        FrameLayout.LayoutParams chipLp = new FrameLayout.LayoutParams(
+            dp(44), dp(44), Gravity.BOTTOM | Gravity.START);
+        chipLp.setMarginStart(dp(8));
+        chipLp.bottomMargin = dp(6);
+        if (scrollToBottomBtn != null && scrollGravity == Gravity.START) chipLp.bottomMargin = dp(52);
+        listFrame.addView(activityChip.view(), chipLp);
 
         String lastPromptPlace = activity.getChatLastPromptButton();
         boolean lastPromptAtBottom = TermuxPropertyConstants.CHAT_LAST_PROMPT_BUTTON_BOTTOM.equals(lastPromptPlace);
@@ -2596,6 +2650,7 @@ public final class ChatOverlayController {
             @Override public void onStop() { stopActiveAgent(); }
         });
         composerInput = composerBar.input;
+        composerBar.setTypography(configuredTypeface, configuredFontSizeSp);
         composerInput.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) { }

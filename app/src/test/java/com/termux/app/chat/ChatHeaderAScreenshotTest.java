@@ -39,7 +39,6 @@ public class ChatHeaderAScreenshotTest {
     private static final ChatHeader.Listener NONE = new ChatHeader.Listener() {
         @Override public void onMenu() { }
         @Override public void onDetails() { }
-        @Override public void onActivity() { }
         @Override public void onTerminal() { }
     };
 

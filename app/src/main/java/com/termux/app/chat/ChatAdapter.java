@@ -465,12 +465,10 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
 
     private void bindWorking(LinearLayout root) {
         root.setGravity(Gravity.START);
-        root.setPadding(dp(18), dp(6), dp(18), dp(10));
+        root.setPadding(dp(18), dp(6), dp(18), dp(6));
         if (working == null) return;
         int muted = ContextCompat.getColor(context, R.color.ui_on_surface_variant);
-        int shelf = ContextCompat.getColor(context, R.color.ui_session_shelf);
-        ChatWorkingIndicator.Row indicator = new ChatWorkingIndicator.Row(
-            context, ColorUtils.setAlphaComponent(shelf, 210), muted);
+        ChatWorkingIndicator.Row indicator = new ChatWorkingIndicator.Row(context, muted);
         indicator.bind(working);
         workingRow = indicator;
         root.addView(indicator, new LinearLayout.LayoutParams(

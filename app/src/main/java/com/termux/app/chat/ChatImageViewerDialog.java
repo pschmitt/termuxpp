@@ -47,10 +47,45 @@ final class ChatImageViewerDialog {
         show(context, client, Collections.singletonList(imageUrl), 0);
     }
 
+    /** Where the viewer gets its images from: the daemon, or bytes already on the phone. */
+    interface Source {
+        int size();
+        void loadBitmap(int index, @NonNull ChatClient.Callback<Bitmap> callback);
+        void downloadBytes(int index, @NonNull ChatClient.Callback<byte[]> callback);
+    }
+
     static void show(@NonNull Context context, @NonNull ChatClient client,
                      @NonNull List<String> imageUrls, int initialIndex) {
-        if (imageUrls.isEmpty()) return;
-        final int[] index = {Math.max(0, Math.min(initialIndex, imageUrls.size() - 1))};
+        show(context, new Source() {
+            @Override public int size() { return imageUrls.size(); }
+            @Override public void loadBitmap(int i, @NonNull ChatClient.Callback<Bitmap> cb) {
+                client.loadBitmap(imageUrls.get(i), 0, cb);
+            }
+            @Override public void downloadBytes(int i, @NonNull ChatClient.Callback<byte[]> cb) {
+                client.downloadBytes(imageUrls.get(i), cb);
+            }
+        }, initialIndex);
+    }
+
+    /** Shows images that are only local, such as the attachments staged for the next prompt. */
+    @NonNull
+    static AppCompatDialog showLocal(@NonNull Context context, @NonNull List<byte[]> images, int initialIndex) {
+        return show(context, new Source() {
+            @Override public int size() { return images.size(); }
+            @Override public void loadBitmap(int i, @NonNull ChatClient.Callback<Bitmap> cb) {
+                Bitmap bmp = ChatClient.decodeDownsampled(images.get(i), 2048);
+                if (bmp != null) cb.onSuccess(bmp); else cb.onError("Invalid image data");
+            }
+            @Override public void downloadBytes(int i, @NonNull ChatClient.Callback<byte[]> cb) {
+                cb.onSuccess(images.get(i));
+            }
+        }, initialIndex);
+    }
+
+    @NonNull
+    static AppCompatDialog show(@NonNull Context context, @NonNull Source source, int initialIndex) {
+        final int count = source.size();
+        final int[] index = {Math.max(0, Math.min(initialIndex, Math.max(0, count - 1)))};
         final boolean[] chromeVisible = {true};
 
         AppCompatDialog dialog = new AppCompatDialog(context, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
@@ -108,7 +143,7 @@ final class ChatImageViewerDialog {
             new int[] {0xAA000000, 0x00000000});
         dotsRow.setBackground(botScrim);
 
-        if (imageUrls.size() > 1) {
+        if (count > 1) {
             FrameLayout.LayoutParams prevLp = new FrameLayout.LayoutParams(
                 dp(context, 42), dp(context, 42), Gravity.START | Gravity.CENTER_VERTICAL);
             prevLp.setMarginStart(dp(context, 10));
@@ -119,16 +154,16 @@ final class ChatImageViewerDialog {
             nextLp.setMarginEnd(dp(context, 10));
             root.addView(nextBtn, nextLp);
 
-            if (imageUrls.size() <= 10) {
+            if (count <= 10) {
                 root.addView(dotsRow, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
             }
         }
 
         Runnable updateDots = () -> {
-            if (imageUrls.size() <= 1 || imageUrls.size() > 10) return;
+            if (count <= 1 || count > 10) return;
             dotsRow.removeAllViews();
-            for (int i = 0; i < imageUrls.size(); i++) {
+            for (int i = 0; i < count; i++) {
                 boolean active = i == index[0];
                 View dot = new View(context);
                 GradientDrawable d = new GradientDrawable();
@@ -145,14 +180,13 @@ final class ChatImageViewerDialog {
 
         Runnable loadCurrent = () -> {
             int i = index[0];
-            String url = imageUrls.get(i);
-            counterView.setText(imageUrls.size() > 1 ? (i + 1) + " of " + imageUrls.size() : "");
-            prevBtn.setVisibility(imageUrls.size() > 1 && i > 0 ? View.VISIBLE : View.GONE);
-            nextBtn.setVisibility(imageUrls.size() > 1 && i < imageUrls.size() - 1 ? View.VISIBLE : View.GONE);
+            counterView.setText(count > 1 ? (i + 1) + " of " + count : "");
+            prevBtn.setVisibility(count > 1 && i > 0 ? View.VISIBLE : View.GONE);
+            nextBtn.setVisibility(count > 1 && i < count - 1 ? View.VISIBLE : View.GONE);
             updateDots.run();
             progress.setVisibility(View.VISIBLE);
             imageView.setImageDrawable(null);
-            client.loadBitmap(url, 0, new ChatClient.Callback<Bitmap>() {
+            source.loadBitmap(i, new ChatClient.Callback<Bitmap>() {
                 @Override
                 public void onSuccess(Bitmap result) {
                     if (index[0] != i) return;
@@ -191,7 +225,7 @@ final class ChatImageViewerDialog {
 
             @Override
             public void onFling(float dx) {
-                if (dx < 0 && index[0] < imageUrls.size() - 1) {
+                if (dx < 0 && index[0] < count - 1) {
                     index[0]++;
                     loadCurrent.run();
                 } else if (dx > 0 && index[0] > 0) {
@@ -208,15 +242,14 @@ final class ChatImageViewerDialog {
             }
         });
         nextBtn.setOnClickListener(v -> {
-            if (index[0] < imageUrls.size() - 1) {
+            if (index[0] < count - 1) {
                 index[0]++;
                 loadCurrent.run();
             }
         });
         downloadBtn.setOnClickListener(v -> {
-            String url = imageUrls.get(index[0]);
             String name = "chat-image-" + System.currentTimeMillis() + ".png";
-            client.downloadBytes(url, new ChatClient.Callback<byte[]>() {
+            source.downloadBytes(index[0], new ChatClient.Callback<byte[]>() {
                 @Override
                 public void onSuccess(byte[] bytes) {
                     boolean ok = saveToDownloads(context, name, "image/png", bytes);
@@ -236,6 +269,7 @@ final class ChatImageViewerDialog {
         }
         dialog.show();
         loadCurrent.run();
+        return dialog;
     }
 
     static boolean saveToDownloads(@NonNull Context context, @NonNull String filename,

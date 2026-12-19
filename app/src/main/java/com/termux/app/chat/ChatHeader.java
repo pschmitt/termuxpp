@@ -46,7 +46,6 @@ final class ChatHeader {
         void onMenu();
         /** The avatar or the text was tapped: open the conversation sheet. */
         void onDetails();
-        void onActivity();
         void onTerminal();
     }
 
@@ -68,7 +67,6 @@ final class ChatHeader {
     private final View badge;
     private final TextView title;
     private final TextView meta;
-    private final LinearLayout activityPill;
 
     @Nullable private String host;
     @Nullable private String model;
@@ -169,16 +167,6 @@ final class ChatHeader {
         View divider = new View(context);
         divider.setBackgroundColor(ColorUtils.setAlphaComponent(muted, 56));
         root.addView(divider, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(1))));
-
-        // Background work of the agent: a slim pill under the header, shown while something runs
-        activityPill = new LinearLayout(context);
-        activityPill.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
-        activityPill.setPadding(dp(12), dp(4), dp(12), dp(4));
-        activityPill.setBackgroundColor(surface);
-        activityPill.setVisibility(View.GONE);
-        activityPill.setOnClickListener(v -> listener.onActivity());
-        root.addView(activityPill, new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
     }
 
     @NonNull
@@ -238,13 +226,12 @@ final class ChatHeader {
         bindActivity(session);
     }
 
-    /** Updates the model of the meta line and the activity pill of {@code session}. */
+    /** Updates the model of the meta line of {@code session}. */
     void bindActivity(@NonNull ChatModels.Session session) {
         String next = session.model != null && !session.model.isEmpty() ? modelLabel(session.model) : null;
         boolean changed = !Objects.equals(next, model);
         model = next;
         if (changed) refreshMeta();
-        bindPills(session);
     }
 
     /** {@code opus 4.7} as {@code Opus 4.7}: the Claude families start with a capital. */
@@ -297,51 +284,6 @@ final class ChatHeader {
         shownMeta = key;
         meta.setText(line);
         meta.setVisibility(line.length() == 0 ? View.GONE : View.VISIBLE);
-    }
-
-    private void bindPills(@NonNull ChatModels.Session session) {
-        activityPill.removeAllViews();
-        if (ChatActivityFormat.running(session.tasks) == 0) {
-            activityPill.setVisibility(View.GONE);
-            return;
-        }
-        LinearLayout pill = new LinearLayout(context);
-        pill.setGravity(Gravity.CENTER_VERTICAL);
-        pill.setPadding(dp(10), dp(4), dp(10), dp(4));
-        GradientDrawable pillBg = new GradientDrawable();
-        pillBg.setCornerRadius(dp(12));
-        pillBg.setColor(ColorUtils.setAlphaComponent(accent, 30));
-        pill.setBackground(pillBg);
-        String[] kinds = {"shell", "monitor", "agent"};
-        boolean first = true;
-        StringBuilder description = new StringBuilder("Running in the background:");
-        for (String kind : kinds) {
-            int n = ChatActivityFormat.running(session.tasks, kind);
-            if (n == 0) continue;
-            if (!first) {
-                TextView dot = new TextView(context);
-                dot.setText("·");
-                dot.setTextColor(muted);
-                dot.setPadding(dp(6), 0, dp(6), 0);
-                pill.addView(dot);
-            }
-            first = false;
-            ImageView icon = new ImageView(context);
-            icon.setImageResource(ChatActivitySheet.iconFor(kind));
-            icon.setImageTintList(ColorStateList.valueOf(accent));
-            LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(dp(14), dp(14));
-            iconLp.setMarginEnd(dp(4));
-            pill.addView(icon, iconLp);
-            TextView label = new TextView(context);
-            label.setText(n + " " + ChatActivityFormat.kindLabel(kind));
-            label.setTextColor(fg);
-            label.setTextSize(11.5f);
-            pill.addView(label);
-            description.append(' ').append(n).append(' ').append(ChatActivityFormat.kindLabel(kind));
-        }
-        activityPill.setContentDescription(description);
-        activityPill.addView(pill);
-        activityPill.setVisibility(View.VISIBLE);
     }
 
     @NonNull

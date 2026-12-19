@@ -34,7 +34,6 @@ public class ChatHeaderTest {
     private static final ChatHeader.Listener NONE = new ChatHeader.Listener() {
         @Override public void onMenu() { }
         @Override public void onDetails() { }
-        @Override public void onActivity() { }
         @Override public void onTerminal() { }
     };
 
@@ -193,7 +192,6 @@ public class ChatHeaderTest {
         ChatHeader.Listener listener = new ChatHeader.Listener() {
             @Override public void onMenu() { taps[1]++; }
             @Override public void onDetails() { taps[0]++; }
-            @Override public void onActivity() { }
             @Override public void onTerminal() { taps[2]++; }
         };
         ChatHeader h = new ChatHeader(themed(), Color.WHITE, Color.BLUE, listener);
