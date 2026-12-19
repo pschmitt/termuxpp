@@ -552,16 +552,27 @@ public final class ChatClient {
         }
 
         public void sendDraft(@NonNull String text, boolean clearFirst) {
+            sendDraft(text, clearFirst, null);
+        }
+
+        /** {@code replaces}: the pane's draft the user saw and edited, which the daemon may then clear. */
+        public void sendDraft(@NonNull String text, boolean clearFirst, @Nullable String replaces) {
             try {
                 JSONObject obj = new JSONObject();
                 obj.put("type", "draft");
                 obj.put("text", text);
                 obj.put("clearFirst", clearFirst);
+                if (replaces != null) obj.put("replaces", replaces);
                 ws.sendText(obj.toString());
             } catch (Exception ignored) { }
         }
 
         public void sendMessage(@NonNull String text, @NonNull List<String> imageIds, boolean clearFirst) {
+            sendMessage(text, imageIds, clearFirst, null);
+        }
+
+        public void sendMessage(@NonNull String text, @NonNull List<String> imageIds, boolean clearFirst,
+                                @Nullable String replaces) {
             try {
                 JSONObject obj = new JSONObject();
                 obj.put("type", "send");
@@ -570,6 +581,7 @@ public final class ChatClient {
                 for (String id : imageIds) imgs.put(id);
                 obj.put("images", imgs);
                 obj.put("clearFirst", clearFirst);
+                if (replaces != null) obj.put("replaces", replaces);
                 ws.sendText(obj.toString());
             } catch (Exception ignored) { }
         }
@@ -788,6 +800,13 @@ public final class ChatClient {
 
     public void sendMessage(@NonNull String sessionId, @NonNull String text, @NonNull List<String> imageIds,
                             boolean submit, boolean clearFirst, @NonNull Callback<Void> callback) {
+        sendMessage(sessionId, text, imageIds, submit, clearFirst, null, callback);
+    }
+
+    /** {@code replaces}: the pane's draft the user saw and edited, which the daemon may then clear. */
+    public void sendMessage(@NonNull String sessionId, @NonNull String text, @NonNull List<String> imageIds,
+                            boolean submit, boolean clearFirst, @Nullable String replaces,
+                            @NonNull Callback<Void> callback) {
         pool.execute(() -> {
             try {
                 JSONObject body = new JSONObject();
@@ -797,6 +816,7 @@ public final class ChatClient {
                 body.put("images", imgs);
                 body.put("submit", submit);
                 body.put("clearFirst", clearFirst);
+                if (replaces != null) body.put("replaces", replaces);
                 postJson("/v1/sessions/" + URLEncoder.encode(sessionId, "UTF-8") + "/send", body);
                 main.post(() -> callback.onSuccess(null));
             } catch (Exception e) {

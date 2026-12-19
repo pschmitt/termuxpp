@@ -499,6 +499,9 @@ public final class ChatOverlayController {
             return;
         }
         boolean clearFirst = fromTerm != null && !fromTerm.isEmpty();
+        // The pane's draft the user saw here and edited: the daemon may clear it although
+        // part of it was typed in the terminal.
+        String replaces = clearFirst ? fromTerm : null;
         setComposerTextProgrammatically("");
         stagedAttachments.clear();
         refreshStagedAttachments();
@@ -506,11 +509,11 @@ public final class ChatOverlayController {
         if (!draft.isEmpty()) terminalDrafts.put(sid, draft);
         updateComposerMode();
         if (!localFiles.isEmpty()) {
-            uploadAndSend(sid, draft, localFiles, 0, new ArrayList<>(), clearFirst, false);
+            uploadAndSend(sid, draft, localFiles, 0, new ArrayList<>(), clearFirst, replaces, false);
         } else if (sessionSocket != null && sessionSocket.isOpen()) {
-            sessionSocket.sendDraft(draft, clearFirst);
+            sessionSocket.sendDraft(draft, clearFirst, replaces);
         } else {
-            client.sendMessage(sid, draft, Collections.emptyList(), false, clearFirst, new ChatClient.Callback<Void>() {
+            client.sendMessage(sid, draft, Collections.emptyList(), false, clearFirst, replaces, new ChatClient.Callback<Void>() {
                 @Override
                 public void onSuccess(Void result) { }
                 @Override
@@ -2010,17 +2013,20 @@ public final class ChatOverlayController {
             }
         }
         schedulePendingDelivery(text);
-        uploadAndSend(sid, plan.text, toUpload, 0, new ArrayList<>(), clearFirst, true);
+        uploadAndSend(sid, plan.text, toUpload, 0, new ArrayList<>(), clearFirst, plan.replaces, true);
     }
 
     /** What goes to the daemon when the user sends: the text and whether the agent's composer is cleared first. */
     static final class SendPlan {
         final String text;
         final boolean clearFirst;
+        /** The pane's draft this send replaces (the user edited it here), for the daemon's check. */
+        @Nullable final String replaces;
 
-        SendPlan(@NonNull String text, boolean clearFirst) {
+        SendPlan(@NonNull String text, boolean clearFirst, @Nullable String replaces) {
             this.text = text;
             this.clearFirst = clearFirst;
+            this.replaces = replaces;
         }
     }
 
@@ -2032,20 +2038,23 @@ public final class ChatOverlayController {
      * in the agent's composer, with any image it pasted there as {@code [Image #N]}. The text goes out exactly
      * as the pane has it and without {@code clearFirst}: clearing would wipe the image tokens (the daemon can
      * only retype its own text) and the daemon just presses Enter for a send that matches. Otherwise the app
-     * has edited the text, or has files of its own to add, and the pane's draft is cleared first as before.
+     * has edited the text, or has files of its own to add: the pane's draft is cleared first, and
+     * {@code replaces} names it, so the daemon clears it although part was typed in the terminal, and turns
+     * the {@code [Image #N]} chips of the edited text back into their image paths.
      */
     @NonNull
     static SendPlan planSend(@NonNull String composerText, @Nullable String paneDraft, boolean hasStaged) {
         String text = composerText.trim();
         boolean hasPaneDraft = paneDraft != null && !paneDraft.isEmpty();
         if (hasPaneDraft && !hasStaged && text.equals(paneDraft.trim())) {
-            return new SendPlan(paneDraft, false);
+            return new SendPlan(paneDraft, false, null);
         }
-        return new SendPlan(text, hasPaneDraft);
+        return new SendPlan(text, hasPaneDraft, hasPaneDraft ? paneDraft : null);
     }
 
     private void uploadAndSend(String sessionId, String text, List<StagedAttachment> toUpload,
-                               int index, List<String> uploadedIds, boolean clearFirst, boolean submit) {
+                               int index, List<String> uploadedIds, boolean clearFirst,
+                               @Nullable String replaces, boolean submit) {
         if (client == null) return;
         if (index < toUpload.size()) {
             StagedAttachment item = toUpload.get(index);
@@ -2053,7 +2062,7 @@ public final class ChatOverlayController {
                 @Override
                 public void onSuccess(String id) {
                     uploadedIds.add(id);
-                    uploadAndSend(sessionId, text, toUpload, index + 1, uploadedIds, clearFirst, submit);
+                    uploadAndSend(sessionId, text, toUpload, index + 1, uploadedIds, clearFirst, replaces, submit);
                 }
 
                 @Override
@@ -2068,9 +2077,9 @@ public final class ChatOverlayController {
             return;
         }
         if (submit && sessionSocket != null && sessionSocket.isOpen()) {
-            sessionSocket.sendMessage(text, uploadedIds, clearFirst);
+            sessionSocket.sendMessage(text, uploadedIds, clearFirst, replaces);
         } else {
-            client.sendMessage(sessionId, text, uploadedIds, submit, clearFirst, new ChatClient.Callback<Void>() {
+            client.sendMessage(sessionId, text, uploadedIds, submit, clearFirst, replaces, new ChatClient.Callback<Void>() {
                 @Override
                 public void onSuccess(Void result) { }
 
