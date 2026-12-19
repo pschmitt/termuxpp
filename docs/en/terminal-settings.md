@@ -164,13 +164,16 @@ finger and fades over a red layer with a trash icon and "Close" (a haptic tick a
 a fling also closes), then slides out and the list closes the gap. The swipe is horizontal only, so scrolling the
 list and dragging the sheet down keep working. The app sends `POST /v1/sessions/ID/close`: the daemon kills the
 agent's tmux pane (its window, when that is the only pane) and answers `{"resumable": true, "resume": TOKEN,
-"label": ...}`. A snackbar "Closed NAME" with **Undo** stays five seconds above the sheet and can be swiped away.
-Undo sends `POST /v1/sessions/resume` with the token; the daemon opens the window again (same tmux session, name
-and index when free, same directory) with the agent's resume command, and the row comes back. Undo is left out
-when the daemon says `"resumable": false` (it only knows the pane, so no conversation was found), and a failed
-close or undo shows the daemon's reason in a toast, the row returning on a failed close. If the sheet closes while
-the snackbar shows, the snackbar moves to the Chat View. Closing the conversation that is shown switches the Chat
-View to the one that takes its place in the list, or to the empty state; undoing that close shows it again. An
+"label": ...}`. A snackbar "Closed NAME" with **Undo** shows for five seconds at the bottom of the window, above
+the navigation bar, and can be swiped away (in every list style). Closing more conversations meanwhile keeps the
+earlier ones: the snackbar says "Closed N conversations", restarts its five seconds, and Undo reopens all of
+them, the last closed first. Undo sends `POST /v1/sessions/resume` with each token; the daemon opens the window
+again (same tmux session, name and index when free, same directory) with the agent's resume command for that
+exact conversation and its model, and the row comes back. Undo is left out when the daemon says `"resumable":
+false` (it could not tell which conversation the pane held, so it does not guess), and a failed close or undo shows
+the daemon's reason in a toast, the row returning on a failed close. If the sheet closes while the snackbar shows,
+the snackbar moves to the bottom of the Chat View. Closing the conversation that is shown switches the Chat View to
+the one that takes its place in the list, or to the empty state; undoing that close shows it again. An
 older daemon without the endpoints answers 404 and the row comes back.
 
 ### Model and background activity
