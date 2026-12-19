@@ -1059,7 +1059,7 @@ The tap opens links only when `terminal-onclick-url-open` is set to `true` in `c
 ## Tapping a file path
 
 With the same setting, a tap on a file path that no URL covers opens the file in the preview of the
-Chat View (line numbers, highlighting of `:LINE` and `#L10-L20`, *Copy* and *Download*). It is meant for
+Chat View (a line number gutter that is not part of the selection, a tint on the line or range of `:LINE`, `:LINE-LINE` and `#L10-L20`, syntax highlighting in the Chat View's light or dark theme with the language shown next to the file name when the host's daemon provides it, a *Wrap* toggle, *Copy* and *Download*). It is meant for
 agent TUIs in tmux over SSH: the file is on the remote host, so the app fetches it from that host's
 [tmux-harness](https://github.com/pschmitt/tmux-harness) daemon (`GET /v1/panes/{pane}/file`).
 

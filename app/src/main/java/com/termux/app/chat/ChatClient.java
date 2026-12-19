@@ -1104,9 +1104,17 @@ public final class ChatClient {
         public final boolean truncated;
         @Nullable public final String content;
         @Nullable public final String imageUrl;
+        /** Syntax highlighting, when the host daemon sent it. */
+        @Nullable final ChatCode.Highlight highlight;
 
         FilePreview(@NonNull String path, @NonNull String name, long size, @NonNull String mimeType,
                     boolean isText, boolean truncated, @Nullable String content, @Nullable String imageUrl) {
+            this(path, name, size, mimeType, isText, truncated, content, imageUrl, null);
+        }
+
+        FilePreview(@NonNull String path, @NonNull String name, long size, @NonNull String mimeType,
+                    boolean isText, boolean truncated, @Nullable String content, @Nullable String imageUrl,
+                    @Nullable ChatCode.Highlight highlight) {
             this.path = path;
             this.name = name;
             this.size = size;
@@ -1115,6 +1123,7 @@ public final class ChatClient {
             this.truncated = truncated;
             this.content = content;
             this.imageUrl = imageUrl;
+            this.highlight = highlight;
         }
     }
 
@@ -1139,7 +1148,15 @@ public final class ChatClient {
 
         @NonNull
         String url(@NonNull String filePath, boolean raw) {
-            return endpoint + "?" + (raw ? "raw=true&" : "") + "path=" + encode(filePath);
+            return url(filePath, raw, null);
+        }
+
+        /** @param highlight {@code dark} or {@code light} to ask for syntax highlighting, or null */
+        @NonNull
+        String url(@NonNull String filePath, boolean raw, @Nullable String highlight) {
+            return endpoint + "?" + (raw ? "raw=true&" : "")
+                + (highlight != null ? "highlight=" + encode(highlight) + "&" : "")
+                + "path=" + encode(filePath);
         }
 
         private static String encode(String value) {
@@ -1158,9 +1175,15 @@ public final class ChatClient {
 
     public void fetchFilePreview(@NonNull FileScope scope, @NonNull String filePath,
                                  @NonNull Callback<FilePreview> callback) {
+        fetchFilePreview(scope, filePath, null, callback);
+    }
+
+    /** @param highlight {@code dark} or {@code light}: ask the daemon to highlight text files; null for plain */
+    public void fetchFilePreview(@NonNull FileScope scope, @NonNull String filePath,
+                                 @Nullable String highlight, @NonNull Callback<FilePreview> callback) {
         pool.execute(() -> {
             try {
-                JSONObject obj = getJson(scope.url(filePath, false));
+                JSONObject obj = getJson(scope.url(filePath, false, highlight));
                 FilePreview preview = new FilePreview(
                     obj.optString("path", filePath),
                     obj.optString("name", "file"),
@@ -1169,7 +1192,8 @@ public final class ChatClient {
                     obj.optBoolean("isText", false),
                     obj.optBoolean("truncated", false),
                     obj.isNull("content") ? null : obj.optString("content", null),
-                    obj.isNull("imageUrl") ? null : obj.optString("imageUrl", null)
+                    obj.isNull("imageUrl") ? null : obj.optString("imageUrl", null),
+                    ChatCode.Highlight.parse(obj.optJSONObject("highlight"))
                 );
                 main.post(() -> callback.onSuccess(preview));
             } catch (Exception e) {

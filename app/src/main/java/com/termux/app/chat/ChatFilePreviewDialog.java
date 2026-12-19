@@ -3,19 +3,17 @@ package com.termux.app.chat;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
-import android.text.SpannableStringBuilder;
-import android.text.Spanned;
 import android.text.TextUtils;
-import android.text.style.BackgroundColorSpan;
-import android.text.style.ForegroundColorSpan;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
-import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
@@ -25,12 +23,13 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
 import androidx.core.graphics.ColorUtils;
-import androidx.core.widget.NestedScrollView;
 
 import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.termux.R;
 
 import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * In-app modal preview & download dialog for remote files referenced in Chat View
@@ -38,6 +37,22 @@ import java.util.Locale;
  */
 final class ChatFilePreviewDialog {
     private ChatFilePreviewDialog() { }
+
+    /** Tint of the lines a link points at. */
+    private static final int TARGET_TINT = 0x557AA2F7;
+
+    /** Spans for a large file take a while: they are built here, not on the main thread. */
+    private static final ExecutorService BUILDER = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "chat-code-build");
+        t.setDaemon(true);
+        return t;
+    });
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+
+    private static boolean isDark(@NonNull Context context) {
+        return (context.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
+            == Configuration.UI_MODE_NIGHT_YES;
+    }
 
     static void show(@NonNull Context context,
                      @NonNull ChatClient client,
@@ -65,7 +80,7 @@ final class ChatFilePreviewDialog {
                              @NonNull ChatClient.FileScope scope,
                              @NonNull String rawPath,
                              @Nullable Runnable onDismiss) {
-        int[] lineRange = parseLineRange(rawPath);
+        int[] lineRange = ChatCode.parseTarget(rawPath);
         int startLine = lineRange[0];
         int endLine = lineRange[1];
 
@@ -102,14 +117,38 @@ final class ChatFilePreviewDialog {
         nameView.setEllipsize(TextUtils.TruncateAt.MIDDLE);
         titleCol.addView(nameView);
 
+        // The language sits right under the file name, in front of the path
+        LinearLayout pathRow = new LinearLayout(context);
+        pathRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView languageView = new TextView(context);
+        languageView.setTextColor(muted);
+        languageView.setTextSize(11);
+        languageView.setSingleLine();
+        languageView.setPadding(dp(context, 7), dp(context, 1), dp(context, 7), dp(context, 1));
+        GradientDrawable languageBg = new GradientDrawable();
+        languageBg.setCornerRadius(dp(context, 8));
+        languageBg.setColor(shelf);
+        languageView.setBackground(languageBg);
+        languageView.setVisibility(View.GONE);
+        LinearLayout.LayoutParams languageLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        languageLp.setMarginEnd(dp(context, 6));
+        pathRow.addView(languageView, languageLp);
+
         TextView pathView = new TextView(context);
         pathView.setText(rawPath);
         pathView.setTextColor(muted);
         pathView.setTextSize(11);
         pathView.setSingleLine();
         pathView.setEllipsize(TextUtils.TruncateAt.START);
-        titleCol.addView(pathView);
+        pathRow.addView(pathView, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        titleCol.addView(pathRow);
         header.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+
+        TextView wrapBtn = makeHeaderChip(context, "Wrap", shelf, muted);
+        wrapBtn.setVisibility(View.GONE);
+        header.addView(wrapBtn, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         TextView copyBtn = makeHeaderChip(context, "Copy", shelf, fg);
         copyBtn.setVisibility(View.GONE);
@@ -169,14 +208,20 @@ final class ChatFilePreviewDialog {
 
         ChatSheets.show(dialog, root, 0.55f, ViewGroup.LayoutParams.WRAP_CONTENT, false);
 
-        client.fetchFilePreview(scope, rawPath, new ChatClient.Callback<ChatClient.FilePreview>() {
+        client.fetchFilePreview(scope, rawPath, isDark(context) ? "dark" : "light", new ChatClient.Callback<ChatClient.FilePreview>() {
             @Override
             public void onSuccess(ChatClient.FilePreview preview) {
                 loaded[0] = preview;
                 nameView.setText(preview.name);
+                if (preview.highlight != null && !preview.highlight.language.isEmpty()) {
+                    languageView.setText(preview.highlight.language);
+                    languageView.setVisibility(View.VISIBLE);
+                }
                 pathView.setText(preview.path + " · " + formatSize(preview.size)
                     + (preview.truncated ? " (truncated)" : ""));
-                body.removeAllViews();
+                boolean textPreview = preview.imageUrl == null && preview.isText && preview.content != null;
+                // The spinner stays until a text preview is built
+                if (!textPreview) body.removeAllViews();
 
                 if (preview.imageUrl != null) {
                     // Pinch and double tap zoom
@@ -201,27 +246,28 @@ final class ChatFilePreviewDialog {
                             Toast.makeText(context, "Copied to clipboard", Toast.LENGTH_SHORT).show();
                         }
                     });
-                    NestedScrollView vScroll = new NestedScrollView(context);
-                    HorizontalScrollView hScroll = new HorizontalScrollView(context);
-                    TextView code = new TextView(context);
-                    code.setTypeface(Typeface.MONOSPACE);
-                    code.setTextSize(12);
-                    code.setLineSpacing(0f, 1.28f);
-                    code.setTextIsSelectable(true);
-                    code.setPadding(dp(context, 12), dp(context, 10), dp(context, 16), dp(context, 24));
-                    code.setText(formatWithLineNumbers(preview.content, fg, muted, startLine, endLine));
-                    hScroll.addView(code);
-                    vScroll.addView(hScroll);
-                    body.addView(vScroll, new FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-                    if (startLine > 1) {
-                        vScroll.post(() -> {
-                            if (code.getLayout() != null && startLine - 1 < code.getLayout().getLineCount()) {
-                                int y = code.getLayout().getLineTop(Math.max(0, startLine - 3));
-                                vScroll.scrollTo(0, y);
-                            }
+                    // The spans are built off the main thread; the spinner stays until they are ready.
+                    final ChatCode.Highlight hl = preview.highlight;
+                    final int codeFg = hl != null ? hl.foreground : fg;
+                    final int codeBg = hl != null ? hl.background : surface;
+                    BUILDER.execute(() -> {
+                        ChatCode.Built built = ChatCode.build(preview.content, hl, startLine, endLine,
+                            TARGET_TINT);
+                        MAIN.post(() -> {
+                            if (!dialog.isShowing()) return;
+                            ChatCodeView codeView = new ChatCodeView(context);
+                            codeView.setCode(built, codeFg, codeBg, TARGET_TINT, startLine, endLine);
+                            body.removeAllViews();
+                            body.addView(codeView, new FrameLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                            wrapBtn.setVisibility(View.VISIBLE);
+                            wrapBtn.setOnClickListener(v -> {
+                                boolean wrap = !codeView.isWrapping();
+                                codeView.setWrap(wrap);
+                                wrapBtn.setTextColor(wrap ? fg : muted);
+                            });
                         });
-                    }
+                    });
                     return;
                 }
 
@@ -251,54 +297,11 @@ final class ChatFilePreviewDialog {
         });
     }
 
-    private static CharSequence formatWithLineNumbers(String content, int fg, int muted, int hlStart, int hlEnd) {
-        String[] lines = content.split("\n", -1);
-        int width = Math.max(2, String.valueOf(lines.length).length());
-        int numColor = ColorUtils.setAlphaComponent(muted, 150);
-        int hlBg = 0x337AA2F7;
-        SpannableStringBuilder sb = new SpannableStringBuilder();
-        for (int i = 0; i < lines.length; i++) {
-            int lineNo = i + 1;
-            int rowStart = sb.length();
-            String prefix = String.format(Locale.ROOT, "%" + width + "d  ", lineNo);
-            sb.append(prefix);
-            sb.setSpan(new ForegroundColorSpan(numColor), rowStart, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            int textStart = sb.length();
-            sb.append(lines[i]).append('\n');
-            sb.setSpan(new ForegroundColorSpan(fg), textStart, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            if (hlStart > 0 && lineNo >= hlStart && lineNo <= Math.max(hlStart, hlEnd)) {
-                sb.setSpan(new BackgroundColorSpan(hlBg), rowStart, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            }
-        }
-        return sb;
-    }
-
-    private static int[] parseLineRange(String raw) {
-        int hash = raw.indexOf('#');
-        if (hash < 0) return new int[] {0, 0};
-        String frag = raw.substring(hash + 1).trim();
-        if (!frag.startsWith("L")) return new int[] {0, 0};
-        try {
-            String rest = frag.substring(1);
-            int dash = rest.indexOf('-');
-            if (dash > 0) {
-                int s = Integer.parseInt(rest.substring(0, dash));
-                String ePart = rest.substring(dash + 1);
-                if (ePart.startsWith("L")) ePart = ePart.substring(1);
-                int e = Integer.parseInt(ePart);
-                return new int[] {s, e};
-            }
-            int s = Integer.parseInt(rest);
-            return new int[] {s, s};
-        } catch (NumberFormatException ignored) {
-            return new int[] {0, 0};
-        }
-    }
-
     private static String shortName(String raw) {
         String s = raw;
         int hash = s.indexOf('#');
         if (hash >= 0) s = s.substring(0, hash);
+        s = s.replaceFirst(":\\d+(?:-\\d+)?(?::\\d+)?$", "");
         int slash = s.lastIndexOf('/');
         return slash >= 0 && slash + 1 < s.length() ? s.substring(slash + 1) : s;
     }
