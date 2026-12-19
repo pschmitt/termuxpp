@@ -202,12 +202,17 @@ public class ChatFilePreviewScreenshotTest {
         assertFalse(codeView.codeText().toString().startsWith(" 1"));
         TextView code = codeView.codeView();
         assertTrue(code.isTextSelectable());
-        // line 12 is tinted, the others are not
+        // the tint is drawn, not a span: the text has no background span
         Spannable text = (Spannable) code.getText();
-        android.text.style.BackgroundColorSpan[] tint = text.getSpans(0, text.length(),
-            android.text.style.BackgroundColorSpan.class);
-        assertEquals(1, tint.length);
-        assertEquals("        this.rows = rows;", JAVA.substring(text.getSpanStart(tint[0]), text.getSpanEnd(tint[0])));
+        assertEquals(0, text.getSpans(0, text.length(), android.text.style.BackgroundColorSpan.class).length);
+        // the code scrolls itself: no scroll container around it, and it is as tall as the viewport
+        for (android.view.ViewParent p = code.getParent(); p != null; p = p.getParent()) {
+            assertFalse(p.getClass().getName(), p instanceof android.widget.ScrollView
+                || p instanceof android.widget.HorizontalScrollView
+                || p instanceof androidx.core.widget.NestedScrollView);
+        }
+        assertEquals(codeView.getHeight(), code.getHeight());
+        assertTrue(code.getLayout().getHeight() > 0);
         // the gutter paints; it holds no text a selection or a copy could reach
         List<CharSequence> texts = new ArrayList<>();
         collectTexts(codeView, texts);
@@ -241,7 +246,7 @@ public class ChatFilePreviewScreenshotTest {
         Context context = new ContextThemeWrapper(RuntimeEnvironment.getApplication(),
             com.termux.R.style.Theme_TermuxApp_DayNight_NoActionBar);
         ChatCodeView view = new ChatCodeView(context);
-        view.setCode(ChatCode.build(JAVA, null, 12, 12, 0x55112233), 0xFFFFFFFF, 0xFF000000, 0x55112233, 12, 12);
+        view.setCode(ChatCode.build(JAVA, null), 0xFFFFFFFF, 0xFF000000, 0x55112233, 12, 12);
         view.measure(View.MeasureSpec.makeMeasureSpec(300, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(600, View.MeasureSpec.EXACTLY));
         view.layout(0, 0, 300, 600);

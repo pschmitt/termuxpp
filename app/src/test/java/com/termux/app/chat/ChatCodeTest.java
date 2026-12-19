@@ -65,7 +65,7 @@ public class ChatCodeTest {
     @Test
     public void builtTextIsExactlyTheFileAndCarriesTheStyles() throws Exception {
         ChatCode.Highlight hl = ChatCode.Highlight.parse(new JSONObject(JSON));
-        ChatCode.Built built = ChatCode.build(CONTENT, hl, 0, 0, 0);
+        ChatCode.Built built = ChatCode.build(CONTENT, hl);
         assertEquals(CONTENT, built.text.toString());
         assertArrayEquals(new int[] {0, 10, 21, 23}, built.lineStarts);
 
@@ -89,31 +89,34 @@ public class ChatCodeTest {
         ChatCode.Highlight hl = ChatCode.Highlight.parse(new JSONObject(JSON));
         // same line count, other text
         String other = "class B {\n    int y;\n}\n";
-        ChatCode.Built built = ChatCode.build(other, hl, 0, 0, 0);
+        ChatCode.Built built = ChatCode.build(other, hl);
         assertEquals(other, built.text.toString());
         assertEquals(0, built.text.getSpans(0, built.text.length(), ForegroundColorSpan.class).length);
         // other line count
-        built = ChatCode.build("a\nb", hl, 0, 0, 0);
+        built = ChatCode.build("a\nb", hl);
         assertEquals("a\nb", built.text.toString());
     }
 
     @Test
-    public void targetLinesAreTintedWithOrWithoutHighlight() throws Exception {
+    public void theTargetTintIsNeverASpan() {
         String text = "one\ntwo\nthree\nfour";
-        for (ChatCode.Highlight hl : new ChatCode.Highlight[] {null}) {
-            ChatCode.Built built = ChatCode.build(text, hl, 2, 3, 0x55112233);
-            assertEquals(text, built.text.toString());
-            BackgroundColorSpan[] bg = built.text.getSpans(0, text.length(), BackgroundColorSpan.class);
-            assertEquals(1, bg.length);
-            assertEquals("two\nthree", text.substring(built.text.getSpanStart(bg[0]), built.text.getSpanEnd(bg[0])));
-            assertEquals(Spanned.SPAN_EXCLUSIVE_EXCLUSIVE, built.text.getSpanFlags(bg[0]));
-        }
-        // the last line, and a line past the end
-        ChatCode.Built last = ChatCode.build(text, null, 4, 9, 0x55112233);
-        BackgroundColorSpan[] bg = last.text.getSpans(0, text.length(), BackgroundColorSpan.class);
-        assertEquals("four", text.substring(last.text.getSpanStart(bg[0]), last.text.getSpanEnd(bg[0])));
-        ChatCode.Built none = ChatCode.build(text, null, 9, 9, 0x55112233);
-        assertEquals(0, none.text.getSpans(0, text.length(), BackgroundColorSpan.class).length);
+        ChatCode.Built built = ChatCode.build(text, null);
+        assertEquals(text, built.text.toString());
+        assertEquals(0, built.text.getSpans(0, text.length(), BackgroundColorSpan.class).length);
+    }
+
+    @Test
+    public void adjacentRunsOfOneStyleShareASpan() throws Exception {
+        String json = "{\"language\":\"x\",\"background\":\"#000000\",\"foreground\":\"#ffffff\","
+            + "\"lines\":[[[\"a\",\"#ff0000\",0],[\"b\",\"#ff0000\",0],[\"c\",\"#ffffff\",0],"
+            + "[\"d\",null,0],[\"e\",\"#00ff00\",1]]]}";
+        ChatCode.Highlight hl = ChatCode.Highlight.parse(new JSONObject(json));
+        ChatCode.Built built = ChatCode.build("abcde", hl);
+        assertEquals("abcde", built.text.toString());
+        ForegroundColorSpan[] fg = built.text.getSpans(0, 5, ForegroundColorSpan.class);
+        // ab share one span, the foreground colour and no colour get none
+        assertEquals(2, fg.length);
+        assertEquals(2, built.text.getSpanEnd(fg[0]) - built.text.getSpanStart(fg[0]));
     }
 
     @Test

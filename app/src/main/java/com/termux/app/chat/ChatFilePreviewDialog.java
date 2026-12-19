@@ -41,7 +41,7 @@ final class ChatFilePreviewDialog {
     /** Tint of the lines a link points at. */
     private static final int TARGET_TINT = 0x557AA2F7;
 
-    /** Spans for a large file take a while: they are built here, not on the main thread. */
+    /** Spans and text metrics for a large file take a while: they are built here, not on the main thread. */
     private static final ExecutorService BUILDER = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "chat-code-build");
         t.setDaemon(true);
@@ -250,12 +250,14 @@ final class ChatFilePreviewDialog {
                     final ChatCode.Highlight hl = preview.highlight;
                     final int codeFg = hl != null ? hl.foreground : fg;
                     final int codeBg = hl != null ? hl.background : surface;
+                    // The text is measured there too (PrecomputedText), with the metrics of the code view
+                    ChatCodeView codeView = new ChatCodeView(context);
+                    final androidx.core.text.PrecomputedTextCompat.Params params = codeView.textParams();
                     BUILDER.execute(() -> {
-                        ChatCode.Built built = ChatCode.build(preview.content, hl, startLine, endLine,
-                            TARGET_TINT);
+                        ChatCode.Built built = ChatCode.build(preview.content, hl);
+                        built.precompute(params);
                         MAIN.post(() -> {
                             if (!dialog.isShowing()) return;
-                            ChatCodeView codeView = new ChatCodeView(context);
                             codeView.setCode(built, codeFg, codeBg, TARGET_TINT, startLine, endLine);
                             body.removeAllViews();
                             body.addView(codeView, new FrameLayout.LayoutParams(

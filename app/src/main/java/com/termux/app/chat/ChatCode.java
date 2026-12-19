@@ -4,13 +4,13 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
-import android.text.style.BackgroundColorSpan;
 import android.text.style.ForegroundColorSpan;
 import android.text.style.StyleSpan;
 import android.text.style.UnderlineSpan;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.core.text.PrecomputedTextCompat;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -127,33 +127,57 @@ final class ChatCode {
         @NonNull final SpannableStringBuilder text;
         /** Offset of each line, as in {@code content.split("\n", -1)}. */
         @NonNull final int[] lineStarts;
+        /** The text measured off the main thread by {@link #precompute}, or null. */
+        @Nullable PrecomputedTextCompat precomputed;
 
         Built(@NonNull SpannableStringBuilder text, @NonNull int[] lineStarts) {
             this.text = text;
             this.lineStarts = lineStarts;
+        }
+
+        /**
+         * Measures the text now, on the calling (background) thread, so that setting it on the TextView
+         * does not have to. {@code params} come from {@link ChatCodeView#textParams()}; text that cannot
+         * be precomputed is left to the TextView.
+         */
+        void precompute(@NonNull PrecomputedTextCompat.Params params) {
+            try {
+                precomputed = PrecomputedTextCompat.create(text, params);
+            } catch (RuntimeException e) {
+                precomputed = null;
+            }
         }
     }
 
     /**
      * Builds the code text. Meant for a background thread: a large file takes a while. The text equals
      * {@code content} exactly; {@code highlight} is dropped when its lines do not reproduce {@code content}.
-     *
-     * @param targetStart first line to tint (1-based), 0 for none
-     * @param targetBg the tint
+     * Adjacent runs of one style become one span, and the theme's foreground gets no span at all. The lines a
+     * link points at are not part of the text: {@link ChatCodeView} draws that tint, so that changing it never
+     * touches the layout.
      */
     @NonNull
-    static Built build(@NonNull String content, @Nullable Highlight highlight, int targetStart, int targetEnd,
-                       int targetBg) {
+    static Built build(@NonNull String content, @Nullable Highlight highlight) {
         int[] starts = lineStarts(content);
         SpannableStringBuilder sb = new SpannableStringBuilder();
         if (highlight != null && highlight.lines.length == starts.length) {
             for (int i = 0; i < highlight.lines.length; i++) {
                 if (i > 0) sb.append('\n');
+                int spanFrom = -1;
+                int spanColor = NO_COLOR;
+                int spanFlags = 0;
                 for (Run run : highlight.lines[i]) {
+                    if (run.text.isEmpty()) continue;
                     int from = sb.length();
                     sb.append(run.text);
-                    style(sb, from, sb.length(), run);
+                    int color = run.color == highlight.foreground ? NO_COLOR : run.color;
+                    if (spanFrom >= 0 && color == spanColor && run.flags == spanFlags) continue;
+                    if (spanFrom >= 0) style(sb, spanFrom, from, spanColor, spanFlags);
+                    spanFrom = from;
+                    spanColor = color;
+                    spanFlags = run.flags;
                 }
+                if (spanFrom >= 0) style(sb, spanFrom, sb.length(), spanColor, spanFlags);
             }
             if (!sb.toString().equals(content)) {
                 sb = new SpannableStringBuilder(content);
@@ -161,29 +185,21 @@ final class ChatCode {
         } else {
             sb.append(content);
         }
-        if (targetStart > 0 && targetStart <= starts.length) {
-            int last = Math.min(Math.max(targetStart, targetEnd), starts.length);
-            int from = starts[targetStart - 1];
-            int to = last < starts.length ? starts[last] - 1 : sb.length();
-            if (to > from) {
-                sb.setSpan(new BackgroundColorSpan(targetBg), from, to, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            }
-        }
         return new Built(sb, starts);
     }
 
-    private static void style(SpannableStringBuilder sb, int from, int to, Run run) {
+    private static void style(SpannableStringBuilder sb, int from, int to, int color, int flags) {
         if (to <= from) return;
-        if (run.color != NO_COLOR) {
-            sb.setSpan(new ForegroundColorSpan(run.color), from, to, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        if (color != NO_COLOR) {
+            sb.setSpan(new ForegroundColorSpan(color), from, to, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
-        boolean bold = (run.flags & FLAG_BOLD) != 0;
-        boolean italic = (run.flags & FLAG_ITALIC) != 0;
+        boolean bold = (flags & FLAG_BOLD) != 0;
+        boolean italic = (flags & FLAG_ITALIC) != 0;
         if (bold || italic) {
             int style = bold && italic ? Typeface.BOLD_ITALIC : bold ? Typeface.BOLD : Typeface.ITALIC;
             sb.setSpan(new StyleSpan(style), from, to, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
-        if ((run.flags & FLAG_UNDERLINE) != 0) {
+        if ((flags & FLAG_UNDERLINE) != 0) {
             sb.setSpan(new UnderlineSpan(), from, to, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
     }
