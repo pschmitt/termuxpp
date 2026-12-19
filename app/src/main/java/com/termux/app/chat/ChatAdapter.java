@@ -688,6 +688,10 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
             tv.setLineSpacing(0f, 1.38f);
             tv.setTextIsSelectable(true);
             markwon.setMarkdown(tv, linkifyFilePaths(item.text));
+            // Selectable text gets a movement method that ignores link taps, and Markwon keeps a movement
+            // method it finds: without this, file paths and URLs render as links but cannot be tapped.
+            // Long-press selection still works with LinkMovementMethod.
+            tv.setMovementMethod(android.text.method.LinkMovementMethod.getInstance());
             root.addView(tv, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         }
