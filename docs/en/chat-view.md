@@ -182,6 +182,14 @@ the row names the command it would move (`>_ cargo test --workspace`) next to a
 when the agent asks to press again); the strip goes when the hint is gone, and
 a toast says why when the command stays in the foreground.
 
+When the agent compacts the conversation, the working row reads `Compacting
+conversation…` with the time since it began, and the header shows working. When
+it is done, a divider line with thin rules left and right and a muted text, for
+example `Conversation compacted · auto · 168k tokens`, marks the break in the
+conversation (the trigger and the token count before the compaction are there
+where the agent records them). Claude's live state comes from its `PreCompact`
+hook; a session without hooks falls back to the spinner line on the screen.
+
 Two pills help you move in a long conversation while you are scrolled up. They fade
 in and out (without animation when the system's animations are off) and are 44dp
 buttons around a 36dp pill:
@@ -315,6 +323,7 @@ The daemon declares what each agent supports. "Partial" says why.
 | `!` shell cards | yes | not verified | not verified | not verified |
 | Resume after close | yes | yes | partial: only when the session id is certain | yes |
 | Interrupt | Escape | app-server | server | Escape |
+| Compaction | live row (`PreCompact` hook, screen fallback without hooks) and divider with trigger and tokens | divider only (the `compacted` record; no trigger) | divider only, with the trigger (`auto` or `manual`) | divider only, from the summary message; no live row |
 | Run in background | yes, Ctrl+B | no: Codex has no key that moves a running command to the background | no: Ctrl+B pages the diff viewer, commands move to the background by themselves after their timeout | yes, Ctrl+B (read from agy's hint "Press ctrl+b to send a long task to the background."; not verified against a running agy) |
 
 Other agents (for example Gemini) appear with hooks or screen rules, no

@@ -72,6 +72,11 @@ public final class ChatClient {
         void onState(@Nullable String state, @Nullable String prompt, @Nullable String modal,
                      @Nullable String paneError, @Nullable ChatModels.ApprovalDialog dialog,
                      boolean queued, boolean canBackground);
+        /**
+         * The agent compacts the conversation (the daemon's {@code compacting} of the state frame, absent when
+         * false). Called right before {@link #onState} of the same frame.
+         */
+        default void onCompacting(boolean compacting) { }
         default void onDraft(@NonNull String text, @NonNull List<ChatModels.PendingAttachment> attachments) { }
         /** The draft with the {@code [Image #N]} chips of its text (none from an older daemon). */
         default void onDraft(@NonNull String text, @NonNull List<ChatModels.PendingAttachment> attachments,
@@ -679,8 +684,11 @@ public final class ChatClient {
                         ChatModels.ApprovalDialog dialog = ChatModels.ApprovalDialog.fromJson(obj.optJSONObject("dialog"));
                         boolean queued = obj.optBoolean("queued", false);
                         boolean canBackground = obj.optBoolean("canBackground", false);
-                        main.post(() -> listener.onState(state, prompt, modal, paneError, dialog, queued,
-                            canBackground));
+                        boolean compacting = obj.optBoolean("compacting", false);
+                        main.post(() -> {
+                            listener.onCompacting(compacting);
+                            listener.onState(state, prompt, modal, paneError, dialog, queued, canBackground);
+                        });
                     } else if ("draft".equals(type)) {
                         String text = obj.isNull("text") ? "" : obj.optString("text", "");
                         List<ChatModels.PendingAttachment> attachments =
@@ -771,7 +779,11 @@ public final class ChatClient {
                 ChatModels.ApprovalDialog dialog = ChatModels.ApprovalDialog.fromJson(obj.optJSONObject("dialog"));
                 boolean queued = obj.optBoolean("queued", false);
                 boolean canBackground = obj.optBoolean("canBackground", false);
-                main.post(() -> listener.onState(state, prompt, modal, paneError, dialog, queued, canBackground));
+                boolean compacting = obj.optBoolean("compacting", false);
+                main.post(() -> {
+                    listener.onCompacting(compacting);
+                    listener.onState(state, prompt, modal, paneError, dialog, queued, canBackground);
+                });
             } else if ("draft".equals(eventType)) {
                 JSONObject obj = new JSONObject(payload);
                 String text = obj.isNull("text") ? "" : obj.optString("text", "");

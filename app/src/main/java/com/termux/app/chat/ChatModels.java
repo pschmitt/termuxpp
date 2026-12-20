@@ -694,6 +694,9 @@ public final class ChatModels {
 
     public enum Kind { USER, ASSISTANT, THINKING, TOOL_CALL, DIFF, SYSTEM, SHELL }
 
+    /** The {@code status} of the system item that marks a compaction of the conversation (drawn as a divider). */
+    public static final String COMPACTED = "compacted";
+
     public static final class Item {
         @NonNull public final String id;
         @NonNull public final Kind kind;

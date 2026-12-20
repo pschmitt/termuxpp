@@ -80,6 +80,21 @@ final class ChatWorkingIndicator {
     @Nullable
     static Model compute(@Nullable String state, boolean dialogOpen, @NonNull List<ChatModels.Item> items,
                          long stateSinceMs, long seenWorkingMs) {
+        return compute(state, dialogOpen, items, stateSinceMs, seenWorkingMs, 0);
+    }
+
+    /** The row's text while the agent compacts the conversation. */
+    static final String COMPACTING_STATUS = "Compacting conversation…";
+
+    /**
+     * Like {@link #compute(String, boolean, List, long, long)}; with {@code compactingSinceMs} set (the daemon
+     * says the agent compacts, the app saw it begin then) the row reads {@link #COMPACTING_STATUS} and counts
+     * from that time, whatever the state says: a compaction is work, also with no turn running.
+     */
+    @Nullable
+    static Model compute(@Nullable String state, boolean dialogOpen, @NonNull List<ChatModels.Item> items,
+                         long stateSinceMs, long seenWorkingMs, long compactingSinceMs) {
+        if (compactingSinceMs > 0) return dialogOpen ? null : new Model(COMPACTING_STATUS, compactingSinceMs);
         if (!"working".equals(state) || dialogOpen) return null;
         long since = 0;
         String status = null;

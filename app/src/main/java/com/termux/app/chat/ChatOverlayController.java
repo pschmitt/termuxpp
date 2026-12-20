@@ -215,6 +215,8 @@ public final class ChatOverlayController {
 
     /** Whether the agent state shown comes from the daemon since this conversation was opened (not from a cache). */
     private boolean stateFresh;
+    /** The daemon says the agent compacts the conversation: the header and the working row show working. */
+    private boolean compacting;
     /** Replacements followed in a row without a successful load; bounds a chain of replaced ids. */
     private int replacementDepth;
     /** The conversation whose 404 on the stream already made us load it again once. */
@@ -1041,6 +1043,8 @@ public final class ChatOverlayController {
             // The rail and the "new items" count belong to the conversation that was shown
             disarmRail();
             navAtBottom = true;
+            compacting = false;
+            if (adapter != null) adapter.setCompacting(false);
         }
         updateHeader(session, session.state, session.prompt);
         ChatModels.MessagesPage cached = pageCache.get(session.id);
@@ -1245,6 +1249,12 @@ public final class ChatOverlayController {
                 if (recyclerView != null) {
                     recyclerView.post(ChatOverlayController.this::updateScrollToBottomButton);
                 }
+            }
+
+            @Override
+            public void onCompacting(boolean isCompacting) {
+                compacting = isCompacting;
+                if (adapter != null) adapter.setCompacting(isCompacting);
             }
 
             @Override
@@ -1618,6 +1628,8 @@ public final class ChatOverlayController {
     }
 
     private void updateHeader(@NonNull ChatModels.Session session, @Nullable String state, @Nullable String prompt) {
+        // A compaction is work, whatever the hooks say about the turn
+        if (compacting && !"waiting".equals(state) && !"error".equals(state)) state = "working";
         currentAgentState = state;
         updateWorkingRow(state);
         updateComposerMode();

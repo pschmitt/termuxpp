@@ -231,4 +231,19 @@ public class ChatWorkingIndicatorTest {
             }
         }
     }
+
+    @Test
+    public void compactingReadsSoAndCountsFromItsStart() {
+        List<ChatModels.Item> items = Arrays.asList(user("2026-01-02T03:04:05Z"), assistant());
+        ChatWorkingIndicator.Model m = ChatWorkingIndicator.compute("idle", false, items, 0, 0, 5000);
+        assertNotNull("a compaction is work, also with no turn running", m);
+        assertEquals("Compacting conversation…", m.status);
+        assertEquals(5000, m.sinceMs);
+        assertEquals("Compacting conversation…",
+            ChatWorkingIndicator.compute("working", false, items, 7000, 8000, 5000).status);
+        // The approval bar covers a dialog; without a compaction nothing changes
+        assertNull(ChatWorkingIndicator.compute("working", true, items, 0, 0, 5000));
+        assertNull(ChatWorkingIndicator.compute("idle", false, items, 0, 0, 0));
+        assertEquals("Thinking…", ChatWorkingIndicator.compute("working", false, items, 0, 0, 0).status);
+    }
 }

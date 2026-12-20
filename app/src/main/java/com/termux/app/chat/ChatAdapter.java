@@ -153,6 +153,8 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
     @Nullable private ChatWorkingIndicator.Row workingRow;
     /** The foreground command can go to the background: the working row has the button for it. */
     private boolean canBackground;
+    /** The agent compacts the conversation, and when the app saw it begin (0 when it does not). */
+    private long compactingSinceMs;
     @Nullable private Runnable backgroundAction;
 
     /** The [Image #N] chips of user messages; their thumbnails come over the current client. */
@@ -751,6 +753,17 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         refreshWorking();
     }
 
+    /** The daemon says the agent compacts the conversation: the working row reads so, counting from now. */
+    void setCompacting(boolean compacting) {
+        setCompacting(compacting, System.currentTimeMillis());
+    }
+
+    void setCompacting(boolean compacting, long sinceMs) {
+        if (compacting == (compactingSinceMs != 0)) return;
+        compactingSinceMs = compacting ? sinceMs : 0;
+        refreshWorking();
+    }
+
     /** What the button under the working row does; null without one. */
     void setBackgroundAction(@Nullable Runnable action) {
         this.backgroundAction = action;
@@ -775,7 +788,7 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
 
     private void refreshWorking() {
         ChatWorkingIndicator.Model next = ChatWorkingIndicator.compute(
-            agentState, agentDialogOpen, rawItems, agentStateSinceMs, workingSeenAtMs);
+            agentState, agentDialogOpen, rawItems, agentStateSinceMs, workingSeenAtMs, compactingSinceMs);
         ChatWorkingIndicator.Model prev = working;
         if (java.util.Objects.equals(prev, next)) return;
         working = next;
@@ -1136,7 +1149,8 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
     }
 
     private void bindSystem(LinearLayout root, ChatModels.Item item, int muted) {
-        if (item.status != null) {
+        // A compaction is a break in the conversation, drawn as a divider; other notices are task outcomes
+        if (item.status != null && !ChatModels.COMPACTED.equals(item.status)) {
             bindTaskNotice(root, item, muted);
             return;
         }
@@ -1152,7 +1166,7 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         row.addView(leftLine, new LinearLayout.LayoutParams(0, dp(1), 1f));
 
         TextView tv = new TextView(context);
-        tv.setText(item.text.isEmpty() ? "Context compacted" : item.text);
+        tv.setText(item.text.isEmpty() ? "Conversation compacted" : item.text);
         tv.setTextColor(ColorUtils.setAlphaComponent(muted, 190));
         tv.setTextSize(11.5f);
         tv.setPadding(dp(10), 0, dp(10), 0);
