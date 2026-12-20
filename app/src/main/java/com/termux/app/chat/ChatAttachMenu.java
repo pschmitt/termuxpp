@@ -111,8 +111,11 @@ public final class ChatAttachMenu {
         // The shadow needs room around the card
         FrameLayoutHolder wrap = new FrameLayoutHolder(context, card);
         PopupWindow popup = new PopupWindow(wrap.view, dp(context, 240) + 2 * dp(context, 12),
-            ViewGroup.LayoutParams.WRAP_CONTENT, true);
+            ViewGroup.LayoutParams.WRAP_CONTENT, false);
         holder[0] = popup;
+        // Not focusable: a focusable popup takes the window's focus and Android closes the keyboard; a tap
+        // outside still dismisses it
+        popup.setInputMethodMode(PopupWindow.INPUT_METHOD_NEEDED);
         popup.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         popup.setOutsideTouchable(true);
         wrap.view.measure(View.MeasureSpec.makeMeasureSpec(popup.getWidth(), View.MeasureSpec.EXACTLY),
