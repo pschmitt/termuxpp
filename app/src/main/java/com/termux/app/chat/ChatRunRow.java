@@ -210,6 +210,14 @@ final class ChatRunRow extends LinearLayout {
      * background; {@code backgroundCount}: running background tasks.
      */
     void bind(@Nullable String commandText, long sinceMs, boolean canBackground, int backgroundCount) {
+        bind(commandText, true, sinceMs, canBackground, backgroundCount);
+    }
+
+    /** Like {@link #bind(String, long, boolean, int)}; {@code code}: the text is the command (monospace), else a title. */
+    void bind(@Nullable String commandText, boolean code, long sinceMs, boolean canBackground, int backgroundCount) {
+        Typeface face = code ? Typeface.MONOSPACE : Typeface.DEFAULT;
+        if (command.getTypeface() != face) command.setTypeface(face);
+        command.setEllipsize(code ? TextUtils.TruncateAt.MIDDLE : TextUtils.TruncateAt.END);
         boolean foreground = commandText != null;
         boolean background = backgroundCount > 0;
         if (!foreground && !background) {

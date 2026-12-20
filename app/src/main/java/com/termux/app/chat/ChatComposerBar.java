@@ -347,6 +347,11 @@ final class ChatComposerBar {
         runRow.bind(command, sinceMs, canBackground, backgroundCount);
     }
 
+    /** {@code code}: the text is the command itself (monospace), else the command's title. */
+    void setRunning(@Nullable String text, boolean code, long sinceMs, boolean canBackground, int backgroundCount) {
+        runRow.bind(text, code, sinceMs, canBackground, backgroundCount);
+    }
+
     /** A question card is open: the field answers it, and says so. */
     private boolean questionOpen;
 

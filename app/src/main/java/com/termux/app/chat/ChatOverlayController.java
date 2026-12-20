@@ -1746,11 +1746,19 @@ public final class ChatOverlayController {
         if (composerBar == null) return;
         ChatWorkingIndicator.Model model = adapter != null ? adapter.workingModel() : null;
         boolean canBackground = adapter != null && adapter.canBackground();
-        String command = null;
-        if (model != null && (model.command != null || canBackground)) {
-            command = model.command != null ? model.command : model.status;
+        String text = null;
+        boolean code = false;
+        if (ChatWorkingIndicator.inComposer(model, canBackground)) {
+            // The command's title reads better than a long command line; the command itself only without one
+            String title = ChatWorkingIndicator.runningTitle(model);
+            if (title != null) {
+                text = title;
+            } else {
+                text = model.command;
+                code = true;
+            }
         }
-        composerBar.setRunning(command, model != null ? model.sinceMs : 0, command != null && canBackground,
+        composerBar.setRunning(text, code, model != null ? model.sinceMs : 0, text != null && canBackground,
             backgroundTaskCount);
     }
 

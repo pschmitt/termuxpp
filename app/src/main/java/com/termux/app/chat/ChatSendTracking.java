@@ -19,8 +19,23 @@ final class ChatSendTracking {
             return shell.equals("!" + prompt.replaceFirst("^!\\s*", ""));
         }
         if (item.kind != ChatModels.Kind.USER || item.text == null) return false;
-        String text = item.text.trim();
-        return text.equals(prompt) || (!prompt.isEmpty() && text.endsWith(prompt));
+        return sameText(prompt, item.text);
+    }
+
+    /**
+     * Whether the agent's record {@code recorded} is the prompt {@code sent}: the same words, or ending with them
+     * (pasted paths before them). The agent's {@code [Image #N]} markers and how lines are broken do not count:
+     * Claude records a pasted image as a marker and may join paragraphs.
+     */
+    static boolean sameText(@NonNull String sent, @NonNull String recorded) {
+        String a = norm(sent);
+        String b = norm(recorded);
+        return a.equals(b) || (!a.isEmpty() && b.endsWith(a));
+    }
+
+    @NonNull
+    static String norm(@NonNull String s) {
+        return s.replaceAll("\\[Image #\\d+\\]", " ").replaceAll("\\s+", " ").trim();
     }
 
     /** Whether one of the last user messages of {@code items} is {@code sent}. */

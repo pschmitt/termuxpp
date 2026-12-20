@@ -129,6 +129,29 @@ final class ChatWorkingIndicator {
         }
     }
 
+    /**
+     * What the running tool call does in words ({@code Commit, bump, deploy, verify} of
+     * {@code Running Bash · Commit, bump, deploy, verify}), or null when the status says no more than the tool.
+     */
+    /**
+     * Whether the composer's run row shows {@code model}: a running command, never "Thinking…" or compaction
+     * (those stay in the list). {@code canBackground}: the daemon says a foreground command can move.
+     */
+    static boolean inComposer(@Nullable Model model, boolean canBackground) {
+        if (model == null) return false;
+        return model.command != null || (canBackground && runningTitle(model) != null);
+    }
+
+    @Nullable
+    static String runningTitle(@NonNull Model model) {
+        String s = model.status;
+        if (!s.startsWith("Running ")) return null;
+        int dot = s.indexOf(" · ");
+        if (dot < 0) return null;
+        String t = s.substring(dot + 3).trim();
+        return t.isEmpty() ? null : t;
+    }
+
     /** {@code Running Bash · cargo test}, from a tool call's name and summary ({@code Bash: cargo test}). */
     @NonNull
     static String runningLabel(@NonNull ChatModels.Item item) {

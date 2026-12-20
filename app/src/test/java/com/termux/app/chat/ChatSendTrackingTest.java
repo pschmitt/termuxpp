@@ -27,6 +27,15 @@ public class ChatSendTrackingTest {
     }
 
     @Test
+    public void imageMarkersAndLineBreaksDoNotCount() {
+        // Claude records a pasted image as a marker and may join the paragraphs
+        assertTrue(ChatSendTracking.matches("yes wrng chat.\n\nBut now I noticed",
+            item("u1", ChatModels.Kind.USER, "[Image #32] yes wrng chat.\nBut now I noticed")));
+        assertFalse(ChatSendTracking.matches("yes wrng chat.",
+            item("u1", ChatModels.Kind.USER, "[Image #32] something else")));
+    }
+
+    @Test
     public void aShellItemConfirmsABangPrompt() {
         assertTrue(ChatSendTracking.matches("! ls -la", item("s1", ChatModels.Kind.SHELL, "ls -la")));
     }

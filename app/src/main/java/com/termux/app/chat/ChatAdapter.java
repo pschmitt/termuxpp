@@ -458,8 +458,7 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         String trimmed = item.kind == ChatModels.Kind.SHELL ? "!" + item.text.trim() : item.text.trim();
         String existingText = mine.text.trim();
         if (item.kind == ChatModels.Kind.SHELL) existingText = "!" + existingText.replaceFirst("^!\\s*", "");
-        return existingText.equals(trimmed)
-            || (!existingText.isEmpty() && trimmed.endsWith(existingText))
+        return ChatSendTracking.sameText(existingText, trimmed)
             || (existingText.isEmpty() && !item.images.isEmpty());
     }
 
@@ -646,7 +645,7 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
 
     @Override
     public int getItemCount() {
-        return rows.size() + (card != null ? 1 : 0) + (working != null ? 1 : 0);
+        return rows.size() + (card != null ? 1 : 0) + (workingShown ? 1 : 0);
     }
 
     @Override
@@ -783,6 +782,38 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         if (canBackground == can) return;
         canBackground = can;
         if (runListener != null) runListener.run();
+        syncWorkingRow(false);
+    }
+
+    /** True while the working row is in the list. */
+    private boolean workingShown;
+
+    /**
+     * The working row is in the list unless the composer's run row shows the same foreground command (it does
+     * while a command runs or can move to the background); with prompts queued it stays for its queue note.
+     */
+    private boolean shouldShowWorking() {
+        if (working == null) return false;
+        return !ChatWorkingIndicator.inComposer(working, canBackground) || queueSize > 0;
+    }
+
+    /** Adds, removes or (with {@code rebind}) redraws the working row to match {@link #shouldShowWorking()}. */
+    private void syncWorkingRow(boolean rebind) {
+        boolean next = shouldShowWorking();
+        boolean prev = workingShown;
+        if (prev == next) {
+            if (!next || !rebind) return;
+            if (workingRow != null) workingRow.bind(working);
+            else notifyItemChanged(workingPosition());
+            return;
+        }
+        workingShown = next;
+        if (next) {
+            notifyItemInserted(workingPosition());
+        } else {
+            workingRow = null;
+            notifyItemRemoved(workingPosition());
+        }
     }
 
     boolean canBackground() {
@@ -804,11 +835,12 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         if (queueSize == size) return;
         queueSize = size;
         if (workingRow != null) workingRow.setQueueSize(size);
+        syncWorkingRow(false);
     }
 
     /** True while the "working" row is the last row of the list. */
     boolean showsWorkingRow() {
-        return working != null;
+        return workingShown;
     }
 
     private void refreshWorking() {
@@ -818,16 +850,7 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         if (java.util.Objects.equals(prev, next)) return;
         working = next;
         if (runListener != null) runListener.run();
-        if (prev == null) {
-            notifyItemInserted(workingPosition());
-        } else if (next == null) {
-            workingRow = null;
-            notifyItemRemoved(workingPosition());
-        } else if (workingRow != null) {
-            workingRow.bind(next);
-        } else {
-            notifyItemChanged(workingPosition());
-        }
+        syncWorkingRow(true);
     }
 
     @NonNull

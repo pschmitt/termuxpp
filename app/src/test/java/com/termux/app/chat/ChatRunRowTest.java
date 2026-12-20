@@ -191,30 +191,48 @@ public class ChatRunRowTest {
     }
 
     @Test
-    public void adapterReportsTheWorkingModelAndCanBackgroundWithoutAnExtraRow() {
+    public void aRunningCommandShowsInTheComposerOnly() {
         Context c = context();
         ChatAdapter adapter = new ChatAdapter(c, (urls, i) -> { }, p -> { });
         AtomicInteger changes = new AtomicInteger();
         adapter.setRunListener(changes::incrementAndGet);
         adapter.submitList(conversation());
+        int rows = adapter.getItemCount();
         adapter.setAgentState("working", false, System.currentTimeMillis() - 42_000);
         assertEquals("cargo test --workspace", adapter.workingModel().command);
-        int before = adapter.getItemCount();
+        // The composer's run row shows the command: no working row in the list too
+        assertFalse(adapter.showsWorkingRow());
+        assertEquals(rows, adapter.getItemCount());
         int n = changes.get();
         adapter.setCanBackground(true);
         assertTrue(adapter.canBackground());
         assertEquals(n + 1, changes.get());
-        assertEquals("the working row stays one row", before, adapter.getItemCount());
         adapter.setCanBackground(true);
         assertEquals(n + 1, changes.get());
+        assertEquals(rows, adapter.getItemCount());
 
-        // The working row is dots and status only: no strip under it
-        FrameLayout parent = new FrameLayout(c);
-        ChatAdapter.Holder holder = adapter.onCreateViewHolder(parent, adapter.getItemViewType(adapter.getItemCount() - 1));
-        adapter.onBindViewHolder(holder, adapter.getItemCount() - 1);
-        assertEquals(1, ((ViewGroup) holder.itemView).getChildCount());
+        // Queued prompts bring it back for its queue note
+        adapter.setQueueSize(2);
+        assertTrue(adapter.showsWorkingRow());
+        assertEquals(rows + 1, adapter.getItemCount());
+        adapter.setQueueSize(0);
+        assertEquals(rows, adapter.getItemCount());
+
         adapter.setAgentState("idle", false);
         assertEquals(null, adapter.workingModel());
+        assertFalse(adapter.showsWorkingRow());
+    }
+
+    @Test
+    public void theComposerShowsTheCommandsTitle() {
+        ChatWorkingIndicator.Model m = new ChatWorkingIndicator.Model(
+            "Running Bash · Commit, bump, deploy, verify", 0, "cd ~/x && git commit -m y");
+        assertEquals("Commit, bump, deploy, verify", ChatWorkingIndicator.runningTitle(m));
+        assertEquals(null, ChatWorkingIndicator.runningTitle(new ChatWorkingIndicator.Model("Running Bash", 0)));
+        assertEquals(null, ChatWorkingIndicator.runningTitle(new ChatWorkingIndicator.Model("Thinking…", 0)));
+        // Thinking stays in the list, even with a stale "can background"
+        assertFalse(ChatWorkingIndicator.inComposer(new ChatWorkingIndicator.Model("Thinking…", 0), true));
+        assertTrue(ChatWorkingIndicator.inComposer(m, false));
     }
 
     @Test
