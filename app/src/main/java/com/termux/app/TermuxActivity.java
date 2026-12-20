@@ -588,6 +588,10 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
     /** Least time between two automatic reconnects of a host with a stale socket ({@code uptimeMillis}). */
     private static final long CHAT_RECONNECT_BACKOFF_MS = 60_000;
     private final java.util.Map<String, Long> mChatReconnectAt = new java.util.HashMap<>();
+    /** Hosts whose session the user closed: not connected again until asked to. */
+    private final java.util.Set<String> mChatHostsClosed = new java.util.HashSet<>();
+    /** Hosts this app connected (bookmarks, the Chat View): the only ones it connects again by itself. */
+    private final java.util.Set<String> mChatHostsKnown = new java.util.HashSet<>();
 
     /** The path of the Chat View socket the ssh configuration forwards for {@code host}. */
     @NonNull
@@ -640,6 +644,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
     public TerminalSession openSessionBookmark(@NonNull TermuxSharedProperties.SessionBookmark bookmark, boolean show) {
         if (mTermuxService == null) return null;
         if (bookmark.host != null) {
+            mChatHostsClosed.remove(bookmark.host);
             startChatHostSession(bookmark.host, bookmark.command, bookmark.name, show, null);
             return null;
         }
@@ -732,6 +737,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
                 }
                 TerminalSession terminalSession = session.getTerminalSession();
                 mTermuxService.registerChatHostSession(host, terminalSession);
+                mChatHostsKnown.add(host);
                 if (show) mTermuxTerminalSessionActivityClient.setCurrentSession(terminalSession);
                 else startInBackground(terminalSession);
                 // A Chat View that is waiting for a host picks it up once its socket answers.
@@ -743,9 +749,21 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         }, "chat-host-probe").start();
     }
 
-    /** The ssh session that connected {@code host} ended: its socket, if any, is stale; connect again. */
+    /**
+     * The session that connected {@code host} ended. Its ssh runs in a login shell that takes over when ssh ends,
+     * so the session only ends when the user closes it: do not connect again (a dropped connection leaves the
+     * shell and is recovered by {@link #recoverStaleChatHosts}). A socket nobody listens on any more goes away.
+     */
     public void onChatHostSessionExited(@NonNull String host) {
-        recoverChatHost(host, true);
+        mChatHostsClosed.add(host);
+        java.io.File socket = chatSocketFor(host);
+        new Thread(() -> {
+            if (ChatHostProbe.probe(socket, CHAT_PROBE_TIMEOUT_MS) == ChatHostProbe.Result.REFUSED
+                && !socket.delete()) Logger.logDebug(LOG_TAG, "Could not remove stale chat socket " + socket);
+            runOnUiThread(() -> {
+                if (chatOverlay != null) chatOverlay.onHostsChanged();
+            });
+        }, "chat-host-closed").start();
     }
 
     /**
@@ -762,6 +780,10 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
 
     private void recoverChatHost(@NonNull String host, boolean sessionEnded) {
         if (mTermuxService == null || !TermuxSharedProperties.isSafeSshHost(host)) return;
+        // Only hosts this app connected, and not those the user closed: a socket some other ssh left behind
+        // (say an alias of a host) is not a host to open a session for.
+        if (mChatHostsClosed.contains(host)) return;
+        if (!mChatHostsKnown.contains(host) && !getBookmarkChatHosts().contains(host)) return;
         java.io.File socket = chatSocketFor(host);
         new Thread(() -> {
             ChatHostProbe.Result probe = ChatHostProbe.probe(socket, CHAT_PROBE_TIMEOUT_MS);
@@ -794,6 +816,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
             callback.onResult(null);
             return;
         }
+        mChatHostsClosed.remove(host);
         startChatHostSession(host, false, ok -> {
             if (!ok) callback.onResult(null);
             else waitForChatSocket(host, 30_000, callback);
