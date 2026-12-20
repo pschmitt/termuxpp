@@ -159,7 +159,13 @@ Messages are drawn as Markdown: code blocks, tables (which scroll sideways),
 links and file paths that open a preview. A `!` command you ran in the agent's terminal appears as a terminal-style card
 with its output. Images show as thumbnails that open a zoomable viewer.
 When a background command or subagent of Claude's finishes, its notice
-(`Background command "…" completed (exit code 0)`) shows as a quiet line.
+(`Background command "…" completed (exit code 0)`) shows as a quiet line
+with a dot in its outcome's colour: green when it succeeded, red when it
+failed, grey when it was stopped.
+
+Agent errors, a menu open in the terminal and a prompt that may not have
+arrived show as a card above the composer, with a title, the details and
+buttons; × closes it.
 
 While the agent works, a row at the end of the conversation shows three
 animated dots and its status (`Thinking…` or, say, `Running Bash · cargo
@@ -307,8 +313,8 @@ hooks and restart the agent; resuming the conversation is enough.
 
 **A prompt may not have been received.** The app warns when a sent prompt does
 not appear in the transcript after a few seconds, unless the agent is working
-(it queues the prompt). The banner offers **Open Terminal** and **Restore
-draft**, which puts the text back into the composer.
+(it queues the prompt). The card offers **Restore draft**, which puts the
+text back into the composer, and **Open terminal**.
 
 **A host is missing in the new conversation sheet.** It is not connected and
 not listed. Add it to `sessions.chat.hosts` or connect it first.

@@ -773,8 +773,9 @@ public final class ChatModels {
                         obj.optString("status", "running"),
                         Collections.emptyList());
                 case "system":
+                    // A background task's notice carries ok / stopped / failed
                     return new Item(id, Kind.SYSTEM, ts, obj.optString("text", ""),
-                        null, null, null, null, null, Collections.emptyList());
+                        null, null, null, null, optNonEmpty(obj, "status"), Collections.emptyList());
                 default:
                     return null;
             }

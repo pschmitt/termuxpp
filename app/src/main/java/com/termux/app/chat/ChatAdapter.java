@@ -971,6 +971,10 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
     }
 
     private void bindSystem(LinearLayout root, ChatModels.Item item, int muted) {
+        if (item.status != null) {
+            bindTaskNotice(root, item, muted);
+            return;
+        }
         root.setGravity(Gravity.CENTER);
         LinearLayout row = new LinearLayout(context);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -996,6 +1000,36 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
 
         root.addView(row, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    }
+
+    /** A background task's notice: a dot in its outcome's colour and the summary, like Claude's own line. */
+    private void bindTaskNotice(LinearLayout root, ChatModels.Item item, int muted) {
+        root.setGravity(Gravity.START);
+        LinearLayout row = new LinearLayout(context);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(2), dp(8), dp(2));
+        View dot = new View(context);
+        GradientDrawable d = new GradientDrawable();
+        d.setShape(GradientDrawable.OVAL);
+        d.setColor(taskNoticeColor(item.status, muted));
+        dot.setBackground(d);
+        LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dp(8), dp(8));
+        dotLp.setMarginEnd(dp(10));
+        row.addView(dot, dotLp);
+        TextView tv = new TextView(context);
+        tv.setText(item.text);
+        tv.setTextColor(ColorUtils.setAlphaComponent(muted, 220));
+        tv.setTextSize(Math.max(12f, fontSizeSp * 0.78f));
+        row.addView(tv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        root.addView(row, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    }
+
+    static int taskNoticeColor(@Nullable String status, int muted) {
+        if ("ok".equals(status)) return 0xFF5FB97A;
+        if ("failed".equals(status)) return ChatNoticeCard.ERROR_COLOR;
+        return ColorUtils.setAlphaComponent(muted, 160);
     }
 
     private void bindAssistant(LinearLayout root, ChatModels.Item item, int fg) {

@@ -99,8 +99,7 @@ public final class ChatOverlayController {
     @Nullable private LinearLayout approvalBar;
     @Nullable private TextView approvalPromptView;
     @Nullable private LinearLayout warningBar;
-    @Nullable private TextView warningTextView;
-    @Nullable private LinearLayout warningBtnRow;
+    @Nullable private ChatNoticeCard noticeCard;
     @Nullable private LinearLayout stagedAttachmentsRow;
     @Nullable private ChatActivityChip activityChip;
     @Nullable private EditText composerInput;
@@ -1387,43 +1386,55 @@ public final class ChatOverlayController {
 
     private void showWarningBanner(@NonNull String message, boolean showEsc,
                                    @Nullable String restoreDraftText, boolean isError) {
-        if (warningBar == null || warningTextView == null || warningBtnRow == null) return;
-        int fg = ContextCompat.getColor(activity, R.color.ui_on_surface);
-        int shelf = ContextCompat.getColor(activity, R.color.ui_session_shelf);
-        int tintBg = isError
-            ? ColorUtils.setAlphaComponent(0xFFD9534F, 42)
-            : ColorUtils.setAlphaComponent(0xFFFFB74D, 36);
-        warningBar.setBackgroundColor(tintBg);
-        warningTextView.setText(message);
-        warningBtnRow.removeAllViews();
+        if (noticeCard == null) return;
+        ChatNoticeCard.Kind kind = isError ? ChatNoticeCard.Kind.ERROR : ChatNoticeCard.Kind.WARNING;
+        String title;
+        String body;
+        if (isError && message.startsWith("Failed to send: ")) {
+            title = "Couldn't send";
+            body = message.substring("Failed to send: ".length());
+        } else if (isError) {
+            String[] tb = ChatNoticeCard.titleAndBody(message, "Agent error");
+            title = tb[0];
+            body = tb[1];
+        } else {
+            // "Menu open in terminal (Model)": the label goes to the details
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("^(.*?)\\s*\\((.*)\\)$").matcher(message);
+            if (m.matches()) {
+                title = m.group(1);
+                body = m.group(2);
+            } else {
+                title = message;
+                body = null;
+            }
+        }
+        List<ChatNoticeCard.Action> buttons = new ArrayList<>();
         if (showEsc) {
-            warningBtnRow.addView(makeActionChip("Send Esc", 0xFFFFB74D, 0xFF1B1F23, v -> {
+            buttons.add(new ChatNoticeCard.Action("Send Esc", true, () -> {
                 sendApproval("escape");
                 currentModalLabel = null;
-                warningBar.setVisibility(View.GONE);
+                noticeCard.hide();
             }));
         }
-        warningBtnRow.addView(makeActionChip("Open Terminal", shelf, fg, v -> hide()));
         if (restoreDraftText != null && !restoreDraftText.isEmpty()) {
-            warningBtnRow.addView(makeActionChip("Restore draft", shelf, fg, v -> {
+            buttons.add(new ChatNoticeCard.Action("Restore draft", !showEsc, () -> {
                 if (adapter != null) adapter.removeLastOptimistic(restoreDraftText);
                 if (composerInput != null) {
                     setComposerTextProgrammatically(restoreDraftText);
                     updateComposerMode();
                 }
                 clearPendingDelivery();
-                warningBar.setVisibility(View.GONE);
-            }));
-        } else {
-            warningBtnRow.addView(makeActionChip("Dismiss", shelf, fg, v -> {
-                if (currentPaneError != null) {
-                    dismissedPaneError = currentPaneError;
-                    currentPaneError = null;
-                }
-                warningBar.setVisibility(View.GONE);
+                noticeCard.hide();
             }));
         }
-        warningBar.setVisibility(View.VISIBLE);
+        buttons.add(new ChatNoticeCard.Action("Open terminal", false, this::hide));
+        noticeCard.setFontSize(configuredFontSizeSp);
+        noticeCard.show(kind, title, body, buttons, () -> {
+            if (currentPaneError != null) {
+                dismissedPaneError = currentPaneError;
+                currentPaneError = null;
+            }
+        });
     }
 
     private void stopStream() {
@@ -2254,7 +2265,7 @@ public final class ChatOverlayController {
         }
         if (currentModalLabel != null && !currentModalLabel.isEmpty()) {
             showWarningBanner(
-                "Close \"" + currentModalLabel + "\" in terminal first (or tap Send Esc)",
+                "Close the menu in the terminal first (" + currentModalLabel + ")",
                 true,
                 null,
                 false
@@ -2931,21 +2942,14 @@ public final class ChatOverlayController {
         overlay.addView(listFrame, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
 
-        // Modal / send-error / delivery-warning banner
-        warningBar = new LinearLayout(activity);
-        warningBar.setOrientation(LinearLayout.VERTICAL);
-        warningBar.setPadding(dp(14), dp(8), dp(14), dp(8));
-        warningBar.setVisibility(View.GONE);
-        warningTextView = new TextView(activity);
-        warningTextView.setTextColor(fg);
-        warningTextView.setTextSize(12);
-        warningTextView.setMaxLines(2);
-        warningBar.addView(warningTextView);
-        warningBtnRow = new LinearLayout(activity);
-        warningBtnRow.setPadding(0, dp(6), 0, 0);
-        warningBar.addView(warningBtnRow);
-        overlay.addView(warningBar, new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        // Modal / send-error / delivery-warning notice: a card above the composer
+        noticeCard = new ChatNoticeCard(activity, surface, fg,
+            MaterialColors.getColor(hostFrame, dev.pschmitt.termux.shared.R.attr.termuxUiPrimary));
+        warningBar = noticeCard.root;
+        LinearLayout.LayoutParams noticeLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        noticeLp.setMargins(dp(12), dp(6), dp(12), dp(6));
+        overlay.addView(warningBar, noticeLp);
 
         // Approval banner (shown when agent state == waiting)
         approvalBar = new LinearLayout(activity);
