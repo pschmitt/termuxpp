@@ -776,6 +776,17 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         if (working != null) notifyItemChanged(workingPosition());
     }
 
+    /** The agent's queue size (the daemon's {@code queueSize}); shown next to the working row. */
+    private int queueSize;
+
+    /** The daemon says how many prompts wait in the agent's queue. Only the working row's note changes. */
+    void setQueueSize(int size) {
+        size = Math.max(0, size);
+        if (queueSize == size) return;
+        queueSize = size;
+        if (workingRow != null) workingRow.setQueueSize(size);
+    }
+
     /** True while the working row has its "Run in background" button. */
     boolean showsBackgroundButton() {
         return working != null && canBackground && backgroundAction != null;
@@ -944,6 +955,7 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         int muted = ContextCompat.getColor(context, R.color.ui_on_surface_variant);
         ChatWorkingIndicator.Row indicator = new ChatWorkingIndicator.Row(context, muted);
         indicator.bind(working);
+        indicator.setQueueSize(queueSize);
         workingRow = indicator;
         root.addView(indicator, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));

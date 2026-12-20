@@ -338,8 +338,16 @@ final class ChatWorkingIndicator {
      * in muted colours, left-aligned with the assistant's text column (the adapter supplies the 18dp margin and
      * the vertical padding).
      */
+    /** {@code · 2 queued}: prompts sent while the agent works, held until its turn ends. */
+    @NonNull
+    static String queuedLabel(int size) {
+        return "\u00b7 " + size + " queued";
+    }
+
     static final class Row extends LinearLayout {
         private final TextView text;
+        /** "· 2 queued", next to the status; gone while nothing is queued. */
+        @Nullable private TextView queued;
         @Nullable private Model model;
         @Nullable private String shown;
         private final Runnable tick = new Runnable() {
@@ -374,6 +382,30 @@ final class ChatWorkingIndicator {
             model = next;
             setContentDescription("Agent is working. " + next.status);
             refreshText();
+        }
+
+        /** The prompts the agent holds in its queue ({@code queueSize}); 0 hides the note. */
+        void setQueueSize(int size) {
+            if (queued == null) {
+                // Made on first use: a row that never has a queue stays two views
+                if (size <= 0) return;
+                float d = getResources().getDisplayMetrics().density;
+                queued = new TextView(getContext());
+                queued.setTextColor(text.getCurrentTextColor());
+                queued.setTextSize(13f);
+                queued.setSingleLine(true);
+                LayoutParams qlp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+                qlp.setMarginStart(Math.round(6 * d));
+                addView(queued, qlp);
+            }
+            queued.setVisibility(size > 0 ? VISIBLE : GONE);
+            queued.setText(size > 0 ? queuedLabel(size) : "");
+        }
+
+        /** The queue note as shown ({@code · 2 queued}), empty while hidden. */
+        @NonNull
+        String queuedNote() {
+            return queued == null ? "" : queued.getText().toString();
         }
 
         /** The label as shown: {@code Running Bash · cargo test · 0:42}. */

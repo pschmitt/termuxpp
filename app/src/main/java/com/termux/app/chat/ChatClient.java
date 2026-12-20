@@ -77,6 +77,11 @@ public final class ChatClient {
          * false). Called right before {@link #onState} of the same frame.
          */
         default void onCompacting(boolean compacting) { }
+        /**
+         * How many prompts the agent holds in its queue (the daemon's {@code queueSize} of the state frame, absent
+         * when none or from an older daemon: 0). Called right before {@link #onState} of the same frame.
+         */
+        default void onQueueSize(int queueSize) { }
         default void onDraft(@NonNull String text, @NonNull List<ChatModels.PendingAttachment> attachments) { }
         /** The draft with the {@code [Image #N]} chips of its text (none from an older daemon). */
         default void onDraft(@NonNull String text, @NonNull List<ChatModels.PendingAttachment> attachments,
@@ -685,8 +690,10 @@ public final class ChatClient {
                         boolean queued = obj.optBoolean("queued", false);
                         boolean canBackground = obj.optBoolean("canBackground", false);
                         boolean compacting = obj.optBoolean("compacting", false);
+                        int queueSize = Math.max(0, obj.optInt("queueSize", 0));
                         main.post(() -> {
                             listener.onCompacting(compacting);
+                            listener.onQueueSize(queueSize);
                             listener.onState(state, prompt, modal, paneError, dialog, queued, canBackground);
                         });
                     } else if ("draft".equals(type)) {
@@ -780,8 +787,10 @@ public final class ChatClient {
                 boolean queued = obj.optBoolean("queued", false);
                 boolean canBackground = obj.optBoolean("canBackground", false);
                 boolean compacting = obj.optBoolean("compacting", false);
+                int queueSize = Math.max(0, obj.optInt("queueSize", 0));
                 main.post(() -> {
                     listener.onCompacting(compacting);
+                    listener.onQueueSize(queueSize);
                     listener.onState(state, prompt, modal, paneError, dialog, queued, canBackground);
                 });
             } else if ("draft".equals(eventType)) {

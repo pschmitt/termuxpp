@@ -120,7 +120,8 @@ the section named in the first column.
 The header is one quiet row. The button on the left opens the conversation
 list. Next to it are the agent's avatar (its colour and icon, with a dot for
 its state), the conversation's title and under it one line, for example
-`host-a · Opus 4.7 · +12% pace` (parts that are not known are left out). A tap
+`host-a · Opus 4.7 · high · +12% pace` (the model, the reasoning effort when the
+agent reports one, and the pace; parts that are not known are left out). A tap
 on the avatar or the text opens the info sheet.
 
 ### Conversation list
@@ -147,8 +148,9 @@ The protocol details of closing and reordering are in
 ### Info sheet
 
 The info sheet of a conversation shows the title and host, a **Model** row, for
-Claude a **Permission mode** row, the Claude artifacts the conversation
-created, and the agent's usage: the 5 hour and weekly bars, the reset time and
+Claude a **Permission mode** row, a read-only **Context** row (the share of the
+context window in use and what the session cost, for the agents that report
+them), the Claude artifacts the conversation created, and the agent's usage: the 5 hour and weekly bars, the reset time and
 the pace, which is how far the weekly usage is ahead of a linear burn. The
 pace is green at or below 0, amber up to +15 and red above. When the agent
 runs without its hooks, the sheet says so.
@@ -303,9 +305,16 @@ A subagent that has a transcript opens it read-only, with the same rendering.
 - **Resume after close.** Undoing a close reopens the agent in a new window with
   the same conversation and model.
 - **Queued prompts.** A prompt sent while the agent works shows with a
-  `Queued` mark until the agent takes it up. Codex and OpenCode report their
-  queue to the daemon (the app-server's queue, OpenCode's inbox), so the mark
-  does not depend on the screen for them.
+  `Queued` mark until the agent takes it up, and the working row says how many
+  wait (`· 2 queued`, the daemon's `queueSize`). Claude's count comes from its
+  transcript, Codex's from the app-server's queue and OpenCode's from its inbox,
+  so none of them depends on the screen; agy shows the mark only.
+- **Usage limit.** While an agent's usage limit holds, an amber card above the
+  composer says `Usage limit reached · resets 14:30` (with the weekday when the
+  reset is not today). It goes away by itself when the limit ends, and the close
+  button hides it for that limit only. Claude reports it from its hooks and
+  status line; Codex when a rate-limit window reaches 100 %; OpenCode and agy
+  have no live channel for it (the usage bars still show the meters).
 - **Usage and pace.** Usage bars and the weekly pace per agent account.
 
 ### Notifications
@@ -336,6 +345,9 @@ The daemon declares what each agent supports. "Partial" says why.
 | Permission modes | yes, switchable | shown, read-only | `plan` agent shown, read-only | no |
 | Usage and pace | yes | yes, from the app-server | yes, with an OpenCode Go allowance | where the host config has numbers |
 | Activity (tasks) | yes | background terminals | background shells | no |
+| Queue count (`N queued`) | yes, from the transcript | yes, from the app-server | yes, from the inbox | no: the mark only |
+| Usage limit card | yes | yes, a window at 100 % | no live channel | no |
+| Effort and context share | yes, from the status line (needs `tmux-harness statusline`) | effort, and the context share from token usage | effort (model variant); cost, no context share | no |
 | Artifacts | yes | no | no | no |
 | Image chips | yes | no | no | no |
 | `!` shell cards | yes | not verified | not verified | not verified |

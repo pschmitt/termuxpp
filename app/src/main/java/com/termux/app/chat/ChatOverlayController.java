@@ -180,6 +180,9 @@ public final class ChatOverlayController {
     @Nullable private Runnable answerGraceCheck;
     @Nullable private String currentPaneError;
     @Nullable private String dismissedPaneError;
+    /** The usage limit the shown conversation's agent hit (null while none holds) and the one the user closed. */
+    @Nullable private ChatModels.LimitHit currentLimit;
+    @Nullable private ChatModels.LimitHit dismissedLimit;
     @Nullable private String pendingDeliveryText;
     @Nullable private Runnable pendingDeliveryCheck;
     private boolean suppressDraftSync;
@@ -901,8 +904,16 @@ public final class ChatOverlayController {
             if (java.util.Objects.equals(s.model, active.model) && s.tasks.equals(active.tasks)
                 && s.artifacts.equals(active.artifacts)
                 && java.util.Objects.equals(s.permissionMode, active.permissionMode)
+                && java.util.Objects.equals(s.effort, active.effort)
+                && java.util.Objects.equals(s.limitHit, active.limitHit)
+                && java.util.Objects.equals(s.tokens, active.tokens)
                 && java.util.Objects.equals(s.hooks, active.hooks)) return;
             active.model = s.model;
+            active.effort = s.effort;
+            active.agentName = s.agentName;
+            active.queueSize = s.queueSize;
+            active.limitHit = s.limitHit;
+            active.tokens = s.tokens;
             active.permissionMode = s.permissionMode;
             active.hooks = s.hooks;
             active.tasks = s.tasks;
@@ -1252,6 +1263,11 @@ public final class ChatOverlayController {
             }
 
             @Override
+            public void onQueueSize(int queueSize) {
+                if (adapter != null) adapter.setQueueSize(queueSize);
+            }
+
+            @Override
             public void onCompacting(boolean isCompacting) {
                 compacting = isCompacting;
                 if (adapter != null) adapter.setCompacting(isCompacting);
@@ -1425,6 +1441,11 @@ public final class ChatOverlayController {
                 null,
                 true
             );
+        } else if (currentLimit != null && !currentLimit.equals(dismissedLimit) && noticeCard != null) {
+            ChatModels.LimitHit limit = currentLimit;
+            noticeCard.setFontSize(configuredFontSizeSp);
+            noticeCard.show(ChatNoticeCard.Kind.WARNING, ChatLimit.title(limit, System.currentTimeMillis(),
+                java.util.TimeZone.getDefault()), ChatLimit.body(limit), new ArrayList<>(), () -> dismissedLimit = limit);
         } else if (pendingDeliveryText == null && warningBar != null) {
             warningBar.setVisibility(View.GONE);
         }
@@ -1636,6 +1657,7 @@ public final class ChatOverlayController {
         if (header != null) {
             header.bind(session, state);
             bindActivityChip(session);
+            bindLimit(session);
             bindPace();
             refreshUsage();
         }
@@ -1664,9 +1686,19 @@ public final class ChatOverlayController {
             recyclerView.getPaddingRight(), bottom);
     }
 
+    /** The usage limit the agent hit, while it holds: an amber card above the composer; closing it is for this limit only. */
+    private void bindLimit(@NonNull ChatModels.Session session) {
+        ChatModels.LimitHit next = session.limitHit;
+        if (java.util.Objects.equals(next, currentLimit)) return;
+        currentLimit = next;
+        if (next == null) dismissedLimit = null;
+        updateModalBanner();
+    }
+
     private void bindActivity(@NonNull ChatModels.Session session) {
         if (header != null) header.bindActivity(session);
         bindActivityChip(session);
+        bindLimit(session);
     }
 
     private void openActivitySheet() {

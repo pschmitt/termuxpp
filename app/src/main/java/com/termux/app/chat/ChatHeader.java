@@ -70,6 +70,7 @@ final class ChatHeader {
 
     @Nullable private String host;
     @Nullable private String model;
+    @Nullable private String effort;
     @Nullable private String paceText;
     @Nullable private ChatUsagePace.Level paceLevel;
     @Nullable private String status;
@@ -229,8 +230,10 @@ final class ChatHeader {
     /** Updates the model of the meta line of {@code session}. */
     void bindActivity(@NonNull ChatModels.Session session) {
         String next = session.model != null && !session.model.isEmpty() ? modelLabel(session.model) : null;
-        boolean changed = !Objects.equals(next, model);
+        String nextEffort = session.effort != null && !session.effort.isEmpty() ? session.effort : null;
+        boolean changed = !Objects.equals(next, model) || !Objects.equals(nextEffort, effort);
         model = next;
+        effort = nextEffort;
         if (changed) refreshMeta();
     }
 
@@ -268,6 +271,7 @@ final class ChatHeader {
             if (model != null) {
                 if (b.length() > 0) b.append(" \u00b7 ");
                 b.append(model);
+                if (effort != null) b.append(" \u00b7 ").append(effort);
             }
             if (paceText != null && paceLevel != null) {
                 if (b.length() > 0) b.append(" \u00b7 ");

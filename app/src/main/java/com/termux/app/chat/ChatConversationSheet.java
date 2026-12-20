@@ -92,6 +92,16 @@ final class ChatConversationSheet {
         };
     }
 
+    /** {@code 42% used · $1.23}: the context share and the cost, whichever the agent reports; null with neither. */
+    @Nullable
+    static String contextSummary(@Nullable ChatModels.Tokens tokens) {
+        if (tokens == null) return null;
+        List<String> parts = new ArrayList<>();
+        if (tokens.contextPercent >= 0) parts.add(tokens.contextPercent + "% used");
+        if (tokens.cost >= 0) parts.add(String.format(Locale.US, "$%.2f", tokens.cost));
+        return parts.isEmpty() ? null : TextUtils.join(" \u00b7 ", parts);
+    }
+
     /** The views of the sheet, kept for tests. */
     static final class Content {
         final LinearLayout view;
@@ -217,6 +227,13 @@ final class ChatConversationSheet {
                 modeRow.setClickable(false);
             }
             body.addView(modeRow, rowLp(context));
+        }
+
+        // What the daemon knows of the window and the cost, for every agent that says (read-only)
+        String contextValue = contextSummary(session.tokens);
+        if (contextValue != null) {
+            body.addView(row(context, R.drawable.ui_ic_speed, "Context", contextValue, muted, fg, muted, null),
+                rowLp(context));
         }
 
         LinearLayout artifactsSection = new LinearLayout(context);
@@ -425,7 +442,7 @@ final class ChatConversationSheet {
     /** A tappable row, at least 48dp tall: icon, label over value, chevron. */
     @NonNull
     private static View row(@NonNull Context context, @DrawableRes int icon, @NonNull String label,
-                            @NonNull String value, int iconTint, int fg, int muted, @NonNull View.OnClickListener click) {
+                            @NonNull String value, int iconTint, int fg, int muted, @Nullable View.OnClickListener click) {
         LinearLayout row = new LinearLayout(context);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setMinimumHeight(dp(context, 56));
@@ -438,9 +455,12 @@ final class ChatConversationSheet {
         mask.setColor(Color.BLACK);
         row.setBackground(new LayerDrawable(new android.graphics.drawable.Drawable[] {fill,
             new RippleDrawable(ColorStateList.valueOf(ColorUtils.setAlphaComponent(muted, 70)), null, mask)}));
-        row.setClickable(true);
-        row.setFocusable(true);
-        row.setOnClickListener(click);
+        // No click: an information row, without ripple or chevron
+        if (click != null) {
+            row.setClickable(true);
+            row.setFocusable(true);
+            row.setOnClickListener(click);
+        }
         row.setContentDescription(label + ": " + value);
 
         ImageView lead = new ImageView(context);
@@ -469,6 +489,7 @@ final class ChatConversationSheet {
         ImageView chevron = new ImageView(context);
         chevron.setImageResource(R.drawable.ui_ic_chevron_end);
         chevron.setImageTintList(ColorStateList.valueOf(muted));
+        chevron.setVisibility(click == null ? View.GONE : View.VISIBLE);
         row.addView(chevron, new LinearLayout.LayoutParams(dp(context, 24), dp(context, 24)));
         return row;
     }

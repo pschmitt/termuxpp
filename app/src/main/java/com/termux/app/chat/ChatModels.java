@@ -426,6 +426,90 @@ public final class ChatModels {
         }
     }
 
+    /** A usage limit the agent hit ({@code limitHit} of a session): present while it holds. */
+    public static final class LimitHit {
+        /** Unix milliseconds the daemon saw it. */
+        public final long sinceMs;
+        /** Unix milliseconds the window resets at; 0 when unknown. */
+        public final long resetsAtMs;
+        /** The agent's own words, when it sent some. */
+        @Nullable public final String detail;
+        /** {@code stale} or {@code disabled}: Claude will not resume by itself; null otherwise. */
+        @Nullable public final String autoResume;
+
+        public LimitHit(long sinceMs, long resetsAtMs, @Nullable String detail, @Nullable String autoResume) {
+            this.sinceMs = sinceMs;
+            this.resetsAtMs = resetsAtMs;
+            this.detail = detail;
+            this.autoResume = autoResume;
+        }
+
+        /** Seconds on the wire; null for an absent or malformed value. */
+        @Nullable
+        public static LimitHit fromJson(@Nullable JSONObject o) {
+            if (o == null) return null;
+            return new LimitHit(secondsToMs(o.optLong("since", 0)), secondsToMs(o.optLong("resetsAt", 0)),
+                optNonEmpty(o, "detail"), optNonEmpty(o, "autoResume"));
+        }
+
+        private static long secondsToMs(long v) {
+            if (v <= 0) return 0;
+            return v < 100_000_000_000L ? v * 1000 : v;
+        }
+
+        @Override
+        public boolean equals(@Nullable Object o) {
+            if (!(o instanceof LimitHit)) return false;
+            LimitHit l = (LimitHit) o;
+            return sinceMs == l.sinceMs && resetsAtMs == l.resetsAtMs && Objects.equals(detail, l.detail)
+                && Objects.equals(autoResume, l.autoResume);
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(sinceMs, resetsAtMs);
+        }
+    }
+
+    /** What the daemon says about the session's context window and cost ({@code tokens}); every part may be absent. */
+    public static final class Tokens {
+        /** Share of the context window in use, 0 to 100; -1 when unknown. */
+        public final int contextPercent;
+        /** What the session cost so far in US dollars; negative when unknown. */
+        public final double cost;
+        /** Tokens used by the whole session; 0 when unknown. */
+        public final long total;
+
+        public Tokens(int contextPercent, double cost, long total) {
+            this.contextPercent = contextPercent;
+            this.cost = cost;
+            this.total = total;
+        }
+
+        @Nullable
+        public static Tokens fromJson(@Nullable JSONObject o) {
+            if (o == null) return null;
+            int percent = o.has("contextPercent") ? o.optInt("contextPercent", -1) : -1;
+            double cost = o.has("cost") ? o.optDouble("cost", -1) : -1;
+            if (Double.isNaN(cost)) cost = -1;
+            long total = o.optLong("total", 0);
+            if (percent < 0 && cost < 0 && total <= 0) return null;
+            return new Tokens(Math.min(percent, 100), cost, total);
+        }
+
+        @Override
+        public boolean equals(@Nullable Object o) {
+            if (!(o instanceof Tokens)) return false;
+            Tokens t = (Tokens) o;
+            return contextPercent == t.contextPercent && Double.compare(cost, t.cost) == 0 && total == t.total;
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(contextPercent, cost, total);
+        }
+    }
+
     public static final class Session {
         @NonNull public final String id;
         @NonNull public final String agent;
@@ -448,6 +532,16 @@ public final class ChatModels {
         @Nullable public String model;
         /** Claude's permission mode ({@code default}, {@code acceptEdits}, {@code plan}, {@code bypassPermissions}, {@code auto}); null for other agents or while unknown. */
         @Nullable public String permissionMode;
+        /** The reasoning effort ({@code high}, {@code xhigh}, an OpenCode variant), as the agent reports it; null while unknown. */
+        @Nullable public String effort;
+        /** OpenCode's selected agent ({@code build}, {@code plan}); null for the others. */
+        @Nullable public String agentName;
+        /** Prompts waiting in the agent's queue ({@code queueSize}); 0 when none or unknown. */
+        public int queueSize;
+        /** The usage limit the agent hit and that still holds; null otherwise. */
+        @Nullable public LimitHit limitHit;
+        /** Context share and cost; null while the daemon does not know either. */
+        @Nullable public Tokens tokens;
         /** Claude's hook setup: {@code active}, {@code missing} or {@code unknown}; null from older daemons and other agents. */
         @Nullable public String hooks;
         /** Background commands, monitors and subagents of the session; empty from older daemons. */
@@ -505,14 +599,7 @@ public final class ChatModels {
         public Session withEndpoint(@Nullable String host, @Nullable String endpointUrl) {
             Session copy = new Session(id, agent, tmuxSession, windowId, windowIndex, windowName, paneId, cwd,
                 state, prompt, title, lastSnippet, options, host, endpointUrl);
-            copy.look = look;
-            copy.model = model;
-            copy.permissionMode = permissionMode;
-            copy.hooks = hooks;
-            copy.tasks = tasks;
-            copy.artifacts = artifacts;
-            copy.stateSinceMs = stateSinceMs;
-            copy.dialog = dialog;
+            copyFactsTo(copy);
             return copy;
         }
 
@@ -521,14 +608,7 @@ public final class ChatModels {
         public Session withWindowIndex(int newIndex) {
             Session copy = new Session(id, agent, tmuxSession, windowId, newIndex, windowName, paneId, cwd,
                 state, prompt, title, lastSnippet, options, host, endpointUrl);
-            copy.look = look;
-            copy.model = model;
-            copy.permissionMode = permissionMode;
-            copy.hooks = hooks;
-            copy.tasks = tasks;
-            copy.artifacts = artifacts;
-            copy.stateSinceMs = stateSinceMs;
-            copy.dialog = dialog;
+            copyFactsTo(copy);
             return copy;
         }
 
@@ -537,15 +617,24 @@ public final class ChatModels {
         public Session withId(@NonNull String newId) {
             Session copy = new Session(newId, agent, tmuxSession, windowId, windowIndex, windowName, paneId, cwd,
                 state, prompt, title, lastSnippet, options, host, endpointUrl);
+            copyFactsTo(copy);
+            return copy;
+        }
+
+        private void copyFactsTo(@NonNull Session copy) {
             copy.look = look;
             copy.model = model;
             copy.permissionMode = permissionMode;
+            copy.effort = effort;
+            copy.agentName = agentName;
+            copy.queueSize = queueSize;
+            copy.limitHit = limitHit;
+            copy.tokens = tokens;
             copy.hooks = hooks;
             copy.tasks = tasks;
             copy.artifacts = artifacts;
             copy.stateSinceMs = stateSinceMs;
             copy.dialog = dialog;
-            return copy;
         }
 
         /** The daemon's {@code since} (Unix seconds, or milliseconds) as milliseconds; 0 when absent. */
@@ -593,6 +682,11 @@ public final class ChatModels {
             session.look = AgentLook.fromJson(obj);
             session.model = optNonEmpty(obj, "model");
             session.permissionMode = optNonEmpty(obj, "permissionMode");
+            session.effort = optNonEmpty(obj, "effort");
+            session.agentName = optNonEmpty(obj, "agentName");
+            session.queueSize = Math.max(0, obj.optInt("queueSize", 0));
+            session.limitHit = LimitHit.fromJson(obj.optJSONObject("limitHit"));
+            session.tokens = Tokens.fromJson(obj.optJSONObject("tokens"));
             session.hooks = optNonEmpty(obj, "hooks");
             session.tasks = Task.listFromJson(obj.optJSONArray("tasks"));
             session.artifacts = Artifact.listFromJson(obj.optJSONArray("artifacts"));
