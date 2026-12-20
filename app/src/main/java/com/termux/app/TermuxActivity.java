@@ -1207,7 +1207,8 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
     @Override
     public void onBackPressed() {
         if (isChatViewVisible()) {
-            chatOverlay.hide();
+            // Back closes an open completion list first
+            if (!chatOverlay.dismissCompletion()) chatOverlay.hide();
             return;
         }
         if (getDrawer().isDrawerVisible(Gravity.END)) {

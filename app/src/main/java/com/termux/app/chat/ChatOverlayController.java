@@ -104,6 +104,8 @@ public final class ChatOverlayController {
     @Nullable private LinearLayout stagedAttachmentsRow;
     @Nullable private ChatActivityChip activityChip;
     @Nullable private EditText composerInput;
+    /** The @ file and / command suggestions above the field, and Codex's /skill to $skill translation. */
+    @Nullable private ChatCompletionController completion;
     @Nullable private ChatComposerBar composerBar;
     /** The [Image #N] chips of the composer and the images the daemon resolved them to. */
     @Nullable private ChatChips.Composer composerChips;
@@ -466,12 +468,18 @@ public final class ChatOverlayController {
         hide(true);
     }
 
+    /** Closes the completion list when one is open (the Back key closes it before it leaves the chat). */
+    public boolean dismissCompletion() {
+        return completion != null && completion.dismiss();
+    }
+
     public void hideWithoutFocusing() {
         hide(false);
     }
 
     private void hide(boolean focusTmuxPane) {
         boolean wasVisible = visible;
+        if (completion != null) completion.dismiss();
         transferDraftToTerminalIfEdited();
         if (focusTmuxPane && wasVisible && client != null && activeSession != null) {
             activity.switchToTermuxSessionForChat(
@@ -499,7 +507,7 @@ public final class ChatOverlayController {
 
     private void transferDraftToTerminalIfEdited() {
         if (client == null || activeSession == null || composerInput == null) return;
-        String draft = draftText(composerInput.getText().toString());
+        String draft = toAgentSyntax(draftText(composerInput.getText().toString()));
         String sid = activeSession.id;
         String fromTerm = terminalDrafts.get(sid);
         List<StagedAttachment> localFiles = new ArrayList<>(stagedAttachments);
@@ -551,8 +559,21 @@ public final class ChatOverlayController {
         return composerText.substring(start, end);
     }
 
+    /** The prompt as the agent in the pane wants it: Codex's skills are {@code $name} where the field shows {@code /name}. */
+    @NonNull
+    private String toAgentSyntax(@NonNull String text) {
+        return completion != null ? completion.toAgent(text) : text;
+    }
+
+    /** What the pane shows, as the field shows it. */
+    @NonNull
+    private String fromAgentSyntax(@NonNull String text) {
+        return completion != null ? completion.fromAgent(text) : text;
+    }
+
     private void setComposerTextProgrammatically(@NonNull String text) {
         if (composerInput == null) return;
+        if (completion != null) completion.dismiss();
         suppressDraftSync = true;
         composerInput.setText(text);
         if (!text.isEmpty()) {
@@ -984,6 +1005,7 @@ public final class ChatOverlayController {
         activeSession = session;
         // Opening a conversation withdraws its notification.
         if (!sameConversation) activity.refreshDaemonNotifications();
+        if (!sameConversation && completion != null) completion.onSessionChanged();
         // The state of a conversation just opened is the daemon's once its page (or its stream) has answered
         stateFresh = false;
         if (!sameConversation) streamReloadedFor = null;
@@ -1030,7 +1052,7 @@ public final class ChatOverlayController {
                     if (draft == null || draft.isEmpty()) {
                         draft = page.pendingPrompt;
                     }
-                    setComposerTextProgrammatically(draft != null ? draft : "");
+                    setComposerTextProgrammatically(draft != null ? fromAgentSyntax(draft) : "");
                     updateComposerMode();
                 }
                 lastByteOffset = page.byteOffset;
@@ -1239,8 +1261,9 @@ public final class ChatOverlayController {
                 if (!visible || composerInput == null) return;
                 if (SystemClock.uptimeMillis() - lastLocalEditAtMs < 1500) return;
                 String current = composerInput.getText().toString();
-                if (text.equals(current)) return;
-                setComposerTextProgrammatically(text);
+                String shown = fromAgentSyntax(text);
+                if (shown.equals(current)) return;
+                setComposerTextProgrammatically(shown);
                 updateComposerMode();
             }
 
@@ -1323,7 +1346,7 @@ public final class ChatOverlayController {
         }
         if (composerInput != null && failedText != null && !failedText.isEmpty()
             && composerInput.getText().toString().trim().isEmpty()) {
-            setComposerTextProgrammatically(failedText);
+            setComposerTextProgrammatically(fromAgentSyntax(failedText));
             updateComposerMode();
         }
         showWarningBanner(
@@ -2237,7 +2260,10 @@ public final class ChatOverlayController {
         }
         String sid = activeSession.id;
         String fromTerm = terminalDrafts.remove(sid);
-        SendPlan plan = planSend(composerInput.getText().toString(), fromTerm, !stagedAttachments.isEmpty());
+        // From here on the text is the agent's syntax: the transcript, the pane's draft and the daemon use it
+        text = toAgentSyntax(text);
+        SendPlan plan = planSend(toAgentSyntax(composerInput.getText().toString()), fromTerm,
+            !stagedAttachments.isEmpty());
         boolean clearFirst = plan.clearFirst;
         sessionDrafts.remove(sid);
         setComposerTextProgrammatically("");
@@ -2648,6 +2674,7 @@ public final class ChatOverlayController {
             updateComposerMode();
         }
         String sid = activeSession.id;
+        updated = toAgentSyntax(updated);
         if (sessionSocket != null && sessionSocket.isOpen()) {
             sessionSocket.sendDraft(updated, true);
         } else if (client != null) {
@@ -2996,6 +3023,18 @@ public final class ChatOverlayController {
             if (client != null) ChatImageViewerDialog.show(activity, client, "/v1/images/" + id);
         });
         composerBar.setTypography(configuredTypeface, configuredFontSizeSp);
+        completion = new ChatCompletionController(activity, composerBar, surface, fg, muted,
+            new ChatCompletionController.Host() {
+                @Override public ChatClient client() { return client; }
+                @Override public ChatModels.Session session() { return activeSession; }
+                @Override public int accentColor() {
+                    Integer agent = activeSession != null ? activeSession.agentColor() : null;
+                    return agent != null ? agent : ChatOverlayController.this.accentColor();
+                }
+            });
+        composerBar.setSelectionListener(() -> {
+            if (!suppressDraftSync && completion != null) completion.onChanged();
+        });
         composerInput.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) { }
@@ -3004,6 +3043,7 @@ public final class ChatOverlayController {
                 if (!suppressDraftSync && visible && activeSession != null) {
                     lastLocalEditAtMs = SystemClock.uptimeMillis();
                 }
+                if (!suppressDraftSync && completion != null) completion.onChanged();
             }
         });
         composer.addView(composerBar.pill, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,

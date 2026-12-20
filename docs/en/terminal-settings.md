@@ -724,6 +724,33 @@ down. Vertical scrolling, taps on links and file paths and text selection keep w
 on a code block that can still scroll that way scrolls the block, and a gesture held longer than a long
 press is never a swipe.
 
+## Chat View composer completions
+
+The Chat View composer completes while you type, for every agent (Claude,
+Claude Work, Codex, OpenCode, Antigravity). A compact list of at most six rows
+opens above the field; it scrolls, does not take the keyboard from the field,
+and a tap on a row completes. Back, a space or moving the caret away closes it.
+The daemon (`tmux-harness`, `GET /v1/sessions/ID/complete`) fills it; with an
+older daemon no list opens.
+
+- **`@`** at the start of a word lists the files and directories of the
+  conversation's working directory (`.gitignore` is respected), narrowing as
+  you type. A file is inserted as `@path `; a directory as `@dir/` and the list
+  stays open for its content. `me@host` does not complete.
+- **`/`** at the very start of the prompt lists the agent's commands and
+  skills with a one-line description and a badge (*skill*, *command* for your
+  own files, *built-in*). After a blank only skills are listed.
+
+What a choice inserts is the agent's own syntax: `/name` for Claude,
+OpenCode commands and Antigravity. Codex runs skills as `$name`, which the app
+shows as `/name`; the prompt goes to the pane as `$name`, and a `$name` that
+comes back from the pane (a draft typed at the desktop) is shown as `/name`
+again (unless a Codex command has the same name, then `$name` stays). OpenCode
+has no slash command for skills; choosing one inserts "Use the skill `name`: ".
+
+The lists are read from the agent's own directories (skills, commands,
+prompts, plugins) on the host, see the daemon's design document.
+
 ## Extra keys swipe
 
 Deliberate swipes over the normal extra keys row run actions in both directions. They are named by

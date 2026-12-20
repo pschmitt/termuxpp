@@ -76,6 +76,11 @@ final class ChatComposerBar {
         }
     }
 
+    /** Runs whenever the caret or selection of the field moves. */
+    void setSelectionListener(@Nullable Runnable listener) {
+        ((ComposerEditText) input).selectionListener = listener;
+    }
+
     interface ImagesPastedListener {
         void onImagesPasted(@NonNull List<PastedImage> images);
     }
@@ -146,7 +151,11 @@ final class ChatComposerBar {
                 int[] a = ChatChips.snapSelection((android.text.Spannable) t, selStart, selEnd);
                 if (a[0] != selStart || a[1] != selEnd) setSelection(a[0], a[1]);
             }
+            if (selectionListener != null) selectionListener.run();
         }
+
+        /** Told when the caret moves (the completion follows the word under it). */
+        @Nullable Runnable selectionListener;
 
         @Override
         public InputConnection onCreateInputConnection(EditorInfo outAttrs) {

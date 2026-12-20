@@ -509,6 +509,26 @@ public final class ChatClient {
         });
     }
 
+    /**
+     * Completions for the composer ({@code GET /v1/sessions/ID/complete}): {@code kind} is {@code file} (the
+     * {@code @} words) or {@code command} ({@code /}). The array is what the daemon sends; a daemon without the
+     * endpoint answers 404, which arrives as {@link Callback#onNotFound}.
+     */
+    void complete(@NonNull String sessionId, @NonNull String kind, @NonNull String query, int limit,
+                  @NonNull Callback<org.json.JSONArray> callback) {
+        pool.execute(() -> {
+            try {
+                String path = "/v1/sessions/" + URLEncoder.encode(sessionId, "UTF-8") + "/complete?kind=" + kind
+                    + "&limit=" + limit + "&q=" + URLEncoder.encode(query, "UTF-8");
+                byte[] bytes = requestBytes(path, "GET", null, null);
+                org.json.JSONArray array = new org.json.JSONArray(new String(bytes, StandardCharsets.UTF_8));
+                main.post(() -> callback.onSuccess(array));
+            } catch (Exception e) {
+                postError(callback, e);
+            }
+        });
+    }
+
     public void fetchMessages(@NonNull String sessionId, int limit, @Nullable Integer before,
                               @NonNull Callback<ChatModels.MessagesPage> callback) {
         pool.execute(() -> {
