@@ -353,6 +353,11 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         return urls;
     }
 
+    @androidx.annotation.VisibleForTesting
+    boolean chipThumbKnown(@NonNull String imageId) {
+        return chips.knows(imageId);
+    }
+
     void setChipThumbs(@Nullable ChatChips.Thumbs thumbs) {
         this.chipThumbs = thumbs;
     }
@@ -461,13 +466,17 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
     /** The phone's own copies of {@code mine}'s images become the thumbnails of the agent's record. */
     private void adoptImages(@NonNull ChatModels.Item mine, @NonNull ChatModels.Item item) {
         List<Bitmap> own = localImages.remove(mine.id);
-        if (own == null || client == null) return;
+        if (own == null) return;
+        ChatClient c = client;
         List<String> urls = new ArrayList<>();
         for (int k = 0; k < Math.min(own.size(), item.images.size()); k++) {
-            client.seedBitmap(item.images.get(k).url, THUMB_WIDTH, own.get(k));
+            // "[Image #1] text": the image is drawn as a chip, which keeps its own small thumbnails by id
+            chips.seed(item.images.get(k).id, own.get(k));
+            if (c == null) continue;
+            c.seedBitmap(item.images.get(k).url, THUMB_WIDTH, own.get(k));
             urls.add(item.images.get(k).url);
         }
-        adoptedUrls.put(mine.id, urls);
+        if (c != null) adoptedUrls.put(mine.id, urls);
     }
 
     /** Remove the most recent optimistic local user bubble (used when send fails). */

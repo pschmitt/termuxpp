@@ -283,6 +283,26 @@ final class ChatChips {
         });
     }
 
+    /**
+     * The thumbnail of {@code imageId}, known already (the phone's own copy of an image it just sent): the chip
+     * draws it at once instead of fetching it from the host. Kept small; a chip is a few dozen pixels high.
+     */
+    boolean knows(@NonNull String imageId) {
+        return bitmaps.containsKey(imageId);
+    }
+
+    void seed(@NonNull String imageId, @NonNull Bitmap bitmap) {
+        int max = 160;
+        Bitmap small = bitmap;
+        int w = bitmap.getWidth(), h = bitmap.getHeight();
+        if (w > max || h > max) {
+            float scale = (float) max / Math.max(w, h);
+            small = Bitmap.createScaledBitmap(bitmap, Math.max(1, Math.round(w * scale)),
+                Math.max(1, Math.round(h * scale)), true);
+        }
+        bitmaps.put(imageId, small);
+    }
+
     /** The chip under a point of the view (view coordinates), or null. */
     @Nullable
     static ChipSpan chipAt(@NonNull TextView view, float x, float y) {

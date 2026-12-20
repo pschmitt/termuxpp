@@ -327,6 +327,8 @@ public class ChatQuestionTest {
             new ChatModels.Item("u", ChatModels.Kind.USER, null, "[Image #1] look at this", null, null, null, null,
                 null, Collections.singletonList(new ChatModels.ImageRef("i", "/v1/img/i", "image/png", null))))));
         assertEquals(withBubble, adapter.getItemCount());
+        // The record draws the image as a chip; its thumbnail is the phone's own copy, nothing waits for the host
+        assertTrue(adapter.chipThumbKnown("i"));
         adapter.submitList(new ArrayList<>(Collections.singletonList(
             new ChatModels.Item("a", ChatModels.Kind.ASSISTANT, null, "Done", null, null, null, null, null,
                 Collections.emptyList()))));
