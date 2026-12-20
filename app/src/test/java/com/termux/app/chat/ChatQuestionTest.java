@@ -285,6 +285,16 @@ public class ChatQuestionTest {
     }
 
     @Test
+    public void failedToolsShowWhatWentWrong() {
+        ChatModels.Item failed = new ChatModels.Item("t", ChatModels.Kind.TOOL_CALL, null, "", "Write",
+            "Write(notify-send-osc.sh)", null, "\n  ⎿  Couldn't write file\nmore", "error", Collections.emptyList());
+        assertEquals("Couldn't write file", ChatAdapter.failureLine(failed));
+        ChatModels.Item ok = new ChatModels.Item("u", ChatModels.Kind.TOOL_CALL, null, "", "Write",
+            "Write(x)", null, "fine", "ok", Collections.emptyList());
+        assertNull(ChatAdapter.failureLine(ok));
+    }
+
+    @Test
     public void ownPromptSurvivesAReloadUntilTheAgentRecordsIt() {
         ChatAdapter adapter = adapter();
         adapter.useSummariesOf("s1");

@@ -1350,7 +1350,18 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         headerRow.addView(makeSubduedGlyph(groupGlyph(items), aggregateTint(items, subdued)));
 
         TextView label = new TextView(context);
-        label.setText(summarizeGroup(items) + (groupExpanded ? "  ⌄" : "  ›"));
+        String summary = summarizeGroup(items);
+        android.text.SpannableString styled = new android.text.SpannableString(summary + (groupExpanded ? "  ⌄" : "  ›"));
+        int failedAt = summary.indexOf(" failed");
+        if (failedAt > 0) {
+            int from = summary.lastIndexOf("· ", failedAt);
+            from = from < 0 ? 0 : from + 2;
+            styled.setSpan(new android.text.style.ForegroundColorSpan(ChatNoticeCard.ERROR_COLOR), from,
+                failedAt + " failed".length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            styled.setSpan(new android.text.style.StyleSpan(Typeface.BOLD), from,
+                failedAt + " failed".length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        label.setText(styled);
         label.setTextColor(subdued);
         label.setTextSize(13.5f);
         label.setSingleLine();
@@ -1415,7 +1426,8 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
                 title = cleanSummary(item.summary != null ? item.summary : (item.name != null ? item.name : "tool"));
             }
             tv.setText(title + (expanded ? "  ⌄" : "  ›"));
-            tv.setTextColor(expanded ? muted : subdued);
+            boolean failed = "error".equals(item.status);
+            tv.setTextColor(failed ? ChatNoticeCard.ERROR_COLOR : expanded ? muted : subdued);
             tv.setTextSize(13.5f);
             tv.setSingleLine(!expanded);
             tv.setMaxLines(expanded ? 3 : 1);
@@ -1425,6 +1437,20 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         headerRow.setOnClickListener(v -> toggleExpand(item.id, position));
         parent.addView(headerRow, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        String failure = expanded ? null : failureLine(item);
+        if (failure != null) {
+            // What went wrong, readable without opening the entry (Claude's "⎿ Couldn't write file")
+            TextView why = new TextView(context);
+            why.setText("⎿  " + failure);
+            why.setTextColor(ChatNoticeCard.ERROR_COLOR);
+            why.setTextSize(13.5f);
+            why.setMaxLines(2);
+            why.setEllipsize(TextUtils.TruncateAt.END);
+            why.setPadding(dp(22), 0, 0, dp(3));
+            why.setOnClickListener(v -> toggleExpand(item.id, position));
+            parent.addView(why, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
 
         if (expanded) {
             LinearLayout detail = new LinearLayout(context);
@@ -1509,7 +1535,7 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
 
     private static int aggregateTint(List<ChatModels.Item> items, int subdued) {
         for (ChatModels.Item item : items) {
-            if ("error".equals(item.status)) return ColorUtils.setAlphaComponent(0xFFBF616A, 200);
+            if ("error".equals(item.status)) return ChatNoticeCard.ERROR_COLOR;
         }
         for (ChatModels.Item item : items) {
             if ("running".equals(item.status)) return ColorUtils.setAlphaComponent(0xFFEBCB8B, 200);
@@ -1518,9 +1544,20 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
     }
 
     private static int statusTint(@Nullable String status, int subdued) {
-        if ("error".equals(status)) return ColorUtils.setAlphaComponent(0xFFBF616A, 200);
+        if ("error".equals(status)) return ChatNoticeCard.ERROR_COLOR;
         if ("running".equals(status)) return ColorUtils.setAlphaComponent(0xFFEBCB8B, 200);
         return subdued;
+    }
+
+    /** The first line of a failed tool's output ("Couldn't write file"), or null. */
+    @Nullable
+    static String failureLine(@NonNull ChatModels.Item item) {
+        if (!"error".equals(item.status) || item.output == null) return null;
+        for (String line : stripAnsi(item.output).split("\n")) {
+            String t = line.trim().replaceFirst("^[⎿└│\\s]+", "").trim();
+            if (!t.isEmpty()) return t.length() > 160 ? t.substring(0, 160) + "…" : t;
+        }
+        return null;
     }
 
     private static String summarizeGroup(List<ChatModels.Item> items) {

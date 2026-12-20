@@ -161,7 +161,9 @@ with its output. Images show as thumbnails that open a zoomable viewer.
 When a background command or subagent of Claude's finishes, its notice
 (`Background command "…" completed (exit code 0)`) shows as a quiet line
 with a dot in its outcome's colour: green when it succeeded, red when it
-failed, grey when it was stopped.
+failed, grey when it was stopped. A tool call that failed is red, with the
+first line of its error under it (`⎿  Couldn't write file`), and a group of
+calls with a failure says so in red (`Used 3 tools · 1 failed`).
 
 Agent errors, a menu open in the terminal and a prompt that may not have
 arrived show as a card above the composer, with a title, the details and
