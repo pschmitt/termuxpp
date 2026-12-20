@@ -160,6 +160,10 @@ public class ChatRunRowTest {
         assertEquals("1", row.badgeText());
         assertEquals("1 running in the background", row.pill().getContentDescription().toString());
         assertFalse(row.isTicking());
+        // The label opens the activity sheet too
+        int opened = openActivity.get();
+        row.label().performClick();
+        assertEquals(opened + 1, openActivity.get());
 
         // A foreground command takes over the label's place
         bar.setRunning("ls", System.currentTimeMillis() - 1_000, false, 1);

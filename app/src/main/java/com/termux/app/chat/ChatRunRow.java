@@ -102,6 +102,19 @@ final class ChatRunRow extends LinearLayout {
         label.setTextColor(muted);
         label.setSingleLine(true);
         label.setEllipsize(TextUtils.TruncateAt.END);
+        // The label opens the activity sheet like the pill: it is the bigger target
+        label.setMinHeight(dp(44));
+        label.setGravity(Gravity.CENTER_VERTICAL);
+        label.setClickable(true);
+        label.setFocusable(true);
+        label.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        android.util.TypedValue ripple = new android.util.TypedValue();
+        if (context.getTheme().resolveAttribute(android.R.attr.selectableItemBackground, ripple, true)) {
+            label.setBackgroundResource(ripple.resourceId);
+        }
+        label.setOnClickListener(v -> {
+            if (listener != null) listener.onOpenActivity();
+        });
         LayoutParams labelLp = new LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         labelLp.setMarginEnd(dp(8));
         content.addView(label, labelLp);
@@ -310,6 +323,10 @@ final class ChatRunRow extends LinearLayout {
     @NonNull
     View pill() {
         return pill;
+    }
+
+    View label() {
+        return label;
     }
 
     @NonNull

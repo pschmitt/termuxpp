@@ -297,7 +297,7 @@ nothing running it is gone and takes no space. It holds, from the start:
   the same rendering.
 
 With only background tasks running, the row shows the muted label `1 running in
-the background` and the pill. The time is the only thing that changes every
+the background` and the pill; tapping either opens the activity sheet. The time is the only thing that changes every
 second; it ticks only while the row is on screen, and the dots animate only
 then, too. Text follows the chat font size. "Send to background" exists only
 for agents that report it (Claude today, see the table below); the count covers
