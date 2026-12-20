@@ -4,7 +4,6 @@ let
   flake = (builtins.getFlake (toString source)).legacyPackages.aarch64-linux;
   check =
     pkgs:
-    assert builtins.pathExists (source + "/neovim-treesitter-async-tests.patch");
     {
       rsync = pkgs.rsync.drvPath;
       neovim = pkgs.neovim-unwrapped.drvPath;

@@ -14,8 +14,6 @@ in
   # pinned flake registry even when other tools export a NIX_PATH entry.
   comma = flakeComma;
   # The guest cannot reliably allocate LuaJIT executable memory at startup.
-  # The patch only touches the test suite: two treesitter tests assumed async parses finish
-  # within their 3ms budget, which does not hold when the build runs under emulation.
   #
   # `self` must point at the overridden interpreter: luajit derives `pkgs`/`withPackages` (which
   # neovim's runtime Lua environment, and therefore the linked libluajit, come from) from its
@@ -27,12 +25,9 @@ in
         self = luajitNoJit;
       };
     in
-    (prev.neovim-unwrapped.override {
+    prev.neovim-unwrapped.override {
       luajit = luajitNoJit;
-    }).overrideAttrs
-      (old: {
-        patches = (old.patches or [ ]) ++ [ ./neovim-treesitter-async-tests.patch ];
-      });
+    };
   iputils = prev.iputils.overrideAttrs (old: {
     mesonFlags = old.mesonFlags ++ [ "-DUSE_CAP=false" ];
   });

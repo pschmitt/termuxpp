@@ -27,7 +27,6 @@ let
   source = pkgs.runCommand "nixpp-nixpkgs" { } ''
     mkdir -p "$out"
     cp ${../overlay/default.nix} "$out/overlay.nix"
-    cp ${../overlay/neovim-treesitter-async-tests.patch} "$out/neovim-treesitter-async-tests.patch"
     cp ${pkgs.writeText "nixpp-default.nix" ''
       args:
       import ${nixppInputs.nixpkgs.outPath} (args // {
