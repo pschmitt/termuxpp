@@ -38,6 +38,15 @@ files and usage. It listens on a Unix socket only, which the phone's ssh configu
 [design](https://github.com/pschmitt/tmux-harness/blob/main/docs/design.md) before changing the
 chat protocol, and put host-side chat work there.
 
+### Feature parity across agents
+
+The Chat View treats every agent the same (Claude, Claude Work, Codex,
+OpenCode, agy): a feature built for one (question and approval cards, model
+and mode pickers, activity, artifacts, completions, notifications, resume) is
+built for all in the same change, together with its host side in
+tmux-harness. Where an agent cannot support it, the UI says so instead of
+silently missing it.
+
 ## Performance
 
 The app and its helpers run all day on phones, next to the user's agents.
