@@ -651,6 +651,65 @@ public final class ChatClient {
         }
     }
 
+    /** What {@code GET /v1/panels/PANE/stream} sends: JSON text frames, then the close when the pane is gone. */
+    public interface PanelListener {
+        void onMessage(@NonNull String json);
+        void onClosed(@NonNull String reason);
+    }
+
+    /** The open stream of one panel; {@link #close} ends it. */
+    public static final class PanelSocket {
+        private final ChatWebSocket ws;
+
+        PanelSocket(ChatWebSocket ws) {
+            this.ws = ws;
+        }
+
+        public void close() {
+            ws.close();
+        }
+    }
+
+    /** Streams a panel's lines ({@code GET /v1/panels/PANE/stream}); callbacks run on the main thread. */
+    @NonNull
+    public PanelSocket openPanelStream(@NonNull String paneId, @NonNull PanelListener listener) {
+        ChatWebSocket ws = new ChatWebSocket(baseUrl, unixSocketPath, token, panelPath(paneId, "stream"),
+            new ChatWebSocket.Listener() {
+                @Override public void onOpen() { }
+
+                @Override public void onText(@NonNull String text) {
+                    main.post(() -> listener.onMessage(text));
+                }
+
+                @Override public void onClosed(@NonNull String reason) {
+                    main.post(() -> listener.onClosed(reason));
+                }
+            });
+        return new PanelSocket(ws);
+    }
+
+    /** Sends Ctrl-C to a panel's pane ({@code POST /v1/panels/PANE/stop}). */
+    public void stopPanel(@NonNull String paneId, @NonNull Callback<Void> callback) {
+        pool.execute(() -> {
+            try {
+                postJson(panelPath(paneId, "stop"), new JSONObject());
+                main.post(() -> callback.onSuccess(null));
+            } catch (Exception e) {
+                postError(callback, e);
+            }
+        });
+    }
+
+    /** {@code /v1/panels/PANE/ACTION} with the pane id URL-encoded like the other pane routes. */
+    @NonNull
+    static String panelPath(@NonNull String paneId, @NonNull String action) {
+        try {
+            return "/v1/panels/" + URLEncoder.encode(paneId, "UTF-8") + "/" + action;
+        } catch (Exception e) {
+            return "/v1/panels/" + paneId + "/" + action;
+        }
+    }
+
     @NonNull
     public SessionSocket connectSessionSocket(@NonNull String sessionId, long byteOffset,
                                               @NonNull StreamListener listener) {

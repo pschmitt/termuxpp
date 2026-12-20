@@ -275,6 +275,37 @@ the bottom left above the composer. It opens the activity sheet with the
 running and the recent finished background commands, monitors and subagents.
 A subagent that has a transcript opens it read-only, with the same rendering.
 
+### Panels
+
+A panel is a pane an agent opened next to its own to show something live, usually a
+log it follows (a build, a deploy, `journalctl -f`). Only panes the agent tagged for
+it (`@follow_owner`) are panels; a pane you split yourself is not. Any agent can
+open one, the chat treats them all alike.
+
+* **Floating.** A new panel is a round terminal button at the bottom right above the
+  composer, with a status dot: amber and pulsing while the command runs, green after
+  exit 0, red after any other exit status. The newest panel's title sits next to its
+  button; several panels stack upwards, the newest on top. When the "Latest" pill is
+  set to `right`, the buttons stack above it (and above "Your prompt" at the bottom).
+  The activity button stays at the bottom left.
+* **Docked.** Tap a button and the panel docks under the header as a read-only live
+  view in the terminal font: a title row with the status dot, the title, `exit N`
+  once the command has ended, and a chevron that floats it again; the lines with
+  their colours (16, 256 and truecolor foregrounds and bold; nothing else); and a
+  handle at the bottom to drag the height, which the app remembers. The view follows
+  the newest line until you scroll up, and clips long lines instead of wrapping.
+  Only one panel is docked at a time.
+* **Long press** on a button opens a small menu: **Open** (dock it) and, while the
+  command runs, **Stop**, which asks for a second tap within a moment (like the
+  composer's stop button) and then sends Ctrl-C to that pane only. There is nothing
+  to type into a panel; use the terminal for that.
+* **Stream.** Only a docked panel holds its stream open (`GET /v1/panels/PANE/stream`),
+  and only while the chat is shown: floating it, opening another conversation or
+  leaving the chat closes it, and nothing is read for a floating panel. A dropped
+  connection is retried every few seconds while the panel stays docked.
+* **Gone and finished.** A panel disappears when it leaves the session's `panels`
+  (the host closes its pane). A finished panel keeps its exit status until then.
+
 ## Features
 
 - **Structured questions.** The options of an agent's question are buttons on
@@ -353,6 +384,7 @@ The daemon declares what each agent supports. "Partial" says why.
 | Permission modes | yes, switchable | shown, read-only | `plan` agent shown, read-only | no |
 | Usage and pace | yes | yes, from the app-server | yes, with an OpenCode Go allowance | where the host config has numbers |
 | Activity (tasks) | yes | background terminals | background shells | no |
+| Panels (followed logs) | yes | yes | yes | yes |
 | Queue count (`N queued`) | yes, from the transcript | yes, from the app-server | yes, from the inbox | no: the mark only |
 | Usage limit card | yes | yes, a window at 100 % | no live channel | no |
 | Effort and context share | yes, from the status line (needs `tmux-harness statusline`) | effort, and the context share from token usage | effort (model variant); cost, no context share | no |

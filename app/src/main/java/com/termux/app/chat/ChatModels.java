@@ -342,6 +342,58 @@ public final class ChatModels {
         }
     }
 
+    /**
+     * A panel of a session: a pane an agent opened next to its own to show something live, typically a log
+     * ({@code panels} of a session; absent from older daemons). {@code exitStatus} is null while it runs.
+     */
+    public static final class Panel {
+        @NonNull public final String paneId;
+        @NonNull public final String title;
+        public final boolean running;
+        @Nullable public final Integer exitStatus;
+
+        public Panel(@NonNull String paneId, @NonNull String title, boolean running, @Nullable Integer exitStatus) {
+            this.paneId = paneId;
+            this.title = title;
+            this.running = running;
+            this.exitStatus = exitStatus;
+        }
+
+        @Nullable
+        public static Panel fromJson(@Nullable JSONObject o) {
+            if (o == null) return null;
+            String paneId = o.optString("paneId", "");
+            if (paneId.isEmpty()) return null;
+            String title = o.optString("title", "");
+            Integer exit = o.isNull("exitStatus") || !o.has("exitStatus") ? null : o.optInt("exitStatus", 0);
+            return new Panel(paneId, title.isEmpty() ? paneId : title, o.optBoolean("running", exit == null), exit);
+        }
+
+        @NonNull
+        public static List<Panel> listFromJson(@Nullable JSONArray arr) {
+            if (arr == null || arr.length() == 0) return Collections.emptyList();
+            List<Panel> list = new ArrayList<>(arr.length());
+            for (int i = 0; i < arr.length(); i++) {
+                Panel p = fromJson(arr.optJSONObject(i));
+                if (p != null) list.add(p);
+            }
+            return list;
+        }
+
+        @Override
+        public boolean equals(@Nullable Object o) {
+            if (!(o instanceof Panel)) return false;
+            Panel p = (Panel) o;
+            return paneId.equals(p.paneId) && title.equals(p.title) && running == p.running
+                && Objects.equals(exitStatus, p.exitStatus);
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(paneId, title, running, exitStatus);
+        }
+    }
+
     /** A Claude artifact a conversation created or updated ({@code artifacts} of a session; absent from older daemons). */
     public static final class Artifact {
         @NonNull public final String url;
@@ -548,6 +600,8 @@ public final class ChatModels {
         @NonNull public List<Task> tasks = Collections.emptyList();
         /** Claude artifacts the conversation created or updated; empty from older daemons and other agents. */
         @NonNull public List<Artifact> artifacts = Collections.emptyList();
+        /** Panels the agent opened (logs it follows); empty from older daemons and when there are none. */
+        @NonNull public List<Panel> panels = Collections.emptyList();
         /** Unix milliseconds the session has been in {@link #state} since, per the daemon's {@code since}; 0 if unknown. */
         public long stateSinceMs;
         /** The approval or question dialog open while the session waits; null from older daemons and when none is open. */
@@ -633,6 +687,7 @@ public final class ChatModels {
             copy.hooks = hooks;
             copy.tasks = tasks;
             copy.artifacts = artifacts;
+            copy.panels = panels;
             copy.stateSinceMs = stateSinceMs;
             copy.dialog = dialog;
         }
@@ -690,6 +745,7 @@ public final class ChatModels {
             session.hooks = optNonEmpty(obj, "hooks");
             session.tasks = Task.listFromJson(obj.optJSONArray("tasks"));
             session.artifacts = Artifact.listFromJson(obj.optJSONArray("artifacts"));
+            session.panels = Panel.listFromJson(obj.optJSONArray("panels"));
             session.stateSinceMs = sinceMs(obj);
             session.dialog = ApprovalDialog.fromJson(obj.optJSONObject("dialog"));
             return session;

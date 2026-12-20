@@ -101,6 +101,7 @@ public final class ChatOverlayController {
     @Nullable private ChatNoticeCard noticeCard;
     @Nullable private LinearLayout stagedAttachmentsRow;
     @Nullable private ChatActivityChip activityChip;
+    @Nullable private ChatPanels panels;
     @Nullable private EditText composerInput;
     /** The @ file and / command suggestions above the field, and Codex's /skill to $skill translation. */
     @Nullable private ChatCompletionController completion;
@@ -341,6 +342,7 @@ public final class ChatOverlayController {
         ensureViews();
         ensureClient(url, token);
         visible = true;
+        if (panels != null) panels.setHostVisible(true);
         if (overlay != null) overlay.setVisibility(View.VISIBLE);
         updateMenuButtonVisibility();
         activity.onChatViewVisibilityChanged(true);
@@ -449,6 +451,7 @@ public final class ChatOverlayController {
         ensureViews();
         ensureClient(url, token);
         visible = true;
+        if (panels != null) panels.setHostVisible(true);
         if (overlay != null) overlay.setVisibility(View.VISIBLE);
         updateMenuButtonVisibility();
         activity.onChatViewVisibilityChanged(true);
@@ -521,6 +524,7 @@ public final class ChatOverlayController {
         }
         visible = false;
         stopStream();
+        if (panels != null) panels.setHostVisible(false);
         if (overlay != null) overlay.setVisibility(View.GONE);
         if (wasVisible) activity.onChatViewVisibilityChanged(false);
     }
@@ -902,7 +906,7 @@ public final class ChatOverlayController {
             if (!s.id.equals(active.id)
                 || !java.util.Objects.equals(s.endpointUrl, active.endpointUrl)) continue;
             if (java.util.Objects.equals(s.model, active.model) && s.tasks.equals(active.tasks)
-                && s.artifacts.equals(active.artifacts)
+                && s.artifacts.equals(active.artifacts) && s.panels.equals(active.panels)
                 && java.util.Objects.equals(s.permissionMode, active.permissionMode)
                 && java.util.Objects.equals(s.effort, active.effort)
                 && java.util.Objects.equals(s.limitHit, active.limitHit)
@@ -918,6 +922,7 @@ public final class ChatOverlayController {
             active.hooks = s.hooks;
             active.tasks = s.tasks;
             active.artifacts = s.artifacts;
+            active.panels = s.panels;
             bindActivity(active);
             return;
         }
@@ -1657,6 +1662,7 @@ public final class ChatOverlayController {
         if (header != null) {
             header.bind(session, state);
             bindActivityChip(session);
+            bindPanels(session);
             bindLimit(session);
             bindPace();
             refreshUsage();
@@ -1680,6 +1686,7 @@ public final class ChatOverlayController {
         activityChip.bind(session.tasks);
         if (recyclerView == null) return;
         int bottom = activityChip.isShown() ? dp(50) : dp(14);
+        if (panels != null && panels.hasFloating()) bottom = Math.max(bottom, dp(62));
         if (recyclerView.getPaddingBottom() == bottom) return;
         recyclerView.setClipToPadding(false);
         recyclerView.setPadding(recyclerView.getPaddingLeft(), recyclerView.getPaddingTop(),
@@ -1698,7 +1705,15 @@ public final class ChatOverlayController {
     private void bindActivity(@NonNull ChatModels.Session session) {
         if (header != null) header.bindActivity(session);
         bindActivityChip(session);
+        bindPanels(session);
         bindLimit(session);
+    }
+
+    /** The conversation's panels; another conversation closes the docked one and its stream. */
+    private void bindPanels(@NonNull ChatModels.Session session) {
+        if (panels == null) return;
+        panels.setHostVisible(visible);
+        panels.bind(session.panels, session.id + "@" + session.endpointUrl);
     }
 
     private void openActivitySheet() {
@@ -2292,6 +2307,7 @@ public final class ChatOverlayController {
         stopStream();
         if (remaining.isEmpty()) {
             activeSession = null;
+            if (panels != null) panels.bind(java.util.Collections.emptyList(), null);
             showReconnect(true);
             setStatus("No active coding agent found");
             if (adapter != null) adapter.submitList(new ArrayList<>());
@@ -3152,6 +3168,23 @@ public final class ChatOverlayController {
             railLp.bottomMargin = dp(Math.max(56, bottomStackedPrompt + 8));
             listFrame.addView(promptRail, railLp);
         }
+        // Panels (logs the agent follows): round buttons at the bottom right above the composer, the activity
+        // button being at the bottom left. When "Latest" (and "Your prompt") sit at the right too, the buttons
+        // stack above them.
+        panels = new ChatPanels(activity, surface, fg, muted, () -> client);
+        int panelBottom = 6;
+        if (scrollGravity == Gravity.END) {
+            panelBottom = lastPromptAtBottom ? bottomStackedPrompt + 8 : (latestOff ? 6 : 52);
+        } else if (lastPromptAtBottom && scrollGravity == Gravity.START) {
+            panelBottom = 6;
+        }
+        panels.setFloatingInsets(panelBottom, 8);
+        panels.setOnFloatingChanged(() -> {
+            if (activeSession != null) bindActivityChip(activeSession);
+        });
+        listFrame.addView(panels.floatingLayer(), new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        overlay.addView(panels.dockView(), 1);
         adapter.registerAdapterDataObserver(new RecyclerView.AdapterDataObserver() {
             @Override public void onChanged() {
                 onAdapterDataChanged(true);

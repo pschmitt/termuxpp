@@ -1,0 +1,150 @@
+package com.termux.app.chat;
+
+import static org.junit.Assert.assertNotNull;
+
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import androidx.appcompat.view.ContextThemeWrapper;
+import androidx.core.content.ContextCompat;
+
+import com.termux.R;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
+import org.robolectric.annotation.Config;
+import org.robolectric.annotation.GraphicsMode;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.util.Arrays;
+
+/** Floating, docked and the long-press menu, light and dark, made-up data ({@code TPP_SCREENSHOTS} is the output). */
+@RunWith(RobolectricTestRunner.class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = "w360dp-h740dp-xxhdpi")
+public class ChatPanelsScreenshotTest {
+    @Test public void light() throws Exception { render("light"); }
+
+    @Test
+    @Config(qualifiers = "w360dp-h740dp-night-xxhdpi")
+    public void dark() throws Exception { render("dark"); }
+
+    private static final String[] LOG = {
+        "\u001b[90m> Task :app:compileDebugJavaWithJavac\u001b[0m",
+        "\u001b[90m> Task :app:mergeDebugNativeLibs\u001b[0m",
+        "> Task :app:testDebugUnitTest",
+        "ChatAdapterTest > ownPromptSurvives \u001b[32mPASSED\u001b[0m",
+        "ChatChipsTest > seedsOwnThumb \u001b[32mPASSED\u001b[0m",
+        "ChatPanelsTest > floatsByDefault \u001b[32mPASSED\u001b[0m",
+        "\u001b[33mw: ChatOverlayController.java:2468 deprecated\u001b[0m",
+        "> Task :app:assembleDebug",
+        "  packaging arm64-v8a, armeabi-v7a, x86, x86_64",
+        "\u001b[1;32mBUILD SUCCESSFUL\u001b[0m in 4m 54s",
+        "GRADLE_RC=0",
+        "", ""};
+
+    private static String snapshot(boolean running, Integer exit) throws Exception {
+        JSONObject o = new JSONObject();
+        o.put("type", "snapshot");
+        o.put("lines", new JSONArray(Arrays.asList(LOG)));
+        o.put("running", running);
+        o.put("exitStatus", exit == null ? JSONObject.NULL : exit);
+        return o.toString();
+    }
+
+    private void render(String mode) throws Exception {
+        String dir = System.getenv("TPP_SCREENSHOTS");
+        if (dir == null || dir.isEmpty()) return;
+        new File(dir).mkdirs();
+        draw(dir, "panels-floating-" + mode, 0);
+        draw(dir, "panels-docked-" + mode, 1);
+        draw(dir, "panels-menu-" + mode, 2);
+    }
+
+    private void draw(String dir, String name, int scene) throws Exception {
+        Context c = new ContextThemeWrapper(RuntimeEnvironment.getApplication(),
+            R.style.Theme_TermuxApp_DayNight_NoActionBar);
+        int surface = ContextCompat.getColor(c, R.color.ui_surface);
+        int fg = ContextCompat.getColor(c, R.color.ui_on_surface);
+        int muted = ContextCompat.getColor(c, R.color.ui_on_surface_variant);
+        float d = c.getResources().getDisplayMetrics().density;
+        ChatPanels panels = new ChatPanels(c, surface, fg, muted, () -> null);
+        panels.setFloatingInsets(6, 8);
+
+        LinearLayout root = new LinearLayout(c);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(surface);
+        TextView header = new TextView(c);
+        header.setText("netbird-home-lan");
+        header.setTextColor(fg);
+        header.setTextSize(17f);
+        header.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(Math.round(64 * d), 0, 0, 0);
+        root.addView(header, new LinearLayout.LayoutParams(-1, Math.round(56 * d)));
+        root.addView(panels.dockView());
+
+        FrameLayout list = new FrameLayout(c);
+        TextView chat = new TextView(c);
+        chat.setText("The tests and the debug build run on a worker now. The log is in the panel; I will install it "
+            + "on p11 once it is through.");
+        chat.setTextColor(fg);
+        chat.setTextSize(16f);
+        chat.setPadding(Math.round(16 * d), Math.round(16 * d), Math.round(16 * d), 0);
+        list.addView(chat, new FrameLayout.LayoutParams(-1, -2));
+        list.addView(panels.floatingLayer(), new FrameLayout.LayoutParams(-1, -1));
+        root.addView(list, new LinearLayout.LayoutParams(-1, 0, 1f));
+
+        ChatComposerBar bar = new ChatComposerBar(c, surface, fg, muted, new ChatComposerBar.Listener() {
+            @Override public void onAttach() { }
+            @Override public void onVoice() { }
+            @Override public void onSend() { }
+            @Override public void onStop() { }
+        });
+        bar.update(false, false, 0xFFD97757);
+        root.addView(bar.pill, new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        ChatModels.Panel build = new ChatModels.Panel("%31", "gradle tests+build", scene != 1, scene == 1 ? 0 : null);
+        ChatModels.Panel deploy = new ChatModels.Panel("%32", "deploy fnuc", false, 0);
+        ChatModels.Panel failed = new ChatModels.Panel("%33", "nix flake check", false, 1);
+        if (scene == 1) {
+            panels.bind(Arrays.asList(build), "a@x");
+            panels.dock("%31");
+            panels.onStreamMessage(snapshot(false, 0));
+        } else {
+            panels.bind(Arrays.asList(failed, deploy, build), "a@x");
+            if (scene == 2) panels.showMenu("%31");
+        }
+
+        int w = Math.round(360 * d);
+        int h = Math.round(740 * d);
+        root.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
+        root.layout(0, 0, w, h);
+        if (scene == 2) {
+            // The Stop row after its first tap
+            panels.onStopTapped();
+            root.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
+            root.layout(0, 0, w, h);
+        }
+        Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        root.draw(new Canvas(bmp));
+        assertNotNull(bmp);
+        try (FileOutputStream out = new FileOutputStream(new File(dir, name + ".png"))) {
+            bmp.compress(Bitmap.CompressFormat.PNG, 100, out);
+        }
+    }
+}
