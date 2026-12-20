@@ -210,6 +210,12 @@ final class ChatConversationSheet {
                 dialog.dismiss();
                 onMode.run();
             });
+            // Only Claude has a mode to switch (Shift-Tab); Codex's approval policy and sandbox, and
+            // OpenCode's plan agent, are shown as the mode they amount to
+            if (!"claude".equals(session.agent)) {
+                modeRow.setOnClickListener(null);
+                modeRow.setClickable(false);
+            }
             body.addView(modeRow, rowLp(context));
         }
 

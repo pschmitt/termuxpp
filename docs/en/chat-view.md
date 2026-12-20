@@ -275,7 +275,11 @@ A subagent that has a transcript opens it read-only, with the same rendering.
   accepts any other name; the daemon refuses while the agent is busy.
 - **Permission modes.** Claude's five modes (default, accept edits, plan, auto,
   bypass permissions) switch from the info sheet and follow changes made in the
-  terminal.
+  terminal. For Codex the row shows the mode its approval policy and sandbox
+  amount to (read-only: default, workspace-write: accept edits, no sandbox and
+  never asking: bypass, plan collaboration mode: plan), and for OpenCode the
+  `plan` agent shows as plan; these are read-only, the daemon switches only
+  Claude.
 - **Images.** Attach photos and files from the **+** menu; images in replies
   open in a viewer that zooms and saves to Downloads.
 - **Image chips.** Claude shows an image in its composer as `[Image #N]`;
@@ -299,7 +303,9 @@ A subagent that has a transcript opens it read-only, with the same rendering.
 - **Resume after close.** Undoing a close reopens the agent in a new window with
   the same conversation and model.
 - **Queued prompts.** A prompt sent while the agent works shows with a
-  `Queued` mark until the agent takes it up.
+  `Queued` mark until the agent takes it up. Codex and OpenCode report their
+  queue to the daemon (the app-server's queue, OpenCode's inbox), so the mark
+  does not depend on the screen for them.
 - **Usage and pace.** Usage bars and the weekly pace per agent account.
 
 ### Notifications
@@ -327,9 +333,9 @@ The daemon declares what each agent supports. "Partial" says why.
 | Approvals | yes, through the hook | yes, through the app-server | yes, through the server | partial: read from the screen, answered with keys |
 | Questions | yes | partial: read as a dialog | partial: as permission requests | partial: read from the screen |
 | Model switch | yes, when idle | partial: needs the app-server, applies from the next prompt | partial: needs the server | no |
-| Permission modes | yes | no | no | no |
-| Usage and pace | yes | yes | where the host config has numbers | where the host config has numbers |
-| Activity (tasks) | yes | no | no | no |
+| Permission modes | yes, switchable | shown, read-only | `plan` agent shown, read-only | no |
+| Usage and pace | yes | yes, from the app-server | yes, with an OpenCode Go allowance | where the host config has numbers |
+| Activity (tasks) | yes | background terminals | background shells | no |
 | Artifacts | yes | no | no | no |
 | Image chips | yes | no | no | no |
 | `!` shell cards | yes | not verified | not verified | not verified |
