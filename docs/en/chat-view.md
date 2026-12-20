@@ -432,9 +432,11 @@ the hooks were installed, or its hook configuration does not call
 `tmux-harness hook`. The state then comes from the screen and may lag. Add the
 hooks and restart the agent; resuming the conversation is enough.
 
-**A prompt may not have been received.** The app warns when a sent prompt does
-not appear in the transcript after a few seconds, unless the agent is working
-(it queues the prompt). The card offers **Restore draft**, which puts the
+**A prompt may not have been received.** The daemon reports on every send
+whether the agent took the prompt (its transcript, a hook or its API shows it,
+or it queued the prompt while working). The app warns only when it did not: 15
+seconds after a send the composer took but nothing confirmed, or 30 seconds
+after sending when the daemon sends no report, unless the agent is working. The card offers **Restore draft**, which puts the
 text back into the composer, and **Open terminal**.
 
 **A host is missing in the new conversation sheet.** It is not connected and

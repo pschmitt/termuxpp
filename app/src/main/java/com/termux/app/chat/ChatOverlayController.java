@@ -1327,6 +1327,11 @@ public final class ChatOverlayController {
             }
 
             @Override
+            public void onSent(boolean delivered, boolean queued, boolean steered, boolean verified) {
+                onSendReport(delivered, queued, steered, verified);
+            }
+
+            @Override
             public void onDraft(@NonNull String text, @NonNull List<ChatModels.PendingAttachment> attachments,
                                 @NonNull List<ChatModels.ImageChip> draftChips) {
                 if (activeSession == null || !activeSession.id.equals(sessionId)) return;
@@ -1406,7 +1411,30 @@ public final class ChatOverlayController {
                 false
             );
         };
-        mainHandler.postDelayed(pendingDeliveryCheck, 3500L);
+        // Only a fallback for a daemon that sends no report: the report (onSendReport) settles it, and an upload
+        // with images can take longer than a few seconds before the send even starts
+        mainHandler.postDelayed(pendingDeliveryCheck, PENDING_DELIVERY_FALLBACK_MS);
+    }
+
+    /** Without a report from the daemon, how long a prompt may take to show in the transcript. */
+    private static final long PENDING_DELIVERY_FALLBACK_MS = 30_000L;
+    /** After a report that the composer took the prompt but nothing confirmed it yet. */
+    private static final long PENDING_DELIVERY_AFTER_SEND_MS = 15_000L;
+
+    /**
+     * The daemon's report on the send. Delivered, queued or steering: the agent has the prompt, no warning. Taken
+     * by the composer but not yet confirmed: wait for the transcript a while longer from now.
+     */
+    private void onSendReport(boolean delivered, boolean queued, boolean steered, boolean verified) {
+        if (pendingDeliveryText == null) return;
+        if (delivered || queued || steered) {
+            clearPendingDelivery();
+            return;
+        }
+        if (pendingDeliveryCheck != null) {
+            mainHandler.removeCallbacks(pendingDeliveryCheck);
+            mainHandler.postDelayed(pendingDeliveryCheck, PENDING_DELIVERY_AFTER_SEND_MS);
+        }
     }
 
     private void clearPendingDelivery() {
@@ -2684,6 +2712,7 @@ public final class ChatOverlayController {
         if (submit && sessionSocket != null && sessionSocket.isOpen()) {
             sessionSocket.sendMessage(text, uploadedIds, clearFirst, replaces);
         } else {
+            if (submit) client.sendReportListener = this::onSendReport;
             client.sendMessage(sessionId, text, uploadedIds, submit, clearFirst, replaces, new ChatClient.Callback<Void>() {
                 @Override
                 public void onSuccess(Void result) { }

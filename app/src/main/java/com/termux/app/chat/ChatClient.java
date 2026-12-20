@@ -89,6 +89,12 @@ public final class ChatClient {
             onDraft(text, attachments);
         }
         default void onError(@Nullable String code, @NonNull String message) { }
+        /**
+         * The daemon's report on a send over this socket (its {@code sent} frame): {@code delivered} when the
+         * transcript, a hook or the agent's API shows the prompt; {@code queued}/{@code steered} when the agent took
+         * it while working; {@code verified} when the composer was seen taking it.
+         */
+        default void onSent(boolean delivered, boolean queued, boolean steered, boolean verified) { }
         void onDisconnected(@NonNull String reason);
     }
 
@@ -762,6 +768,12 @@ public final class ChatClient {
                         List<ChatModels.ImageChip> chips =
                             ChatModels.ImageChip.listFromJson(obj.optJSONArray("chips"));
                         main.post(() -> listener.onDraft(text, attachments, chips));
+                    } else if ("sent".equals(type)) {
+                        boolean delivered = obj.optBoolean("delivered", false);
+                        boolean queued = obj.optBoolean("queued", false);
+                        boolean steered = obj.optBoolean("steered", false);
+                        boolean verified = obj.optBoolean("verified", false);
+                        main.post(() -> listener.onSent(delivered, queued, steered, verified));
                     } else if ("error".equals(type)) {
                         String code = obj.isNull("code") ? null : obj.optString("code", null);
                         String msg = obj.optString("message", "Unknown error");
@@ -942,6 +954,15 @@ public final class ChatClient {
         });
     }
 
+    /** The daemon's report on a send: see {@link StreamListener#onSent}. */
+    public interface SendReportListener {
+        void onSent(boolean delivered, boolean queued, boolean steered, boolean verified);
+    }
+
+    /** Receives the daemon's report on an HTTP send; null: none. */
+    @Nullable
+    public SendReportListener sendReportListener;
+
     public void sendMessage(@NonNull String sessionId, @NonNull String text, @NonNull List<String> imageIds,
                             @NonNull Callback<Void> callback) {
         sendMessage(sessionId, text, imageIds, true, false, callback);
@@ -966,8 +987,20 @@ public final class ChatClient {
                 body.put("submit", submit);
                 body.put("clearFirst", clearFirst);
                 if (replaces != null) body.put("replaces", replaces);
-                postJson("/v1/sessions/" + URLEncoder.encode(sessionId, "UTF-8") + "/send", body);
-                main.post(() -> callback.onSuccess(null));
+                byte[] reply = requestBytes("/v1/sessions/" + URLEncoder.encode(sessionId, "UTF-8") + "/send", "POST",
+                    "application/json", body.toString().getBytes(StandardCharsets.UTF_8));
+                JSONObject report = null;
+                try {
+                    if (reply != null && reply.length > 0) report = new JSONObject(new String(reply, StandardCharsets.UTF_8));
+                } catch (Exception ignored) { }
+                JSONObject r = report;
+                main.post(() -> {
+                    if (r != null && sendReportListener != null) {
+                        sendReportListener.onSent(r.optBoolean("delivered", false), r.optBoolean("queued", false),
+                            r.optBoolean("steered", false), r.optBoolean("verified", false));
+                    }
+                    callback.onSuccess(null);
+                });
             } catch (Exception e) {
                 postError(callback, e);
             }
