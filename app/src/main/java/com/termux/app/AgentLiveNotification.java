@@ -57,11 +57,21 @@ final class AgentLiveNotification {
         @Nullable final String title;
         @Nullable final String snippet;
         @NonNull final List<ChatModels.QuickOption> options;
+        /** The question has no buttons that fit: an Answer button opens the Chat View on the conversation. */
+        final boolean answerInChat;
 
         Snapshot(@NonNull String terminal, @NonNull String windowId, @NonNull String windowName,
                  @NonNull String state, @Nullable String prompt, @Nullable String chatSessionId,
                  @NonNull String agent, @Nullable String title, @Nullable String snippet,
                  @NonNull List<ChatModels.QuickOption> options) {
+            this(terminal, windowId, windowName, state, prompt, chatSessionId, agent, title, snippet, options, false);
+        }
+
+        Snapshot(@NonNull String terminal, @NonNull String windowId, @NonNull String windowName,
+                 @NonNull String state, @Nullable String prompt, @Nullable String chatSessionId,
+                 @NonNull String agent, @Nullable String title, @Nullable String snippet,
+                 @NonNull List<ChatModels.QuickOption> options, boolean answerInChat) {
+            this.answerInChat = answerInChat;
             this.terminal = terminal;
             this.windowId = windowId;
             this.windowName = windowName;
@@ -169,6 +179,12 @@ final class AgentLiveNotification {
         post(snap, fromStream && enriched != null && enriched.endpointUrl != null ? enriched.endpointUrl : url, token);
 
         if (!fromStream) maybeRefreshSummaries(terminal, windows, url, token);
+    }
+
+    /** The window the notification shows now, or null when none is posted. Main thread. */
+    @Nullable
+    Snapshot posted() {
+        return lastPosted;
     }
 
     void cancel() {
@@ -290,7 +306,7 @@ final class AgentLiveNotification {
             && java.util.Objects.equals(a.prompt, b.prompt)
             && java.util.Objects.equals(a.chatSessionId, b.chatSessionId) && a.agent.equals(b.agent)
             && java.util.Objects.equals(a.title, b.title) && java.util.Objects.equals(a.snippet, b.snippet)
-            && a.options.equals(b.options);
+            && a.options.equals(b.options) && a.answerInChat == b.answerInChat;
     }
 
     private void recordStateTransitions(@NonNull String terminal, @NonNull JSONArray windows) {
@@ -365,25 +381,8 @@ final class AgentLiveNotification {
         String agent = enriched != null && !enriched.agent.isEmpty() ? enriched.agent : guessAgent(program);
         String title = (enriched != null && enriched.title != null && !enriched.title.isEmpty())
             ? enriched.title : windowName;
-        String cleanPrompt = sanitizePrompt(prompt);
-        String cleanEnriched = enriched != null ? sanitizePrompt(enriched.lastSnippet) : null;
-        String snippet;
-        if (("waiting".equals(state) || "error".equals(state)) && cleanPrompt != null) {
-            snippet = cleanPrompt;
-        } else if (cleanEnriched != null) {
-            snippet = cleanEnriched;
-        } else if (cleanPrompt != null) {
-            snippet = cleanPrompt;
-        } else {
-            snippet = defaultSnippetForState(state, windowName);
-        }
-        List<ChatModels.QuickOption> options = enriched != null ? enriched.options : Collections.emptyList();
-        if (options.isEmpty() && "waiting".equals(state)) {
-            options = java.util.Arrays.asList(
-                new ChatModels.QuickOption("Approve", "respond", "approve"),
-                new ChatModels.QuickOption("Deny", "respond", "deny")
-            );
-        }
+        AgentNotificationContent content = AgentNotificationContent.of(enriched, state, prompt);
+        String snippet = content.text != null ? content.text : defaultSnippetForState(state, windowName);
         return new Snapshot(
             terminal,
             windowId,
@@ -392,27 +391,16 @@ final class AgentLiveNotification {
             prompt,
             enriched != null ? enriched.id : null,
             agent,
-            title,
+            AgentNotificationContent.ellipsize(title, AgentNotificationContent.MAX_TITLE),
             snippet,
-            options
+            content.options,
+            content.answerInChat
         );
     }
 
     @Nullable
     static String sanitizePrompt(@Nullable String raw) {
-        if (raw == null) return null;
-        String s = raw.trim();
-        if (s.isEmpty()) return null;
-        // Drop internal Claude/agent hook XML wrappers (complete or truncated).
-        if (s.startsWith("<task-notification") || s.startsWith("<system-reminder")
-            || s.startsWith("<command-name") || s.startsWith("<local-command")) {
-            return null;
-        }
-        s = s.replaceAll("(?s)<(task-notification|system-reminder|command-name|command-message|local-command-stdout)[^>]*>.*?</\\1>", " ");
-        s = s.replaceAll("<[^>]+>", " ");
-        s = s.replaceAll("<[a-zA-Z0-9_-]+[^>]*$", " ");
-        s = s.replaceAll("\\s+", " ").trim();
-        return s.isEmpty() ? null : s;
+        return AgentNotificationContent.strip(raw);
     }
 
     @NonNull
@@ -505,8 +493,9 @@ final class AgentLiveNotification {
             builder.setStyle(new Notification.BigTextStyle().bigText(snap.snippet));
         }
 
-        // Action 0: Inline Reply (RemoteInput) directly from the notification shade.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+        // At most three actions show. Reply goes first, unless the options (a question's three answers) need the room.
+        boolean reply = snap.options.size() < 3;
+        if (reply && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             Intent replyIntent = baseActionIntent(context, AgentNotificationActionReceiver.ACTION_REPLY,
                 snap, url, token);
             int mutableFlags = PendingIntent.FLAG_UPDATE_CURRENT
@@ -524,10 +513,11 @@ final class AgentLiveNotification {
             builder.addAction(replyAction);
         }
 
-        // Actions 1..2: Quick options / Approve & Deny, or Dismiss when done/error.
+        // Quick options / Approve & Deny / a question's answers, or Answer (opens the Chat View), or Dismiss.
         int addedOptions = 0;
+        int room = reply ? 2 : 3;
         for (ChatModels.QuickOption opt : snap.options) {
-            if (addedOptions >= 2) break;
+            if (addedOptions >= room) break;
             Intent optIntent = baseActionIntent(context, AgentNotificationActionReceiver.ACTION_OPTION,
                 snap, url, token)
                 .putExtra(AgentNotificationActionReceiver.EXTRA_OPTION_ACTION, opt.action)
@@ -536,6 +526,13 @@ final class AgentLiveNotification {
                 context, NOTIFICATION_ID + 10 + addedOptions, optIntent, immutableFlags);
             builder.addAction(new Notification.Action.Builder(
                 R.drawable.ic_service_notification, opt.label, optPi).build());
+            addedOptions++;
+        }
+        if (snap.answerInChat) {
+            PendingIntent answerPi = PendingIntent.getActivity(
+                context, NOTIFICATION_ID + 30, open, immutableFlags);
+            builder.addAction(new Notification.Action.Builder(
+                R.drawable.ic_service_notification, "Answer", answerPi).build());
             addedOptions++;
         }
 

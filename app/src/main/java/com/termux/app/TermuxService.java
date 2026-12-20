@@ -1319,6 +1319,18 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
         String chatUrl = mProperties != null ? mProperties.getChatUrl() : TermuxPropertyConstants.DEFAULT_CHAT_URL;
         String chatToken = mProperties != null ? mProperties.getChatToken() : null;
         agentLiveNotification.update(session.mHandle, windows, liveEnabled, chatUrl, chatToken);
+        // What the Live Update shows is that window's notification: the daemon source posts no second one.
+        refreshDaemonNotifications();
+    }
+
+    /** Whether the Live Update shows this conversation in this state, so that it is the notification for it. */
+    private boolean isShownByLiveUpdate(ChatModels.Session session) {
+        AgentLiveNotification.Snapshot shown = agentLiveNotification == null ? null : agentLiveNotification.posted();
+        if (shown == null || !shown.windowId.equals(session.windowId) || !shown.state.equals(session.state))
+            return false;
+        TmuxWindows.PaneContext context = tmuxWindows.getContext(shown.terminal);
+        return context != null && session.host != null
+            && DaemonAgentNotifications.hostKey(context.host).equals(DaemonAgentNotifications.hostKey(session.host));
     }
 
     /** The terminal report source: windows that a daemon stream covers are left to {@link #daemonNotifications}. */
@@ -1359,7 +1371,8 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
             for (String endpoint : present) {
                 List<ChatModels.Session> live = hub.liveSessions(endpoint);
                 changed |= live == null ? daemonNotifications.lost(endpoint)
-                    : daemonNotifications.update(endpoint, live, notify, this::isDaemonSessionOnScreen);
+                    : daemonNotifications.update(endpoint, live, notify, this::isDaemonSessionOnScreen,
+                        this::isShownByLiveUpdate);
             }
             for (String endpoint : daemonNotifications.endpoints())
                 if (!present.contains(endpoint)) changed |= daemonNotifications.forget(endpoint);
@@ -1382,7 +1395,8 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
             TerminalSession terminal = termuxSession.getTerminalSession();
             if (!client.isOnScreen(terminal)) continue;
             TmuxWindows.PaneContext context = tmuxWindows.getContext(terminal.mHandle);
-            if (context != null && session.host.equals(context.host)
+            if (context != null && DaemonAgentNotifications.hostKey(session.host).equals(
+                    DaemonAgentNotifications.hostKey(context.host))
                 && AgentNotifications.isActiveWindow(getTmuxWindows(terminal), session.windowId)) return true;
         }
         return false;
@@ -1397,15 +1411,23 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
         if (manager == null) return;
         NotificationUtils.setupNotificationChannel(this, AGENT_NOTIFICATION_CHANNEL_ID,
             getString(R.string.notification_channel_agents), NotificationManager.IMPORTANCE_HIGH);
-        int stateText;
-        switch (state) {
-            case "waiting": stateText = R.string.notification_agent_waiting; break;
-            case "error": stateText = R.string.notification_agent_error; break;
-            default: stateText = R.string.notification_agent_done; break;
-        }
+        AgentNotificationContent content = AgentNotificationContent.of(session, state, null);
         String name = !session.windowName.isEmpty() ? session.windowName : session.agent;
-        String title = getString(stateText, name);
-        String text = session.prompt != null && !session.prompt.trim().isEmpty() ? session.prompt : session.lastSnippet;
+        String title;
+        if (content.kind == AgentNotificationContent.Kind.QUESTION) {
+            title = getString(R.string.notification_agent_asks, name);
+        } else {
+            int stateText;
+            switch (state) {
+                case "waiting": stateText = R.string.notification_agent_waiting; break;
+                case "error": stateText = R.string.notification_agent_error; break;
+                default: stateText = R.string.notification_agent_done; break;
+            }
+            title = getString(stateText, name);
+        }
+        String text = content.text != null ? content.text
+            : session.title != null && !session.title.isEmpty()
+                ? AgentNotificationContent.ellipsize(session.title, AgentNotificationContent.MAX_TITLE) : title;
         String tag = daemonNotificationTag(endpoint, session.paneId);
         // Opens the Chat View on the conversation, with no terminal: the host may have none attached.
         Intent open = TermuxActivity.newInstance(this)
@@ -1427,8 +1449,8 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
         // Approve and deny (or the numbered answers) go through the daemon, as in the Live Update.
         String token = mProperties != null ? mProperties.getChatToken() : null;
         int added = 0;
-        for (ChatModels.QuickOption option : session.options) {
-            if (added == 2) break;
+        for (ChatModels.QuickOption option : content.options) {
+            if (added == AgentNotificationContent.MAX_QUESTION_BUTTONS) break;
             Intent action = new Intent(this, AgentNotificationActionReceiver.class)
                 .setAction(AgentNotificationActionReceiver.ACTION_OPTION)
                 .putExtra(AgentNotificationActionReceiver.EXTRA_SESSION_ID, session.id)
@@ -1444,6 +1466,13 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
             builder.addAction(new Notification.Action.Builder(R.drawable.ic_service_notification, option.label,
                 actionIntent).build());
             added++;
+        }
+        if (content.answerInChat) {
+            // No answer fits a button: Answer opens the conversation, where the question card is.
+            builder.addAction(new Notification.Action.Builder(R.drawable.ic_service_notification,
+                getString(R.string.notification_agent_answer), PendingIntent.getActivity(this,
+                    (tag + "answer").hashCode(), open,
+                    PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)).build());
         }
         manager.notify(tag, AGENT_NOTIFICATION_ID, builder.build());
     }
@@ -1465,7 +1494,7 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
             default: stateText = R.string.notification_agent_done; break;
         }
         String title = getString(stateText, window.optString("name", windowId));
-        String prompt = window.optString("agentPrompt", null);
+        String prompt = AgentNotificationContent.strip(window.optString("agentPrompt", null));
         Intent open = TermuxActivity.newInstance(this)
             .putExtra(TermuxActivity.EXTRA_AGENT_SESSION, terminal)
             .putExtra(TermuxActivity.EXTRA_AGENT_WINDOW, windowId);

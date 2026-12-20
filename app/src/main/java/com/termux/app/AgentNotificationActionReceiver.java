@@ -15,6 +15,9 @@ import com.termux.app.chat.ChatModels;
 
 import dev.pschmitt.termux.shared.notification.NotificationUtils;
 
+import org.json.JSONArray;
+import org.json.JSONException;
+
 import java.util.Collections;
 
 /**
@@ -104,7 +107,7 @@ public final class AgentNotificationActionReceiver extends BroadcastReceiver {
             sessionId,
             agent != null ? agent : "agent",
             title,
-            value,
+            AgentNotificationContent.ACTION_ANSWERS.equals(kind) ? "answered" : value,
             chatUrl,
             chatToken
         );
@@ -135,7 +138,19 @@ public final class AgentNotificationActionReceiver extends BroadcastReceiver {
     private static void dispatchToSession(@NonNull ChatClient client, @NonNull String sessionId,
                                           @NonNull String kind, @NonNull String value,
                                           @NonNull PendingResult pendingResult) {
-        if ("respond".equals(kind)) {
+        if (AgentNotificationContent.ACTION_ANSWERS.equals(kind)) {
+            JSONArray answers;
+            try {
+                answers = new JSONArray(value);
+            } catch (JSONException e) {
+                pendingResult.finish();
+                return;
+            }
+            client.sendAnswers(sessionId, answers, new ChatClient.Callback<Void>() {
+                @Override public void onSuccess(Void result) { pendingResult.finish(); }
+                @Override public void onError(@NonNull String message) { pendingResult.finish(); }
+            });
+        } else if ("respond".equals(kind)) {
             client.sendResponse(sessionId, value, null, new ChatClient.Callback<Void>() {
                 @Override public void onSuccess(Void result) { pendingResult.finish(); }
                 @Override public void onError(@NonNull String message) { pendingResult.finish(); }

@@ -7,6 +7,8 @@ import static org.junit.Assert.assertTrue;
 import com.termux.app.chat.ChatModels;
 
 import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -15,6 +17,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
+@RunWith(RobolectricTestRunner.class)
 public class DaemonAgentNotificationsTest {
     private static final String ENDPOINT = "unix:///tmp/tpp-chatd-box.sock";
     private static final Set<String> ATTENTION = AgentNotifications.statesFor("attention");
@@ -129,5 +132,82 @@ public class DaemonAgentNotificationsTest {
         assertFalse(update(session("%1", "waiting"), session("%2", "working")));
         assertTrue(notifications.lost(ENDPOINT));
         assertFalse(notifications.covers("box", "@1"));
+    }
+
+    private static ChatModels.Session onHost(String host, String endpoint, String pane, String state) {
+        return new ChatModels.Session("claude:" + pane, "claude", "main", "@" + pane.substring(1), 0, "w" + pane,
+            pane, "/", state, null, null, null, Collections.emptyList(), host, endpoint);
+    }
+
+    @Test
+    public void aHostNamedDifferentlyByTheReportIsTheSameHost() {
+        update(session("%3", "working"));
+        // The tmux plugin reports /etc/hostname and the window ID; the daemon says its own host name.
+        assertTrue(notifications.covers("BOX", "@3"));
+        assertTrue(notifications.covers("box.example.org", "@3"));
+        assertFalse(notifications.covers("boxy", "@3"));
+    }
+
+    @Test
+    public void aTerminalReportAndTheDaemonOfTheSameWindowNotifyOnce() throws Exception {
+        update(session("%3", "working"));
+        update(session("%3", "waiting"));
+        org.json.JSONArray windows = new org.json.JSONArray().put(new org.json.JSONObject()
+            .put("id", "@3").put("name", "w").put("active", false).put("agent", "waiting"));
+        java.util.List<String> reports = new ArrayList<>();
+        AgentNotifications fromReports = new AgentNotifications(new AgentNotifications.Poster() {
+            @Override
+            public void post(String terminal, org.json.JSONObject window, String state) {
+                reports.add("post " + window.optString("id"));
+            }
+
+            @Override
+            public void cancel(String terminal, String windowId) {
+                reports.add("cancel " + windowId);
+            }
+        });
+        java.util.function.Predicate<String> covered = id -> notifications.covers("Box.example.org", id);
+        org.json.JSONArray before = new org.json.JSONArray().put(new org.json.JSONObject()
+            .put("id", "@3").put("name", "w").put("active", false).put("agent", "working"));
+        fromReports.update("t", before, ATTENTION, false, covered);
+        fromReports.update("t", windows, ATTENTION, false, covered);
+        assertEquals(Collections.emptyList(), reports);
+        assertEquals(Collections.singletonList("post %3 waiting"), events);
+    }
+
+    @Test
+    public void aHostReachedThroughTwoSocketsNotifiesOnce() {
+        String other = "unix:///tmp/tpp-chatd-box.fqdn.sock";
+        notifications.update(ENDPOINT, Collections.singletonList(onHost("box", ENDPOINT, "%1", "working")),
+            ATTENTION, s -> false);
+        notifications.update(other, Collections.singletonList(onHost("box.example.org", other, "%1", "working")),
+            ATTENTION, s -> false);
+        notifications.update(ENDPOINT, Collections.singletonList(onHost("box", ENDPOINT, "%1", "waiting")),
+            ATTENTION, s -> false);
+        notifications.update(other, Collections.singletonList(onHost("box.example.org", other, "%1", "waiting")),
+            ATTENTION, s -> false);
+        assertEquals(Collections.singletonList("post %1 waiting"), events);
+    }
+
+    @Test
+    public void theLiveUpdateIsTheNotificationItShowsAndReleasesItWhenItMovesOn() {
+        Set<String> live = new HashSet<>();
+        java.util.function.Predicate<ChatModels.Session> liveOwned = s -> live.contains(s.paneId);
+        notifications.update(ENDPOINT, Collections.singletonList(session("%1", "working")), ATTENTION, s -> false,
+            liveOwned);
+        live.add("%1");
+        notifications.update(ENDPOINT, Collections.singletonList(session("%1", "waiting")), ATTENTION, s -> false,
+            liveOwned);
+        assertEquals(Collections.emptyList(), events);
+        // The Live Update shows another window now: the conversation still waits, so it is notified.
+        live.clear();
+        notifications.update(ENDPOINT, Collections.singletonList(session("%1", "waiting")), ATTENTION, s -> false,
+            liveOwned);
+        assertEquals(Collections.singletonList("post %1 waiting"), events);
+        // Taking it over again withdraws the extra notification.
+        live.add("%1");
+        notifications.update(ENDPOINT, Collections.singletonList(session("%1", "waiting")), ATTENTION, s -> false,
+            liveOwned);
+        assertEquals(Arrays.asList("post %1 waiting", "cancel %1"), events);
     }
 }

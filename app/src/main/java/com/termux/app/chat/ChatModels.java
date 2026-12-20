@@ -113,6 +113,19 @@ public final class ChatModels {
             this.options = options;
         }
 
+        /** What a change of the dialog shows in a notification: equal for dialogs that read the same. */
+        @NonNull
+        public String signature() {
+            StringBuilder sb = new StringBuilder();
+            sb.append(title).append('\n').append(question).append('\n').append(detail).append('\n');
+            for (ApprovalOption o : options) sb.append(o.key).append('=').append(o.label).append(';');
+            for (DialogQuestion q : questions) {
+                sb.append('\n').append(q.header).append('|').append(q.question).append('|').append(q.multiSelect);
+                for (QuestionOption o : q.options) sb.append('|').append(o.key).append('=').append(o.label);
+            }
+            return sb.toString();
+        }
+
         /** The dialog of a state frame, or null when there is none or it is malformed. */
         @Nullable
         public static ApprovalDialog fromJson(@Nullable JSONObject obj) {
@@ -443,6 +456,8 @@ public final class ChatModels {
         @NonNull public List<Artifact> artifacts = Collections.emptyList();
         /** Unix milliseconds the session has been in {@link #state} since, per the daemon's {@code since}; 0 if unknown. */
         public long stateSinceMs;
+        /** The approval or question dialog open while the session waits; null from older daemons and when none is open. */
+        @Nullable public ApprovalDialog dialog;
 
         public Session(@NonNull String id, @NonNull String agent, @NonNull String tmuxSession,
                        @NonNull String windowId, int windowIndex, @NonNull String windowName,
@@ -497,6 +512,7 @@ public final class ChatModels {
             copy.tasks = tasks;
             copy.artifacts = artifacts;
             copy.stateSinceMs = stateSinceMs;
+            copy.dialog = dialog;
             return copy;
         }
 
@@ -512,6 +528,7 @@ public final class ChatModels {
             copy.tasks = tasks;
             copy.artifacts = artifacts;
             copy.stateSinceMs = stateSinceMs;
+            copy.dialog = dialog;
             return copy;
         }
 
@@ -527,6 +544,7 @@ public final class ChatModels {
             copy.tasks = tasks;
             copy.artifacts = artifacts;
             copy.stateSinceMs = stateSinceMs;
+            copy.dialog = dialog;
             return copy;
         }
 
@@ -579,6 +597,7 @@ public final class ChatModels {
             session.tasks = Task.listFromJson(obj.optJSONArray("tasks"));
             session.artifacts = Artifact.listFromJson(obj.optJSONArray("artifacts"));
             session.stateSinceMs = sinceMs(obj);
+            session.dialog = ApprovalDialog.fromJson(obj.optJSONObject("dialog"));
             return session;
         }
     }

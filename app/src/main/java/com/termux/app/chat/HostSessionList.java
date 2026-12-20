@@ -174,6 +174,11 @@ final class HostSessionList {
             && java.util.Objects.equals(a.look, b.look) && java.util.Objects.equals(a.model, b.model)
             && java.util.Objects.equals(a.permissionMode, b.permissionMode)
             && java.util.Objects.equals(a.hooks, b.hooks)
-            && a.tasks.equals(b.tasks) && a.artifacts.equals(b.artifacts) && a.stateSinceMs == b.stateSinceMs;
+            && a.tasks.equals(b.tasks) && a.artifacts.equals(b.artifacts) && a.stateSinceMs == b.stateSinceMs
+            && sameDialog(a.dialog, b.dialog);
+    }
+
+    private static boolean sameDialog(ChatModels.ApprovalDialog a, ChatModels.ApprovalDialog b) {
+        return a == null ? b == null : b != null && a.signature().equals(b.signature());
     }
 }
