@@ -166,8 +166,20 @@ failed, grey when it was stopped. A tool call that failed is red, with the
 first line of its error under it (`⎿  Couldn't write file`), and a group of
 calls with a failure says so in red (`Used 3 tools · 1 failed`).
 
-Agent errors, a menu open in the terminal and a prompt that may not have
-arrived show as a card above the composer, with a title, the details and
+An API or provider error of the agent (a 500 from a gateway, a rate or usage
+limit, a failed login) stands in the conversation where it happened, as a red
+card with a warning icon, a title such as "Server error · 500" or "Rate limit"
+and the message under it (tappable links, selectable, six lines until you tap
+it open). A provider error the agent retries (Codex's stream reconnects) is an
+amber "Retrying" card that the final error replaces in place. The host reads
+these from each agent's structured record (see "Errors" in the
+[tmux-harness design](https://github.com/pschmitt/tmux-harness/blob/main/docs/design.md#errors)),
+so the card is there also when you were not looking, and the same error is not
+shown a second time above the composer. With an older host that does not send
+them, the message shows as a plain notice line.
+
+A menu open in the terminal, a prompt that may not have
+arrived and an error only the terminal screen shows show as a card above the composer, with a title, the details and
 buttons; × closes it. A provider error the agent retries by itself (`Retry
 due · attempt 8 · …` in OpenCode, `Retrying in 12s · attempt 3/10` in Claude,
 `Reconnecting... 2/5` in Codex) shows as an amber "Retrying" card.
@@ -324,6 +336,7 @@ The daemon declares what each agent supports. "Partial" says why.
 | Resume after close | yes | yes | partial: only when the session id is certain | yes |
 | Interrupt | Escape | app-server | server | Escape |
 | Compaction | live row (`PreCompact` hook, screen fallback without hooks) and divider with trigger and tokens | divider only (the `compacted` record; no trigger) | divider only, with the trigger (`auto` or `manual`) | divider only, from the summary message; no live row |
+| Agent errors | yes, from the transcript | yes, from the rollout (retries too); not verified against a rollout that holds one | yes, from the database | no structured error: the card above the composer, read from the screen |
 | Run in background | yes, Ctrl+B | no: Codex has no key that moves a running command to the background | no: Ctrl+B pages the diff viewer, commands move to the background by themselves after their timeout | yes, Ctrl+B (read from agy's hint "Press ctrl+b to send a long task to the background."; not verified against a running agy) |
 
 Other agents (for example Gemini) appear with hooks or screen rules, no

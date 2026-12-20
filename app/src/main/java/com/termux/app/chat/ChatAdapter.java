@@ -1149,6 +1149,12 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
     }
 
     private void bindSystem(LinearLayout root, ChatModels.Item item, int muted) {
+        if (item.isAgentError()) {
+            ChatErrorCard.bind(context, root, item, fontSizeSp,
+                ContextCompat.getColor(context, R.color.ui_surface),
+                ContextCompat.getColor(context, R.color.ui_on_surface), proseTypeface, this::linkifyPrompt);
+            return;
+        }
         // A compaction is a break in the conversation, drawn as a divider; other notices are task outcomes
         if (item.status != null && !ChatModels.COMPACTED.equals(item.status)) {
             bindTaskNotice(root, item, muted);

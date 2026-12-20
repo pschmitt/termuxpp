@@ -710,6 +710,11 @@ public final class ChatModels {
         @NonNull public final List<ImageRef> images;
         /** The {@code [Image #N]} chips of {@link #text} (user messages). */
         @NonNull public final List<ImageChip> chips;
+        /** Of an agent error (a system item with status {@code error} or {@code retrying}): the agent's own
+         *  classification, such as {@code server_error} or {@code rate_limit}. */
+        @Nullable public final String errorCode;
+        /** Of an agent error: the HTTP status of the provider's answer, 0 when unknown. */
+        public final int httpStatus;
 
         public Item(@NonNull String id, @NonNull Kind kind, @Nullable String timestamp, @NonNull String text,
                     @Nullable String name, @Nullable String summary, @Nullable String input,
@@ -722,6 +727,13 @@ public final class ChatModels {
                     @Nullable String name, @Nullable String summary, @Nullable String input,
                     @Nullable String output, @Nullable String status, @NonNull List<ImageRef> images,
                     @NonNull List<ImageChip> chips) {
+            this(id, kind, timestamp, text, name, summary, input, output, status, images, chips, null, 0);
+        }
+
+        public Item(@NonNull String id, @NonNull Kind kind, @Nullable String timestamp, @NonNull String text,
+                    @Nullable String name, @Nullable String summary, @Nullable String input,
+                    @Nullable String output, @Nullable String status, @NonNull List<ImageRef> images,
+                    @NonNull List<ImageChip> chips, @Nullable String errorCode, int httpStatus) {
             this.id = id;
             this.kind = kind;
             this.timestamp = timestamp;
@@ -733,6 +745,13 @@ public final class ChatModels {
             this.status = status;
             this.images = images;
             this.chips = chips;
+            this.errorCode = errorCode;
+            this.httpStatus = httpStatus;
+        }
+
+        /** An agent error or retry notice: a system item with status {@code error} or {@code retrying}. */
+        public boolean isAgentError() {
+            return kind == Kind.SYSTEM && ("error".equals(status) || "retrying".equals(status));
         }
 
         @Nullable
@@ -777,8 +796,10 @@ public final class ChatModels {
                         Collections.emptyList());
                 case "system":
                     // A background task's notice carries ok / stopped / failed
+                    // An agent's API error carries error / retrying, with its code and HTTP status
                     return new Item(id, Kind.SYSTEM, ts, obj.optString("text", ""),
-                        null, null, null, null, optNonEmpty(obj, "status"), Collections.emptyList());
+                        null, null, null, null, optNonEmpty(obj, "status"), Collections.emptyList(),
+                        Collections.emptyList(), optNonEmpty(obj, "code"), obj.optInt("httpStatus", 0));
                 default:
                     return null;
             }
@@ -804,7 +825,9 @@ public final class ChatModels {
                 && Objects.equals(output, other.output)
                 && Objects.equals(status, other.status)
                 && images.equals(other.images)
-                && chips.equals(other.chips);
+                && chips.equals(other.chips)
+                && Objects.equals(errorCode, other.errorCode)
+                && httpStatus == other.httpStatus;
         }
     }
 
