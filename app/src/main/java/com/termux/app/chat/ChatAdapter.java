@@ -204,21 +204,66 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
 
                 @Override
                 public void configureConfiguration(@NonNull MarkwonConfiguration.Builder builder) {
-                    builder.linkResolver((view, link) -> {
-                        if (isRemoteFileLink(link)) {
-                            fileClickListener.onFileClick(link);
-                        } else {
-                            try {
-                                Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(link));
-                                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                                context.startActivity(intent);
-                            } catch (Exception ignored) { }
-                        }
-                    });
+                    builder.linkResolver((view, link) -> openLink(link));
                 }
             })
             .build();
         setHasStableIds(false);
+    }
+
+    /** A tapped link: a file on the host opens its preview, anything else the app the link belongs to. */
+    private void openLink(@NonNull String link) {
+        if (isRemoteFileLink(link)) {
+            fileClickListener.onFileClick(link);
+            return;
+        }
+        try {
+            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(link));
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            context.startActivity(intent);
+        } catch (Exception ignored) { }
+    }
+
+    /**
+     * The links of a prompt the user sent, underlined and tappable like the agent's: web addresses and
+     * absolute file paths on the host (which open the file preview).
+     */
+    @NonNull
+    CharSequence linkifyPrompt(@NonNull CharSequence text) {
+        android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder(text);
+        List<int[]> ranges = new ArrayList<>();
+        List<String> targets = new ArrayList<>();
+        Matcher web = android.util.Patterns.WEB_URL.matcher(sb);
+        while (web.find()) {
+            String url = web.group();
+            // Only real links: a scheme or "www.", not every dotted word
+            if (!url.matches("(?i)^(https?://|www\\.).*")) continue;
+            ranges.add(new int[]{web.start(), web.end()});
+            targets.add(url.regionMatches(true, 0, "www.", 0, 4) ? "https://" + url : url);
+        }
+        Matcher path = BARE_ABS_FILE_PATH.matcher(sb);
+        while (path.find()) {
+            boolean inside = false;
+            for (int[] r : ranges) inside |= path.start(1) >= r[0] && path.start(1) < r[1];
+            if (inside) continue;
+            ranges.add(new int[]{path.start(1), path.end(1)});
+            targets.add("file://" + path.group(1));
+        }
+        for (int i = 0; i < ranges.size(); i++) {
+            String target = targets.get(i);
+            sb.setSpan(new android.text.style.ClickableSpan() {
+                @Override
+                public void onClick(@NonNull View widget) {
+                    openLink(target);
+                }
+
+                @Override
+                public void updateDrawState(@NonNull android.text.TextPaint ds) {
+                    ds.setUnderlineText(true);
+                }
+            }, ranges.get(i)[0], ranges.get(i)[1], android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        return sb;
     }
 
     void setTypography(@Nullable Typeface typeface, float fontSizeSp) {
@@ -877,7 +922,8 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.topMargin = dp(8);
-            root.addView(ChatWorkingIndicator.backgroundButton(context, fontSizeSp, action::run), lp);
+            lp.width = ViewGroup.LayoutParams.MATCH_PARENT;
+            root.addView(ChatWorkingIndicator.backgroundButton(context, fontSizeSp, working.command, action::run), lp);
         }
     }
 
@@ -919,7 +965,13 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
             tv.setLineSpacing(0f, 1.3f);
             tv.setTextIsSelectable(true);
             Map<String, String> inline = ChatModels.ImageChip.imagesByMarker(item.chips);
-            tv.setText(chips.render(item.text, inline, tv));
+            CharSequence shown = linkifyPrompt(chips.render(item.text, inline, tv));
+            tv.setText(shown);
+            if (shown instanceof android.text.Spanned
+                && ((android.text.Spanned) shown).getSpans(0, shown.length(), android.text.style.ClickableSpan.class).length > 0) {
+                // Long-press selection still works with LinkMovementMethod
+                tv.setMovementMethod(android.text.method.LinkMovementMethod.getInstance());
+            }
             if (!inline.isEmpty()) chips.onTap(tv, this::openImage);
             bubble.addView(tv);
         }

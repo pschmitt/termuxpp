@@ -36,10 +36,17 @@ final class ChatWorkingIndicator {
         @NonNull final String status;
         /** Unix milliseconds the turn started at, or 0 when no item says. */
         final long sinceMs;
+        /** The command the running tool call runs ({@code cargo test --workspace}), or null. */
+        @Nullable final String command;
 
         Model(@NonNull String status, long sinceMs) {
+            this(status, sinceMs, null);
+        }
+
+        Model(@NonNull String status, long sinceMs, @Nullable String command) {
             this.status = status;
             this.sinceMs = sinceMs;
+            this.command = command;
         }
 
         @Override
@@ -47,12 +54,12 @@ final class ChatWorkingIndicator {
             if (this == o) return true;
             if (!(o instanceof Model)) return false;
             Model other = (Model) o;
-            return sinceMs == other.sinceMs && status.equals(other.status);
+            return sinceMs == other.sinceMs && status.equals(other.status) && Objects.equals(command, other.command);
         }
 
         @Override
         public int hashCode() {
-            return Objects.hash(status, sinceMs);
+            return Objects.hash(status, sinceMs, command);
         }
     }
 
@@ -76,6 +83,7 @@ final class ChatWorkingIndicator {
         if (!"working".equals(state) || dialogOpen) return null;
         long since = 0;
         String status = null;
+        String command = null;
         // The turn is everything after the last prompt; a running tool call in it is what the agent is doing.
         for (int i = items.size() - 1; i >= 0; i--) {
             ChatModels.Item item = items.get(i);
@@ -85,10 +93,24 @@ final class ChatWorkingIndicator {
             }
             if (status == null && item.kind == ChatModels.Kind.TOOL_CALL && "running".equals(item.status)) {
                 status = runningLabel(item);
+                command = commandOf(item);
             }
         }
         long from = ChatSessionResolver.workingSinceMs(stateSinceMs, since, seenWorkingMs);
-        return new Model(status != null ? status : "Thinking…", from);
+        return new Model(status != null ? status : "Thinking…", from, command);
+    }
+
+    /** The shell command of a tool call (its input's {@code command}), on one line, or null. */
+    @Nullable
+    static String commandOf(@NonNull ChatModels.Item item) {
+        if (item.input == null || item.input.isEmpty()) return null;
+        try {
+            String cmd = new org.json.JSONObject(item.input).optString("command", "");
+            cmd = cmd.replaceAll("\\s+", " ").trim();
+            return cmd.isEmpty() ? null : cmd;
+        } catch (org.json.JSONException e) {
+            return null;
+        }
     }
 
     /** {@code Running Bash · cargo test}, from a tool call's name and summary ({@code Bash: cargo test}). */
@@ -143,6 +165,8 @@ final class ChatWorkingIndicator {
 
     /** The label of the button under the working row. */
     static final String BACKGROUND_LABEL = "Run in background";
+    /** The action's word on the strip, next to the command it moves. */
+    static final String BACKGROUND_ACTION = "Background";
 
     /**
      * The compact tonal pill under the working row that moves the foreground command to the background
@@ -150,32 +174,74 @@ final class ChatWorkingIndicator {
      * keeps a 40dp touch target.
      */
     @NonNull
-    static TextView backgroundButton(@NonNull Context context, float fontSizeSp, @NonNull Runnable onClick) {
+    /**
+     * The control under the working row that moves the running command to the background: an outlined strip
+     * (not a bubble) naming the command it acts on, {@code >_ cargo test --workspace}, and the action,
+     * "Background", in the accent colour. The whole strip is the touch target.
+     */
+    static LinearLayout backgroundButton(@NonNull Context context, float fontSizeSp, @Nullable String command,
+                                         @NonNull Runnable onClick) {
         float d = context.getResources().getDisplayMetrics().density;
-        int fill = androidx.core.content.ContextCompat.getColor(context, com.termux.R.color.ui_container);
-        int onFill = androidx.core.content.ContextCompat.getColor(context, com.termux.R.color.ui_on_container);
+        int muted = androidx.core.content.ContextCompat.getColor(context, com.termux.R.color.ui_on_surface_variant);
+        int accent = com.google.android.material.color.MaterialColors.getColor(context,
+            androidx.appcompat.R.attr.colorPrimary, muted);
         int ripple = androidx.core.content.ContextCompat.getColor(context, com.termux.R.color.ui_ripple);
         android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
-        bg.setCornerRadius(40 * d);
-        bg.setColor(fill);
+        bg.setCornerRadius(12 * d);
+        bg.setColor(android.graphics.Color.TRANSPARENT);
+        bg.setStroke(Math.round(d), androidx.core.graphics.ColorUtils.setAlphaComponent(muted, 90));
         android.graphics.drawable.GradientDrawable mask = new android.graphics.drawable.GradientDrawable();
-        mask.setCornerRadius(40 * d);
+        mask.setCornerRadius(12 * d);
         mask.setColor(android.graphics.Color.BLACK);
-        TextView button = new TextView(context);
-        button.setText(BACKGROUND_LABEL);
-        button.setTextColor(onFill);
-        button.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, fontSizeSp * 0.875f);
-        button.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
-        button.setGravity(Gravity.CENTER);
-        button.setMinHeight(Math.round(40 * d));
-        button.setPadding(Math.round(16 * d), 0, Math.round(16 * d), 0);
-        button.setBackground(new android.graphics.drawable.RippleDrawable(
+
+        LinearLayout bar = new LinearLayout(context);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setMinimumHeight(Math.round(44 * d));
+        bar.setPadding(Math.round(12 * d), 0, Math.round(6 * d), 0);
+        bar.setBackground(new android.graphics.drawable.RippleDrawable(
             android.content.res.ColorStateList.valueOf(ripple), bg, mask));
-        button.setContentDescription(BACKGROUND_LABEL + ": move the running command to the background");
-        button.setClickable(true);
-        button.setFocusable(true);
-        button.setOnClickListener(v -> onClick.run());
-        return button;
+
+        TextView prompt = new TextView(context);
+        prompt.setText(">_");
+        prompt.setTextColor(accent);
+        prompt.setTypeface(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD);
+        prompt.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, fontSizeSp * 0.8f);
+        bar.addView(prompt);
+
+        TextView target = new TextView(context);
+        target.setText(command != null ? command : "the running command");
+        target.setTextColor(muted);
+        target.setTypeface(command != null ? android.graphics.Typeface.MONOSPACE : android.graphics.Typeface.DEFAULT);
+        target.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, fontSizeSp * 0.8f);
+        target.setSingleLine(true);
+        target.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+        target.setPadding(Math.round(8 * d), 0, Math.round(8 * d), 0);
+        bar.addView(target, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView action = new TextView(context);
+        action.setText(BACKGROUND_ACTION);
+        action.setTextColor(accent);
+        action.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        action.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, fontSizeSp * 0.875f);
+        action.setPadding(Math.round(8 * d), Math.round(6 * d), Math.round(8 * d), Math.round(6 * d));
+        android.graphics.drawable.Drawable icon = androidx.core.content.ContextCompat.getDrawable(context,
+            com.termux.R.drawable.ui_ic_arrow_down);
+        if (icon != null) {
+            icon = icon.mutate();
+            icon.setTint(accent);
+            int size = Math.round(fontSizeSp * d);
+            icon.setBounds(0, 0, size, size);
+            action.setCompoundDrawablesRelative(icon, null, null, null);
+            action.setCompoundDrawablePadding(Math.round(4 * d));
+        }
+        bar.addView(action);
+
+        bar.setContentDescription(BACKGROUND_LABEL + (command != null ? ": " + command : ""));
+        bar.setClickable(true);
+        bar.setFocusable(true);
+        bar.setOnClickListener(v -> onClick.run());
+        return bar;
     }
 
     static boolean animationsEnabled() {

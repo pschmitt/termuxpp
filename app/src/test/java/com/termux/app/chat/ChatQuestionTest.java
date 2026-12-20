@@ -285,6 +285,20 @@ public class ChatQuestionTest {
     }
 
     @Test
+    public void linksInOwnPromptsAreTappable() {
+        ChatAdapter adapter = adapter();
+        CharSequence out = adapter.linkifyPrompt(
+            "see https://code.claude.com/docs/en/channels and /home/me/notes.md:12, not foo.bar");
+        android.text.Spanned sp = (android.text.Spanned) out;
+        android.text.style.ClickableSpan[] links = sp.getSpans(0, sp.length(), android.text.style.ClickableSpan.class);
+        assertEquals(2, links.length);
+        assertEquals("https://code.claude.com/docs/en/channels",
+            out.subSequence(sp.getSpanStart(links[0]), sp.getSpanEnd(links[0])).toString());
+        assertEquals("/home/me/notes.md:12",
+            out.subSequence(sp.getSpanStart(links[1]), sp.getSpanEnd(links[1])).toString());
+    }
+
+    @Test
     public void failedToolsShowWhatWentWrong() {
         ChatModels.Item failed = new ChatModels.Item("t", ChatModels.Kind.TOOL_CALL, null, "", "Write",
             "Write(notify-send-osc.sh)", null, "\n  ⎿  Couldn't write file\nmore", "error", Collections.emptyList());

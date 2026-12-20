@@ -156,7 +156,8 @@ runs without its hooks, the sheet says so.
 ### Conversation
 
 Messages are drawn as Markdown: code blocks, tables (which scroll sideways),
-links and file paths that open a preview. A `!` command you ran in the agent's terminal appears as a terminal-style card
+links and file paths that open a preview; links and file paths in your own
+prompts are tappable too. A `!` command you ran in the agent's terminal appears as a terminal-style card
 with its output. Images show as thumbnails that open a zoomable viewer.
 When a background command or subagent of Claude's finishes, its notice
 (`Background command "…" completed (exit code 0)`) shows as a quiet line
@@ -175,9 +176,10 @@ While the agent works, a row at the end of the conversation shows three
 animated dots and its status (`Thinking…` or, say, `Running Bash · cargo
 test`) with the time since the turn started. While a command runs in the
 foreground and the agent offers to move it to the background (Claude's
-`ctrl+b to run in background` hint is on its screen), a "Run in background"
-button sits below the row. Tapping it makes the host press Ctrl+B for you (twice
-when the agent asks to press again); the button goes when the hint is gone, and
+`ctrl+b to run in background` hint is on its screen), an outlined strip below
+the row names the command it would move (`>_ cargo test --workspace`) next to a
+"Background" action. Tapping it makes the host press Ctrl+B for you (twice
+when the agent asks to press again); the strip goes when the hint is gone, and
 a toast says why when the command stays in the foreground.
 
 A conversation switch by horizontal swipe (see the settings) wraps around over

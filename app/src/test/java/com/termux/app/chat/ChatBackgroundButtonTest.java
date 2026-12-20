@@ -47,8 +47,8 @@ public class ChatBackgroundButtonTest {
             new ChatModels.Item("a", ChatModels.Kind.ASSISTANT, null,
                 "Sure. I will run the whole workspace suite and report what fails.", null, null, null, null,
                 null, Collections.emptyList()),
-            new ChatModels.Item("t", ChatModels.Kind.TOOL_CALL, null, "", "Bash", "Bash: cargo test", null, null,
-                "running", Collections.emptyList())));
+            new ChatModels.Item("t", ChatModels.Kind.TOOL_CALL, null, "", "Bash", "Bash: cargo test",
+                "{\"command\": \"cargo test --workspace\"}", null, "running", Collections.emptyList())));
     }
 
     private static Context context() {
@@ -88,10 +88,12 @@ public class ChatBackgroundButtonTest {
         assertTrue(adapter.showsBackgroundButton());
         row = bindWorking(adapter, c);
         assertEquals(2, row.getChildCount());
-        TextView button = (TextView) row.getChildAt(1);
-        assertEquals("Run in background", button.getText().toString());
+        ViewGroup button = (ViewGroup) row.getChildAt(1);
+        assertEquals("Run in background: cargo test --workspace", button.getContentDescription().toString());
+        assertEquals("cargo test --workspace", ((TextView) button.getChildAt(1)).getText().toString());
+        assertEquals("Background", ((TextView) button.getChildAt(2)).getText().toString());
         assertTrue(button.isClickable());
-        assertTrue("a readable touch target", button.getMinHeight() >= 40 * c.getResources().getDisplayMetrics().density - 1);
+        assertTrue("a readable touch target", button.getMinimumHeight() >= 44 * c.getResources().getDisplayMetrics().density - 1);
         button.performClick();
         assertEquals(1, taps.get());
 
@@ -110,12 +112,11 @@ public class ChatBackgroundButtonTest {
     public void buttonFollowsTheChatFontSize() {
         Context c = context();
         float density = c.getResources().getDisplayMetrics().scaledDensity;
-        TextView small = ChatWorkingIndicator.backgroundButton(c, 16f, () -> { });
-        TextView large = ChatWorkingIndicator.backgroundButton(c, 24f, () -> { });
+        TextView small = (TextView) ChatWorkingIndicator.backgroundButton(c, 16f, "ls", () -> { }).getChildAt(2);
+        TextView large = (TextView) ChatWorkingIndicator.backgroundButton(c, 24f, "ls", () -> { }).getChildAt(2);
         assertEquals(14f, small.getTextSize() / density, 0.01f);
         assertEquals(21f, large.getTextSize() / density, 0.01f);
-        assertNotNull(small.getBackground());
-        assertNull(small.getParent());
+        assertNotNull(((View) small.getParent()).getBackground());
     }
 
     @Test
