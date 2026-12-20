@@ -164,4 +164,76 @@ public class ChatComposerBarTest {
         assertEquals(bar.attachBtn.getBottom(), bar.sendBtn.getBottom() + ((android.view.ViewGroup.MarginLayoutParams)
             bar.sendBtn.getLayoutParams()).bottomMargin);
     }
+
+    private static androidx.core.view.ContentInfoCompat clip(android.content.ClipData c) {
+        return new androidx.core.view.ContentInfoCompat.Builder(c,
+            androidx.core.view.ContentInfoCompat.SOURCE_CLIPBOARD).build();
+    }
+
+    private static android.content.ClipData items(String[] mimes, android.content.ClipData.Item... items) {
+        android.content.ClipData c = new android.content.ClipData(
+            new android.content.ClipDescription("x", mimes), items[0]);
+        for (int i = 1; i < items.length; i++) c.addItem(items[i]);
+        return c;
+    }
+
+    private java.util.List<ChatComposerBar.PastedImage> pasted;
+
+    private ChatComposerBar pasteBar() {
+        ChatComposerBar bar = bar();
+        pasted = new java.util.ArrayList<>();
+        bar.setImagesPastedListener(pasted::addAll);
+        return bar;
+    }
+
+    @Test
+    public void imageClipIsHandedOffAndNothingIsLeft() {
+        ChatComposerBar bar = pasteBar();
+        android.net.Uri uri = android.net.Uri.parse("content://x/1.png");
+        // Through the view, as a keyboard or Paste reaches it
+        androidx.core.view.ContentInfoCompat rest = androidx.core.view.ViewCompat.performReceiveContent(bar.input,
+            clip(items(new String[] {"image/png"}, new android.content.ClipData.Item(uri))));
+        assertEquals(null, rest);
+        assertEquals(1, pasted.size());
+        assertEquals(uri, pasted.get(0).uri);
+        assertEquals("image/png", pasted.get(0).mimeType);
+    }
+
+    @Test
+    public void textOnlyPasteIsUntouched() {
+        ChatComposerBar bar = pasteBar();
+        androidx.core.view.ContentInfoCompat in = clip(android.content.ClipData.newPlainText("t", "hello"));
+        assertTrue(bar.receiveContent(in) == in);
+        assertTrue(pasted.isEmpty());
+    }
+
+    @Test
+    public void mixedClipStagesTheImageAndKeepsTheText() {
+        ChatComposerBar bar = pasteBar();
+        android.net.Uri uri = android.net.Uri.parse("content://x/1.png");
+        androidx.core.view.ContentInfoCompat rest = bar.receiveContent(clip(items(
+            new String[] {"text/plain", "image/png"}, new android.content.ClipData.Item("hello"),
+            new android.content.ClipData.Item(uri))));
+        assertEquals(1, pasted.size());
+        assertEquals(1, rest.getClip().getItemCount());
+        assertEquals("hello", rest.getClip().getItemAt(0).getText().toString());
+    }
+
+    @Test
+    public void videoIsNotAnImage() {
+        ChatComposerBar bar = pasteBar();
+        androidx.core.view.ContentInfoCompat in = clip(items(new String[] {"video/mp4"},
+            new android.content.ClipData.Item(android.net.Uri.parse("content://x/1.mp4"))));
+        assertTrue(bar.receiveContent(in) == in);
+        assertTrue(pasted.isEmpty());
+    }
+
+    @Test
+    public void editorInfoAdvertisesImages() {
+        ChatComposerBar bar = bar();
+        android.view.inputmethod.EditorInfo info = new android.view.inputmethod.EditorInfo();
+        assertTrue(bar.input.onCreateInputConnection(info) != null);
+        assertTrue(java.util.Arrays.asList(
+            androidx.core.view.inputmethod.EditorInfoCompat.getContentMimeTypes(info)).contains("image/*"));
+    }
 }

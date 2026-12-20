@@ -1,15 +1,22 @@
 package com.termux.app.chat;
 
+import android.content.ClipData;
+import android.content.ClipDescription;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.animation.ValueAnimator;
+import android.net.Uri;
+import android.os.Build;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputConnection;
 import android.widget.EditText;
 import android.widget.ImageButton;
 import android.widget.ImageView;
@@ -19,8 +26,16 @@ import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.graphics.ColorUtils;
+import androidx.core.view.ContentInfoCompat;
+import androidx.core.view.OnReceiveContentViewBehavior;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.inputmethod.EditorInfoCompat;
+import androidx.core.view.inputmethod.InputConnectionCompat;
 
 import com.termux.R;
+
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * The Chat View's prompt pill: attach, the growing text field, voice input while the field is empty and a round
@@ -46,6 +61,137 @@ final class ChatComposerBar {
     final TextView stopConfirm;
 
     static final long STOP_CONFIRM_MS = 3000;
+
+    /** The rich content the field accepts; anything else (video, files) is not advertised to keyboards. */
+    static final String[] IMAGE_MIME_TYPES = {"image/*"};
+
+    /** An image the user pasted or the keyboard inserted: a content Uri and its MIME type. */
+    static final class PastedImage {
+        final Uri uri;
+        final String mimeType;
+
+        PastedImage(@NonNull Uri uri, @NonNull String mimeType) {
+            this.uri = uri;
+            this.mimeType = mimeType;
+        }
+    }
+
+    interface ImagesPastedListener {
+        void onImagesPasted(@NonNull List<PastedImage> images);
+    }
+
+    @Nullable private ImagesPastedListener imagesPastedListener;
+
+    /** The controller stages pasted images as attachments, like picked photos. */
+    void setImagesPastedListener(@Nullable ImagesPastedListener l) {
+        imagesPastedListener = l;
+    }
+
+    /**
+     * Hands the image items of {@code payload} to the listener and returns the rest (text) for the field's default
+     * insertion, or null when nothing is left. Only hands off: copying is the listener's, off the main thread.
+     */
+    @Nullable
+    ContentInfoCompat receiveContent(@NonNull ContentInfoCompat payload) {
+        ClipData clip = payload.getClip();
+        ClipDescription desc = clip.getDescription();
+        int count = clip.getItemCount();
+        boolean perItemTypes = desc.getMimeTypeCount() == count;
+        List<PastedImage> images = new ArrayList<>();
+        ClipData rest = null;
+        for (int i = 0; i < count; i++) {
+            ClipData.Item item = clip.getItemAt(i);
+            String mime = imageMime(desc, i, perItemTypes);
+            if (item.getUri() != null && mime != null) {
+                images.add(new PastedImage(item.getUri(), mime));
+            } else if (rest == null) {
+                rest = new ClipData(desc.getLabel(), new String[] {ClipDescription.MIMETYPE_TEXT_PLAIN}, item);
+            } else {
+                rest.addItem(item);
+            }
+        }
+        if (!images.isEmpty() && imagesPastedListener != null) imagesPastedListener.onImagesPasted(images);
+        if (images.isEmpty()) return payload;
+        if (rest == null) return null;
+        return new ContentInfoCompat.Builder(payload).setClip(rest).build();
+    }
+
+    @Nullable
+    private static String imageMime(ClipDescription desc, int index, boolean perItemTypes) {
+        if (perItemTypes) {
+            String m = desc.getMimeType(index);
+            return m.startsWith("image/") ? m : null;
+        }
+        for (int i = 0; i < desc.getMimeTypeCount(); i++) {
+            if (desc.getMimeType(i).startsWith("image/")) return desc.getMimeType(i);
+        }
+        return null;
+    }
+
+    /**
+     * The prompt field. An [Image #N] chip is atomic (the caret does not rest inside it). Below API 31 the
+     * platform EditText knows nothing of rich content, so the keyboard's content hint and Paste go through
+     * AndroidX, which is what the platform does itself from API 31.
+     */
+    private static final class ComposerEditText extends EditText implements OnReceiveContentViewBehavior {
+        ComposerEditText(Context context) {
+            super(context);
+        }
+
+        @Override
+        protected void onSelectionChanged(int selStart, int selEnd) {
+            super.onSelectionChanged(selStart, selEnd);
+            CharSequence t = getText();
+            if (t instanceof android.text.Spannable && ChatChips.hasToken(t)) {
+                int[] a = ChatChips.snapSelection((android.text.Spannable) t, selStart, selEnd);
+                if (a[0] != selStart || a[1] != selEnd) setSelection(a[0], a[1]);
+            }
+        }
+
+        @Override
+        public InputConnection onCreateInputConnection(EditorInfo outAttrs) {
+            InputConnection ic = super.onCreateInputConnection(outAttrs);
+            if (ic != null && Build.VERSION.SDK_INT < 31) {
+                String[] types = ViewCompat.getOnReceiveContentMimeTypes(this);
+                if (types != null) {
+                    EditorInfoCompat.setContentMimeTypes(outAttrs, types);
+                    ic = InputConnectionCompat.createWrapper(this, ic, outAttrs);
+                }
+            }
+            return ic;
+        }
+
+        @Override
+        public boolean onTextContextMenuItem(int id) {
+            if (Build.VERSION.SDK_INT < 31
+                && (id == android.R.id.paste || id == android.R.id.pasteAsPlainText)
+                && ViewCompat.getOnReceiveContentMimeTypes(this) != null) {
+                ClipboardManager cm = (ClipboardManager) getContext().getSystemService(Context.CLIPBOARD_SERVICE);
+                ClipData clip = cm != null ? cm.getPrimaryClip() : null;
+                if (clip != null && clip.getItemCount() > 0) {
+                    ViewCompat.performReceiveContent(this, new ContentInfoCompat.Builder(clip,
+                        ContentInfoCompat.SOURCE_CLIPBOARD).build());
+                }
+                return true;
+            }
+            return super.onTextContextMenuItem(id);
+        }
+
+        /** The default for what the listener leaves (text), below API 31: insert it at the caret. */
+        @Nullable
+        @Override
+        public ContentInfoCompat onReceiveContent(@NonNull ContentInfoCompat payload) {
+            ClipData clip = payload.getClip();
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < clip.getItemCount(); i++) sb.append(clip.getItemAt(i).coerceToText(getContext()));
+            if (sb.length() > 0) {
+                int a = Math.max(0, Math.min(getSelectionStart(), getSelectionEnd()));
+                int b = Math.max(0, Math.max(getSelectionStart(), getSelectionEnd()));
+                getText().replace(a, b, sb);
+            }
+            return null;
+        }
+    }
 
     private final Context context;
     private final Listener listener;
@@ -74,18 +220,7 @@ final class ChatComposerBar {
         attachBtn.setOnClickListener(v -> listener.onAttach());
         pill.addView(attachBtn, new LinearLayout.LayoutParams(dp(44), dp(44)));
 
-        input = new EditText(context) {
-            @Override
-            protected void onSelectionChanged(int selStart, int selEnd) {
-                super.onSelectionChanged(selStart, selEnd);
-                // An [Image #N] chip is atomic: the caret does not rest inside it
-                CharSequence t = getText();
-                if (t instanceof android.text.Spannable && ChatChips.hasToken(t)) {
-                    int[] a = ChatChips.snapSelection((android.text.Spannable) t, selStart, selEnd);
-                    if (a[0] != selStart || a[1] != selEnd) setSelection(a[0], a[1]);
-                }
-            }
-        };
+        input = new ComposerEditText(context);
         input.setHint("Message…");
         input.setHintTextColor(muted);
         input.setTextColor(fg);
@@ -98,6 +233,8 @@ final class ChatComposerBar {
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
             | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         pill.addView(input, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        // Images from the keyboard (Gboard clipboard, stickers, GIFs) and a pasted image clipboard item
+        ViewCompat.setOnReceiveContentListener(input, IMAGE_MIME_TYPES, (view, payload) -> receiveContent(payload));
 
         // Voice input stays one tap away while the field is empty; the camera is in the attach sheet
         micBtn = iconButton(R.drawable.ui_ic_mic, muted, "Voice input", 10);

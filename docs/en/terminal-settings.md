@@ -176,6 +176,8 @@ the snackbar moves to the bottom of the Chat View. Closing the conversation that
 the one that takes its place in the list, or to the empty state; undoing that close shows it again. An
 older daemon without the endpoints answers 404 and the row comes back.
 
+The Chat View's message field accepts images from the keyboard (Gboard's clipboard, stickers, GIFs) and from Paste; each becomes a staged attachment like a picked photo (thumbnail, tap to preview, × to remove, uploaded on send), and text in the same clip is pasted as usual. Other rich content such as video is not accepted.
+
 ### Reordering conversations
 
 Press and hold a row of the conversations sheet, then drag it up or down to move it. The row lifts (a haptic tick,

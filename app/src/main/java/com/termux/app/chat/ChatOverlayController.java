@@ -12,6 +12,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
 import android.provider.OpenableColumns;
 import android.text.Editable;
@@ -654,6 +655,52 @@ public final class ChatOverlayController {
         } catch (Exception e) {
             Toast.makeText(activity, "Failed to read file", Toast.LENGTH_SHORT).show();
         }
+    }
+
+    /**
+     * Images pasted into the composer or inserted by the keyboard become staged attachments, like picked photos.
+     * The descriptor is opened here, while the keyboard's read permission is certain to be held; the copy and the
+     * thumbnail decode run on a worker thread and the attachment appears when they are done.
+     */
+    private void stagePastedImages(@NonNull List<ChatComposerBar.PastedImage> images) {
+        ContentResolver cr = activity.getContentResolver();
+        List<ParcelFileDescriptor> fds = new ArrayList<>();
+        List<String> mimes = new ArrayList<>();
+        for (ChatComposerBar.PastedImage image : images) {
+            try {
+                ParcelFileDescriptor fd = cr.openFileDescriptor(image.uri, "r");
+                if (fd == null) continue;
+                fds.add(fd);
+                mimes.add(image.mimeType.endsWith("/*") ? "image/png" : image.mimeType);
+            } catch (Exception e) {
+                Toast.makeText(activity, "Failed to read image", Toast.LENGTH_SHORT).show();
+            }
+        }
+        if (fds.isEmpty()) return;
+        new Thread(() -> {
+            for (int i = 0; i < fds.size(); i++) {
+                String mime = mimes.get(i);
+                try (InputStream in = new ParcelFileDescriptor.AutoCloseInputStream(fds.get(i));
+                     ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+                    byte[] buf = new byte[8192];
+                    int n;
+                    while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
+                    byte[] bytes = out.toByteArray();
+                    Bitmap thumb = ChatClient.decodeDownsampled(bytes, 256);
+                    String ext = mime.substring(mime.indexOf('/') + 1);
+                    StagedAttachment item = new StagedAttachment(bytes, mime, "pasted-image-"
+                        + System.currentTimeMillis() + "-" + i + "." + (ext.isEmpty() ? "png" : ext), thumb);
+                    activity.runOnUiThread(() -> {
+                        stagedAttachments.add(item);
+                        refreshStagedAttachments();
+                        updateComposerMode();
+                    });
+                } catch (Exception e) {
+                    activity.runOnUiThread(() ->
+                        Toast.makeText(activity, "Failed to read image", Toast.LENGTH_SHORT).show());
+                }
+            }
+        }, "chat-paste-image").start();
     }
 
     public void onVoiceText(@NonNull String spoken) {
@@ -2907,6 +2954,7 @@ public final class ChatOverlayController {
             @Override public void onStop() { stopActiveAgent(); }
         });
         composerInput = composerBar.input;
+        composerBar.setImagesPastedListener(this::stagePastedImages);
         chips = new ChatChips(activity, (id, cb) -> {
             if (client == null) cb.onError("no client");
             else client.loadBitmap("/v1/images/" + id, 160, cb);
