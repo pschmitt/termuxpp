@@ -160,7 +160,7 @@ public class ChatComposerBarTest {
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
         bar.pill.layout(0, 0, bar.pill.getMeasuredWidth(), bar.pill.getMeasuredHeight());
         assertTrue(bar.input.getHeight() > bar.attachBtn.getHeight());
-        assertEquals(bar.pill.getHeight() - bar.pill.getPaddingBottom(), bar.attachBtn.getBottom());
+        assertEquals(bar.inputRow.getHeight() - bar.inputRow.getPaddingBottom(), bar.attachBtn.getBottom());
         assertEquals(bar.attachBtn.getBottom(), bar.sendBtn.getBottom() + ((android.view.ViewGroup.MarginLayoutParams)
             bar.sendBtn.getLayoutParams()).bottomMargin);
     }

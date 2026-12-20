@@ -30,7 +30,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
-/** The bottom of a chat as a whole: list with the working row, the floating activity button, strip, composer. */
+/** The bottom of a chat as a whole: list with the working row, strip, composer. */
 @RunWith(RobolectricTestRunner.class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 public class ChatBottomScreenshotTest {
@@ -71,20 +71,8 @@ public class ChatBottomScreenshotTest {
             rv.setLayoutManager(new LinearLayoutManager(c));
             rv.setAdapter(adapter);
             rv.setClipToPadding(false);
-            rv.setPadding(0, 0, 0, Math.round(50 * d));
+            rv.setPadding(0, 0, 0, Math.round(14 * d));
             listFrame.addView(rv, new FrameLayout.LayoutParams(-1, -1));
-            ChatActivityChip chip = new ChatActivityChip(c, surface, muted, accent, () -> { });
-            List<ChatModels.Task> tasks = new ArrayList<>();
-            tasks.add(new ChatModels.Task("a", "shell", "a", null, "running", 1, 0, null));
-            tasks.add(new ChatModels.Task("b", "shell", "b", null, "running", 1, 0, null));
-            tasks.add(new ChatModels.Task("c", "agent", "c", null, "running", 1, 0, null));
-            chip.bind(tasks);
-            FrameLayout.LayoutParams chipLp = new FrameLayout.LayoutParams(
-                Math.round(44 * d), Math.round(44 * d), Gravity.BOTTOM | Gravity.START);
-            chipLp.setMarginStart(Math.round(8 * d));
-            chipLp.bottomMargin = Math.round(6 * d);
-            listFrame.addView(chip.view(), chipLp);
-
             LinearLayout col = new LinearLayout(c);
             col.setOrientation(LinearLayout.VERTICAL);
             col.setBackgroundColor(surface);

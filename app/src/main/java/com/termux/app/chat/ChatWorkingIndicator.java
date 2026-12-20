@@ -179,100 +179,6 @@ final class ChatWorkingIndicator {
         return d == null ? 0 : d.getTime();
     }
 
-    /** The label of the button under the working row. */
-    static final String BACKGROUND_LABEL = "Run in background";
-    /** The action's word on the strip, next to the command it moves. */
-    static final String BACKGROUND_ACTION = "Background";
-
-    /**
-     * The compact tonal pill under the working row that moves the foreground command to the background
-     * ({@code ctrl+b}). {@code fontSizeSp} is the chat's font size: the label is a notch smaller, and the pill
-     * keeps a 40dp touch target.
-     */
-    @NonNull
-    /**
-     * The control under the working row that moves the running command to the background: an outlined strip
-     * (not a bubble) naming the command it acts on, {@code >_ cargo test --workspace}, and the action,
-     * "Background", in the accent colour. The whole strip is the touch target.
-     */
-    static LinearLayout backgroundButton(@NonNull Context context, float fontSizeSp, @Nullable String command,
-                                         @NonNull Runnable onClick) {
-        return backgroundButton(context, fontSizeSp, command, null, onClick);
-    }
-
-    /**
-     * {@code accent} is the Chat View's accent (the colour of the user's bubbles); without it the
-     * theme's {@code termuxUiPrimary}. Not the app theme's {@code colorPrimary}: that one is dark
-     * in the terminal's theme and made "Background" unreadable on the dark chat.
-     */
-    static LinearLayout backgroundButton(@NonNull Context context, float fontSizeSp, @Nullable String command,
-                                         @Nullable Integer accentColor, @NonNull Runnable onClick) {
-        float d = context.getResources().getDisplayMetrics().density;
-        int muted = androidx.core.content.ContextCompat.getColor(context, com.termux.R.color.ui_on_surface_variant);
-        int fg = androidx.core.content.ContextCompat.getColor(context, com.termux.R.color.ui_on_surface);
-        int accent = accentColor != null
-            ? accentColor
-            : com.google.android.material.color.MaterialColors.getColor(context,
-                dev.pschmitt.termux.shared.R.attr.termuxUiPrimary, muted);
-        int ripple = androidx.core.content.ContextCompat.getColor(context, com.termux.R.color.ui_ripple);
-        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
-        bg.setCornerRadius(12 * d);
-        bg.setColor(android.graphics.Color.TRANSPARENT);
-        bg.setStroke(Math.round(d), androidx.core.graphics.ColorUtils.setAlphaComponent(muted, 90));
-        android.graphics.drawable.GradientDrawable mask = new android.graphics.drawable.GradientDrawable();
-        mask.setCornerRadius(12 * d);
-        mask.setColor(android.graphics.Color.BLACK);
-
-        LinearLayout bar = new LinearLayout(context);
-        bar.setOrientation(LinearLayout.HORIZONTAL);
-        bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setMinimumHeight(Math.round(44 * d));
-        bar.setPadding(Math.round(12 * d), 0, Math.round(6 * d), 0);
-        bar.setBackground(new android.graphics.drawable.RippleDrawable(
-            android.content.res.ColorStateList.valueOf(ripple), bg, mask));
-
-        TextView prompt = new TextView(context);
-        prompt.setText(">_");
-        prompt.setTextColor(accent);
-        prompt.setTypeface(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD);
-        prompt.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, fontSizeSp * 0.8f);
-        bar.addView(prompt);
-
-        TextView target = new TextView(context);
-        target.setText(command != null ? command : "the running command");
-        target.setTextColor(fg);
-        target.setTypeface(command != null ? android.graphics.Typeface.MONOSPACE : android.graphics.Typeface.DEFAULT);
-        target.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, fontSizeSp * 0.8f);
-        target.setSingleLine(true);
-        target.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
-        target.setPadding(Math.round(8 * d), 0, Math.round(8 * d), 0);
-        bar.addView(target, new LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        TextView action = new TextView(context);
-        action.setText(BACKGROUND_ACTION);
-        action.setTextColor(accent);
-        action.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
-        action.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, fontSizeSp * 0.875f);
-        action.setPadding(Math.round(8 * d), Math.round(6 * d), Math.round(8 * d), Math.round(6 * d));
-        android.graphics.drawable.Drawable icon = androidx.core.content.ContextCompat.getDrawable(context,
-            com.termux.R.drawable.ui_ic_arrow_down);
-        if (icon != null) {
-            icon = icon.mutate();
-            icon.setTint(accent);
-            int size = Math.round(fontSizeSp * d);
-            icon.setBounds(0, 0, size, size);
-            action.setCompoundDrawablesRelative(icon, null, null, null);
-            action.setCompoundDrawablePadding(Math.round(4 * d));
-        }
-        bar.addView(action);
-
-        bar.setContentDescription(BACKGROUND_LABEL + (command != null ? ": " + command : ""));
-        bar.setClickable(true);
-        bar.setFocusable(true);
-        bar.setOnClickListener(v -> onClick.run());
-        return bar;
-    }
-
     static boolean animationsEnabled() {
         return Build.VERSION.SDK_INT < 26 || ValueAnimator.areAnimatorsEnabled();
     }
@@ -321,19 +227,41 @@ final class ChatWorkingIndicator {
             }
         }
 
+        /** Animates only while the dots are on screen: attached, shown and in a visible window. */
+        private void updateAnimation() {
+            boolean run = isAttachedToWindow() && isShown() && getWindowVisibility() == VISIBLE && animationsEnabled();
+            if (run && animator == null) {
+                animator = ValueAnimator.ofFloat(0f, 1f);
+                animator.setDuration((long) CYCLE_MS);
+                animator.setInterpolator(new LinearInterpolator());
+                animator.setRepeatCount(ValueAnimator.INFINITE);
+                animator.addUpdateListener(a -> {
+                    phase = (float) a.getAnimatedValue();
+                    invalidate();
+                });
+                animator.start();
+            } else if (!run && animator != null) {
+                animator.cancel();
+                animator = null;
+            }
+        }
+
         @Override
         protected void onAttachedToWindow() {
             super.onAttachedToWindow();
-            if (!animationsEnabled()) return;
-            animator = ValueAnimator.ofFloat(0f, 1f);
-            animator.setDuration((long) CYCLE_MS);
-            animator.setInterpolator(new LinearInterpolator());
-            animator.setRepeatCount(ValueAnimator.INFINITE);
-            animator.addUpdateListener(a -> {
-                phase = (float) a.getAnimatedValue();
-                invalidate();
-            });
-            animator.start();
+            updateAnimation();
+        }
+
+        @Override
+        protected void onVisibilityChanged(@NonNull View changed, int visibility) {
+            super.onVisibilityChanged(changed, visibility);
+            updateAnimation();
+        }
+
+        @Override
+        protected void onWindowVisibilityChanged(int visibility) {
+            super.onWindowVisibilityChanged(visibility);
+            updateAnimation();
         }
 
         @Override

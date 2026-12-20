@@ -197,13 +197,18 @@ due · attempt 8 · …` in OpenCode, `Retrying in 12s · attempt 3/10` in Claud
 
 While the agent works, a row at the end of the conversation shows three
 animated dots and its status (`Thinking…` or, say, `Running Bash · cargo
-test`) with the time since the turn started. While a command runs in the
-foreground and the agent offers to move it to the background (Claude's
-`ctrl+b to run in background` hint is on its screen), an outlined strip below
-the row names the command it would move (`>_ cargo test --workspace`) next to a
-"Background" action. Tapping it makes the host press Ctrl+B for you (twice
-when the agent asks to press again); the strip goes when the hint is gone, and
-a toast says why when the command stays in the foreground.
+test`) with the time since the turn started.
+
+While a command runs in the foreground, the composer grows a row on top, inside
+the same rounded surface and above the input, with a thin divider between them:
+three animated dots, the command in a monospace font on one line (cut in the
+middle when it is long) and the time it has been running. When the agent offers
+to move the command to the background (Claude's `ctrl+b to run in background`
+hint is on its screen), a "Send to background" button (a down arrow) sits at
+the end of the row. Tapping it makes the host press Ctrl+B for you (twice when
+the agent asks to press again); the button goes when the hint is gone, and a
+toast says why when the command stays in the foreground. See "Run row" below
+for the rest of the row.
 
 When the agent compacts the conversation, the working row reads `Compacting
 conversation…` with the time since it began, and the header shows working. When
@@ -274,12 +279,25 @@ The composer sits at the bottom. Its hint names the agent
 Send a prompt that starts with `!` to run a shell command in the agent, where
 the agent supports it.
 
-### Activity button
+### Run row
 
-While something runs in the background, a round button with a count sits at
-the bottom left above the composer. It opens the activity sheet with the
-running and the recent finished background commands, monitors and subagents.
-A subagent that has a transcript opens it read-only, with the same rendering.
+The row above the composer's input is there only while something runs; with
+nothing running it is gone and takes no space. It holds, from the start:
+
+- the foreground command with its time and, where the agent can move it, the
+  "Send to background" button (see above);
+- a pill with a stack icon and a count badge while background commands,
+  monitors or subagents run (`3 running in the background` for screen readers).
+  It opens the activity sheet with the running and the recent finished
+  background tasks. A subagent that has a transcript opens it read-only, with
+  the same rendering.
+
+With only background tasks running, the row shows the muted label `1 running in
+the background` and the pill. The time is the only thing that changes every
+second; it ticks only while the row is on screen, and the dots animate only
+then, too. Text follows the chat font size. "Send to background" exists only
+for agents that report it (Claude today, see the table below); the count covers
+every agent.
 
 ### Panels
 
@@ -342,7 +360,7 @@ open one, the chat treats them all alike.
 - **Shell cards.** A `!` command appears as a card with the command and its
   output, folded when it is long.
 - **Activity.** Background commands, monitors and subagents are counted on a
-  button and listed in a sheet.
+  pill in the composer's run row and listed in a sheet.
 - **Artifacts.** The Claude artifacts a conversation created or updated are
   listed in the info sheet, newest first; a tap opens one.
 - **Conversation switching.** Swipe over the messages, use the list, or use the
@@ -402,7 +420,7 @@ The daemon declares what each agent supports. "Partial" says why.
 | Interrupt | Escape | app-server | server | Escape |
 | Compaction | live row (`PreCompact` hook, screen fallback without hooks) and divider with trigger and tokens | divider only (the `compacted` record; no trigger) | divider only, with the trigger (`auto` or `manual`) | divider only, from the summary message; no live row |
 | Agent errors | yes, from the transcript | yes, from the rollout (retries too); not verified against a rollout that holds one | yes, from the database | no structured error: the card above the composer, read from the screen |
-| Run in background | yes, Ctrl+B | no: Codex has no key that moves a running command to the background | no: Ctrl+B pages the diff viewer, commands move to the background by themselves after their timeout | yes, Ctrl+B (read from agy's hint "Press ctrl+b to send a long task to the background."; not verified against a running agy) |
+| Send to background | yes, Ctrl+B | no: Codex has no key that moves a running command to the background | no: Ctrl+B pages the diff viewer, commands move to the background by themselves after their timeout | yes, Ctrl+B (read from agy's hint "Press ctrl+b to send a long task to the background."; not verified against a running agy) |
 
 Other agents (for example Gemini) appear with hooks or screen rules, no
 transcript at first and keys for input.

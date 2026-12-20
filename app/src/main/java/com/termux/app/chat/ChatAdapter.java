@@ -155,7 +155,7 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
     private boolean canBackground;
     /** The agent compacts the conversation, and when the app saw it begin (0 when it does not). */
     private long compactingSinceMs;
-    @Nullable private Runnable backgroundAction;
+    @Nullable private Runnable runListener;
 
     /** The [Image #N] chips of user messages; their thumbnails come over the current client. */
     private final ChatChips chips;
@@ -773,16 +773,26 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         refreshWorking();
     }
 
-    /** What the button under the working row does; null without one. */
-    void setBackgroundAction(@Nullable Runnable action) {
-        this.backgroundAction = action;
+    /** Runs when the working row's model or {@link #canBackground()} changed; the composer's run row follows it. */
+    void setRunListener(@Nullable Runnable listener) {
+        this.runListener = listener;
     }
 
-    /** The daemon says whether the foreground command can move to the background. Only the working row changes. */
+    /** The daemon says whether the foreground command can move to the background (the composer's button). */
     void setCanBackground(boolean can) {
         if (canBackground == can) return;
         canBackground = can;
-        if (working != null) notifyItemChanged(workingPosition());
+        if (runListener != null) runListener.run();
+    }
+
+    boolean canBackground() {
+        return canBackground;
+    }
+
+    /** What the agent works on now (the working row's model), or null while it does not work. */
+    @Nullable
+    ChatWorkingIndicator.Model workingModel() {
+        return working;
     }
 
     /** The agent's queue size (the daemon's {@code queueSize}); shown next to the working row. */
@@ -796,11 +806,6 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         if (workingRow != null) workingRow.setQueueSize(size);
     }
 
-    /** True while the working row has its "Run in background" button. */
-    boolean showsBackgroundButton() {
-        return working != null && canBackground && backgroundAction != null;
-    }
-
     /** True while the "working" row is the last row of the list. */
     boolean showsWorkingRow() {
         return working != null;
@@ -812,6 +817,7 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         ChatWorkingIndicator.Model prev = working;
         if (java.util.Objects.equals(prev, next)) return;
         working = next;
+        if (runListener != null) runListener.run();
         if (prev == null) {
             notifyItemInserted(workingPosition());
         } else if (next == null) {
@@ -968,18 +974,6 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         workingRow = indicator;
         root.addView(indicator, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        if (showsBackgroundButton()) {
-            Runnable action = backgroundAction;
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.topMargin = dp(8);
-            lp.width = ViewGroup.LayoutParams.MATCH_PARENT;
-            Integer accent = customUserBubbleColor != null
-                ? customUserBubbleColor
-                : (Integer) MaterialColors.getColor(root, dev.pschmitt.termux.shared.R.attr.termuxUiPrimary);
-            root.addView(ChatWorkingIndicator.backgroundButton(context, fontSizeSp, working.command, accent,
-                action::run), lp);
-        }
     }
 
     @Override

@@ -52,7 +52,12 @@ final class ChatComposerBar {
         void onStop();
     }
 
+    /** The rounded surface: the run row on top (while something runs) and the input row below. */
     final LinearLayout pill;
+    /** The row with the attach button, the field, voice and send. */
+    final LinearLayout inputRow;
+    /** The row above the input while something runs: the command, "Send to background", the activity pill. */
+    final ChatRunRow runRow;
     final EditText input;
     final ImageButton attachBtn;
     final ImageButton micBtn;
@@ -214,16 +219,31 @@ final class ChatComposerBar {
     private final android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
 
     ChatComposerBar(@NonNull Context context, int surface, int fg, int muted, @NonNull Listener listener) {
+        this(context, surface, fg, muted, 0xFF5E81AC, listener);
+    }
+
+    /** {@code accent}: the Chat View's accent, for the run row's buttons and badge. */
+    ChatComposerBar(@NonNull Context context, int surface, int fg, int muted, int accent,
+                    @NonNull Listener listener) {
         this.context = context;
         this.listener = listener;
         pill = new LinearLayout(context);
-        pill.setGravity(Gravity.BOTTOM);
+        pill.setOrientation(LinearLayout.VERTICAL);
         GradientDrawable pillBg = new GradientDrawable();
         pillBg.setCornerRadius(dp(24));
         // A surface tint: a little of the text colour over the chat background
         pillBg.setColor(ColorUtils.blendARGB(surface, fg, ColorUtils.calculateLuminance(surface) < 0.5 ? 0.07f : 0.05f));
         pill.setBackground(pillBg);
-        pill.setPadding(dp(6), dp(4), dp(4), dp(4));
+        // The corners clip the run row's tonal fills and ripples to the pill
+        pill.setClipToOutline(true);
+        runRow = new ChatRunRow(context, surface, fg, muted, accent);
+        pill.addView(runRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT));
+        inputRow = new LinearLayout(context);
+        inputRow.setGravity(Gravity.BOTTOM);
+        inputRow.setPadding(dp(6), dp(4), dp(4), dp(4));
+        pill.addView(inputRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT));
 
         attachBtn = iconButton(R.drawable.ui_ic_add, fg, "Attach", 13);
         // A filled round chip, so the "+" reads as a button and not as text
@@ -236,7 +256,7 @@ final class ChatComposerBar {
         attachBtn.setBackground(new android.graphics.drawable.InsetDrawable(new RippleDrawable(
             ColorStateList.valueOf(ColorUtils.setAlphaComponent(fg, 60)), attachChip, attachMask), dp(4)));
         attachBtn.setOnClickListener(v -> listener.onAttach());
-        pill.addView(attachBtn, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        inputRow.addView(attachBtn, new LinearLayout.LayoutParams(dp(44), dp(44)));
 
         input = new ComposerEditText(context);
         input.setHint("Message…");
@@ -250,7 +270,7 @@ final class ChatComposerBar {
         input.setPadding(dp(2), dp(10), dp(6), dp(10));
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
             | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
-        pill.addView(input, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        inputRow.addView(input, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         // Images from the keyboard (Gboard clipboard, stickers, GIFs) and a pasted image clipboard item
         ViewCompat.setOnReceiveContentListener(input, IMAGE_MIME_TYPES, (view, payload) -> receiveContent(payload));
 
@@ -259,7 +279,7 @@ final class ChatComposerBar {
         micBtn.setOnClickListener(v -> listener.onVoice());
         LinearLayout.LayoutParams micLp = new LinearLayout.LayoutParams(dp(40), dp(40));
         micLp.bottomMargin = dp(2);
-        pill.addView(micBtn, micLp);
+        inputRow.addView(micBtn, micLp);
 
         sendBtn = new ImageButton(context);
         sendBtn.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
@@ -271,7 +291,7 @@ final class ChatComposerBar {
         LinearLayout.LayoutParams sendLp = new LinearLayout.LayoutParams(dp(40), dp(40));
         sendLp.bottomMargin = dp(2);
         sendLp.setMarginStart(dp(2));
-        pill.addView(sendBtn, sendLp);
+        inputRow.addView(sendBtn, sendLp);
 
         stopConfirm = new TextView(context);
         stopConfirm.setText("Stop");
@@ -298,7 +318,7 @@ final class ChatComposerBar {
         LinearLayout.LayoutParams confirmLp = new LinearLayout.LayoutParams(dp(40), dp(40));
         confirmLp.bottomMargin = dp(2);
         confirmLp.setMarginStart(dp(2));
-        pill.addView(stopConfirm, confirmLp);
+        inputRow.addView(stopConfirm, confirmLp);
         update(false, false, 0xFF5E81AC);
     }
 
@@ -310,6 +330,21 @@ final class ChatComposerBar {
         float sp = Math.max(11f, Math.min(28f, sizeSp));
         input.setTextSize(sp);
         if (typeface != null) input.setTypeface(typeface);
+        runRow.setTypography(sp);
+    }
+
+    /** What the run row's buttons do. */
+    void setRunListener(@Nullable ChatRunRow.Listener l) {
+        runRow.setListener(l);
+    }
+
+    /**
+     * What runs, for the row above the input: the foreground command (or its status; null with none), when it
+     * started (0 if unknown), whether it can move to the background and how many background tasks run. With
+     * nothing running the row is gone.
+     */
+    void setRunning(@Nullable String command, long sinceMs, boolean canBackground, int backgroundCount) {
+        runRow.bind(command, sinceMs, canBackground, backgroundCount);
     }
 
     /** A question card is open: the field answers it, and says so. */

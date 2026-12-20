@@ -100,7 +100,8 @@ public final class ChatOverlayController {
     @Nullable private LinearLayout warningBar;
     @Nullable private ChatNoticeCard noticeCard;
     @Nullable private LinearLayout stagedAttachmentsRow;
-    @Nullable private ChatActivityChip activityChip;
+    /** Running background tasks of the active conversation, for the composer's run row. */
+    private int backgroundTaskCount;
     @Nullable private ChatPanels panels;
     @Nullable private EditText composerInput;
     /** The @ file and / command suggestions above the field, and Codex's /skill to $skill translation. */
@@ -1705,7 +1706,7 @@ public final class ChatOverlayController {
         updateComposerMode();
         if (header != null) {
             header.bind(session, state);
-            bindActivityChip(session);
+            bindRunRow(session);
             bindPanels(session);
             bindLimit(session);
             bindPace();
@@ -1724,17 +1725,33 @@ public final class ChatOverlayController {
             : MaterialColors.getColor(hostFrame, dev.pschmitt.termux.shared.R.attr.termuxUiPrimary);
     }
 
-    /** Shows the activity button; while it floats there, the end of the list gets room so that it covers nothing. */
-    private void bindActivityChip(@NonNull ChatModels.Session session) {
-        if (activityChip == null) return;
-        activityChip.bind(session.tasks);
+    /**
+     * Feeds the composer's run row (the foreground command, "Send to background", the background-task pill) and
+     * gives the end of the list room for the floating panel buttons.
+     */
+    private void bindRunRow(@NonNull ChatModels.Session session) {
+        backgroundTaskCount = ChatRunRow.count(session.tasks);
+        updateRunRow();
         if (recyclerView == null) return;
-        int bottom = activityChip.isShown() ? dp(50) : dp(14);
+        int bottom = dp(14);
         if (panels != null && panels.hasFloating()) bottom = Math.max(bottom, dp(62));
         if (recyclerView.getPaddingBottom() == bottom) return;
         recyclerView.setClipToPadding(false);
         recyclerView.setPadding(recyclerView.getPaddingLeft(), recyclerView.getPaddingTop(),
             recyclerView.getPaddingRight(), bottom);
+    }
+
+    /** The run row follows the working model, the daemon's {@code canBackground} and the background tasks. */
+    private void updateRunRow() {
+        if (composerBar == null) return;
+        ChatWorkingIndicator.Model model = adapter != null ? adapter.workingModel() : null;
+        boolean canBackground = adapter != null && adapter.canBackground();
+        String command = null;
+        if (model != null && (model.command != null || canBackground)) {
+            command = model.command != null ? model.command : model.status;
+        }
+        composerBar.setRunning(command, model != null ? model.sinceMs : 0, command != null && canBackground,
+            backgroundTaskCount);
     }
 
     /** The usage limit the agent hit, while it holds: an amber card above the composer; closing it is for this limit only. */
@@ -1748,7 +1765,7 @@ public final class ChatOverlayController {
 
     private void bindActivity(@NonNull ChatModels.Session session) {
         if (header != null) header.bindActivity(session);
-        bindActivityChip(session);
+        bindRunRow(session);
         bindPanels(session);
         bindLimit(session);
     }
@@ -2730,8 +2747,8 @@ public final class ChatOverlayController {
     }
 
     /**
-     * The "Run in background" button of the working row: the daemon sends Ctrl+B to the agent. The button goes
-     * when the stream says the hint is gone, so a failure only gets a toast.
+     * The composer's "Send to background" button: the daemon sends Ctrl+B to the agent. The button goes when
+     * the stream says the hint is gone, so a failure only gets a toast. It asks nothing first, as before.
      */
     private void runInBackground() {
         if (client == null || activeSession == null) return;
@@ -3107,7 +3124,7 @@ public final class ChatOverlayController {
             });
         adapter.setTypography(configuredTypeface, configuredFontSizeSp);
         adapter.setQuestionCardListener(questionCardListener);
-        adapter.setBackgroundAction(this::runInBackground);
+        adapter.setRunListener(this::updateRunRow);
         recyclerView.setAdapter(adapter);
         recyclerView.addOnItemTouchListener(new ConversationSwipeListener());
         recyclerView.addOnScrollListener(new RecyclerView.OnScrollListener() {
@@ -3150,21 +3167,12 @@ public final class ChatOverlayController {
             FrameLayout.LayoutParams stbLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM | scrollGravity);
-            // 6dp + the pill's own 4dp: 10dp from the bottom edge. At the left it clears the activity button.
+            // 6dp + the pill's own 4dp: 10dp from the bottom edge
             stbLp.bottomMargin = dp(6);
-            if (scrollGravity == Gravity.START) stbLp.setMarginStart(dp(60));
+            if (scrollGravity == Gravity.START) stbLp.setMarginStart(dp(8));
             if (scrollGravity == Gravity.END) stbLp.setMarginEnd(dp(8));
             listFrame.addView(scrollToBottomBtn, stbLp);
         }
-
-        // The background-activity button floats at the bottom-left, above the composer: no row of its own.
-        // The "Latest" pill clears it (setting "left" puts the pill right of it).
-        activityChip = new ChatActivityChip(activity, surface, muted, accent, this::openActivitySheet);
-        FrameLayout.LayoutParams chipLp = new FrameLayout.LayoutParams(
-            dp(44), dp(44), Gravity.BOTTOM | Gravity.START);
-        chipLp.setMarginStart(dp(8));
-        chipLp.bottomMargin = dp(6);
-        listFrame.addView(activityChip.view(), chipLp);
 
         lastPromptBtn = null;
         bottomStackedPrompt = 0;
@@ -3181,7 +3189,7 @@ public final class ChatOverlayController {
                 lastPromptAtBottom ? Gravity.BOTTOM | scrollGravity : Gravity.TOP | Gravity.CENTER_HORIZONTAL);
             if (lastPromptAtBottom) {
                 lpLp.bottomMargin = dp(latestOff ? 6 : 52);
-                if (scrollGravity == Gravity.START) lpLp.setMarginStart(dp(60));
+                if (scrollGravity == Gravity.START) lpLp.setMarginStart(dp(8));
                 if (scrollGravity == Gravity.END) lpLp.setMarginEnd(dp(8));
                 bottomStackedPrompt = latestOff ? 44 : 90;
             } else {
@@ -3213,8 +3221,7 @@ public final class ChatOverlayController {
             railLp.bottomMargin = dp(Math.max(56, bottomStackedPrompt + 8));
             listFrame.addView(promptRail, railLp);
         }
-        // Panels (logs the agent follows): round buttons at the bottom right above the composer, the activity
-        // button being at the bottom left. When "Latest" (and "Your prompt") sit at the right too, the buttons
+        // Panels (logs the agent follows): round buttons at the bottom right above the composer. When "Latest" (and "Your prompt") sit at the right too, the buttons
         // stack above them.
         panels = new ChatPanels(activity, surface, fg, muted, () -> client);
         int panelBottom = 6;
@@ -3225,7 +3232,7 @@ public final class ChatOverlayController {
         }
         panels.setFloatingInsets(panelBottom, 8);
         panels.setOnFloatingChanged(() -> {
-            if (activeSession != null) bindActivityChip(activeSession);
+            if (activeSession != null) bindRunRow(activeSession);
         });
         listFrame.addView(panels.floatingLayer(), new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -3352,13 +3359,18 @@ public final class ChatOverlayController {
         composer.setBackgroundColor(surface);
         composer.setPadding(dp(12), dp(8), dp(12), dp(14));
 
-        composerBar = new ChatComposerBar(activity, surface, fg, muted, new ChatComposerBar.Listener() {
+        composerBar = new ChatComposerBar(activity, surface, fg, muted,
+            configuredAccentColor != null ? configuredAccentColor : accent, new ChatComposerBar.Listener() {
             @Override public void onAttach() { openAttachmentSheet(); }
             @Override public void onVoice() { activity.launchChatVoiceInput(); }
             @Override public void onSend() { sendComposer(); }
             @Override public void onStop() { stopActiveAgent(); }
         });
         composerInput = composerBar.input;
+        composerBar.setRunListener(new ChatRunRow.Listener() {
+            @Override public void onSendToBackground() { runInBackground(); }
+            @Override public void onOpenActivity() { openActivitySheet(); }
+        });
         composerBar.setImagesPastedListener(this::stagePastedImages);
         chips = new ChatChips(activity, (id, cb) -> {
             if (client == null) cb.onError("no client");
