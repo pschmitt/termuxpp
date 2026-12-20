@@ -944,6 +944,22 @@ public final class ChatOverlayController {
         return bestScore > 0 ? best : null;
     }
 
+    /** Prompts sent per conversation whose user message has not come back from the transcript yet. */
+    private final Map<String, List<String>> unconfirmedPrompts = new HashMap<>();
+
+    /** Shows {@code items} for {@code sessionId}, plus that conversation's prompts not in them yet. */
+    private void showItems(@NonNull String sessionId, @NonNull List<ChatModels.Item> items) {
+        if (adapter == null) return;
+        adapter.submitList(items);
+        List<String> pending = unconfirmedPrompts.get(sessionId);
+        if (pending == null) return;
+        for (String text : new ArrayList<>(pending)) {
+            if (ChatSendTracking.confirmedIn(items, text)) pending.remove(text);
+            else adapter.addOptimisticUser(text);
+        }
+        if (pending.isEmpty()) unconfirmedPrompts.remove(sessionId);
+    }
+
     private void loadSession(@NonNull ChatModels.Session session) {
         showReconnect(false);
         fallbackPick = false;
@@ -960,6 +976,11 @@ public final class ChatOverlayController {
         updateModalBanner();
         saveCurrentDraft();
         boolean sameConversation = isSameConversation(activeSession, session);
+        if (!sameConversation) {
+            // Nothing of the conversation left behind may reach this one: its stream, its delivery check
+            stopStream();
+            clearPendingDelivery();
+        }
         activeSession = session;
         // Opening a conversation withdraws its notification.
         if (!sameConversation) activity.refreshDaemonNotifications();
@@ -968,9 +989,9 @@ public final class ChatOverlayController {
         if (!sameConversation) streamReloadedFor = null;
         updateHeader(session, session.state, session.prompt);
         ChatModels.MessagesPage cached = pageCache.get(session.id);
-        if (cached != null && adapter != null) {
-            // Shown at once; the fresh page below replaces it.
-            adapter.submitList(cached.items);
+        if (adapter != null && (cached != null || !sameConversation)) {
+            // Shown at once (or emptied, never the previous conversation's messages); the fresh page replaces it.
+            showItems(session.id, cached != null ? cached.items : new ArrayList<>());
             if (recyclerView != null && adapter.getItemCount() > 0)
                 recyclerView.scrollToPosition(adapter.getItemCount() - 1);
         }
@@ -987,7 +1008,7 @@ public final class ChatOverlayController {
                 activeSession = resolved;
                 updateHeader(resolved, resolved.state, resolved.prompt);
                 if (adapter != null) {
-                    adapter.submitList(page.items);
+                    showItems(session.id, page.items);
                     if (recyclerView != null && adapter.getItemCount() > 0) {
                         recyclerView.scrollToPosition(adapter.getItemCount() - 1);
                         recyclerView.post(ChatOverlayController.this::updateScrollToBottomButton);
@@ -1134,6 +1155,7 @@ public final class ChatOverlayController {
     private void startStream(String sessionId, long byteOffset) {
         stopStream();
         if (client == null) return;
+        final String streamSession = sessionId;
         sessionSocket = client.connectSessionSocket(sessionId, byteOffset, new ChatClient.StreamListener() {
             @Override
             public void onOpen() {
@@ -1148,9 +1170,16 @@ public final class ChatOverlayController {
 
             @Override
             public void onItem(@NonNull ChatModels.Item item, long offset) {
+                // A socket closed by a switch may still deliver: its items belong to another conversation
+                if (activeSession == null || !streamSession.equals(activeSession.id)) return;
                 if (offset >= 0) lastByteOffset = Math.max(lastByteOffset, offset);
-                if (item.kind == ChatModels.Kind.USER) {
-                    clearPendingDelivery();
+                if (item.kind == ChatModels.Kind.USER || item.kind == ChatModels.Kind.SHELL) {
+                    if (item.kind == ChatModels.Kind.USER) clearPendingDelivery();
+                    List<String> pending = unconfirmedPrompts.get(streamSession);
+                    if (pending != null) {
+                        pending.remove(ChatSendTracking.firstMatch(pending, item));
+                        if (pending.isEmpty()) unconfirmedPrompts.remove(streamSession);
+                    }
                 }
                 if (adapter == null) return;
                 boolean atBottom = isAtBottom();
@@ -1286,6 +1315,9 @@ public final class ChatOverlayController {
     private void handleSendFailure(@NonNull String message, boolean isModal) {
         String failedText = pendingDeliveryText;
         clearPendingDelivery();
+        if (failedText != null) {
+            for (List<String> pending : unconfirmedPrompts.values()) pending.remove(failedText.trim());
+        }
         if (adapter != null && failedText != null && !failedText.isEmpty()) {
             adapter.removeLastOptimistic(failedText);
         }
@@ -2214,6 +2246,7 @@ public final class ChatOverlayController {
         refreshStagedAttachments();
         updateComposerMode();
         if (adapter != null && !text.isEmpty()) {
+            unconfirmedPrompts.computeIfAbsent(sid, k -> new ArrayList<>()).add(text.trim());
             adapter.addOptimisticUser(text);
             if (recyclerView != null && adapter.getItemCount() > 0) {
                 recyclerView.scrollToPosition(adapter.getItemCount() - 1);
