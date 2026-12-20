@@ -965,7 +965,11 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.topMargin = dp(8);
             lp.width = ViewGroup.LayoutParams.MATCH_PARENT;
-            root.addView(ChatWorkingIndicator.backgroundButton(context, fontSizeSp, working.command, action::run), lp);
+            Integer accent = customUserBubbleColor != null
+                ? customUserBubbleColor
+                : (Integer) MaterialColors.getColor(root, dev.pschmitt.termux.shared.R.attr.termuxUiPrimary);
+            root.addView(ChatWorkingIndicator.backgroundButton(context, fontSizeSp, working.command, accent,
+                action::run), lp);
         }
     }
 

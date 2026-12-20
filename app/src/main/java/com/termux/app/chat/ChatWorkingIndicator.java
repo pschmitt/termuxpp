@@ -197,10 +197,23 @@ final class ChatWorkingIndicator {
      */
     static LinearLayout backgroundButton(@NonNull Context context, float fontSizeSp, @Nullable String command,
                                          @NonNull Runnable onClick) {
+        return backgroundButton(context, fontSizeSp, command, null, onClick);
+    }
+
+    /**
+     * {@code accent} is the Chat View's accent (the colour of the user's bubbles); without it the
+     * theme's {@code termuxUiPrimary}. Not the app theme's {@code colorPrimary}: that one is dark
+     * in the terminal's theme and made "Background" unreadable on the dark chat.
+     */
+    static LinearLayout backgroundButton(@NonNull Context context, float fontSizeSp, @Nullable String command,
+                                         @Nullable Integer accentColor, @NonNull Runnable onClick) {
         float d = context.getResources().getDisplayMetrics().density;
         int muted = androidx.core.content.ContextCompat.getColor(context, com.termux.R.color.ui_on_surface_variant);
-        int accent = com.google.android.material.color.MaterialColors.getColor(context,
-            androidx.appcompat.R.attr.colorPrimary, muted);
+        int fg = androidx.core.content.ContextCompat.getColor(context, com.termux.R.color.ui_on_surface);
+        int accent = accentColor != null
+            ? accentColor
+            : com.google.android.material.color.MaterialColors.getColor(context,
+                dev.pschmitt.termux.shared.R.attr.termuxUiPrimary, muted);
         int ripple = androidx.core.content.ContextCompat.getColor(context, com.termux.R.color.ui_ripple);
         android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
         bg.setCornerRadius(12 * d);
@@ -227,7 +240,7 @@ final class ChatWorkingIndicator {
 
         TextView target = new TextView(context);
         target.setText(command != null ? command : "the running command");
-        target.setTextColor(muted);
+        target.setTextColor(fg);
         target.setTypeface(command != null ? android.graphics.Typeface.MONOSPACE : android.graphics.Typeface.DEFAULT);
         target.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, fontSizeSp * 0.8f);
         target.setSingleLine(true);
