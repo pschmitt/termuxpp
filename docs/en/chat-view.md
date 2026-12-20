@@ -165,7 +165,9 @@ failed, grey when it was stopped.
 
 Agent errors, a menu open in the terminal and a prompt that may not have
 arrived show as a card above the composer, with a title, the details and
-buttons; × closes it.
+buttons; × closes it. A provider error the agent retries by itself (`Retry
+due · attempt 8 · …` in OpenCode, `Retrying in 12s · attempt 3/10` in Claude,
+`Reconnecting... 2/5` in Codex) shows as an amber "Retrying" card.
 
 While the agent works, a row at the end of the conversation shows three
 animated dots and its status (`Thinking…` or, say, `Running Bash · cargo

@@ -236,6 +236,40 @@ final class ChatNoticeCard {
         return new String[]{fallbackTitle, m};
     }
 
+    /**
+     * An error the agent retries on its own ("Retry due · attempt 8 · Provider request failed with HTTP 504 …",
+     * "Retrying in 12s · attempt 3/10", "Reconnecting... 2/5"): a warning titled "Retrying · attempt 8" with
+     * the cause as details, or null when {@code message} is no such line.
+     */
+    @Nullable
+    static String[] retryTitleAndBody(@NonNull String message) {
+        String m = message.trim().replaceFirst("^[:⎿●•·>\\-\\s]+", "").trim();
+        String lower = m.toLowerCase(java.util.Locale.ROOT);
+        boolean retry = lower.startsWith("retry") || lower.startsWith("reconnecting")
+            || lower.contains("· retrying") || lower.contains("- retrying")
+            || (lower.contains("attempt ") && lower.contains("retr"));
+        if (!retry) return null;
+        String attempt = null;
+        StringBuilder rest = new StringBuilder();
+        for (String part : m.split("\\s+·\\s+")) {
+            String p = part.trim();
+            String pl = p.toLowerCase(java.util.Locale.ROOT);
+            if (attempt == null && pl.startsWith("attempt ")) {
+                attempt = p;
+            } else if (pl.startsWith("retry due") || pl.equals("retrying") || pl.startsWith("retrying in")) {
+                if (pl.startsWith("retrying in")) {
+                    if (rest.length() > 0) rest.append(" · ");
+                    rest.append(p);
+                }
+            } else {
+                if (rest.length() > 0) rest.append(" · ");
+                rest.append(p);
+            }
+        }
+        String title = attempt != null ? "Retrying · " + attempt : "Retrying";
+        return new String[]{title, rest.length() > 0 ? rest.toString() : m};
+    }
+
     /** "API Error" → "API error": acronyms stay, other words after the first go lower case. */
     @NonNull
     static String sentenceCase(@NonNull String s) {

@@ -41,6 +41,17 @@ public class ChatNoticeCardTest {
     }
 
     @Test
+    public void retriesAreWarningsWithTheirAttempt() {
+        assertArrayEquals(new String[]{"Retrying · attempt 8",
+                "Provider request failed with HTTP 504 (POST https://llm.example.com/v1/chat/completions)"},
+            ChatNoticeCard.retryTitleAndBody("Retry due · attempt 8 · Provider request failed with HTTP 504 "
+                + "(POST https://llm.example.com/v1/chat/completions)"));
+        assertArrayEquals(new String[]{"Retrying · attempt 3/10", "Retrying in 12s"},
+            ChatNoticeCard.retryTitleAndBody("⎿ Retrying in 12s · attempt 3/10"));
+        assertEquals(null, ChatNoticeCard.retryTitleAndBody("API Error: Connection lost"));
+    }
+
+    @Test
     public void rendersReadableInDarkAndLight() throws Exception {
         render(0xFF17171C, 0xFFE6E6EA, "dark");
         render(0xFFF7F7FA, 0xFF1B1B1F, "light");

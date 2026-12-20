@@ -1393,6 +1393,12 @@ public final class ChatOverlayController {
         if (isError && message.startsWith("Failed to send: ")) {
             title = "Couldn't send";
             body = message.substring("Failed to send: ".length());
+        } else if (isError && ChatNoticeCard.retryTitleAndBody(message) != null) {
+            // The agent retries by itself: a warning, not an error
+            kind = ChatNoticeCard.Kind.WARNING;
+            String[] tb = ChatNoticeCard.retryTitleAndBody(message);
+            title = tb[0];
+            body = tb[1];
         } else if (isError) {
             String[] tb = ChatNoticeCard.titleAndBody(message, "Agent error");
             title = tb[0];
