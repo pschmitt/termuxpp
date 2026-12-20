@@ -36,7 +36,9 @@ panes, follows transcripts and states, sends input and approvals, and serves upl
 files and usage. It listens on a Unix socket only, which the phone's ssh configuration forwards to
 `$PREFIX/tmp/tpp-chatd-<host>.sock`, where the app finds it. Read its
 [design](https://github.com/pschmitt/tmux-harness/blob/main/docs/design.md) before changing the
-chat protocol, and put host-side chat work there.
+chat protocol, and put host-side chat work there. Facts about an agent come from its
+structured channels (hooks, transcripts, app-server or server events); reading
+its pane is the last resort (tmux-harness `AGENTS.md`).
 
 ### Chat View documentation
 
