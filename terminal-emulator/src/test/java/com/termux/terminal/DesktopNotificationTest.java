@@ -78,7 +78,7 @@ public class DesktopNotificationTest extends TerminalTestCase {
     public void testKittyClose() {
         withTerminalSized(10, 2).enterString("\033]99;i=job:p=close;\033\\");
         TerminalNotification n = only();
-        assertTrue(n.close);
+        assertTrue(n.isClose());
         assertEquals("job", n.id);
         // Closing needs an id.
         mOutput.notifications.clear();
@@ -91,7 +91,8 @@ public class DesktopNotificationTest extends TerminalTestCase {
         assertEquals(0, mOutput.notifications.size());
         String answer = mOutput.getOutputAndClear();
         assertTrue(answer, answer.startsWith("\033]99;i=q1:p=?;"));
-        assertTrue(answer, answer.contains("p=title,body,buttons,close,?"));
+        assertTrue(answer, answer.contains("p=title,body,buttons,icon,close,alive,?"));
+        assertTrue(answer, answer.contains(":N=1:"));
         assertTrue(answer, answer.endsWith("\033\\"));
     }
 
@@ -130,6 +131,56 @@ public class DesktopNotificationTest extends TerminalTestCase {
         assertEquals("Body; with semicolon", n.body);
         mOutput.notifications.clear();
         enterString("\033]777;precmd\033\\");
+        assertEquals(0, mOutput.notifications.size());
+    }
+
+    public void testIconsSoundsTypesAndAppIcon() {
+        withTerminalSized(10, 2);
+        byte[] png = {(byte) 0x89, 'P', 'N', 'G', 1, 2, 3, 4, 5};
+        String data = Base64.getEncoder().encodeToString(png);
+        enterString("\033]99;i=ic:d=0:n=" + b64("dialog-warning") + ":n=" + b64("warn") + ":N=" + b64("org.example.app")
+            + ":g=icon-1:s=" + b64("error") + ":t=" + b64("email.arrived") + ":t=" + b64("im") + ";Mail\033\\");
+        // Icon data split anywhere in the encoded text, as "chunking after encoding" allows.
+        enterString("\033]99;i=ic:d=0:p=icon:e=1;" + data.substring(0, 5) + "\033\\");
+        enterString("\033]99;i=ic:p=icon:e=1;" + data.substring(5) + "\033\\");
+        TerminalNotification n = only();
+        assertEquals(Arrays.asList("dialog-warning", "warn"), n.iconNames);
+        assertEquals(Arrays.asList("org.example.app"), n.appIconNames);
+        assertEquals("icon-1", n.iconCacheKey);
+        assertEquals("error", n.sound);
+        assertEquals(Arrays.asList("email.arrived", "im"), n.types);
+        assertTrue(Arrays.equals(png, n.iconData));
+        assertEquals("Mail", n.title);
+    }
+
+    public void testBase64SplitAfterEncodingAndPaddedChunks() {
+        withTerminalSized(10, 2);
+        String encoded = b64("Hello, wörld");
+        enterString("\033]99;i=s:d=0:e=1;" + encoded.substring(0, 7) + "\033\\");
+        enterString("\033]99;i=s:d=0:e=1;" + encoded.substring(7) + "\033\\");
+        // Chunked before encoding: each chunk carries its own padding.
+        enterString("\033]99;i=s:e=1:p=body;" + b64("ab") + b64("cd") + "\033\\");
+        TerminalNotification n = only();
+        assertEquals("Hello, wörld", n.title);
+        assertEquals("abcd", n.body);
+    }
+
+    public void testButtonsWithoutReport() {
+        withTerminalSized(10, 2).enterString("\033]99;i=b:d=0;Choose\033\\\033]99;i=b:p=buttons;Yes\u2028No\033\\");
+        TerminalNotification n = only();
+        assertFalse(n.report);
+        assertEquals(Arrays.asList("Yes", "No"), n.buttons);
+    }
+
+    public void testAliveQuery() {
+        withTerminalSized(10, 2).enterString("\033]99;i=q:p=alive;\033\\");
+        TerminalNotification n = only();
+        assertEquals(TerminalNotification.Kind.ALIVE, n.kind);
+        assertEquals("q", n.id);
+    }
+
+    public void testIconWithoutTextIsIgnored() {
+        withTerminalSized(10, 2).enterString("\033]99;p=icon:e=1;iVBORw0KGgo=\033\\");
         assertEquals(0, mOutput.notifications.size());
     }
 

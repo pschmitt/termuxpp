@@ -12,13 +12,15 @@ Termux:API. Native commands (`rish`, `nixpp enter --outer`) use the daemon's
 
 `notify-send` posts through TermuxPP's Android integration. It accepts a
 summary and optional body, app name, urgency, expiry, category, icon name or
-image file, and notification IDs for replacement.
+image file, notification IDs for replacement, actions (`-A [NAME=]TEXT`, up to
+three buttons) and `-w`.
 
 ```sh
 notify-send -a backup -u low -i info "Backup complete"
 notify-send -t 2500 "Build complete" "Tap to dismiss sooner"
 id=$(notify-send -p -t 0 "Syncing")
 notify-send -r "$id" -t 4000 "Sync complete"
+choice=$(notify-send -A yes=Deploy -A no=Cancel "Deploy now?")
 ```
 
 Expiry is in milliseconds. Use `-t 0` to keep a notification until dismissed.
@@ -27,10 +29,19 @@ until dismissed, even with an explicit timeout. Home Manager exposes the other
 defaults as `programs.notify-send.android.timeout` with `low = 4000` and
 `normal = 7000`.
 
-Android uses its own notification settings for sound and display. The
-app-name option adds a label. Named icons use the app's Android icons. Image
-paths use bitmap formats Android can decode. Desktop action callbacks are
-unavailable.
+Android uses its own notification settings for sound and display;
+`-h string:sound-name:NAME` asks for the default sound, `silent` (or
+`-h boolean:suppress-sound:true`) for none, and `-h int:value:N` shows a
+progress bar. The app-name option adds a label. Named icons use the app's
+Android icons, including freedesktop's `dialog-*` and kitty's names (`warn`,
+`question`, `file-manager`, `system-monitor`, `text-editor`). Image paths use
+bitmap formats Android can decode.
+
+Like libnotify's, `notify-send` with actions or `-w` waits until a button is
+pressed, the notification is tapped or it closes (dismissed or expired). It
+prints the name of the chosen action; an action named `default` is the tap on
+the notification. The buttons run in the guest, as with
+`tpp notification send --action-context guest`.
 
 `xdg-open URL` opens a link in the default Android app. `xdg-open PATH` opens
 a readable file using TermuxPP's Android content provider. Use

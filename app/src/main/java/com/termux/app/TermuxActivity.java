@@ -570,12 +570,12 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
             return;
         }
         TerminalSession session = mTermuxService.getTerminalSessionForHandle(handle);
-        // A program's notification that asked to hear its activation (OSC 99 a=report); only once, not again
-        // when the activity is recreated with the same intent.
-        String report = intent.getStringExtra(TermuxService.EXTRA_TERMINAL_NOTIFICATION_REPORT);
-        if (report != null) {
-            intent.removeExtra(TermuxService.EXTRA_TERMINAL_NOTIFICATION_REPORT);
-            mTermuxService.writeTerminalNotificationReport(session, report);
+        // A program's notification (OSC 99) was tapped: report it once, not again when the activity is
+        // recreated with the same intent.
+        String notificationTag = intent.getStringExtra(TerminalNotifications.EXTRA_TAG);
+        if (notificationTag != null) {
+            intent.removeExtra(TerminalNotifications.EXTRA_TAG);
+            mTermuxService.onTerminalNotificationOpened(notificationTag);
         }
         if (session != null) {
             // onStart, which follows when the app was in the background, restores the stored session.

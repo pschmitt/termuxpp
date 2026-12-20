@@ -765,24 +765,50 @@ that notify kitty, iTerm2, foot or WezTerm also reach the phone, from remote
 hosts over ssh as well:
 
 - OSC 99, [kitty's desktop notification protocol](https://sw.kovidgoyal.net/kitty/desktop-notifications/):
-  title, body and buttons (`p=title|body|buttons`, in chunks with `d=0`),
-  base64 payloads (`e=1`), urgency `u=0|1|2`, expiry `w` in milliseconds,
-  the application name `f` (shown as the subtext), occasion `o` (`unfocused`
-  and `invisible` skip a session that is on screen), `a=focus|report`, close
-  reports `c=1`, `p=close` and `p=?` queries. A notification with an id `i`
-  replaces the previous one of that session with the same id.
+  every key of the protocol: title, body and buttons (`p=title|body|buttons`,
+  in chunks with `d=0`), base64 payloads (`e=1`, split before or after
+  encoding), urgency `u=0|1|2`, expiry `w` in milliseconds, the application
+  name `f` (shown as the subtext), types `t` (`email.*`, `im.*`, `call.*`,
+  `transfer.*`, `device.*`, `network.*` and `presence.*` set the Android
+  category), icons by name `n` and application icons `N`, transmitted icons
+  `p=icon` with the `g` cache, sounds `s`, occasion `o` (`unfocused` and
+  `invisible` skip a session that is on screen), `a=focus|report`, close
+  reports `c=1`, `p=close`, `p=alive` and `p=?` queries. A notification with
+  an id `i` replaces the previous one of that session with the same id.
 - OSC 9 (`ESC ] 9 ; text BEL`), except ConEmu's numeric sub-commands such as
   `9;4` progress.
 - OSC 777 (`ESC ] 777 ; notify ; title ; body BEL`).
 
 Normal and critical notifications use the "Notifications from programs"
 channel, low urgency the "Low-urgency notifications from programs" channel;
-Android settings control how each alerts. Tapping a notification shows its
-session. With `a=report`, the tap and the buttons are reported back to the
-program (`OSC 99 ; i=ID ; [button] ST`), and with `c=1` its dismissal. Icons
-and sounds (`n`, `g`, `s`, `p=icon`) are not shown, and `p=alive` is not
-answered. Inside tmux, the program must wrap the sequence in tmux's DCS
-passthrough, which needs `set -g allow-passthrough on`.
+Android settings control how each alerts. Up to three buttons are shown.
+Tapping a notification shows its session (unless `a=-focus`). With
+`a=report`, the tap and the buttons are reported back to the program
+(`OSC 99 ; i=ID ; [button] ST`, `i=0` without an id), and with `c=1` its
+closing, whether tapped, dismissed, expired or closed by the program
+(`OSC 99 ; i=ID : p=close ; ST`).
+
+Icons: the names kitty requires (`error`, `warn`, `warning`, `info`,
+`question`, `help`, `file-manager`, `system-monitor`, `text-editor`),
+freedesktop's `dialog-*` names and any Material icon the app bundles
+(`ic_NAME_black_24dp`, as `tpp notification send --icon` uses) become the
+small icon; the package name of an installed Android app shows its icon. The
+first name found wins, then transmitted data (PNG, JPEG or GIF, up to 1 MiB,
+scaled to 256 pixels), then an icon for `f`. An `N` symbol becomes the small
+icon and the notification icon the large one; an `N` app icon shows as the
+large icon when there is no other. Transmitted icons stay cached by their `g`
+key while the app runs. A notification with an expiry `w` is closed (and with
+`c=1` reported) when it expires.
+
+Sounds: `system` (default) uses the channel's sound, `silent` none; `error`,
+`warn`/`warning`, `info` and `question` play a short tone instead, unless Do
+not disturb is on or the channel is silent. Low-urgency notifications play no
+tone.
+
+Inside tmux, the program must wrap the sequence in tmux's DCS passthrough,
+which needs `set -g allow-passthrough on`; tmux does not pass the terminal's
+reports back to the program, so `a=report`, `c=1` and the queries only work
+outside tmux.
 
 Sessions using the `libghostty` engine do not report notifications yet.
 `terminal.desktop-notifications: false` in `config.yaml` turns them off.

@@ -15,9 +15,19 @@ import java.util.Map;
 /**
  * A desktop notification that a program in the terminal asked for, with OSC 99 (kitty's desktop notification
  * protocol, https://sw.kovidgoyal.net/kitty/desktop-notifications/), OSC 9 (iTerm2) or OSC 777 (rxvt-unicode's
- * {@code notify}). Also a request to close an earlier OSC 99 notification ({@link #close}).
+ * {@code notify}). Besides showing one ({@link Kind#SHOW}), OSC 99 can close one ({@link Kind#CLOSE}) and ask
+ * which are still shown ({@link Kind#ALIVE}).
  */
 public final class TerminalNotification {
+
+    public enum Kind {
+        /** Show the notification, replacing a shown one with the same {@link #id}. */
+        SHOW,
+        /** Close the notification {@link #id}; no other field matters. */
+        CLOSE,
+        /** Answer which notifications of the terminal are still shown, naming the query by {@link #id}. */
+        ALIVE
+    }
 
     public static final int URGENCY_LOW = 0;
     public static final int URGENCY_NORMAL = 1;
@@ -32,7 +42,12 @@ public final class TerminalNotification {
     static final int MAX_BODY = 4096;
     /** Most buttons kept, as many as an Android notification shows. */
     static final int MAX_BUTTONS = 3;
+    /** Most bytes of transmitted icon data (a 256x256 PNG is far smaller). */
+    static final int MAX_ICON_BYTES = 1024 * 1024;
+    /** Most characters of text collected for one field before the rest is dropped. */
+    private static final int MAX_COLLECTED = 64 * 1024;
 
+    @NonNull public final Kind kind;
     /** The OSC 99 {@code i} key, or null for an unidentified notification, which never replaces another. */
     @Nullable public final String id;
     @NonNull public final String title;
@@ -43,7 +58,20 @@ public final class TerminalNotification {
     public final long expireMs;
     /** The OSC 99 {@code f} key: the name of the application that sent it, or null. */
     @Nullable public final String appName;
+    /** The labels of the buttons, at most {@link #MAX_BUTTONS}. */
     @NonNull public final List<String> buttons;
+    /** Icon names ({@code n}), to try in order. */
+    @NonNull public final List<String> iconNames;
+    /** Application icon names ({@code N}), to try in order. */
+    @NonNull public final List<String> appIconNames;
+    /** Transmitted icon image ({@code p=icon}): PNG, JPEG or GIF, or null. */
+    @Nullable public final byte[] iconData;
+    /** The {@code g} key: the cache key of the icon data, sent with it or alone to reuse it, or null. */
+    @Nullable public final String iconCacheKey;
+    /** The sound name ({@code s}): {@code system}, {@code silent}, {@code error}, ..., or null for the default. */
+    @Nullable public final String sound;
+    /** Notification types ({@code t}), for example {@code email.arrived}. */
+    @NonNull public final List<String> types;
     /** Whether activating the notification or a button is reported back to the program ({@code a=report}). */
     public final boolean report;
     /** Whether activating the notification shows its terminal ({@code a=focus}, the default). */
@@ -52,12 +80,14 @@ public final class TerminalNotification {
     public final boolean closeReport;
     /** One of the {@code OCCASION_*} values. */
     @NonNull public final String occasion;
-    /** True for a request to close the notification {@link #id}: then no other field matters. */
-    public final boolean close;
 
-    TerminalNotification(@Nullable String id, @NonNull String title, @NonNull String body, int urgency,
-                         long expireMs, @Nullable String appName, @NonNull List<String> buttons, boolean report,
-                         boolean focus, boolean closeReport, @NonNull String occasion, boolean close) {
+    private TerminalNotification(@NonNull Kind kind, @Nullable String id, @NonNull String title, @NonNull String body,
+                                 int urgency, long expireMs, @Nullable String appName, @NonNull List<String> buttons,
+                                 @NonNull List<String> iconNames, @NonNull List<String> appIconNames,
+                                 @Nullable byte[] iconData, @Nullable String iconCacheKey, @Nullable String sound,
+                                 @NonNull List<String> types, boolean report, boolean focus, boolean closeReport,
+                                 @NonNull String occasion) {
+        this.kind = kind;
         this.id = id;
         this.title = title;
         this.body = body;
@@ -65,18 +95,35 @@ public final class TerminalNotification {
         this.expireMs = expireMs;
         this.appName = appName;
         this.buttons = Collections.unmodifiableList(buttons);
+        this.iconNames = Collections.unmodifiableList(iconNames);
+        this.appIconNames = Collections.unmodifiableList(appIconNames);
+        this.iconData = iconData;
+        this.iconCacheKey = iconCacheKey;
+        this.sound = sound;
+        this.types = Collections.unmodifiableList(types);
         this.report = report;
         this.focus = focus;
         this.closeReport = closeReport;
         this.occasion = occasion;
-        this.close = close;
+    }
+
+    /** True for a request to close the notification {@link #id}. */
+    public boolean isClose() {
+        return kind == Kind.CLOSE;
+    }
+
+    private static TerminalNotification request(@NonNull Kind kind, @Nullable String id) {
+        List<String> none = new ArrayList<>();
+        return new TerminalNotification(kind, id, "", "", URGENCY_NORMAL, -1, null, none, none, none, null, null,
+            null, none, false, false, false, OCCASION_ALWAYS);
     }
 
     /** A plain notification with only text, as OSC 9 and OSC 777 send. */
     @NonNull
     static TerminalNotification simple(@NonNull String title, @NonNull String body) {
-        return new TerminalNotification(null, limit(title, MAX_TITLE), limit(body, MAX_BODY), URGENCY_NORMAL, -1,
-            null, new ArrayList<>(), false, true, false, OCCASION_ALWAYS, false);
+        List<String> none = new ArrayList<>();
+        return new TerminalNotification(Kind.SHOW, null, limit(title, MAX_TITLE), limit(body, MAX_BODY),
+            URGENCY_NORMAL, -1, null, none, none, none, null, null, null, none, false, true, false, OCCASION_ALWAYS);
     }
 
     /**
@@ -110,8 +157,13 @@ public final class TerminalNotification {
         return simple(title.isEmpty() ? body : title, title.isEmpty() ? "" : body);
     }
 
+    /** Whether {@code value} is an OSC 99 identifier ({@code [a-zA-Z0-9_+.-]}), which is safe to send back. */
+    public static boolean isIdentifier(@Nullable String value) {
+        return value != null && !value.isEmpty() && value.length() <= 128 && value.matches("[a-zA-Z0-9_+.-]+");
+    }
+
     /**
-     * Assembles OSC 99 notifications from their chunks: the metadata and title, buttons and body may come in
+     * Assembles OSC 99 notifications from their chunks: the metadata, title, body, buttons and icon may come in
      * separate sequences with {@code d=0} until the last. One per terminal.
      */
     static final class Assembler {
@@ -124,13 +176,14 @@ public final class TerminalNotification {
 
         /** The answer to an OSC 99 {@code p=?} query, without the OSC framing: what this terminal supports. */
         static String queryResponse(@Nullable String id) {
-            return "i=" + (id == null ? "0" : id) + ":p=?;a=focus,report:c=1:o=always,unfocused,invisible"
-                + ":p=title,body,buttons,close,?:u=0,1,2:w=1";
+            return "i=" + (id == null ? "0" : id) + ":p=?;a=focus,report:c=1:N=1:o=always,unfocused,invisible"
+                + ":p=title,body,buttons,icon,close,alive,?:s=system,silent,error,warn,warning,info,question"
+                + ":u=0,1,2:w=1";
         }
 
         /**
-         * Take the text of an OSC 99 sequence (after {@code 99;}). Returns a completed notification or close
-         * request, or null when more chunks are to come or the sequence is not one that shows anything.
+         * Take the text of an OSC 99 sequence (after {@code 99;}). Returns a completed notification, a close or
+         * alive request, or null when more chunks are to come or the sequence shows nothing.
          *
          * @param query Receives the id of a {@code p=?} query ({@code ""} for none), to be answered with
          *              {@link #queryResponse}; may be null.
@@ -141,14 +194,11 @@ public final class TerminalNotification {
             String metadata = semicolon < 0 ? text : text.substring(0, semicolon);
             String payload = semicolon < 0 ? "" : text.substring(semicolon + 1);
 
-            Map<String, String> keys = new LinkedHashMap<>();
-            for (String pair : metadata.split(":")) {
-                int equals = pair.indexOf('=');
-                if (equals > 0) keys.put(pair.substring(0, equals), pair.substring(equals + 1));
-            }
-            String id = keys.get("i");
-            if (id != null && (id.isEmpty() || !id.matches("[a-zA-Z0-9_+.-]+") || id.length() > 128)) id = null;
-            String type = keys.containsKey("p") ? keys.get("p") : "title";
+            Metadata keys = new Metadata(metadata);
+            String id = keys.last("i");
+            if (!isIdentifier(id)) id = null;
+            String type = keys.last("p");
+            if (type == null) type = "title";
 
             switch (type) {
                 case "?":
@@ -157,14 +207,16 @@ public final class TerminalNotification {
                 case "close":
                     if (id == null) return null;
                     pending.remove(id);
-                    return new TerminalNotification(id, "", "", URGENCY_NORMAL, -1, null, new ArrayList<>(),
-                        false, false, false, OCCASION_ALWAYS, true);
+                    return request(Kind.CLOSE, id);
+                case "alive":
+                    return request(Kind.ALIVE, id);
                 case "title":
                 case "body":
                 case "buttons":
+                case "icon":
                     break;
                 default:
-                    // alive, icon and future payload types: nothing to show.
+                    // Future payload types: nothing to show.
                     return null;
             }
 
@@ -180,24 +232,25 @@ public final class TerminalNotification {
             }
             builder.apply(keys);
 
-            String content = "1".equals(keys.get("e")) ? decodeBase64(payload) : payload;
-            if (content == null) content = "";
-            content = stripControls(content);
+            boolean encoded = "1".equals(keys.last("e"));
             switch (type) {
                 case "title":
-                    builder.title.append(content);
+                    builder.title.add(payload, encoded);
                     break;
                 case "body":
-                    builder.body.append(content);
+                    builder.body.add(payload, encoded);
+                    break;
+                case "buttons":
+                    builder.buttons.add(payload, encoded);
                     break;
                 default:
-                    for (String button : content.split("\u2028")) {
-                        if (!button.isEmpty() && builder.buttons.size() < MAX_BUTTONS) builder.buttons.add(button);
-                    }
+                    // Icon data is binary, so always base64.
+                    if (encoded && builder.icon.length() + payload.length() <= MAX_ICON_BYTES / 3 * 4 + 4)
+                        builder.icon.append(payload);
                     break;
             }
 
-            if ("0".equals(keys.get("d"))) {
+            if ("0".equals(keys.last("d"))) {
                 pending.put(key, builder);
                 return null;
             }
@@ -210,11 +263,73 @@ public final class TerminalNotification {
         }
     }
 
+    /** The {@code key=value} pairs of a metadata section; keys may repeat. */
+    private static final class Metadata {
+        final List<String[]> pairs = new ArrayList<>();
+
+        Metadata(String metadata) {
+            for (String pair : metadata.split(":")) {
+                int equals = pair.indexOf('=');
+                if (equals > 0) pairs.add(new String[] {pair.substring(0, equals), pair.substring(equals + 1)});
+            }
+        }
+
+        @Nullable
+        String last(String key) {
+            String value = null;
+            for (String[] pair : pairs) if (pair[0].equals(key)) value = pair[1];
+            return value;
+        }
+
+        List<String> all(String key) {
+            List<String> values = new ArrayList<>();
+            for (String[] pair : pairs) if (pair[0].equals(key)) values.add(pair[1]);
+            return values;
+        }
+    }
+
+    /**
+     * Text collected from chunks. Base64 chunks are collected encoded and decoded together, because a program
+     * may split the encoded text anywhere ("chunking after encoding"); padding between chunks is also fine.
+     */
+    private static final class Text {
+        private final StringBuilder text = new StringBuilder();
+        private final StringBuilder encoded = new StringBuilder();
+
+        void add(String payload, boolean base64) {
+            if (base64) {
+                if (encoded.length() + payload.length() <= MAX_COLLECTED * 2) encoded.append(payload);
+            } else {
+                flush();
+                if (text.length() < MAX_COLLECTED) text.append(stripControls(payload));
+            }
+        }
+
+        private void flush() {
+            if (encoded.length() == 0) return;
+            byte[] bytes = decodeBase64Bytes(encoded.toString());
+            encoded.setLength(0);
+            if (bytes != null && text.length() < MAX_COLLECTED)
+                text.append(stripControls(new String(bytes, StandardCharsets.UTF_8)));
+        }
+
+        String value() {
+            flush();
+            return text.toString();
+        }
+    }
+
     private static final class Builder {
         final String id;
-        final StringBuilder title = new StringBuilder();
-        final StringBuilder body = new StringBuilder();
-        final List<String> buttons = new ArrayList<>();
+        final Text title = new Text();
+        final Text body = new Text();
+        final Text buttons = new Text();
+        final StringBuilder icon = new StringBuilder();
+        final List<String> iconNames = new ArrayList<>();
+        final List<String> appIconNames = new ArrayList<>();
+        final List<String> types = new ArrayList<>();
+        String iconCacheKey;
+        String sound;
         int urgency = URGENCY_NORMAL;
         long expireMs = -1;
         String appName;
@@ -228,21 +343,29 @@ public final class TerminalNotification {
         }
 
         /** Take the metadata keys of a chunk: later chunks may add to or change those of earlier ones. */
-        void apply(Map<String, String> keys) {
+        void apply(Metadata keys) {
             String value;
-            if ((value = keys.get("u")) != null) {
+            if ((value = keys.last("u")) != null) {
                 if (value.equals("0")) urgency = URGENCY_LOW;
                 else if (value.equals("2")) urgency = URGENCY_CRITICAL;
                 else if (value.equals("1")) urgency = URGENCY_NORMAL;
             }
-            if ((value = keys.get("w")) != null && value.matches("-?[0-9]{1,10}")) {
+            if ((value = keys.last("w")) != null && value.matches("-?[0-9]{1,10}")) {
                 expireMs = Math.max(-1, Long.parseLong(value));
             }
-            if ((value = keys.get("f")) != null) {
+            if ((value = keys.last("f")) != null) {
                 String name = decodeBase64(value);
                 if (name != null) appName = limit(stripControls(name), MAX_TITLE);
             }
-            if ((value = keys.get("a")) != null) {
+            addNames(iconNames, keys.all("n"));
+            addNames(appIconNames, keys.all("N"));
+            addNames(types, keys.all("t"));
+            if ((value = keys.last("g")) != null && isIdentifier(value)) iconCacheKey = value;
+            if ((value = keys.last("s")) != null) {
+                String name = decodeBase64(value);
+                if (name != null && !name.isEmpty()) sound = limit(stripControls(name), 64);
+            }
+            if ((value = keys.last("a")) != null) {
                 for (String action : value.split(",")) {
                     boolean off = action.startsWith("-");
                     String name = off ? action.substring(1) : action;
@@ -250,24 +373,40 @@ public final class TerminalNotification {
                     else if (name.equals("focus")) focus = !off;
                 }
             }
-            if ((value = keys.get("c")) != null) closeReport = value.equals("1");
-            if ((value = keys.get("o")) != null
+            if ((value = keys.last("c")) != null) closeReport = value.equals("1");
+            if ((value = keys.last("o")) != null
                 && (value.equals(OCCASION_ALWAYS) || value.equals(OCCASION_UNFOCUSED)
                 || value.equals(OCCASION_INVISIBLE))) occasion = value;
         }
 
+        private static void addNames(List<String> into, List<String> encoded) {
+            for (String value : encoded) {
+                String name = decodeBase64(value);
+                if (name == null) continue;
+                name = stripControls(name).trim();
+                if (!name.isEmpty() && into.size() < 8 && !into.contains(name)) into.add(limit(name, 128));
+            }
+        }
+
         @Nullable
         TerminalNotification build() {
-            String t = limit(title.toString(), MAX_TITLE);
-            String b = limit(body.toString(), MAX_BODY);
+            String t = limit(title.value(), MAX_TITLE);
+            String b = limit(body.value(), MAX_BODY);
             // "If a notification has no title, the body will be used as title"; with neither it is ignored.
             if (t.isEmpty() && b.isEmpty()) return null;
             if (t.isEmpty()) {
                 t = limit(b, MAX_TITLE);
                 b = "";
             }
-            return new TerminalNotification(id, t, b, urgency, expireMs, appName, buttons, report, focus,
-                closeReport, occasion, false);
+            List<String> labels = new ArrayList<>();
+            for (String label : buttons.value().split("\u2028")) {
+                label = label.trim();
+                if (!label.isEmpty() && labels.size() < MAX_BUTTONS) labels.add(limit(label, 64));
+            }
+            byte[] iconData = icon.length() == 0 ? null : decodeBase64Bytes(icon.toString());
+            if (iconData != null && (iconData.length == 0 || iconData.length > MAX_ICON_BYTES)) iconData = null;
+            return new TerminalNotification(Kind.SHOW, id, t, b, urgency, expireMs, appName, labels, iconNames,
+                appIconNames, iconData, iconCacheKey, sound, types, report, focus, closeReport, occasion);
         }
     }
 
@@ -288,14 +427,23 @@ public final class TerminalNotification {
         return text.length() <= max ? text : text.substring(0, max - 1) + "\u2026";
     }
 
-    /** Decode standard base64 (padding optional) into UTF-8 text, or null when it is not valid base64. */
+    /** Decode standard base64 into UTF-8 text, or null when it is not valid base64. */
     @Nullable
     static String decodeBase64(@NonNull String text) {
-        ByteArrayOutputStream out = new ByteArrayOutputStream(text.length() * 3 / 4);
+        byte[] bytes = decodeBase64Bytes(text);
+        return bytes == null ? null : new String(bytes, StandardCharsets.UTF_8);
+    }
+
+    /**
+     * Decode standard base64, with or without padding. Padding may also end each of several concatenated
+     * chunks. Returns null when the text is not valid base64.
+     */
+    @Nullable
+    static byte[] decodeBase64Bytes(@NonNull String text) {
+        ByteArrayOutputStream out = new ByteArrayOutputStream(text.length() * 3 / 4 + 1);
         int buffer = 0;
         int bits = 0;
-        int i = 0;
-        for (; i < text.length(); i++) {
+        for (int i = 0; i < text.length(); i++) {
             char c = text.charAt(i);
             int value;
             if (c >= 'A' && c <= 'Z') value = c - 'A';
@@ -303,18 +451,19 @@ public final class TerminalNotification {
             else if (c >= '0' && c <= '9') value = c - '0' + 52;
             else if (c == '+') value = 62;
             else if (c == '/') value = 63;
-            else if (c == '=') break;
-            else return null;
-            buffer = (buffer << 6) | value;
+            else if (c == '=') {
+                // The end of a chunk: drop the leftover bits.
+                buffer = 0;
+                bits = 0;
+                continue;
+            } else return null;
+            buffer = ((buffer << 6) | value) & 0xffffff;
             bits += 6;
             if (bits >= 8) {
                 bits -= 8;
                 out.write((buffer >> bits) & 0xff);
             }
         }
-        for (; i < text.length(); i++) {
-            if (text.charAt(i) != '=') return null;
-        }
-        return new String(out.toByteArray(), StandardCharsets.UTF_8);
+        return out.toByteArray();
     }
 }
