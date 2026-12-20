@@ -43,6 +43,7 @@ public final class SettingTitles {
         title("terminal.cursor.blink-rate", "Cursor blink rate");
         title("terminal.transcript-rows", "Scrollback lines");
         title("terminal.bell", "Bell");
+        title("terminal.desktop-notifications", "Notifications from programs (OSC 9, 99, 777)");
         title("terminal.open-url-on-click", "Open links with a tap");
         title("terminal.default-working-directory", "Start directory");
 

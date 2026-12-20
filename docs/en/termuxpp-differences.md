@@ -14,6 +14,7 @@ source-code change. Recheck both implementations when updating this page.
 | Area | Upstream Termux | TermuxPP | Compatibility or impact |
 | --- | --- | --- | --- |
 | Terminal rendering | Upstream currently lacks DECSET 2026 synchronized output; [PR #5441](https://github.com/termux/termux-app/pull/5441) proposes support. | TermuxPP supports mode queries and synchronized frames, coalesces screen notifications, and releases a stalled frame after 100 ms. Reset and process exit flush immediately. | Adapted from upstream PR #5441 to the fork's existing mode handling. Sources: [`TerminalEmulator`](../../terminal-emulator/src/main/java/com/termux/terminal/TerminalEmulator.java) and [`TerminalSession`](../../terminal-emulator/src/main/java/com/termux/terminal/TerminalSession.java). |
+| Desktop notifications | Upstream does not handle OSC 9, 99 or 777; programs that notify the terminal show nothing. | Programs can notify with OSC 99 (kitty's protocol), OSC 9 (iTerm2) and OSC 777 (`notify`), also from inside tmux through DCS passthrough. They become Android notifications; see [Desktop notifications](#desktop-notifications). | TermuxPP-only. `terminal.desktop-notifications: false` turns them off. Source: [`TerminalNotification`](../../terminal-emulator/src/main/java/com/termux/terminal/TerminalNotification.java), [`TermuxService#onDesktopNotification`](../../app/src/main/java/com/termux/app/TermuxService.java). |
 | Android identity and companions | The core uses the `com.termux` application ID and shared user ID; API, Tasker, Boot, Styling, Widget, and Float are separate apps. | The core application ID and shared user ID are `dev.pschmitt.termux`; the Java namespace remains `com.termux`. API, Tasker, Boot, Styling, and Widget are bundled into the core APK. | Intentional fork identity and packaging. Existing standalone companion packages can remain installed while the core APK is updated; the API share provider has its own `.api.sharedfiles` authority to avoid colliding with the old API provider. |
 | `RUN_COMMAND` permission | The core declares `com.termux.permission.RUN_COMMAND`. | The core service requires `dev.pschmitt.termux.permission.RUN_COMMAND`. A `com.termux.permission.RUN_COMMAND` alias is also declared for Tasker/Locale hosts that only request the stock name. | Compatibility alias, with a co-install limitation: Android rejects the duplicate permission declaration if stock Termux and TermuxPP core are installed together. The alias does not replace the fork-specific service permission. |
 | Prefix paths | The app data and prefix use the stock `com.termux` identity. | The prefix is under the TermuxPP app data directory. Fork shell environments preload `libtermux-pkg-redirect.so`, which remaps selected hard-coded stock app paths and `LD_PRELOAD` entries for upstream package binaries. | Compatibility layer for stock-path assumptions in packages. It does not change Android package identity, permissions, or API receiver identity. |
@@ -755,6 +756,36 @@ command caps the snapshot to fit the session socket's request limit.
 [Rust CLI](../../pkgs/tpp-cli/src/tmux.rs) ·
 [TermuxPP attachment state](../../app/src/main/java/com/termux/app/TmuxWindows.java) ·
 [Session socket](../../app/src/main/java/com/termux/app/SessionCommandServer.java).
+
+## Desktop notifications
+
+Programs in the terminal can raise Android notifications with the escape
+sequences desktop terminals use, so `notify-send` shims, build tools and agents
+that notify kitty, iTerm2, foot or WezTerm also reach the phone, from remote
+hosts over ssh as well:
+
+- OSC 99, [kitty's desktop notification protocol](https://sw.kovidgoyal.net/kitty/desktop-notifications/):
+  title, body and buttons (`p=title|body|buttons`, in chunks with `d=0`),
+  base64 payloads (`e=1`), urgency `u=0|1|2`, expiry `w` in milliseconds,
+  the application name `f` (shown as the subtext), occasion `o` (`unfocused`
+  and `invisible` skip a session that is on screen), `a=focus|report`, close
+  reports `c=1`, `p=close` and `p=?` queries. A notification with an id `i`
+  replaces the previous one of that session with the same id.
+- OSC 9 (`ESC ] 9 ; text BEL`), except ConEmu's numeric sub-commands such as
+  `9;4` progress.
+- OSC 777 (`ESC ] 777 ; notify ; title ; body BEL`).
+
+Normal and critical notifications use the "Notifications from programs"
+channel, low urgency the "Low-urgency notifications from programs" channel;
+Android settings control how each alerts. Tapping a notification shows its
+session. With `a=report`, the tap and the buttons are reported back to the
+program (`OSC 99 ; i=ID ; [button] ST`), and with `c=1` its dismissal. Icons
+and sounds (`n`, `g`, `s`, `p=icon`) are not shown, and `p=alive` is not
+answered. Inside tmux, the program must wrap the sequence in tmux's DCS
+passthrough, which needs `set -g allow-passthrough on`.
+
+Sessions using the `libghostty` engine do not report notifications yet.
+`terminal.desktop-notifications: false` in `config.yaml` turns them off.
 
 ## Terminal session CLI
 

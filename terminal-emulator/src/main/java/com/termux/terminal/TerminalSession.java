@@ -297,6 +297,11 @@ public final class TerminalSession extends TerminalOutput {
     }
 
     @Override
+    public void onDesktopNotification(TerminalNotification notification) {
+        mClient.onDesktopNotification(this, notification);
+    }
+
+    @Override
     public void onPasteTextFromClipboard() {
         mClient.onPasteTextFromClipboard(this);
     }

@@ -292,6 +292,8 @@ public final class TerminalEmulator {
     /** Whether tmux reported windows since the alternate screen was entered, so leaving it clears them. */
     private boolean mTmuxWindowsReported;
     private ZellijTabBar mZellijTabBar;
+    /** OSC 99 desktop notifications whose chunks are still arriving. */
+    private final TerminalNotification.Assembler mNotifications = new TerminalNotification.Assembler();
 
     /** The current screen buffer, pointing at either {@link #mMainBuffer} or {@link #mAltBuffer}. */
     private TerminalBuffer mScreen;
@@ -5001,6 +5003,29 @@ public final class TerminalEmulator {
                 mTmuxWindowsReported = true;
                 mSession.onTmuxWindowsReport(textParameter);
                 break;
+            case 9: // iTerm2 desktop notification; ConEmu's numeric sub-commands (9;4 progress, ...) are not.
+            {
+                TerminalNotification notification = TerminalNotification.fromOsc9(textParameter);
+                if (notification != null) mSession.onDesktopNotification(notification);
+                break;
+            }
+            case 99: // kitty desktop notification, possibly in chunks.
+            {
+                String[] query = {null};
+                TerminalNotification notification = mNotifications.feed(textParameter, query);
+                if (query[0] != null) {
+                    mSession.write("\033]99;" + TerminalNotification.Assembler.queryResponse(
+                        query[0].isEmpty() ? null : query[0]) + "\033\\");
+                }
+                if (notification != null) mSession.onDesktopNotification(notification);
+                break;
+            }
+            case 777: // rxvt-unicode `notify;TITLE;BODY`, also used by foot, Ghostty and WezTerm.
+            {
+                TerminalNotification notification = TerminalNotification.fromOsc777(textParameter);
+                if (notification != null) mSession.onDesktopNotification(notification);
+                break;
+            }
             case 104:
                 // "104;$c" → Reset Color Number $c. It is reset to the color specified by the corresponding X
                 // resource. Any number of c parameters may be given. These parameters correspond to the ANSI colors 0-7,
@@ -5627,6 +5652,7 @@ public final class TerminalEmulator {
     /** Reset terminal state so user can interact with it regardless of present state. */
     public void reset() {
         if (mZellijTabBar != null) mZellijTabBar.update(null);
+        mNotifications.reset();
         if (ghostty != null) {
             ghostty.reset();
             ghosttyViewport = Integer.MAX_VALUE;

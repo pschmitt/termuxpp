@@ -180,6 +180,10 @@ public final class PropertyInputSpec {
             case TermuxPropertyConstants.KEY_TERMINAL_ONCLICK_URL_OPEN:
                 return bool(key, "Open a link in the terminal output right when you tap it, instead of asking"
                     + " first through the long press menu.");
+            case TermuxPropertyConstants.KEY_TERMINAL_DESKTOP_NOTIFICATIONS:
+                return bool(key, "Show the desktop notifications that programs in the terminal send (OSC 99 as"
+                    + " kitty does, OSC 9 and OSC 777, also through tmux passthrough) as Android notifications,"
+                    + " unless the program asks to skip a terminal that is on screen.");
             case TermuxPropertyConstants.KEY_USE_CTRL_SPACE_WORKAROUND:
                 return bool(key, "Work around devices or keyboards where Ctrl+Space does not send a NUL character.");
             case TermuxPropertyConstants.KEY_USE_FULLSCREEN:

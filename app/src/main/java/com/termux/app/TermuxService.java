@@ -60,6 +60,7 @@ import dev.pschmitt.termux.shared.shell.command.ExecutionCommand;
 import dev.pschmitt.termux.shared.shell.command.ExecutionCommand.Runner;
 import dev.pschmitt.termux.shared.shell.command.ExecutionCommand.ShellCreateMode;
 import com.termux.terminal.TerminalEmulator;
+import com.termux.terminal.TerminalNotification;
 import com.termux.terminal.TerminalSession;
 import com.termux.terminal.TerminalSessionClient;
 
@@ -120,6 +121,23 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
             mTermuxTerminalSessionActivityClient.termuxSessionListNotifyUpdated();
     });
     private static final String AGENT_NOTIFICATION_CHANNEL_ID = "termuxpp_agent_notification_channel";
+    /** Desktop notifications of programs (OSC 9, 99, 777): one channel for normal and critical, one for low. */
+    private static final String TERMINAL_NOTIFICATION_CHANNEL_ID = "termuxpp_terminal_notification_channel";
+    private static final String TERMINAL_NOTIFICATION_LOW_CHANNEL_ID = "termuxpp_terminal_notification_low_channel";
+    private static final int TERMINAL_NOTIFICATION_ID = 1343;
+    /** Writes an OSC 99 report (activation, button, close) to the session that sent the notification. */
+    static final String ACTION_TERMINAL_NOTIFICATION_REPORT =
+        TermuxConstants.TERMUX_PACKAGE_NAME + ".app.terminal_notification_report";
+    static final String EXTRA_TERMINAL_NOTIFICATION_SESSION =
+        TermuxConstants.TERMUX_PACKAGE_NAME + ".app.terminal_notification_session";
+    /** The OSC 99 text to report, such as {@code i=ID;2} for the second button. */
+    static final String EXTRA_TERMINAL_NOTIFICATION_REPORT =
+        TermuxConstants.TERMUX_PACKAGE_NAME + ".app.terminal_notification_report_text";
+    /** The tag of the notification to remove after a button press, which does not remove it by itself. */
+    static final String EXTRA_TERMINAL_NOTIFICATION_TAG =
+        TermuxConstants.TERMUX_PACKAGE_NAME + ".app.terminal_notification_tag";
+    /** Tells the notifications without an OSC 99 id apart, so that none replaces another. */
+    private int unidentifiedTerminalNotifications;
     private static final int AGENT_NOTIFICATION_ID = 1341;
     @Nullable private AgentLiveNotification agentLiveNotification;
     private final AgentNotifications agentNotifications = new AgentNotifications(new AgentNotifications.Poster() {
@@ -288,6 +306,9 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
                 case TERMUX_SERVICE.ACTION_SERVICE_EXECUTE:
                     Logger.logDebug(LOG_TAG, "ACTION_SERVICE_EXECUTE intent received");
                     actionServiceExecute(intent);
+                    break;
+                case ACTION_TERMINAL_NOTIFICATION_REPORT:
+                    actionTerminalNotificationReport(intent);
                     break;
                 default:
                     Logger.logError(LOG_TAG, "Invalid action: \"" + action + "\"");
@@ -1295,6 +1316,103 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
         if (!tmuxWindows.create(session.mHandle)) return;
         if (zellij) emulator.clickZellijControl(TmuxWindows.NEW_WINDOW);
         else if (tmuxWindows.isReported(session.mHandle)) session.write(TmuxWindows.SELECT_KEYS + "\r");
+    }
+
+    private static String terminalNotificationTag(String handle, String id) {
+        return "osc:" + handle + ":" + id;
+    }
+
+    /**
+     * Show a desktop notification that a program in a session sent (OSC 9, 99 or 777), or close one (OSC 99
+     * {@code p=close}). A notification with an OSC 99 id replaces the previous one of the session with that id.
+     * Activating it shows the session ({@code a=focus}, the default) and, with {@code a=report}, writes the
+     * activation or the pressed button back as kitty does; {@code c=1} reports its closing.
+     */
+    public void onDesktopNotification(TerminalSession session, TerminalNotification notification) {
+        if (mProperties != null && !mProperties.areTerminalDesktopNotificationsEnabled()) return;
+        NotificationManager manager = NotificationUtils.getNotificationManager(this);
+        if (manager == null) return;
+        String handle = session.mHandle;
+        if (notification.close) {
+            manager.cancel(terminalNotificationTag(handle, notification.id), TERMINAL_NOTIFICATION_ID);
+            return;
+        }
+        if (!TerminalNotification.OCCASION_ALWAYS.equals(notification.occasion)
+            && mTermuxTerminalSessionActivityClient != null
+            && mTermuxTerminalSessionActivityClient.isOnScreen(session)) return;
+
+        boolean low = notification.urgency == TerminalNotification.URGENCY_LOW;
+        String channel = low ? TERMINAL_NOTIFICATION_LOW_CHANNEL_ID : TERMINAL_NOTIFICATION_CHANNEL_ID;
+        NotificationUtils.setupNotificationChannel(this, channel,
+            getString(low ? R.string.notification_channel_terminal_low : R.string.notification_channel_terminal),
+            low ? NotificationManager.IMPORTANCE_LOW : NotificationManager.IMPORTANCE_HIGH);
+
+        String tag = terminalNotificationTag(handle,
+            notification.id != null ? notification.id : "#" + (++unidentifiedTerminalNotifications));
+        // Reports name the notification by its id; i=0 stands for one without.
+        String reportId = notification.id != null ? notification.id : "0";
+        PendingIntent contentIntent = null;
+        if (notification.focus) {
+            Intent open = TermuxActivity.newInstance(this).putExtra(TermuxActivity.EXTRA_AGENT_SESSION, handle);
+            if (notification.report)
+                open.putExtra(EXTRA_TERMINAL_NOTIFICATION_REPORT, "i=" + reportId + ";");
+            contentIntent = PendingIntent.getActivity(this, tag.hashCode(), open,
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        } else if (notification.report) {
+            contentIntent = terminalNotificationReport(handle, "i=" + reportId + ";", tag, tag.hashCode());
+        }
+        PendingIntent deleteIntent = notification.closeReport
+            ? terminalNotificationReport(handle, "i=" + reportId + ":p=close;", null, (tag + ":close").hashCode())
+            : null;
+
+        int priority = low ? Notification.PRIORITY_LOW : Notification.PRIORITY_HIGH;
+        Notification.Builder builder = NotificationUtils.geNotificationBuilder(this, channel, priority,
+            notification.title, notification.body, notification.body, contentIntent, deleteIntent,
+            NotificationUtils.NOTIFICATION_MODE_ALL);
+        if (builder == null) return;
+        String subText = notification.appName != null ? notification.appName : session.getTitle();
+        if (subText != null && !subText.isEmpty()) builder.setSubText(subText);
+        builder.setSmallIcon(R.drawable.ic_service_notification);
+        builder.setAutoCancel(true);
+        builder.setShowWhen(true);
+        builder.setGroup(channel);
+        if (notification.urgency == TerminalNotification.URGENCY_CRITICAL) builder.setCategory(Notification.CATEGORY_ALARM);
+        if (notification.expireMs > 0 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+            builder.setTimeoutAfter(notification.expireMs);
+        if (notification.report) {
+            for (int i = 0; i < notification.buttons.size(); i++) {
+                PendingIntent press = terminalNotificationReport(handle, "i=" + reportId + ";" + (i + 1), tag,
+                    (tag + ":" + i).hashCode());
+                builder.addAction(new Notification.Action.Builder(R.drawable.ic_service_notification,
+                    notification.buttons.get(i), press).build());
+            }
+        }
+        manager.notify(tag, TERMINAL_NOTIFICATION_ID, builder.build());
+    }
+
+    private PendingIntent terminalNotificationReport(String handle, String report, @Nullable String tag, int requestCode) {
+        Intent intent = new Intent(this, TermuxService.class).setAction(ACTION_TERMINAL_NOTIFICATION_REPORT)
+            .putExtra(EXTRA_TERMINAL_NOTIFICATION_SESSION, handle)
+            .putExtra(EXTRA_TERMINAL_NOTIFICATION_REPORT, report);
+        if (tag != null) intent.putExtra(EXTRA_TERMINAL_NOTIFICATION_TAG, tag);
+        return PendingIntent.getService(this, requestCode, intent,
+            PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+    }
+
+    private void actionTerminalNotificationReport(Intent intent) {
+        String tag = intent.getStringExtra(EXTRA_TERMINAL_NOTIFICATION_TAG);
+        if (tag != null) {
+            NotificationManager manager = NotificationUtils.getNotificationManager(this);
+            if (manager != null) manager.cancel(tag, TERMINAL_NOTIFICATION_ID);
+        }
+        TerminalSession session = getTerminalSessionForHandle(intent.getStringExtra(EXTRA_TERMINAL_NOTIFICATION_SESSION));
+        writeTerminalNotificationReport(session, intent.getStringExtra(EXTRA_TERMINAL_NOTIFICATION_REPORT));
+    }
+
+    /** Write an OSC 99 report, such as {@code i=ID;} for an activation, to a session that still runs. */
+    void writeTerminalNotificationReport(@Nullable TerminalSession session, @Nullable String report) {
+        if (session == null || report == null || !session.isRunning()) return;
+        session.write("\033]99;" + report + "\033\\");
     }
 
     /** A window report of the TermuxPP tmux plugin in a session's output, or null when its client has gone. */

@@ -29,6 +29,7 @@ import dev.pschmitt.termux.shared.termux.terminal.io.BellHandler;
 import dev.pschmitt.termux.shared.logger.Logger;
 import com.termux.terminal.TerminalColors;
 import com.termux.terminal.TerminalEmulator;
+import com.termux.terminal.TerminalNotification;
 import com.termux.terminal.TerminalSession;
 import com.termux.terminal.TerminalSessionClient;
 import com.termux.terminal.TextStyle;
@@ -194,6 +195,12 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
                 removeFinishedSession(finishedSession);
             }
         }
+    }
+
+    @Override
+    public void onDesktopNotification(@NonNull TerminalSession session, @NonNull TerminalNotification notification) {
+        TermuxService service = mActivity.getTermuxService();
+        if (service != null) service.onDesktopNotification(session, notification);
     }
 
     @Override

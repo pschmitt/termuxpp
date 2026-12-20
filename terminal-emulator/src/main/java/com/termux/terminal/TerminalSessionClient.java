@@ -22,6 +22,10 @@ public interface TerminalSessionClient {
     default void onTmuxWindowsReport(@NonNull TerminalSession session, String report) {
     }
 
+    /** A desktop notification (OSC 9, 99 or 777) from the session's output, or a request to close one. */
+    default void onDesktopNotification(@NonNull TerminalSession session, @NonNull TerminalNotification notification) {
+    }
+
     void onPasteTextFromClipboard(@Nullable TerminalSession session);
 
     void onBell(@NonNull TerminalSession session);

@@ -110,6 +110,7 @@ its path and by its key in the former `termux.properties` format.
 | `cursor.blink-rate` | int 0 or 100–2000 (ms) | `0` | Duration of each blink phase. `0` turns blinking off. |
 | `transcript-rows` | int 100–50000 | `2000` | Scrollback lines kept per session. |
 | `bell` | enum: `vibrate`, `beep`, `ignore` | `vibrate` | Response to the BEL character. |
+| `desktop-notifications` | bool | `true` | Show the desktop notifications programs send with OSC 99 (kitty's protocol), OSC 9 and OSC 777 as Android notifications. See [Desktop notifications](termuxpp-differences.md#desktop-notifications). |
 | `open-url-on-click` | bool | `false` | Open a link when you tap it, without the long-press menu. See [URLs and hyperlinks](terminal-settings.md#urls-and-hyperlinks). |
 | `default-working-directory` | path | `~` | Start directory of new sessions. It must exist and be readable. |
 

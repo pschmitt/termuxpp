@@ -332,6 +332,9 @@ public final class TermuxPropertyConstants {
 
 
 
+    /** Show the desktop notifications programs send with OSC 9, 99 (kitty) and 777 as Android notifications. */
+    public static final String KEY_TERMINAL_DESKTOP_NOTIFICATIONS = "terminal-desktop-notifications";
+
     /** Defines the key for the terminal transcript rows */
     public static final String KEY_TERMINAL_ENGINE = "terminal-engine";
     public static final String TERMINAL_ENGINE_TERMUX = "termux";
@@ -922,6 +925,7 @@ public final class TermuxPropertyConstants {
         KEY_RUN_TERMUX_AM_SOCKET_SERVER,
         KEY_SENTRY_ENABLED,
         KEY_TERMINAL_ONCLICK_URL_OPEN,
+        KEY_TERMINAL_DESKTOP_NOTIFICATIONS,
         KEY_USE_CTRL_SPACE_WORKAROUND,
         KEY_USE_FULLSCREEN,
         KEY_USE_FULLSCREEN_WORKAROUND,
@@ -1116,6 +1120,7 @@ public final class TermuxPropertyConstants {
         KEY_START_AT_BOOT,
         KEY_RUN_TERMUX_AM_SOCKET_SERVER,
         KEY_AGENT_LIVE_NOTIFICATIONS,
+        KEY_TERMINAL_DESKTOP_NOTIFICATIONS,
         KEY_CHAT_MERGE_SESSIONS
     ));
 

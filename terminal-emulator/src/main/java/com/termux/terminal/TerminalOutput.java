@@ -28,6 +28,10 @@ public abstract class TerminalOutput {
     public void onTmuxWindowsReport(String report) {
     }
 
+    /** Notify the terminal client of a desktop notification (OSC 9, 99 or 777) or a request to close one. */
+    public void onDesktopNotification(TerminalNotification notification) {
+    }
+
     /** Notify the terminal client that text should be pasted from clipboard. */
     public abstract void onPasteTextFromClipboard();
 

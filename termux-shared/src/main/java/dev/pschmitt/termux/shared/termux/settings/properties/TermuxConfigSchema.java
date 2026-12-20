@@ -107,6 +107,7 @@ public final class TermuxConfigSchema {
         add("terminal.transcript-rows", "terminal-transcript-rows");
         add("terminal.bell", "bell-character");
         add("terminal.open-url-on-click", "terminal-onclick-url-open");
+        add("terminal.desktop-notifications", "terminal-desktop-notifications");
         add("terminal.default-working-directory", "default-working-directory");
 
         add("sessions.picker-position", "terminal-picker-position");

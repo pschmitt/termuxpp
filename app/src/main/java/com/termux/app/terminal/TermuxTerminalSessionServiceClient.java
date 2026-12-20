@@ -7,6 +7,7 @@ import androidx.annotation.NonNull;
 import com.termux.app.TermuxService;
 import dev.pschmitt.termux.shared.termux.shell.command.runner.terminal.TermuxSession;
 import dev.pschmitt.termux.shared.termux.terminal.TermuxTerminalSessionClientBase;
+import com.termux.terminal.TerminalNotification;
 import com.termux.terminal.TerminalSession;
 import com.termux.terminal.TerminalSessionClient;
 
@@ -24,6 +25,11 @@ public class TermuxTerminalSessionServiceClient extends TermuxTerminalSessionCli
     @Override
     public void onTmuxWindowsReport(@NonNull TerminalSession session, String report) {
         mService.onTmuxWindowsReport(session, report);
+    }
+
+    @Override
+    public void onDesktopNotification(@NonNull TerminalSession session, @NonNull TerminalNotification notification) {
+        mService.onDesktopNotification(session, notification);
     }
 
     @Override
