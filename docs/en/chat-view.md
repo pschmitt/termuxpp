@@ -158,6 +158,8 @@ runs without its hooks, the sheet says so.
 Messages are drawn as Markdown: code blocks, tables (which scroll sideways),
 links and file paths that open a preview. A `!` command you ran in the agent's terminal appears as a terminal-style card
 with its output. Images show as thumbnails that open a zoomable viewer.
+When a background command or subagent of Claude's finishes, its notice
+(`Background command "…" completed (exit code 0)`) shows as a quiet line.
 
 While the agent works, a row at the end of the conversation shows three
 animated dots and its status (`Thinking…` or, say, `Running Bash · cargo
