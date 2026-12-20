@@ -217,7 +217,7 @@ final class ChatWorkingIndicator {
         target.setSingleLine(true);
         target.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
         target.setPadding(Math.round(8 * d), 0, Math.round(8 * d), 0);
-        bar.addView(target, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        bar.addView(target, new LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView action = new TextView(context);
         action.setText(BACKGROUND_ACTION);
