@@ -182,6 +182,8 @@ The composer sits at the bottom. Its hint names the agent
 
 - **+** opens a small menu with Camera, Photos and Files. Chosen images
   appear as thumbnails above the field and are uploaded with the message.
+  Images pasted from the keyboard's clipboard or with long-press Paste are
+  attached the same way; tap a thumbnail to preview it, × removes it.
 - The microphone starts voice input and puts the text into the field.
 - The send button turns into a red stop square while the agent works and the
   field is empty. Tap it, then tap **Stop** within a moment to interrupt the
