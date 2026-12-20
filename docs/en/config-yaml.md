@@ -145,6 +145,7 @@ its path and by its key in the former `termux.properties` format.
 | `chat.conversations-style` | enum: `bottom-sheet`, `dialog`, `sidebar`, `sidebar-left`, `sidebar-right` | `bottom-sheet` | How the conversation list opens. |
 | `chat.sidebar.left`, `chat.sidebar.right` | enum: `default`, `conversations`, `none` | `default` | What the edge swipe opens while the Chat View is shown. |
 | `chat.merge-sessions` | bool | `true` | List the terminal sessions in the conversation list. |
+| `chat.uploads.strip-location` | bool | `true` | Remove the location and other EXIF data from photos sent from the Chat View. |
 | `create-on-single-session-switch` | bool | `false` | With only one session open, next/previous session creates a new one. |
 | `command-context` | enum: `session`, `nix`, `outer` | `session` | Where commands run: every `run-command` gesture and every extra key with a `command`. `session` follows `nix.enabled`, `nix` always uses the guest, and `outer` uses the native prefix. |
 | `tmpdir-cleanup-days` | int −1–100000 | `3` | When the last session exits, delete files in `$TMPDIR` that were not used for this many days. `-1` keeps every file and `0` deletes all of them. |

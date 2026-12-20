@@ -2241,6 +2241,10 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         return chatOverlay != null && chatOverlay.isVisible();
     }
 
+    public boolean isChatUploadsStripLocation() {
+        return mProperties == null || mProperties.isChatUploadsStripLocation();
+    }
+
     public boolean isChatMergeSessionsEnabled() {
         return mProperties == null || mProperties.isChatMergeSessionsEnabled();
     }

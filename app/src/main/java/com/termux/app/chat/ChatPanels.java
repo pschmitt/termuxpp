@@ -193,13 +193,15 @@ final class ChatPanels {
 
     /** The panels of the shown conversation ({@code key} names it); a change of conversation closes everything. */
     void bind(@NonNull List<ChatModels.Panel> next, @Nullable String key) {
-        if (!Objects.equals(key, convKey)) {
+        boolean switched = !Objects.equals(key, convKey);
+        if (switched) {
             convKey = key;
             dismissMenu();
             undockQuietly();
             panels = Collections.emptyList();
         }
-        if (next.equals(panels)) return;
+        // Another conversation always redraws: one without panels must clear the last one's buttons
+        if (!switched && next.equals(panels)) return;
         panels = new ArrayList<>(next);
         if (dockedId != null && find(dockedId) == null) undockQuietly();
         if (menuPaneId != null && find(menuPaneId) == null) dismissMenu();
@@ -380,14 +382,14 @@ final class ChatPanels {
     private void rebuildFloating() {
         column.removeAllViews();
         List<ChatModels.Panel> list = floatingPanels();
-        // The host lists the oldest first: the newest is on top, with its title
+        // The host lists the oldest first: the newest is on top. No title label: the docked view and the
+        // long-press menu name it, and the button's content description does for screen readers
         for (int i = list.size() - 1; i >= 0; i--) {
             ChatModels.Panel p = list.get(i);
             LinearLayout row = new LinearLayout(context);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setClipChildren(false);
-            if (i == list.size() - 1) row.addView(label(p.title));
             row.addView(button(p));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -404,29 +406,6 @@ final class ChatPanels {
             hadFloating = has;
             if (onFloatingChanged != null) onFloatingChanged.run();
         }
-    }
-
-    @NonNull
-    private View label(@NonNull String title) {
-        TextView t = new TextView(context);
-        t.setText(title);
-        t.setTextSize(12.5f);
-        t.setTextColor(muted);
-        t.setSingleLine(true);
-        t.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        t.setMaxWidth(dp(170));
-        t.setPadding(dp(10), dp(4), dp(10), dp(4));
-        t.setElevation(dp(2));
-        GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(14));
-        bg.setColor(ColorUtils.blendARGB(surface, fg, dark ? 0.08f : 0.04f));
-        bg.setStroke(dp(1), divider);
-        t.setBackground(bg);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.setMarginEnd(dp(8));
-        t.setLayoutParams(lp);
-        return t;
     }
 
     @NonNull

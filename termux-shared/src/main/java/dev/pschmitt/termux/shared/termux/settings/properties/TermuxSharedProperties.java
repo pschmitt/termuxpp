@@ -1046,6 +1046,10 @@ public abstract class TermuxSharedProperties {
     }
 
     /** Whether TermuxPP sessions are merged directly into the Chat View Conversations sheet. */
+    public boolean isChatUploadsStripLocation() {
+        return (boolean) getInternalPropertyValue(TermuxPropertyConstants.KEY_CHAT_UPLOADS_STRIP_LOCATION, true);
+    }
+
     public boolean isChatMergeSessionsEnabled() {
         return (boolean) getInternalPropertyValue(TermuxPropertyConstants.KEY_CHAT_MERGE_SESSIONS, true);
     }

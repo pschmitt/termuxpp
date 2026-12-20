@@ -688,28 +688,43 @@ public final class ChatOverlayController {
     }
 
     public void onFilePicked(@NonNull Uri uri) {
+        ContentResolver cr = activity.getContentResolver();
+        String picked = cr.getType(uri);
+        String mime = picked == null || picked.isEmpty() ? "application/octet-stream" : picked;
+        String filename = queryFilename(cr, uri);
+        ParcelFileDescriptor fd;
         try {
-            ContentResolver cr = activity.getContentResolver();
-            String mime = cr.getType(uri);
-            if (mime == null || mime.isEmpty()) mime = "application/octet-stream";
-            String filename = queryFilename(cr, uri);
-            byte[] bytes;
-            try (InputStream in = cr.openInputStream(uri);
+            // Opened here, while the picker's read permission is certain to be held
+            fd = cr.openFileDescriptor(uri, "r");
+        } catch (Exception e) {
+            fd = null;
+        }
+        if (fd == null) {
+            Toast.makeText(activity, "Failed to read file", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        ParcelFileDescriptor opened = fd;
+        // A camera photo is megabytes: read and shrink it off the UI thread
+        new Thread(() -> {
+            try (InputStream in = new ParcelFileDescriptor.AutoCloseInputStream(opened);
                  ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-                if (in == null) return;
-                byte[] buf = new byte[8192];
+                byte[] buf = new byte[65536];
                 int n;
                 while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
-                bytes = out.toByteArray();
+                ChatUploadImage up = ChatUploadImage.forUpload(out.toByteArray(), mime,
+                    filename == null ? "file" : filename, activity.isChatUploadsStripLocation());
+                Bitmap thumb = up.mimeType.startsWith("image/") ? ChatClient.decodeDownsampled(up.bytes, 256) : null;
+                StagedAttachment item = new StagedAttachment(up.bytes, up.mimeType, up.filename, thumb);
+                activity.runOnUiThread(() -> {
+                    stagedAttachments.add(item);
+                    refreshStagedAttachments();
+                    updateComposerMode();
+                });
+            } catch (Exception e) {
+                activity.runOnUiThread(() ->
+                    Toast.makeText(activity, "Failed to read file", Toast.LENGTH_SHORT).show());
             }
-            Bitmap thumb = mime.startsWith("image/")
-                ? ChatClient.decodeDownsampled(bytes, 256) : null;
-            stagedAttachments.add(new StagedAttachment(bytes, mime, filename, thumb));
-            refreshStagedAttachments();
-            updateComposerMode();
-        } catch (Exception e) {
-            Toast.makeText(activity, "Failed to read file", Toast.LENGTH_SHORT).show();
-        }
+        }, "chat-pick-file").start();
     }
 
     /**
@@ -740,11 +755,12 @@ public final class ChatOverlayController {
                     byte[] buf = new byte[8192];
                     int n;
                     while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
-                    byte[] bytes = out.toByteArray();
-                    Bitmap thumb = ChatClient.decodeDownsampled(bytes, 256);
                     String ext = mime.substring(mime.indexOf('/') + 1);
-                    StagedAttachment item = new StagedAttachment(bytes, mime, "pasted-image-"
-                        + System.currentTimeMillis() + "-" + i + "." + (ext.isEmpty() ? "png" : ext), thumb);
+                    ChatUploadImage up = ChatUploadImage.forUpload(out.toByteArray(), mime, "pasted-image-"
+                        + System.currentTimeMillis() + "-" + i + "." + (ext.isEmpty() ? "png" : ext),
+                        activity.isChatUploadsStripLocation());
+                    Bitmap thumb = ChatClient.decodeDownsampled(up.bytes, 256);
+                    StagedAttachment item = new StagedAttachment(up.bytes, up.mimeType, up.filename, thumb);
                     activity.runOnUiThread(() -> {
                         stagedAttachments.add(item);
                         refreshStagedAttachments();

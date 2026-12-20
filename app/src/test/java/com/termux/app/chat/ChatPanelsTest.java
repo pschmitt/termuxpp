@@ -88,21 +88,32 @@ public class ChatPanelsTest {
     }
 
     @Test
-    public void aNewPanelAppearsFloatingWithTheNewestTitled() {
+    public void aNewPanelAppearsFloatingNewestOnTop() {
         panels.bind(Arrays.asList(DEPLOY, BUILD), "a@x");
         layout();
         assertEquals(2, column().getChildCount());
         assertTrue(panels.hasFloating());
         assertNull(panels.dockedPaneId());
-        // Newest (the last the host lists) on top, with its title; the older one is a bare button
+        // Newest (the last the host lists) on top; bare buttons, no title labels
         LinearLayout top = (LinearLayout) column().getChildAt(0);
         LinearLayout bottom = (LinearLayout) column().getChildAt(1);
-        assertEquals(2, top.getChildCount());
-        assertEquals("gradle tests+build", ((TextView) top.getChildAt(0)).getText().toString());
+        assertEquals(1, top.getChildCount());
         assertEquals(1, bottom.getChildCount());
+        assertEquals("%31", top.getChildAt(0).getTag());
         assertNotNull(button("%31"));
         assertEquals("Panel gradle tests+build, running", button("%31").getContentDescription());
         assertEquals("Panel deploy fnuc, exit 0", button("%32").getContentDescription());
+    }
+
+    @Test
+    public void anotherConversationWithoutPanelsClearsTheButtons() {
+        panels.bind(Arrays.asList(DEPLOY, BUILD), "a@x");
+        layout();
+        assertEquals(2, column().getChildCount());
+        panels.bind(Collections.emptyList(), "b@x");
+        layout();
+        assertEquals(0, column().getChildCount());
+        assertFalse(panels.hasFloating());
     }
 
     @Test

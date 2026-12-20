@@ -102,6 +102,7 @@ the section named in the first column.
 | `sessions.chat.conversations-style` | `bottom-sheet` | How the conversation list opens: `bottom-sheet`, `dialog`, `sidebar`, `sidebar-left` or `sidebar-right`. |
 | `sessions.chat.sidebar.left`, `sessions.chat.sidebar.right` | `default` | What the edge swipe opens while the Chat View is shown: `default` (the normal sidebar), `conversations` (the conversation list) or `none`. |
 | `sessions.chat.merge-sessions` | `true` | List the terminal sessions in the conversation list instead of a separate Sessions button. |
+| `sessions.chat.uploads.strip-location` | `true` | Remove the location and other EXIF data from photos you send. Large photos are shrunk either way (see [Composer](#composer)); with this off they keep their EXIF data. |
 | `sessions.chat.last-prompt-button` | `top` | Place of the "Your prompt" pill (and its rail) while scrolled up: `top`, `bottom` (stacked above the "Latest" pill) or `off`. |
 | `sessions.chat.scroll-to-bottom-button` | `center` | Place of the "Latest" pill along the bottom edge: `center`, `left` (right of the activity button), `right` or `off`. |
 | `sessions.chat.agents` | empty | JSON list that overrides, removes (`"enabled": false`) or adds agents of the new conversation sheet. The host's own list wins as the base. |
@@ -256,6 +257,11 @@ The composer sits at the bottom. Its hint names the agent
   appear as thumbnails above the field and are uploaded with the message.
   Images pasted from the keyboard's clipboard or with long-press Paste are
   attached the same way; tap a thumbnail to preview it, × removes it.
+  A photo larger than 1.5 MB or 2048 px is shrunk on the phone before it
+  is sent (longest side 2048 px, JPEG), upright, and without its location
+  and other EXIF data unless `sessions.chat.uploads.strip-location` is off.
+  Screenshots and other small images are sent as they are (a small photo
+  that carries location data is saved again without it).
   A sent prompt shows its images at once from the phone's own copies;
   a prompt of only images shows them large instead of as chips.
 - The microphone starts voice input and puts the text into the field.
@@ -284,8 +290,9 @@ open one, the chat treats them all alike.
 
 * **Floating.** A new panel is a round terminal button at the bottom right above the
   composer, with a status dot: amber and pulsing while the command runs, green after
-  exit 0, red after any other exit status. The newest panel's title sits next to its
-  button; several panels stack upwards, the newest on top. When the "Latest" pill is
+  exit 0, red after any other exit status. The buttons carry no title (the docked
+  view and the long-press menu show it); several panels stack upwards, the newest
+  on top. When the "Latest" pill is
   set to `right`, the buttons stack above it (and above "Your prompt" at the bottom).
   The activity button stays at the bottom left.
 * **Docked.** Tap a button and the panel docks under the header as a read-only live

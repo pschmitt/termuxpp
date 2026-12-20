@@ -304,6 +304,9 @@ public final class PropertyInputSpec {
             case TermuxPropertyConstants.KEY_CHAT_MERGE_SESSIONS:
                 return bool(key, "Show TermuxPP terminal sessions directly inside the Chat View Conversations"
                     + " sheet instead of a separate Sessions button.");
+            case TermuxPropertyConstants.KEY_CHAT_UPLOADS_STRIP_LOCATION:
+                return bool(key, "Remove the location and other EXIF data from photos sent from Chat View. Large"
+                    + " photos are always shrunk before upload; with this off they keep their EXIF data.");
             case TermuxPropertyConstants.KEY_CHAT_ACCENT_COLOR:
                 return "Accent color for Chat View (send button, active conversation highlight, and default user"
                     + " bubble). Use a hex color like #6E48AA, or leave empty for the theme accent.";

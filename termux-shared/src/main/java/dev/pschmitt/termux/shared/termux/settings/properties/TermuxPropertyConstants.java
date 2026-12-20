@@ -539,6 +539,9 @@ public final class TermuxPropertyConstants {
     /** Merge TermuxPP terminal sessions into the Chat View Conversations sheet instead of showing a separate Sessions button. */
     public static final String KEY_CHAT_MERGE_SESSIONS = "chat-merge-sessions";
 
+    /** Strip the location (and other EXIF data) from photos uploaded from Chat View. Default: true. */
+    public static final String KEY_CHAT_UPLOADS_STRIP_LOCATION = "chat-uploads-strip-location";
+
     /** Optional hex accent color for Chat View (FAB, active conversation highlight, default user bubble). */
     public static final String KEY_CHAT_ACCENT_COLOR = "chat-accent-color";
 
@@ -977,6 +980,7 @@ public final class TermuxPropertyConstants {
         KEY_CHAT_FONT,
         KEY_CHAT_FONT_SIZE,
         KEY_CHAT_MERGE_SESSIONS,
+        KEY_CHAT_UPLOADS_STRIP_LOCATION,
         KEY_CHAT_ACCENT_COLOR,
         KEY_CHAT_USER_BUBBLE_COLOR,
         KEY_CHAT_USER_TEXT_COLOR,
@@ -1121,7 +1125,8 @@ public final class TermuxPropertyConstants {
         KEY_RUN_TERMUX_AM_SOCKET_SERVER,
         KEY_AGENT_LIVE_NOTIFICATIONS,
         KEY_TERMINAL_DESKTOP_NOTIFICATIONS,
-        KEY_CHAT_MERGE_SESSIONS
+        KEY_CHAT_MERGE_SESSIONS,
+        KEY_CHAT_UPLOADS_STRIP_LOCATION
     ));
 
     /** Defines the set for keys loaded by termux that have default inverted boolean behaviour with false as default.

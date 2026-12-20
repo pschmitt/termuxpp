@@ -132,6 +132,7 @@ public final class TermuxConfigSchema {
         add("sessions.chat.font", "chat-font");
         add("sessions.chat.font-size", "chat-font-size");
         add("sessions.chat.merge-sessions", "chat-merge-sessions");
+        add("sessions.chat.uploads.strip-location", "chat-uploads-strip-location");
         add("sessions.chat.colors.accent", "chat-accent-color");
         add("sessions.chat.colors.user-bubble", "chat-user-bubble-color");
         add("sessions.chat.colors.user-text", "chat-user-text-color");
