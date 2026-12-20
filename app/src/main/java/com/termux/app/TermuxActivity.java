@@ -213,6 +213,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
     private static final int REQUEST_CHAT_FILE_PICK = 4108;
     private static final int REQUEST_CHAT_VOICE_INPUT = 4109;
     private static final int REQUEST_CHAT_CAMERA_CAPTURE = 4110;
+    private static final int REQUEST_CHAT_CAMERA_PERMISSION = 4116;
     @Nullable private android.net.Uri pendingChatCameraUri;
     @Nullable private ChatOverlayController chatOverlay;
 
@@ -1501,6 +1502,13 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         if (requestCode == PermissionUtils.REQUEST_GRANT_STORAGE_PERMISSION) {
             requestStoragePermission(true);
         }
+        if (requestCode == REQUEST_CHAT_CAMERA_PERMISSION) {
+            if (grantResults.length > 0 && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                launchChatCameraCapture();
+            } else {
+                android.widget.Toast.makeText(this, "Camera permission denied", android.widget.Toast.LENGTH_SHORT).show();
+            }
+        }
         if (requestCode == com.termux.app.terminal.VoiceDictation.REQUEST_RECORD_AUDIO && mTermuxTerminalViewClient != null)
             mTermuxTerminalViewClient.getVoiceDictation().onRequestPermissionsResult(requestCode, grantResults);
     }
@@ -2402,6 +2410,11 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
     }
 
     public void launchChatCameraCapture() {
+        // The app declares CAMERA (for the API), so Android refuses ACTION_IMAGE_CAPTURE until it is granted
+        if (checkSelfPermission(android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{android.Manifest.permission.CAMERA}, REQUEST_CHAT_CAMERA_PERMISSION);
+            return;
+        }
         try {
             java.io.File dir = new java.io.File(getCacheDir(), "chat_captures");
             if (!dir.exists()) dir.mkdirs();

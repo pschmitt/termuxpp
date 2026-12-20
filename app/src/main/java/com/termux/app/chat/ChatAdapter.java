@@ -128,7 +128,14 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         }
     }
 
-    private final List<Summary> summaries = new ArrayList<>();
+    /** The url prefix of an optimistic prompt's own images, drawn from {@link #localImages}. */
+    private static final String LOCAL_IMAGE = "local:";
+    /** The phone's copies of the images of optimistic prompts, by item id. */
+    private final Map<String, List<Bitmap>> localImages = new java.util.HashMap<>();
+
+    /** Answer lines per conversation: each stays in the conversation it was answered in. */
+    private final java.util.Map<String, List<Summary>> summariesBySession = new java.util.HashMap<>();
+    private List<Summary> summaries = new ArrayList<>();
     private int summarySeq;
     /** The agent's state and whether its dialog is open: they decide the "working" row at the end of the list. */
     @Nullable private String agentState;
@@ -266,10 +273,25 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         return -1;
     }
 
+    @Nullable
+    private Bitmap localImage(@NonNull String url) {
+        String rest = url.substring(LOCAL_IMAGE.length());
+        int colon = rest.lastIndexOf(':');
+        if (colon < 0) return null;
+        List<Bitmap> list = localImages.get(rest.substring(0, colon));
+        try {
+            int index = Integer.parseInt(rest.substring(colon + 1));
+            return list != null && index < list.size() ? list.get(index) : null;
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
     private List<String> collectAllImageUrls() {
         List<String> urls = new ArrayList<>();
         for (ChatModels.Item item : rawItems) {
             for (ChatModels.ImageRef img : item.images) {
+                if (img.url.startsWith(LOCAL_IMAGE)) continue;
                 urls.add(img.url);
             }
         }
@@ -293,10 +315,24 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
     }
 
     void addOptimisticUser(@NonNull String text) {
+        addOptimisticUser(text, java.util.Collections.emptyList());
+    }
+
+    /**
+     * A sent prompt shown right away, with its images from the phone's own copies: no round trip to the host
+     * before they appear. When the agent's record arrives, those bitmaps also become its images' thumbnails.
+     */
+    void addOptimisticUser(@NonNull String text, @NonNull List<Bitmap> images) {
         String trimmed = text.trim();
-        if (trimmed.isEmpty()) return;
+        if (trimmed.isEmpty() && images.isEmpty()) return;
+        String id = "optimistic-" + System.nanoTime();
+        List<ChatModels.ImageRef> refs = new ArrayList<>();
+        for (int i = 0; i < images.size(); i++) {
+            refs.add(new ChatModels.ImageRef(id + ":" + i, LOCAL_IMAGE + id + ":" + i, "image/*", null));
+        }
+        if (!images.isEmpty()) localImages.put(id, new ArrayList<>(images));
         ChatModels.Item item = new ChatModels.Item(
-            "optimistic-" + System.nanoTime(),
+            id,
             ChatModels.Kind.USER,
             null,
             trimmed,
@@ -305,7 +341,7 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
             null,
             null,
             null,
-            java.util.Collections.emptyList()
+            refs
         );
         rawItems.add(item);
         rows.add(DisplayRow.single(item));
@@ -339,8 +375,9 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
             // A `!` prompt sent from here comes back as a shell item
             String trimmed = item.kind == ChatModels.Kind.SHELL
                 ? "!" + item.text.trim() : item.text.trim();
-            int searchFloor = Math.max(0, rawItems.size() - 6);
-            for (int i = rawItems.size() - 1; i >= searchFloor; i--) {
+            // No floor: a prompt sent while the agent works is queued, and many tool items can land after its
+            // bubble before the agent records it. Oldest first: a burst of prompts comes back in the order sent.
+            for (int i = 0; i < rawItems.size(); i++) {
                 ChatModels.Item existing = rawItems.get(i);
                 if (!existing.id.startsWith("optimistic-")) continue;
                 String existingText = existing.text.trim();
@@ -349,8 +386,14 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
                 }
                 boolean matches = existingText.equals(trimmed)
                     || (!existingText.isEmpty() && trimmed.endsWith(existingText))
-                    || existingText.isEmpty();
+                    || (existingText.isEmpty() && !item.images.isEmpty());
                 if (matches) {
+                    List<Bitmap> mine = localImages.remove(existing.id);
+                    if (mine != null && client != null) {
+                        for (int k = 0; k < Math.min(mine.size(), item.images.size()); k++) {
+                            client.seedBitmap(item.images.get(k).url, THUMB_WIDTH, mine.get(k));
+                        }
+                    }
                     rawItems.set(i, item);
                     int oldRowCount = rows.size();
                     rebuildRows();
@@ -527,6 +570,22 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         summaries.remove(summaries.size() - 1);
         rebuildRows();
         notifyDataSetChanged();
+    }
+
+    /** Shows the answer lines of {@code sessionId}; the current conversation's lines are kept for later. */
+    void useSummariesOf(@NonNull String sessionId) {
+        List<Summary> next = summariesBySession.get(sessionId);
+        if (next == null) {
+            next = new ArrayList<>();
+            summariesBySession.put(sessionId, next);
+        }
+        if (next == summaries) return;
+        boolean changed = !summaries.isEmpty() || !next.isEmpty();
+        summaries = next;
+        if (changed) {
+            rebuildRows();
+            notifyDataSetChanged();
+        }
     }
 
     void clearSummaries() {
@@ -753,7 +812,10 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         bg.setColor(accent);
         bubble.setBackground(bg);
 
-        if (!item.text.isEmpty()) {
+        // A prompt of images only ("[Image #1]" and nothing else): the pictures, large, and no chip line
+        boolean imagesOnly = !item.images.isEmpty()
+            && item.text.replaceAll("\\[Image #\\d+\\]", "").trim().isEmpty();
+        if (!item.text.isEmpty() && !imagesOnly) {
             TextView tv = new TextView(context);
             tv.setTextColor(onAccent);
             tv.setTextSize(fontSizeSp);
@@ -766,7 +828,11 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
             bubble.addView(tv);
         }
         // Images shown inline as chips are not shown again below the bubble
-        if (!allInline(item)) addImageStrip(bubble, item.images, dp(8));
+        if (imagesOnly) {
+            addImageStrip(bubble, item.images, 0, true);
+        } else if (!allInline(item)) {
+            addImageStrip(bubble, item.images, dp(8));
+        }
 
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -1388,6 +1454,14 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
     }
 
     private void addImageStrip(LinearLayout parent, List<ChatModels.ImageRef> images, int topMargin) {
+        addImageStrip(parent, images, topMargin, false);
+    }
+
+    /** The width thumbnails are fetched at. */
+    static final int THUMB_WIDTH = 720;
+
+    /** {@code large}: the prompt is only images, so they get the room text would have had. */
+    private void addImageStrip(LinearLayout parent, List<ChatModels.ImageRef> images, int topMargin, boolean large) {
         if (images.isEmpty() || client == null) return;
         HorizontalScrollView scroll = new HorizontalScrollView(context);
         scroll.setHorizontalScrollBarEnabled(false);
@@ -1401,9 +1475,16 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
             frame.setCornerRadius(dp(10));
             frame.setColor(0x22888888);
             iv.setBackground(frame);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(180), dp(120));
+            int w = large ? (images.size() == 1 ? dp(240) : dp(200)) : dp(180);
+            int h = large ? (images.size() == 1 ? dp(240) : dp(160)) : dp(120);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(w, h);
             lp.setMarginEnd(dp(8));
             row.addView(iv, lp);
+            if (img.url.startsWith(LOCAL_IMAGE)) {
+                Bitmap local = localImage(img.url);
+                if (local != null) iv.setImageBitmap(local);
+                continue;
+            }
             iv.setOnClickListener(v -> {
                 List<String> all = collectAllImageUrls();
                 int idx = all.indexOf(img.url);
@@ -1413,7 +1494,7 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
                 }
                 imageClickListener.onImageClick(all, idx);
             });
-            client.loadBitmap(img.url, 720, new ChatClient.Callback<Bitmap>() {
+            client.loadBitmap(img.url, THUMB_WIDTH, new ChatClient.Callback<Bitmap>() {
                 @Override
                 public void onSuccess(Bitmap result) {
                     iv.setImageBitmap(result);

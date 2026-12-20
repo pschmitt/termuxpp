@@ -778,6 +778,11 @@ public final class ChatClient {
         } catch (Exception ignored) { }
     }
 
+    /** Makes {@code bitmap} the thumbnail of {@code relativeUrl}: an image the phone already has needs no fetch. */
+    public void seedBitmap(@NonNull String relativeUrl, int maxWidth, @NonNull Bitmap bitmap) {
+        imageCache.put(relativeUrl + "?w=" + maxWidth, bitmap);
+    }
+
     public void loadBitmap(@NonNull String relativeUrl, int maxWidth, @NonNull Callback<Bitmap> callback) {
         String key = relativeUrl + "?w=" + maxWidth;
         Bitmap cached = imageCache.get(key);

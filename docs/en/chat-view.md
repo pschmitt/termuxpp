@@ -180,10 +180,13 @@ answer in the terminal first, the card goes away.
 The composer sits at the bottom. Its hint names the agent
 (`Message Claude…`) or the question it answers. Buttons:
 
-- **+** opens a small menu with Camera, Photos and Files. Chosen images
+- **+** (a round button) opens a small menu with Camera, Photos and Files.
+  Camera asks for the camera permission the first time. Chosen images
   appear as thumbnails above the field and are uploaded with the message.
   Images pasted from the keyboard's clipboard or with long-press Paste are
   attached the same way; tap a thumbnail to preview it, × removes it.
+  A sent prompt shows its images at once from the phone's own copies;
+  a prompt of only images shows them large instead of as chips.
 - The microphone starts voice input and puts the text into the field.
 - Typing `@` completes files of the conversation's working directory, `/` the
   agent's commands and skills ([details](terminal-settings.md#chat-view-composer-completions)).

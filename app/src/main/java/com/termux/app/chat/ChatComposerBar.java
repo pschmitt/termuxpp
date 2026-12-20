@@ -225,7 +225,16 @@ final class ChatComposerBar {
         pill.setBackground(pillBg);
         pill.setPadding(dp(6), dp(4), dp(4), dp(4));
 
-        attachBtn = iconButton(R.drawable.ui_ic_add, muted, "Attach", 12);
+        attachBtn = iconButton(R.drawable.ui_ic_add, fg, "Attach", 13);
+        // A filled round chip, so the "+" reads as a button and not as text
+        GradientDrawable attachChip = new GradientDrawable();
+        attachChip.setShape(GradientDrawable.OVAL);
+        attachChip.setColor(ColorUtils.blendARGB(surface, fg, ColorUtils.calculateLuminance(surface) < 0.5 ? 0.16f : 0.12f));
+        GradientDrawable attachMask = new GradientDrawable();
+        attachMask.setShape(GradientDrawable.OVAL);
+        attachMask.setColor(Color.BLACK);
+        attachBtn.setBackground(new android.graphics.drawable.InsetDrawable(new RippleDrawable(
+            ColorStateList.valueOf(ColorUtils.setAlphaComponent(fg, 60)), attachChip, attachMask), dp(4)));
         attachBtn.setOnClickListener(v -> listener.onAttach());
         pill.addView(attachBtn, new LinearLayout.LayoutParams(dp(44), dp(44)));
 

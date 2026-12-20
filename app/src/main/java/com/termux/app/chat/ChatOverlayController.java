@@ -991,7 +991,10 @@ public final class ChatOverlayController {
         currentDialog = null;
         answeredSignature = null;
         cancelAnswerGraceCheck();
-        if (adapter != null) adapter.setQuestionCard(null);
+        if (adapter != null) {
+            adapter.setQuestionCard(null);
+            adapter.useSummariesOf(session.id);
+        }
         currentPaneError = null;
         dismissedPaneError = null;
         updateModalBanner();
@@ -2271,9 +2274,16 @@ public final class ChatOverlayController {
         stagedAttachments.clear();
         refreshStagedAttachments();
         updateComposerMode();
-        if (adapter != null && !text.isEmpty()) {
-            unconfirmedPrompts.computeIfAbsent(sid, k -> new ArrayList<>()).add(text.trim());
-            adapter.addOptimisticUser(text);
+        // The prompt's images, decoded here from the phone's own copies: they show at once, no fetch from the host
+        List<Bitmap> ownImages = new ArrayList<>();
+        for (StagedAttachment a : toUpload) {
+            if (a.mimeType == null || !a.mimeType.startsWith("image/")) continue;
+            Bitmap b = ChatClient.decodeDownsampled(a.bytes, ChatAdapter.THUMB_WIDTH);
+            if (b != null) ownImages.add(b);
+        }
+        if (adapter != null && (!text.isEmpty() || !ownImages.isEmpty())) {
+            if (!text.isEmpty()) unconfirmedPrompts.computeIfAbsent(sid, k -> new ArrayList<>()).add(text.trim());
+            adapter.addOptimisticUser(text, ownImages);
             if (recyclerView != null && adapter.getItemCount() > 0) {
                 recyclerView.scrollToPosition(adapter.getItemCount() - 1);
             }
