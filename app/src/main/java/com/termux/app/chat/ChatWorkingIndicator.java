@@ -141,6 +141,43 @@ final class ChatWorkingIndicator {
         return d == null ? 0 : d.getTime();
     }
 
+    /** The label of the button under the working row. */
+    static final String BACKGROUND_LABEL = "Run in background";
+
+    /**
+     * The compact tonal pill under the working row that moves the foreground command to the background
+     * ({@code ctrl+b}). {@code fontSizeSp} is the chat's font size: the label is a notch smaller, and the pill
+     * keeps a 40dp touch target.
+     */
+    @NonNull
+    static TextView backgroundButton(@NonNull Context context, float fontSizeSp, @NonNull Runnable onClick) {
+        float d = context.getResources().getDisplayMetrics().density;
+        int fill = androidx.core.content.ContextCompat.getColor(context, com.termux.R.color.ui_container);
+        int onFill = androidx.core.content.ContextCompat.getColor(context, com.termux.R.color.ui_on_container);
+        int ripple = androidx.core.content.ContextCompat.getColor(context, com.termux.R.color.ui_ripple);
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+        bg.setCornerRadius(40 * d);
+        bg.setColor(fill);
+        android.graphics.drawable.GradientDrawable mask = new android.graphics.drawable.GradientDrawable();
+        mask.setCornerRadius(40 * d);
+        mask.setColor(android.graphics.Color.BLACK);
+        TextView button = new TextView(context);
+        button.setText(BACKGROUND_LABEL);
+        button.setTextColor(onFill);
+        button.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, fontSizeSp * 0.875f);
+        button.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        button.setGravity(Gravity.CENTER);
+        button.setMinHeight(Math.round(40 * d));
+        button.setPadding(Math.round(16 * d), 0, Math.round(16 * d), 0);
+        button.setBackground(new android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(ripple), bg, mask));
+        button.setContentDescription(BACKGROUND_LABEL + ": move the running command to the background");
+        button.setClickable(true);
+        button.setFocusable(true);
+        button.setOnClickListener(v -> onClick.run());
+        return button;
+    }
+
     static boolean animationsEnabled() {
         return Build.VERSION.SDK_INT < 26 || ValueAnimator.areAnimatorsEnabled();
     }

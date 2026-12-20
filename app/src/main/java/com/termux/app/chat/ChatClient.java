@@ -65,10 +65,13 @@ public final class ChatClient {
         void onOpen();
         void onReady(long byteOffset);
         void onItem(@NonNull ChatModels.Item item, long byteOffset);
-        /** {@code queued}: the agent holds prompts sent while it works. */
+        /**
+         * {@code queued}: the agent holds prompts sent while it works. {@code canBackground}: a foreground
+         * command can be moved to the background (the daemon's {@code canBackground}, absent when false).
+         */
         void onState(@Nullable String state, @Nullable String prompt, @Nullable String modal,
                      @Nullable String paneError, @Nullable ChatModels.ApprovalDialog dialog,
-                     boolean queued);
+                     boolean queued, boolean canBackground);
         default void onDraft(@NonNull String text, @NonNull List<ChatModels.PendingAttachment> attachments) { }
         /** The draft with the {@code [Image #N]} chips of its text (none from an older daemon). */
         default void onDraft(@NonNull String text, @NonNull List<ChatModels.PendingAttachment> attachments,
@@ -675,7 +678,9 @@ public final class ChatClient {
                         String paneError = obj.isNull("paneError") ? null : obj.optString("paneError", null);
                         ChatModels.ApprovalDialog dialog = ChatModels.ApprovalDialog.fromJson(obj.optJSONObject("dialog"));
                         boolean queued = obj.optBoolean("queued", false);
-                        main.post(() -> listener.onState(state, prompt, modal, paneError, dialog, queued));
+                        boolean canBackground = obj.optBoolean("canBackground", false);
+                        main.post(() -> listener.onState(state, prompt, modal, paneError, dialog, queued,
+                            canBackground));
                     } else if ("draft".equals(type)) {
                         String text = obj.isNull("text") ? "" : obj.optString("text", "");
                         List<ChatModels.PendingAttachment> attachments =
@@ -765,7 +770,8 @@ public final class ChatClient {
                 String paneError = obj.isNull("paneError") ? null : obj.optString("paneError", null);
                 ChatModels.ApprovalDialog dialog = ChatModels.ApprovalDialog.fromJson(obj.optJSONObject("dialog"));
                 boolean queued = obj.optBoolean("queued", false);
-                        main.post(() -> listener.onState(state, prompt, modal, paneError, dialog, queued));
+                boolean canBackground = obj.optBoolean("canBackground", false);
+                main.post(() -> listener.onState(state, prompt, modal, paneError, dialog, queued, canBackground));
             } else if ("draft".equals(eventType)) {
                 JSONObject obj = new JSONObject(payload);
                 String text = obj.isNull("text") ? "" : obj.optString("text", "");

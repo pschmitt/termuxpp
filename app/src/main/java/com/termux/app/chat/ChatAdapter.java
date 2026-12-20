@@ -151,6 +151,9 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
     private long workingSeenAtMs;
     private long agentStateSinceMs;
     @Nullable private ChatWorkingIndicator.Row workingRow;
+    /** The foreground command can go to the background: the working row has the button for it. */
+    private boolean canBackground;
+    @Nullable private Runnable backgroundAction;
 
     /** The [Image #N] chips of user messages; their thumbnails come over the current client. */
     private final ChatChips chips;
@@ -686,6 +689,23 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         refreshWorking();
     }
 
+    /** What the button under the working row does; null without one. */
+    void setBackgroundAction(@Nullable Runnable action) {
+        this.backgroundAction = action;
+    }
+
+    /** The daemon says whether the foreground command can move to the background. Only the working row changes. */
+    void setCanBackground(boolean can) {
+        if (canBackground == can) return;
+        canBackground = can;
+        if (working != null) notifyItemChanged(workingPosition());
+    }
+
+    /** True while the working row has its "Run in background" button. */
+    boolean showsBackgroundButton() {
+        return working != null && canBackground && backgroundAction != null;
+    }
+
     /** True while the "working" row is the last row of the list. */
     boolean showsWorkingRow() {
         return working != null;
@@ -852,6 +872,13 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         workingRow = indicator;
         root.addView(indicator, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        if (showsBackgroundButton()) {
+            Runnable action = backgroundAction;
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.topMargin = dp(8);
+            root.addView(ChatWorkingIndicator.backgroundButton(context, fontSizeSp, action::run), lp);
+        }
     }
 
     @Override

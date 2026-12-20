@@ -171,7 +171,12 @@ due · attempt 8 · …` in OpenCode, `Retrying in 12s · attempt 3/10` in Claud
 
 While the agent works, a row at the end of the conversation shows three
 animated dots and its status (`Thinking…` or, say, `Running Bash · cargo
-test`) with the time since the turn started.
+test`) with the time since the turn started. While a command runs in the
+foreground and the agent offers to move it to the background (Claude's
+`ctrl+b to run in background` hint is on its screen), a "Run in background"
+button sits below the row. Tapping it makes the host press Ctrl+B for you (twice
+when the agent asks to press again); the button goes when the hint is gone, and
+a toast says why when the command stays in the foreground.
 
 A conversation switch by horizontal swipe (see the settings) wraps around over
 all hosts.
@@ -284,6 +289,7 @@ The daemon declares what each agent supports. "Partial" says why.
 | `!` shell cards | yes | not verified | not verified | not verified |
 | Resume after close | yes | yes | partial: only when the session id is certain | yes |
 | Interrupt | Escape | app-server | server | Escape |
+| Run in background | yes, Ctrl+B | no: Codex has no key that moves a running command to the background | no: Ctrl+B pages the diff viewer, commands move to the background by themselves after their timeout | yes, Ctrl+B (read from agy's hint "Press ctrl+b to send a long task to the background."; not verified against a running agy) |
 
 Other agents (for example Gemini) appear with hooks or screen rules, no
 transcript at first and keys for input.

@@ -1219,14 +1219,17 @@ public final class ChatOverlayController {
             @Override
             public void onState(@Nullable String state, @Nullable String prompt, @Nullable String modal,
                                 @Nullable String paneError, @Nullable ChatModels.ApprovalDialog dialog,
-                                boolean queued) {
+                                boolean queued, boolean canBackground) {
                 // A working agent, or one that shows queued prompts, has the
                 // prompt: it reaches the transcript when the turn ends
                 if ("working".equals(state) || queued) {
                     clearPendingDelivery();
                 }
                 stateFresh = true;
-                if (adapter != null) adapter.setQueued(queued);
+                if (adapter != null) {
+                    adapter.setQueued(queued);
+                    adapter.setCanBackground(canBackground);
+                }
                 currentModalLabel = modal;
                 currentDialog = dialog;
                 updateQuestionCard();
@@ -1281,6 +1284,8 @@ public final class ChatOverlayController {
                     loadSession(shown);
                     return;
                 }
+                // The pane's state is unknown until the stream is back
+                if (adapter != null) adapter.setCanBackground(false);
                 setStatus("Reconnecting…");
                 scheduleReconnect(sessionId);
             }
@@ -1445,6 +1450,7 @@ public final class ChatOverlayController {
 
     private void stopStream() {
         cancelReconnect();
+        if (adapter != null) adapter.setCanBackground(false);
         if (sessionSocket != null) {
             sessionSocket.close();
             sessionSocket = null;
@@ -2480,6 +2486,23 @@ public final class ChatOverlayController {
         }
     }
 
+    /**
+     * The "Run in background" button of the working row: the daemon sends Ctrl+B to the agent. The button goes
+     * when the stream says the hint is gone, so a failure only gets a toast.
+     */
+    private void runInBackground() {
+        if (client == null || activeSession == null) return;
+        client.sendResponse(activeSession.id, "background", null, new ChatClient.Callback<Void>() {
+            @Override
+            public void onSuccess(Void result) { }
+
+            @Override
+            public void onError(@NonNull String message) {
+                Toast.makeText(activity, "Could not run in background: " + message, Toast.LENGTH_SHORT).show();
+            }
+        });
+    }
+
     private void sendApproval(String action) {
         respond(action, null, () -> { });
     }
@@ -2841,6 +2864,7 @@ public final class ChatOverlayController {
             });
         adapter.setTypography(configuredTypeface, configuredFontSizeSp);
         adapter.setQuestionCardListener(questionCardListener);
+        adapter.setBackgroundAction(this::runInBackground);
         recyclerView.setAdapter(adapter);
         recyclerView.addOnItemTouchListener(new ConversationSwipeListener());
         recyclerView.addOnScrollListener(new RecyclerView.OnScrollListener() {
