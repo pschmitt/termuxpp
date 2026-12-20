@@ -134,8 +134,8 @@ its path and by its key in the former `termux.properties` format.
 | `chat.token` | string | | Optional bearer token sent with `chat.url` requests; tmux-harnessd needs none. |
 | `chat.agents` | JSON list | | The agents of the Chat View's new conversation sheet, as a JSON list of `{"id", "label", "kind", "command", "icon", "color", "enabled"}` objects. [tmux-harnessd](https://github.com/pschmitt/tmux-harness) lists the agents of its own config file (`GET /v1/agents`) for a connected host, and this setting overrides the fields it sets of an agent with the same `id`, removes one with `"enabled": false` and adds the others. Without a daemon list (an older daemon, a host that is not connected yet) the built-in Claude, Codex, Agy and OpenCode are the base. |
 | `chat.connect-command` | string | `ssh {host}` | What the Chat View runs in a new session to connect a host that is not connected, with `{host}` for the host; a host with a bookmark uses the bookmark instead. For example `ssh::tmux {host}`. |
-| `chat.last-prompt-button` | string | `top` | Where the Chat View shows the "Last prompt" button while scrolled up: `top`, `bottom` or `off`. |
-| `chat.scroll-to-bottom-button` | string | `center` | Where the Chat View shows the scroll-to-bottom arrow while scrolled up, along the bottom edge: `center`, `left`, `right` or `off`. |
+| `chat.last-prompt-button` | string | `top` | Where the Chat View shows the "Your prompt" pill (with its prompt rail) while scrolled up: `top`, `bottom` or `off`. |
+| `chat.scroll-to-bottom-button` | string | `center` | Where the Chat View shows the "Latest" pill while scrolled up, along the bottom edge: `center`, `left`, `right` or `off`. |
 | `agent-live-notifications` | bool | `true` | Android 16+ Live Update chip and interactive notification card for active coding agents. See [Chat View](chat-view.md#notifications). |
 | `chat.font` | string | `sans` | Font of the Chat View prose: `sans`, `serif`, `mono`, `terminal` or the path of a `.ttf`/`.otf` file. |
 | `chat.font-size` | int 11-28 (sp) | `16` | Prose size of the Chat View. |

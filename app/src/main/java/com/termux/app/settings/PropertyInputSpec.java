@@ -413,10 +413,10 @@ public final class PropertyInputSpec {
                     + "session follows sessions.nix.enabled, nix always enters the managed guest, and outer uses the native Termux prefix. "
                     + "Default: session.";
             case TermuxPropertyConstants.KEY_CHAT_SCROLL_TO_BOTTOM_BUTTON:
-                return "Where the Chat View shows the arrow that scrolls back to the newest message while you"
+                return "Where the Chat View shows the \"Latest\" pill that scrolls back to the newest message while you"
                     + " are scrolled up, along the bottom edge: center (default), left, right, or off.";
             case TermuxPropertyConstants.KEY_CHAT_LAST_PROMPT_BUTTON:
-                return "Where the Chat View shows the button that jumps to your last prompt while you are"
+                return "Where the Chat View shows the \"Your prompt\" pill that walks back through your prompts while you are"
                     + " scrolled up: top (default), bottom, or off.";
             case TermuxPropertyConstants.KEY_STARTUP_VIEW:
                 return "What TermuxPP shows when it starts: terminal (default) or chat, the Chat View.";

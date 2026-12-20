@@ -570,6 +570,23 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         return -1;
     }
 
+    /** The positions of all the messages you sent, ascending. */
+    @NonNull
+    int[] userPositions() {
+        int n = 0;
+        int[] out = new int[rows.size()];
+        for (int i = 0; i < rows.size(); i++) {
+            ChatModels.Item item = rows.get(i).single;
+            if (item != null && (item.kind == ChatModels.Kind.USER || item.kind == ChatModels.Kind.SHELL)) out[n++] = i;
+        }
+        return java.util.Arrays.copyOf(out, n);
+    }
+
+    /** How many messages the conversation has (not the working row or the card): what "new items" counts. */
+    int messageCount() {
+        return rawItems.size();
+    }
+
     private void rebuildRows() {
         rows.clear();
         List<ChatModels.Item> run = null;

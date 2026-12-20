@@ -102,8 +102,8 @@ the section named in the first column.
 | `sessions.chat.conversations-style` | `bottom-sheet` | How the conversation list opens: `bottom-sheet`, `dialog`, `sidebar`, `sidebar-left` or `sidebar-right`. |
 | `sessions.chat.sidebar.left`, `sessions.chat.sidebar.right` | `default` | What the edge swipe opens while the Chat View is shown: `default` (the normal sidebar), `conversations` (the conversation list) or `none`. |
 | `sessions.chat.merge-sessions` | `true` | List the terminal sessions in the conversation list instead of a separate Sessions button. |
-| `sessions.chat.last-prompt-button` | `top` | Place of the "Last prompt" button while scrolled up: `top`, `bottom` or `off`. |
-| `sessions.chat.scroll-to-bottom-button` | `center` | Place of the scroll-to-bottom arrow: `center`, `left`, `right` or `off`. |
+| `sessions.chat.last-prompt-button` | `top` | Place of the "Your prompt" pill (and its rail) while scrolled up: `top`, `bottom` (stacked above the "Latest" pill) or `off`. |
+| `sessions.chat.scroll-to-bottom-button` | `center` | Place of the "Latest" pill along the bottom edge: `center`, `left` (right of the activity button), `right` or `off`. |
 | `sessions.chat.agents` | empty | JSON list that overrides, removes (`"enabled": false`) or adds agents of the new conversation sheet. The host's own list wins as the base. |
 | `sessions.chat.hosts` | empty | Hosts the new conversation sheet offers although they are not connected yet. |
 | `sessions.chat.url`, `sessions.chat.token` | `http://127.0.0.1:7502`, empty | A daemon reached over TCP. `tmux-harnessd` listens on a socket only, so these are unused with it. |
@@ -181,6 +181,28 @@ the row names the command it would move (`>_ cargo test --workspace`) next to a
 "Background" action. Tapping it makes the host press Ctrl+B for you (twice
 when the agent asks to press again); the strip goes when the hint is gone, and
 a toast says why when the command stays in the foreground.
+
+Two pills help you move in a long conversation while you are scrolled up. They fade
+in and out (without animation when the system's animations are off) and are 44dp
+buttons around a 36dp pill:
+
+* **Your prompt · 5 of 7** sits at the top. A tap scrolls to your previous
+  message, so it lands near the top, and the counter names it among your messages
+  in the loaded conversation. Tap again to walk back one prompt at a time; the
+  pill goes when the first prompt is at the top. Where the next tap goes comes from
+  the scroll position, so scrolling by hand in between works: it is always the
+  last prompt above the first visible message.
+* **Latest** sits at the bottom, clear of the activity button, with an accent badge
+  for the messages that arrived since you scrolled up (no badge at 0). It scrolls to
+  the end.
+
+After a tap on "Your prompt" a slim **prompt rail** appears on the right edge: one
+short tick per message of yours, placed by its place in the conversation, the
+current one longer and in the accent colour with a small `5 / 7` label. Tap a tick to
+jump to that prompt; drag along the rail to scrub through them. The rail goes
+when you are back at the bottom or tap "Latest", when you send a message or switch
+conversation, and 4 seconds after the last touch of the rail or the pill. It is one
+view; its ticks are placed again only when the messages change.
 
 A conversation switch by horizontal swipe (see the settings) wraps around over
 all hosts.

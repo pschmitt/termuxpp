@@ -25,7 +25,6 @@ import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
-import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -109,9 +108,33 @@ public final class ChatOverlayController {
     /** The [Image #N] chips of the composer and the images the daemon resolved them to. */
     @Nullable private ChatChips.Composer composerChips;
     @Nullable private ChatChips chips;
-    @Nullable private ImageButton scrollToBottomBtn;
+    @Nullable private ChatNavPill scrollToBottomBtn;
     /** Shown while scrolled away from the bottom: jumps to the last message you sent. */
-    @Nullable private TextView lastPromptBtn;
+    @Nullable private ChatNavPill lastPromptBtn;
+    @Nullable private ChatNav.Fader latestFader;
+    @Nullable private ChatNav.Fader promptFader;
+    @Nullable private ChatNav.Fader railFader;
+    @Nullable private PromptRailView promptRail;
+    /** Adapter positions of your messages; recomputed when the adapter's data changes. */
+    private int[] promptPositions = new int[0];
+    private boolean promptsDirty = true;
+    private boolean navUpdatePosted;
+    /** The list was at the bottom at the last update. */
+    private boolean navAtBottom = true;
+    /** Message count when the list was last at the bottom: the "Latest" badge counts what came after. */
+    private int messageBaseline;
+    /** A prompt jump is laid out later; the pill reads the scroll position only after it. */
+    private boolean promptJumpPending;
+    /** The prompt jumped to when it cannot be scrolled to the top (the list ends first), else -1. */
+    private int stickyPromptPos = -1;
+    private boolean railArmed;
+    private int pillTarget = -1;
+    private int pillTotal = -1;
+    private int bottomStackedPrompt;
+    private final Runnable railIdle = () -> {
+        railArmed = false;
+        updateScrollToBottomButton();
+    };
     /** Shown over the empty chat when no daemon answers or no agent was found: connects the hosts again. */
     @Nullable private TextView reconnectBtn;
     /**
@@ -232,6 +255,9 @@ public final class ChatOverlayController {
             adapter.setTypography(configuredTypeface, configuredFontSizeSp);
         }
         if (composerBar != null) composerBar.setTypography(configuredTypeface, configuredFontSizeSp);
+        if (scrollToBottomBtn != null) scrollToBottomBtn.setFontSize(configuredFontSizeSp);
+        if (lastPromptBtn != null) lastPromptBtn.setFontSize(configuredFontSizeSp);
+        if (promptRail != null) promptRail.setFontSize(configuredFontSizeSp);
     }
 
     public void applyColors(@Nullable Integer accentColor,
@@ -1010,7 +1036,12 @@ public final class ChatOverlayController {
         if (!sameConversation && completion != null) completion.onSessionChanged();
         // The state of a conversation just opened is the daemon's once its page (or its stream) has answered
         stateFresh = false;
-        if (!sameConversation) streamReloadedFor = null;
+        if (!sameConversation) {
+            streamReloadedFor = null;
+            // The rail and the "new items" count belong to the conversation that was shown
+            disarmRail();
+            navAtBottom = true;
+        }
         updateHeader(session, session.state, session.prompt);
         ChatModels.MessagesPage cached = pageCache.get(session.id);
         if (adapter != null && (cached != null || !sameConversation)) {
@@ -1463,26 +1494,110 @@ public final class ChatOverlayController {
     }
 
     private void updateScrollToBottomButton() {
-        if (recyclerView == null) return;
+        if (recyclerView == null || adapter == null || layoutManager == null) return;
         boolean canScrollDown = recyclerView.canScrollVertically(1);
-        if (scrollToBottomBtn != null) scrollToBottomBtn.setVisibility(canScrollDown ? View.VISIBLE : View.GONE);
-        if (lastPromptBtn != null) {
-            // Only useful when the last prompt is not already at the top of the screen.
-            int prompt = adapter != null ? adapter.lastUserPosition() : -1;
-            boolean promptShown = layoutManager != null && prompt >= 0
-                && layoutManager.findFirstCompletelyVisibleItemPosition() == prompt;
-            lastPromptBtn.setVisibility(canScrollDown && prompt >= 0 && !promptShown ? View.VISIBLE : View.GONE);
+        navAtBottom = !canScrollDown;
+        int count = adapter.messageCount();
+        if (!canScrollDown) messageBaseline = count;
+        if (promptsDirty) {
+            promptsDirty = false;
+            promptPositions = adapter.userPositions();
+            if (promptRail != null) promptRail.setPrompts(promptPositions, adapter.getItemCount());
+        }
+        if (scrollToBottomBtn != null && latestFader != null) {
+            scrollToBottomBtn.setBadge(canScrollDown ? ChatNav.newItems(count, messageBaseline) : 0);
+            latestFader.set(canScrollDown);
+        }
+        if (promptJumpPending) return;
+        int first = layoutManager.findFirstVisibleItemPosition();
+        boolean cutOff = first >= 0 && layoutManager.findFirstCompletelyVisibleItemPosition() != first;
+        if (stickyPromptPos >= 0 && first >= stickyPromptPos) stickyPromptPos = -1;
+        int ref = stickyPromptPos >= 0 ? stickyPromptPos : first;
+        int target = ChatNav.nextTarget(promptPositions, ref, stickyPromptPos < 0 && cutOff);
+        if (lastPromptBtn != null && promptFader != null) {
+            int total = promptPositions.length;
+            if (target != pillTarget || total != pillTotal) {
+                pillTarget = target;
+                pillTotal = total;
+                if (target >= 0) lastPromptBtn.setCounter(ChatNav.counter(target, total));
+            }
+            promptFader.set(canScrollDown && target >= 0);
+        }
+        if (promptRail != null && railFader != null) {
+            if (!canScrollDown) railArmed = false;
+            if (railArmed && stickyPromptPos < 0) promptRail.setCurrent(ChatNav.currentIndex(promptPositions, first));
+            boolean show = ChatNav.railVisible(railArmed, promptPositions.length, canScrollDown);
+            railFader.set(show);
+            if (!show) promptRail.removeCallbacks(railIdle);
         }
     }
 
-    /** Scroll so that the last message you sent is at the top. */
-    private void jumpToLastPrompt() {
+    /** Posts one navigation update for whatever the adapter changed (not one per change). */
+    private void onAdapterDataChanged(boolean structural) {
+        if (structural) promptsDirty = true;
+        // At the bottom, what arrives is not "new": the list follows it
+        if (navAtBottom && adapter != null) messageBaseline = adapter.messageCount();
+        if (navUpdatePosted || recyclerView == null) return;
+        navUpdatePosted = true;
+        recyclerView.post(() -> {
+            navUpdatePosted = false;
+            updateScrollToBottomButton();
+        });
+    }
+
+    private void armRail() {
+        railArmed = true;
+        keepRail();
+    }
+
+    private void keepRail() {
+        if (promptRail == null) return;
+        promptRail.removeCallbacks(railIdle);
+        promptRail.postDelayed(railIdle, ChatNav.RAIL_IDLE_MS);
+    }
+
+    /** Hides the rail now: scrolled to the bottom, a message sent, another conversation. */
+    private void disarmRail() {
+        railArmed = false;
+        if (promptRail != null) promptRail.removeCallbacks(railIdle);
+        stickyPromptPos = -1;
+        if (railFader != null) railFader.set(false);
+    }
+
+    private void onPromptPillTap() {
         if (adapter == null || layoutManager == null || recyclerView == null) return;
-        int prompt = adapter.lastUserPosition();
-        if (prompt < 0) return;
+        int first = layoutManager.findFirstVisibleItemPosition();
+        boolean cutOff = first >= 0 && layoutManager.findFirstCompletelyVisibleItemPosition() != first;
+        int ref = stickyPromptPos >= 0 ? stickyPromptPos : first;
+        int target = ChatNav.nextTarget(promptPositions, ref, stickyPromptPos < 0 && cutOff);
+        if (target < 0) return;
+        jumpToPrompt(target);
+        armRail();
+    }
+
+    /** Scroll so that your {@code index}th message is near the top. */
+    private void jumpToPrompt(int index) {
+        if (layoutManager == null || recyclerView == null || index < 0 || index >= promptPositions.length) return;
+        final int position = promptPositions[index];
         recyclerView.stopScroll();
-        layoutManager.scrollToPositionWithOffset(prompt, dp(8));
-        recyclerView.post(this::updateScrollToBottomButton);
+        layoutManager.scrollToPositionWithOffset(position, dp(8));
+        promptJumpPending = true;
+        stickyPromptPos = position;
+        if (promptRail != null) promptRail.setCurrent(index);
+        recyclerView.post(() -> {
+            promptJumpPending = false;
+            if (layoutManager != null && layoutManager.findFirstVisibleItemPosition() >= position) {
+                stickyPromptPos = -1;
+            }
+            updateScrollToBottomButton();
+        });
+    }
+
+    private void scrollToLatest() {
+        disarmRail();
+        if (recyclerView != null && adapter != null && adapter.getItemCount() > 0) {
+            recyclerView.smoothScrollToPosition(adapter.getItemCount() - 1);
+        }
     }
 
     /** The "agent is working" row at the end of the list; keeps the list at the bottom when it was there. */
@@ -2317,6 +2432,7 @@ public final class ChatOverlayController {
                     activity.runOnUiThread(() -> target.upgradeOwnImages(ownId, sharp));
                 }, "chat-own-images").start();
             }
+            disarmRail();
             if (recyclerView != null && adapter.getItemCount() > 0) {
                 recyclerView.scrollToPosition(adapter.getItemCount() - 1);
             }
@@ -2869,6 +2985,12 @@ public final class ChatOverlayController {
         recyclerView.addOnItemTouchListener(new ConversationSwipeListener());
         recyclerView.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override
+            public void onScrollStateChanged(@NonNull RecyclerView rv, int newState) {
+                // Your own scrolling replaces where the last prompt jump ended
+                if (newState == RecyclerView.SCROLL_STATE_DRAGGING) stickyPromptPos = -1;
+            }
+
+            @Override
             public void onScrolled(@NonNull RecyclerView rv, int dx, int dy) {
                 updateScrollToBottomButton();
                 if (dy < -dp(3) && rv.getScrollState() == RecyclerView.SCROLL_STATE_DRAGGING) {
@@ -2879,87 +3001,112 @@ public final class ChatOverlayController {
         listFrame.addView(recyclerView, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        scrollToBottomBtn = new ImageButton(activity);
-        scrollToBottomBtn.setImageResource(R.drawable.ui_ic_arrow_down);
-        scrollToBottomBtn.setImageTintList(ColorStateList.valueOf(fg));
-        scrollToBottomBtn.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        scrollToBottomBtn.setPadding(dp(9), dp(9), dp(9), dp(9));
-        scrollToBottomBtn.setElevation(dp(4));
-        scrollToBottomBtn.setContentDescription("Scroll to bottom");
-        scrollToBottomBtn.setVisibility(View.GONE);
-        GradientDrawable stbBg = new GradientDrawable();
-        stbBg.setShape(GradientDrawable.OVAL);
-        stbBg.setColor(ColorUtils.setAlphaComponent(shelf, 240));
-        stbBg.setStroke(dp(1), ColorUtils.setAlphaComponent(muted, 65));
-        scrollToBottomBtn.setBackground(stbBg);
-        scrollToBottomBtn.setOnClickListener(v -> {
-            if (recyclerView != null && adapter != null && adapter.getItemCount() > 0) {
-                recyclerView.smoothScrollToPosition(adapter.getItemCount() - 1);
-            }
-        });
-        // sessions.chat.scroll-to-bottom-button: along the bottom edge (center, left, right) or not at all.
+        // The two pills: "Latest" at the bottom (the arrow, with a badge for what arrived meanwhile) and
+        // "Your prompt" at the top, walking back through your messages. Both are 44dp buttons around a 36dp pill.
+        int outline = ContextCompat.getColor(activity, R.color.ui_divider);
+        int navAccent = configuredAccentColor != null ? configuredAccentColor : accent;
         String scrollPlace = activity.getChatScrollToBottomButton();
+        String lastPromptPlace = activity.getChatLastPromptButton();
+        boolean lastPromptAtBottom = TermuxPropertyConstants.CHAT_LAST_PROMPT_BUTTON_BOTTOM.equals(lastPromptPlace);
+        boolean latestOff = TermuxPropertyConstants.CHAT_SCROLL_TO_BOTTOM_OFF.equals(scrollPlace);
+        boolean promptOff = TermuxPropertyConstants.CHAT_LAST_PROMPT_BUTTON_OFF.equals(lastPromptPlace);
         int scrollGravity = TermuxPropertyConstants.CHAT_SCROLL_TO_BOTTOM_LEFT.equals(scrollPlace) ? Gravity.START
             : TermuxPropertyConstants.CHAT_SCROLL_TO_BOTTOM_RIGHT.equals(scrollPlace) ? Gravity.END
             : Gravity.CENTER_HORIZONTAL;
-        FrameLayout.LayoutParams stbLp = new FrameLayout.LayoutParams(
-            dp(38), dp(38), Gravity.BOTTOM | scrollGravity);
-        stbLp.bottomMargin = dp(10);
-        if (scrollGravity != Gravity.CENTER_HORIZONTAL) stbLp.setMarginStart(dp(12));
-        if (scrollGravity != Gravity.CENTER_HORIZONTAL) stbLp.setMarginEnd(dp(12));
-        // A bottom "Last prompt" pill sits at the right: move the arrow above it there.
-        if (scrollGravity == Gravity.END && TermuxPropertyConstants.CHAT_LAST_PROMPT_BUTTON_BOTTOM.equals(
-            activity.getChatLastPromptButton())) stbLp.bottomMargin = dp(54);
-        if (TermuxPropertyConstants.CHAT_SCROLL_TO_BOTTOM_OFF.equals(scrollPlace)) {
-            scrollToBottomBtn = null;
-        } else {
+        scrollToBottomBtn = null;
+        if (!latestOff) {
+            scrollToBottomBtn = new ChatNavPill(activity, R.drawable.ui_ic_arrow_down, "Latest",
+                "Scroll to the latest message", configuredFontSizeSp, shelf, outline, fg, muted, navAccent);
+            scrollToBottomBtn.setVisibility(View.GONE);
+            scrollToBottomBtn.setOnClickListener(v -> scrollToLatest());
+            latestFader = new ChatNav.Fader(scrollToBottomBtn);
+            FrameLayout.LayoutParams stbLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM | scrollGravity);
+            // 6dp + the pill's own 4dp: 10dp from the bottom edge. At the left it clears the activity button.
+            stbLp.bottomMargin = dp(6);
+            if (scrollGravity == Gravity.START) stbLp.setMarginStart(dp(60));
+            if (scrollGravity == Gravity.END) stbLp.setMarginEnd(dp(8));
             listFrame.addView(scrollToBottomBtn, stbLp);
         }
 
         // The background-activity button floats at the bottom-left, above the composer: no row of its own.
-        // The scroll-to-bottom arrow may sit there too (setting "left"); then it stacks on top of the arrow.
+        // The "Latest" pill clears it (setting "left" puts the pill right of it).
         activityChip = new ChatActivityChip(activity, surface, muted, accent, this::openActivitySheet);
         FrameLayout.LayoutParams chipLp = new FrameLayout.LayoutParams(
             dp(44), dp(44), Gravity.BOTTOM | Gravity.START);
         chipLp.setMarginStart(dp(8));
         chipLp.bottomMargin = dp(6);
-        if (scrollToBottomBtn != null && scrollGravity == Gravity.START) chipLp.bottomMargin = dp(52);
         listFrame.addView(activityChip.view(), chipLp);
 
-        String lastPromptPlace = activity.getChatLastPromptButton();
-        boolean lastPromptAtBottom = TermuxPropertyConstants.CHAT_LAST_PROMPT_BUTTON_BOTTOM.equals(lastPromptPlace);
-        lastPromptBtn = new TextView(activity);
-        lastPromptBtn.setText("\u2191 Last prompt");
-        lastPromptBtn.setTextColor(fg);
-        lastPromptBtn.setTextSize(12.5f);
-        lastPromptBtn.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
-        lastPromptBtn.setGravity(Gravity.CENTER);
-        lastPromptBtn.setPadding(dp(12), 0, dp(12), 0);
-        lastPromptBtn.setElevation(dp(4));
-        lastPromptBtn.setContentDescription("Jump to your last prompt");
-        lastPromptBtn.setVisibility(View.GONE);
-        GradientDrawable lpBg = new GradientDrawable();
-        lpBg.setCornerRadius(dp(17));
-        lpBg.setColor(ColorUtils.setAlphaComponent(shelf, 240));
-        lpBg.setStroke(dp(1), ColorUtils.setAlphaComponent(muted, 65));
-        lastPromptBtn.setBackground(lpBg);
-        lastPromptBtn.setOnClickListener(v -> jumpToLastPrompt());
-        // sessions.chat.last-prompt-button: at the top (where the prompt lands), at the bottom next to the
-        // scroll-to-bottom arrow, or not at all.
-        FrameLayout.LayoutParams lpLp = lastPromptAtBottom
-            ? new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34), Gravity.BOTTOM | Gravity.END)
-            : new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-        if (lastPromptAtBottom) {
-            lpLp.bottomMargin = dp(12);
-            lpLp.setMarginEnd(dp(12));
-        } else {
-            lpLp.topMargin = dp(10);
-        }
-        if (TermuxPropertyConstants.CHAT_LAST_PROMPT_BUTTON_OFF.equals(lastPromptPlace)) {
-            lastPromptBtn = null;
-        } else {
+        lastPromptBtn = null;
+        bottomStackedPrompt = 0;
+        if (!promptOff) {
+            lastPromptBtn = new ChatNavPill(activity, R.drawable.ui_ic_arrow_up, "Your prompt",
+                "Jump to your previous prompt", configuredFontSizeSp, shelf, outline, fg, muted, navAccent);
+            lastPromptBtn.setVisibility(View.GONE);
+            lastPromptBtn.setOnClickListener(v -> onPromptPillTap());
+            promptFader = new ChatNav.Fader(lastPromptBtn);
+            // sessions.chat.last-prompt-button: top (where the prompt lands), bottom (stacked above the
+            // "Latest" pill, at its side), or off.
+            FrameLayout.LayoutParams lpLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                lastPromptAtBottom ? Gravity.BOTTOM | scrollGravity : Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+            if (lastPromptAtBottom) {
+                lpLp.bottomMargin = dp(latestOff ? 6 : 52);
+                if (scrollGravity == Gravity.START) lpLp.setMarginStart(dp(60));
+                if (scrollGravity == Gravity.END) lpLp.setMarginEnd(dp(8));
+                bottomStackedPrompt = latestOff ? 44 : 90;
+            } else {
+                lpLp.topMargin = dp(6);
+            }
             listFrame.addView(lastPromptBtn, lpLp);
         }
+
+        // The prompt rail: after a tap on the pill, a strip on the right edge with a tick per prompt. Clear of
+        // the pill above and of the bottom pills below.
+        promptRail = null;
+        railFader = null;
+        if (!promptOff) {
+            promptRail = new PromptRailView(activity, navAccent, muted, configuredFontSizeSp);
+            promptRail.setListener(new PromptRailView.Listener() {
+                @Override public void onRailTouched() {
+                    keepRail();
+                }
+
+                @Override public void onPromptPicked(int index) {
+                    jumpToPrompt(index);
+                }
+            });
+            promptRail.setVisibility(View.GONE);
+            railFader = new ChatNav.Fader(promptRail);
+            FrameLayout.LayoutParams railLp = new FrameLayout.LayoutParams(dp(96),
+                ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END);
+            railLp.topMargin = dp(52);
+            railLp.bottomMargin = dp(Math.max(56, bottomStackedPrompt + 8));
+            listFrame.addView(promptRail, railLp);
+        }
+        adapter.registerAdapterDataObserver(new RecyclerView.AdapterDataObserver() {
+            @Override public void onChanged() {
+                onAdapterDataChanged(true);
+            }
+
+            @Override public void onItemRangeInserted(int positionStart, int itemCount) {
+                onAdapterDataChanged(true);
+            }
+
+            @Override public void onItemRangeRemoved(int positionStart, int itemCount) {
+                onAdapterDataChanged(true);
+            }
+
+            @Override public void onItemRangeMoved(int fromPosition, int toPosition, int itemCount) {
+                onAdapterDataChanged(true);
+            }
+
+            @Override public void onItemRangeChanged(int positionStart, int itemCount) {
+                onAdapterDataChanged(false);
+            }
+        });
 
         reconnectBtn = new TextView(activity);
         reconnectBtn.setText("\u21bb  Reconnect");
