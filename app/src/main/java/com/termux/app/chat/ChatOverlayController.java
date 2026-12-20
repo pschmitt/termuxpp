@@ -1772,7 +1772,29 @@ public final class ChatOverlayController {
             usageRequestedAt.put(endpoint, android.os.SystemClock.elapsedRealtime());
             ChatSessionHub.get().putUsage(endpoint, usage);
             if (visible) bindPace();
-        }, this::openModelSheet, this::openModeSheet, ChatConversationSheet.hubArtifacts(session));
+        }, this::openModelSheet, this::openModeSheet, ChatConversationSheet.hubArtifacts(session),
+            this::closeFromInfoSheet);
+    }
+
+    /**
+     * "Close conversation" of the info sheet: the same close as swiping the row away in the conversations list
+     * ({@link #closeConversation}, which moves the view on), with the same undo snackbar, shown on the overlay
+     * because the sheet is gone.
+     */
+    private void closeFromInfoSheet(@NonNull ChatModels.Session session) {
+        closeConversation(session, new ChatConversationsSheet.CloseCallback() {
+            @Override
+            public void onClosed(@NonNull ChatClient.CloseResult result) {
+                undoStack.push(ChatConversationsSheet.rowTitle(session), result.resumable
+                    ? new ChatConversationsSheet.UndoItem(session, result, null) : null);
+                showUndoOnOverlay();
+            }
+
+            @Override
+            public void onFailed(@NonNull String message) {
+                // closeConversation toasts the reason
+            }
+        });
     }
 
     private void openModeSheet() {

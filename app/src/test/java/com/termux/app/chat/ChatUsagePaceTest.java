@@ -50,10 +50,34 @@ public class ChatUsagePaceTest {
 
     @Test
     public void formatsTheResetInTheZone() {
+        java.time.Instant now = java.time.Instant.parse("2026-12-20T10:00:00Z");
         assertEquals("Wed 23 Dec, 01:00", ChatUsagePace.formatReset(
-            "2026-12-23T00:00:00Z", ZoneId.of("Europe/Berlin"), Locale.ENGLISH));
+            "2026-12-23T00:00:00Z", ZoneId.of("Europe/Berlin"), Locale.ENGLISH, now));
         assertNull(ChatUsagePace.formatReset(null, ZoneId.of("UTC"), Locale.ENGLISH));
         assertNull(ChatUsagePace.formatReset("soon", ZoneId.of("UTC"), Locale.ENGLISH));
+    }
+
+    @Test
+    public void resetIsTimeOnlyTodayAndWithDateOtherwise() {
+        ZoneId berlin = ZoneId.of("Europe/Berlin");
+        java.time.Instant now = java.time.Instant.parse("2026-12-20T10:00:00Z");
+        // ISO with Z, today in Berlin (19:00 local)
+        assertEquals("19:00", ChatUsagePace.formatReset("2026-12-20T18:00:00Z", berlin, Locale.ENGLISH, now));
+        // ISO with an offset, converted to the zone (Berlin is +01:00 in winter)
+        assertEquals("14:00", ChatUsagePace.formatReset("2026-12-20T14:00:00+01:00", berlin, Locale.ENGLISH, now));
+        assertEquals("13:00", ChatUsagePace.formatReset("2026-12-20T14:00:00+02:00", berlin, Locale.ENGLISH, now));
+        // Another day
+        assertEquals("Fri 25 Dec, 14:00",
+            ChatUsagePace.formatReset("2026-12-25T13:00:00Z", berlin, Locale.ENGLISH, now));
+        // The local day decides, not the UTC one: 23:30Z is already tomorrow in Berlin
+        assertEquals("Mon 21 Dec, 00:30",
+            ChatUsagePace.formatReset("2026-12-20T23:30:00Z", berlin, Locale.ENGLISH, now));
+        // Text the daemon already formatted stays as it is
+        assertEquals("7:53 PM", ChatUsagePace.formatResetOrKeep("7:53 PM", berlin, Locale.ENGLISH, now));
+        assertEquals("Fri 25 Dec, 14:00",
+            ChatUsagePace.formatResetOrKeep("Fri 25 Dec, 14:00", berlin, Locale.ENGLISH, now));
+        assertEquals("19:00", ChatUsagePace.formatResetOrKeep("2026-12-20T18:00:00Z", berlin, Locale.ENGLISH, now));
+        assertNull(ChatUsagePace.formatResetOrKeep("", berlin, Locale.ENGLISH, now));
     }
 
     private static Map<String, ChatClient.AgentUsage> list(String json) throws Exception {

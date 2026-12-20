@@ -63,16 +63,41 @@ final class ChatUsagePace {
         return Math.abs(r) + "% " + (r > 0 ? "ahead of" : "under") + " an even burn";
     }
 
-    /** An ISO 8601 instant such as {@code 2026-12-23T00:00:00Z} as {@code Wed 23 Dec, 01:00} in {@code zone}. */
+    /**
+     * An ISO 8601 instant (with {@code Z} or an offset) such as {@code 2026-12-23T00:00:00Z} as {@code Wed 23 Dec,
+     * 01:00} in {@code zone}, or as the time only ({@code 18:00}) when it is today there; null when it does not parse.
+     */
     @Nullable
     static String formatReset(@Nullable String iso, @NonNull ZoneId zone, @NonNull Locale locale) {
+        return formatReset(iso, zone, locale, Instant.now());
+    }
+
+    @Nullable
+    static String formatReset(@Nullable String iso, @NonNull ZoneId zone, @NonNull Locale locale,
+                              @NonNull Instant now) {
         if (iso == null || iso.isEmpty()) return null;
         try {
-            return DateTimeFormatter.ofPattern("EEE d MMM, HH:mm", locale)
-                .format(Instant.parse(iso).atZone(zone));
+            Instant at;
+            try {
+                at = Instant.parse(iso);
+            } catch (RuntimeException e) {
+                at = java.time.OffsetDateTime.parse(iso).toInstant();
+            }
+            java.time.ZonedDateTime local = at.atZone(zone);
+            boolean today = local.toLocalDate().equals(now.atZone(zone).toLocalDate());
+            return DateTimeFormatter.ofPattern(today ? "HH:mm" : "EEE d MMM, HH:mm", locale).format(local);
         } catch (RuntimeException e) {
             return null;
         }
+    }
+
+    /** Like {@link #formatReset}, but text that is not an ISO instant (already formatted by the daemon) is kept. */
+    @Nullable
+    static String formatResetOrKeep(@Nullable String text, @NonNull ZoneId zone, @NonNull Locale locale,
+                                    @NonNull Instant now) {
+        if (text == null || text.isEmpty()) return null;
+        String formatted = formatReset(text, zone, locale, now);
+        return formatted != null ? formatted : text;
     }
 
     /**

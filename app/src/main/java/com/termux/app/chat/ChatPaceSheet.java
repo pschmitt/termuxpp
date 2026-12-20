@@ -126,8 +126,9 @@ final class ChatPaceSheet {
             }
             if (usage == null) return;
             if (usage.primaryPercent != null) {
-                addBar("5 h window", usage.primaryPercent, null,
-                    usage.reset != null && !usage.reset.isEmpty() ? "Resets " + usage.reset : null);
+                String primaryReset = ChatUsagePace.formatResetOrKeep(usage.reset, ZoneId.systemDefault(),
+                    Locale.getDefault(), java.time.Instant.now());
+                addBar("5 h window", usage.primaryPercent, null, primaryReset != null ? "Resets " + primaryReset : null);
             }
             Double weekly = usage.weeklyPercent;
             String weeklyLabel = "Weekly";

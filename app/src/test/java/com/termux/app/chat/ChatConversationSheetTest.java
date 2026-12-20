@@ -199,4 +199,44 @@ public class ChatConversationSheetTest {
         content.bindArtifacts(null);
         assertEquals(View.GONE, content.artifactsSection.getVisibility());
     }
+
+    private static View findDescribed(View v, String description) {
+        if (description.contentEquals(v.getContentDescription() == null ? "" : v.getContentDescription())) return v;
+        if (v instanceof android.view.ViewGroup) {
+            android.view.ViewGroup g = (android.view.ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                View f = findDescribed(g.getChildAt(i), description);
+                if (f != null) return f;
+            }
+        }
+        return null;
+    }
+
+    @Test
+    public void closeActionIsThereForEveryAgentAndRunsTheCloseAfterDismissing() throws Exception {
+        for (String agent : new String[] {"claude", "codex", "opencode", "agy"}) {
+            Context c = themed();
+            BottomSheetDialog dialog = new BottomSheetDialog(c);
+            dialog.show();
+            ChatModels.Session s = session(agent, ",\"model\":\"m\"");
+            List<ChatModels.Session> closed = new ArrayList<>();
+            ChatConversationSheet.Content content = ChatConversationSheet.build(c, dialog, s, 0xFF5E81AC, null,
+                () -> { }, () -> { }, closed::add);
+            assertNotNull(agent, content.closeRow);
+            assertTrue(agent, ChatPaceSheetTest.texts(content.view, new ArrayList<>()).contains("Close conversation"));
+            assertTrue(agent, content.closeRow.getMinimumHeight() >= 52 * c.getResources().getDisplayMetrics().density);
+            assertTrue(dialog.isShowing());
+            content.closeRow.performClick();
+            assertEquals(agent, 1, closed.size());
+            assertEquals(s, closed.get(0));
+            assertTrue(agent, !dialog.isShowing());
+        }
+    }
+
+    @Test
+    public void noCloseActionWithoutAHandler() throws Exception {
+        ChatConversationSheet.Content content = build(session("claude", ""), null, () -> { }, () -> { });
+        assertNull(content.closeRow);
+        assertNull(findDescribed(content.view, "Close conversation"));
+    }
 }

@@ -108,6 +108,8 @@ final class ChatConversationSheet {
         final View modelRow;
         @Nullable final View modeRow;
         @Nullable final View hooksNote;
+        /** The "Close conversation" action; null when the sheet was built without one. */
+        @Nullable View closeRow;
         /** The "Artifacts" section; hidden while there are none. */
         final LinearLayout artifactsSection;
         private final LinearLayout usageSection;
@@ -172,6 +174,18 @@ final class ChatConversationSheet {
     static Content build(@NonNull Context context, @NonNull BottomSheetDialog dialog,
                          @NonNull ChatModels.Session session, int accent, @Nullable ChatClient.AgentUsage known,
                          @NonNull Runnable onModel, @NonNull Runnable onMode) {
+        return build(context, dialog, session, accent, known, onModel, onMode, null);
+    }
+
+    /**
+     * Like the above; with {@code onClose}, a "Close conversation" action ends the sheet. Tapping it dismisses the
+     * sheet and calls {@code onClose} with the session (what swiping its row away in the list does).
+     */
+    @NonNull
+    static Content build(@NonNull Context context, @NonNull BottomSheetDialog dialog,
+                         @NonNull ChatModels.Session session, int accent, @Nullable ChatClient.AgentUsage known,
+                         @NonNull Runnable onModel, @NonNull Runnable onMode,
+                         @Nullable Consumer<ChatModels.Session> onClose) {
         int fg = ContextCompat.getColor(context, R.color.ui_on_surface);
         int muted = ContextCompat.getColor(context, R.color.ui_on_surface_variant);
         int warn = ContextCompat.getColor(context, R.color.ui_active);
@@ -254,7 +268,18 @@ final class ChatConversationSheet {
             hooks = ChatModeSheet.hooksNote(context, muted, warn);
             body.addView(hooks);
         }
+        View closeRow = null;
+        if (onClose != null) {
+            closeRow = closeRow(context, v -> {
+                dialog.dismiss();
+                onClose.accept(session);
+            });
+            LinearLayout.LayoutParams lp = rowLp(context);
+            lp.topMargin = dp(context, 16);
+            body.addView(closeRow, lp);
+        }
         Content content = new Content(sheet, modelRow, modeRow, hooks, artifactsSection, usageSection, usage);
+        content.closeRow = closeRow;
         content.artifactsFg = fg;
         content.artifactsMuted = muted;
         content.bindArtifacts(session.artifacts);
@@ -275,8 +300,17 @@ final class ChatConversationSheet {
                      @Nullable ChatClient.AgentUsage known, @NonNull ChatPaceSheet.Fetcher fetcher,
                      @NonNull Consumer<Map<String, ChatClient.AgentUsage>> onFresh,
                      @NonNull Runnable onModel, @NonNull Runnable onMode, @Nullable LiveArtifacts live) {
+        show(context, session, accent, known, fetcher, onFresh, onModel, onMode, live, null);
+    }
+
+    /** Like the above; {@code onClose} runs when "Close conversation" is tapped (after the sheet is dismissed). */
+    static void show(@NonNull Context context, @NonNull ChatModels.Session session, int accent,
+                     @Nullable ChatClient.AgentUsage known, @NonNull ChatPaceSheet.Fetcher fetcher,
+                     @NonNull Consumer<Map<String, ChatClient.AgentUsage>> onFresh,
+                     @NonNull Runnable onModel, @NonNull Runnable onMode, @Nullable LiveArtifacts live,
+                     @Nullable Consumer<ChatModels.Session> onClose) {
         BottomSheetDialog dialog = ChatSheets.create(context);
-        Content content = build(context, dialog, session, accent, known, onModel, onMode);
+        Content content = build(context, dialog, session, accent, known, onModel, onMode, onClose);
         if (live != null) {
             List<ChatModels.Artifact> now = live.current();
             if (now != null) content.bindArtifacts(now);
@@ -302,6 +336,41 @@ final class ChatConversationSheet {
                 // The known numbers stay; a block that has none stays hidden
             }
         });
+    }
+
+    /** The destructive action at the bottom: a tonal row with a close icon, red text, 52dp at least. */
+    @NonNull
+    private static View closeRow(@NonNull Context context, @NonNull View.OnClickListener click) {
+        int red = ChatNoticeCard.ERROR_COLOR;
+        LinearLayout row = new LinearLayout(context);
+        row.setGravity(Gravity.CENTER);
+        row.setMinimumHeight(dp(context, 52));
+        row.setPadding(dp(context, 14), dp(context, 8), dp(context, 14), dp(context, 8));
+        GradientDrawable fill = new GradientDrawable();
+        fill.setCornerRadius(dp(context, 14));
+        fill.setColor(ColorUtils.setAlphaComponent(red, 31));
+        GradientDrawable mask = new GradientDrawable();
+        mask.setCornerRadius(dp(context, 14));
+        mask.setColor(Color.BLACK);
+        row.setBackground(new LayerDrawable(new android.graphics.drawable.Drawable[] {fill,
+            new RippleDrawable(ColorStateList.valueOf(ColorUtils.setAlphaComponent(red, 70)), null, mask)}));
+        row.setClickable(true);
+        row.setFocusable(true);
+        row.setOnClickListener(click);
+        row.setContentDescription("Close conversation");
+        ImageView icon = new ImageView(context);
+        icon.setImageResource(R.drawable.ui_ic_close);
+        icon.setImageTintList(ColorStateList.valueOf(red));
+        LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(dp(context, 20), dp(context, 20));
+        iconLp.setMarginEnd(dp(context, 10));
+        row.addView(icon, iconLp);
+        TextView text = new TextView(context);
+        text.setText("Close conversation");
+        text.setTextColor(red);
+        text.setTextSize(15);
+        text.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
+        row.addView(text);
+        return row;
     }
 
     @NonNull

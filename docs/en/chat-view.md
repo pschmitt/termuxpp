@@ -152,8 +152,16 @@ Claude a **Permission mode** row, a read-only **Context** row (the share of the
 context window in use and what the session cost, for the agents that report
 them), the Claude artifacts the conversation created, and the agent's usage: the 5 hour and weekly bars, the reset time and
 the pace, which is how far the weekly usage is ahead of a linear burn. The
-pace is green at or below 0, amber up to +15 and red above. When the agent
-runs without its hooks, the sheet says so.
+pace is green at or below 0, amber up to +15 and red above. Both resets are
+shown in local time: the time only when the window resets today (`Resets
+18:00`), else with the day (`Resets Fri 25 Dec, 14:00`). When the agent runs
+without its hooks, the sheet says so.
+
+At the bottom, a red **Close conversation** button does what swiping the
+conversation away in the list does, for every agent: it closes the tmux window
+on the host, the Chat View moves on to another conversation, and the same
+**Undo** snackbar appears at the bottom to reopen the agent with its resume
+command.
 
 ### Conversation
 
