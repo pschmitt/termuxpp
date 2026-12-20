@@ -1,0 +1,305 @@
+# Chat View
+
+The Chat View is a chat interface for coding agents (Claude Code, Codex,
+OpenCode and Antigravity, called `agy` here) that run as ordinary terminal
+programs in tmux on your hosts. It shows the conversation as messages, tool
+calls and cards, and lets you answer questions and approvals, switch models
+and send prompts from the phone.
+
+The terminal stays the source of truth. The agent keeps running in its tmux
+pane, you can attach to it from any terminal, and whatever you do in the Chat
+View shows up there and the other way round. The Chat View never starts an
+agent without a terminal.
+
+## How it works
+
+The host side is [tmux-harness](https://github.com/pschmitt/tmux-harness):
+
+- `tmux-harnessd` is a daemon, one per tmux server. It finds the agent panes,
+  follows their transcripts and states, sends input and serves uploads,
+  directories, files and usage. It listens on a Unix socket only, never on a
+  TCP port.
+- `tmux-harness hook` is called by the agents' hook configuration and reports
+  each event to the daemon. With `--wait` it also lets the phone answer
+  Claude's permission requests.
+
+The phone reaches the socket through SSH, which forwards it to
+`$PREFIX/tmp/tpp-chatd-<host>.sock`. The app finds every socket of that name,
+opens one event stream per host and draws the conversations from it. The
+protocol is described in the tmux-harness
+[design](https://github.com/pschmitt/tmux-harness/blob/main/docs/design.md).
+
+## Set up
+
+### On the host
+
+1. Install `tmux-harness` and run `tmux-harnessd` for your tmux server. One
+   daemon serves one tmux server; a server started with `-L` or `-S` needs its
+   own daemon. The usual way is a systemd user unit; see the tmux-harness
+   [README](https://github.com/pschmitt/tmux-harness#readme).
+2. Add `tmux-harness hook` to the hook configuration of each agent that has
+   hooks. For Claude Code, call `tmux-harness hook` for `SessionStart`,
+   `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `Notification`, `Stop`,
+   `StopFailure` and `SessionEnd`, and `tmux-harness hook --wait` for
+   `PermissionRequest`. See
+   [Claude hooks](https://github.com/pschmitt/tmux-harness/blob/main/docs/claude-hooks.md)
+   for the settings entries. OpenCode needs no hook; Codex reports through its
+   app-server where there is one.
+3. Restart running agents after you add the hooks. An agent reads its hook
+   configuration when it starts.
+
+Without the hooks the Chat View still lists the sessions and follows their
+transcripts, but states and approvals come from the screen and are less
+reliable.
+
+### In the SSH configuration
+
+Forward the daemon's socket to a file named `tpp-chatd-<host>.sock` in
+`$PREFIX/tmp`. The part after `tpp-chatd-` is the host's name in the Chat View.
+With OpenSSH:
+
+```sshconfig
+Host host-a
+    HostName host-a.example.org
+    StreamLocalBindUnlink yes
+    LocalForward ${PREFIX}/tmp/tpp-chatd-host-a.sock /run/user/1000/tmux-harness/default.sock
+```
+
+The remote path is `$XDG_RUNTIME_DIR/tmux-harness/<name>.sock` on the host,
+where `<name>` is `default` unless the tmux server uses `-L` or `-S`.
+`StreamLocalBindUnlink` removes a socket file left by an earlier connection,
+which would otherwise block the forward. Keep the connection open (a normal
+`ssh host-a` session, or `ControlMaster`); the forward lives as long as it.
+
+The same sockets serve the
+[tap on a file path](terminal-settings.md#tapping-a-file-path) and the
+[agent notifications](tmux-plugin.md#agent-notifications).
+
+A host that is not connected can be connected from the Chat View: the
+**Reconnect** button and the new conversation sheet run
+`sessions.chat.connect-command` (default `ssh {host}`) or the host's bookmark
+in a new session.
+
+### In the app
+
+Open the Chat View with the `toggle-chat-view` action, with the **Chat** button
+of a sidebar (`sidebar.left.show-chat-button`,
+`sidebar.right.show-chat-button`), or start the app in it with
+`sessions.startup-view: chat`. The settings below are keys of
+[config.yaml](config-yaml.md) (or Settings in the app). Paths are relative to
+the section named in the first column.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `sessions.startup-view` | `terminal` | `terminal` or `chat`: what the app shows when it starts. |
+| `sessions.bookmarks` | empty | Bookmarked sessions. An entry with a `host` connects that host for the Chat View; `autostart: true` opens it when the app starts. |
+| `sessions.chat.connect-command` | `ssh {host}` | What a new session runs to connect a host that is not connected. |
+| `sessions.chat.font` | `sans` | Font of the prose: `sans`, `serif`, `mono`, `terminal` (the terminal font) or the path of a `.ttf` or `.otf` file. |
+| `sessions.chat.font-size` | `16` | Prose size in sp, 11 to 28. Code, tables and the composer follow it. |
+| `sessions.chat.colors.accent` | theme accent | Accent colour (`#RRGGBB`): send button, active conversation, default user bubble. |
+| `sessions.chat.colors.user-bubble` | the accent | Background of your messages. |
+| `sessions.chat.colors.user-text` | automatic contrast | Text colour of your messages. |
+| `sessions.chat.conversations-style` | `bottom-sheet` | How the conversation list opens: `bottom-sheet`, `dialog`, `sidebar`, `sidebar-left` or `sidebar-right`. |
+| `sessions.chat.sidebar.left`, `sessions.chat.sidebar.right` | `default` | What the edge swipe opens while the Chat View is shown: `default` (the normal sidebar), `conversations` (the conversation list) or `none`. |
+| `sessions.chat.merge-sessions` | `true` | List the terminal sessions in the conversation list instead of a separate Sessions button. |
+| `sessions.chat.last-prompt-button` | `top` | Place of the "Last prompt" button while scrolled up: `top`, `bottom` or `off`. |
+| `sessions.chat.scroll-to-bottom-button` | `center` | Place of the scroll-to-bottom arrow: `center`, `left`, `right` or `off`. |
+| `sessions.chat.agents` | empty | JSON list that overrides, removes (`"enabled": false`) or adds agents of the new conversation sheet. The host's own list wins as the base. |
+| `sessions.chat.hosts` | empty | Hosts the new conversation sheet offers although they are not connected yet. |
+| `sessions.chat.url`, `sessions.chat.token` | `http://127.0.0.1:7502`, empty | A daemon reached over TCP. `tmux-harnessd` listens on a socket only, so these are unused with it. |
+| `gestures.chat.swipe.left.action`, `gestures.chat.swipe.right.action` | `next-conversation`, `previous-conversation` | Horizontal swipe over the messages. See [Chat View swipe](terminal-settings.md#chat-view-swipe). |
+| `sessions.agent-notifications` | `attention` | `off`, `attention` (needs you or failed) or `all` (also finished). See [Notifications](#notifications). |
+| `sessions.agent-live-notifications` | `true` | Android 16 Live Update chip and interactive notification card for active agents. |
+
+`sessions.agent-live-notifications` only has an effect on Android 16 and newer.
+
+## A tour
+
+### Header
+
+The header is one quiet row. The button on the left opens the conversation
+list. Next to it are the agent's avatar (its colour and icon, with a dot for
+its state), the conversation's title and under it one line, for example
+`host-a · Opus 4.7 · +12% pace` (parts that are not known are left out). A tap
+on the avatar or the text opens the info sheet.
+
+### Conversation list
+
+The list shows the agent conversations of all connected hosts with the agent,
+the project and the model. It follows the
+daemon's event stream, so rows change state, title and last line while the
+sheet is open.
+
+- Tap a row to switch to the conversation.
+- Swipe a row sideways to close the conversation. A snackbar offers **Undo**
+  for five seconds and reopens the agent with its resume command. Several
+  closes in a row share one snackbar.
+- Press and hold a row, then drag it to reorder. The order is the order of the
+  tmux windows on that host, so the real windows move.
+- A button opens the new conversation sheet with host, agent, model,
+  workspace (a folder picker on the host) and **Start conversation**.
+- With `sessions.chat.merge-sessions`, the terminal sessions are listed too,
+  under their own heading, and the **Terminal** pill returns to the terminal.
+
+The protocol details of closing and reordering are in
+[Terminal settings](terminal-settings.md#closing-conversations).
+
+### Info sheet
+
+The info sheet of a conversation shows the title and host, a **Model** row, for
+Claude a **Permission mode** row, the Claude artifacts the conversation
+created, and the agent's usage: the 5 hour and weekly bars, the reset time and
+the pace, which is how far the weekly usage is ahead of a linear burn. The
+pace is green at or below 0, amber up to +15 and red above. When the agent
+runs without its hooks, the sheet says so.
+
+### Conversation
+
+Messages are drawn as Markdown: code blocks, tables (which scroll sideways),
+links and file paths that open a preview. A `!` command you ran in the agent's terminal appears as a terminal-style card
+with its output. Images show as thumbnails that open a zoomable viewer.
+
+While the agent works, a row at the end of the conversation shows three
+animated dots and its status (`Thinking…` or, say, `Running Bash · cargo
+test`) with the time since the turn started.
+
+A conversation switch by horizontal swipe (see the settings) wraps around over
+all hosts.
+
+### Question and approval card
+
+When the agent asks a question or needs an approval, a card at the end of the
+conversation shows it, with the command or diff it is about. All questions of
+one `AskUserQuestion` are on one card. Approvals have **Approve** and **Deny**
+buttons; question options are buttons, and the composer answers with free text
+("Or type another answer…"). The same buttons are in the notification. If you
+answer in the terminal first, the card goes away.
+
+### Composer
+
+The composer sits at the bottom. Its hint names the agent
+(`Message Claude…`) or the question it answers. Buttons:
+
+- **+** opens a small menu with Camera, Photos and Files. Chosen images
+  appear as thumbnails above the field and are uploaded with the message.
+- The microphone starts voice input and puts the text into the field.
+- The send button turns into a red stop square while the agent works and the
+  field is empty. Tap it, then tap **Stop** within a moment to interrupt the
+  agent.
+
+Send a prompt that starts with `!` to run a shell command in the agent, where
+the agent supports it.
+
+### Activity button
+
+While something runs in the background, a round button with a count sits at
+the bottom left above the composer. It opens the activity sheet with the
+running and the recent finished background commands, monitors and subagents.
+A subagent that has a transcript opens it read-only, with the same rendering.
+
+## Features
+
+- **Structured questions.** The options of an agent's question are buttons on
+  one card, and a typed answer is possible too.
+- **Approvals.** Permission requests are answered from the card or the
+  notification, without leaving the app.
+- **Model switching.** The info sheet lists the host's models for the agent and
+  accepts any other name; the daemon refuses while the agent is busy.
+- **Permission modes.** Claude's five modes (default, accept edits, plan, auto,
+  bypass permissions) switch from the info sheet and follow changes made in the
+  terminal.
+- **Images.** Attach photos and files from the **+** menu; images in replies
+  open in a viewer that zooms and saves to Downloads.
+- **Image chips.** Claude shows an image in its composer as `[Image #N]`;
+  the app draws it as a chip with a thumbnail and keeps the text unchanged.
+- **File preview.** A file path in a message opens a preview with syntax
+  highlighting from the host. `path:LINE`, `path:LINE-LINE` and `#L10-L20`
+  jump to the line and mark the range. The preview copies the text and saves
+  the file.
+- **Tables and Markdown.** Tables are drawn as grids with column alignment;
+  long-pressing outside the selectable text copies the whole message as
+  Markdown.
+- **Shell cards.** A `!` command appears as a card with the command and its
+  output, folded when it is long.
+- **Activity.** Background commands, monitors and subagents are counted on a
+  button and listed in a sheet.
+- **Artifacts.** The Claude artifacts a conversation created or updated are
+  listed in the info sheet, newest first; a tap opens one.
+- **Conversation switching.** Swipe over the messages, use the list, or use the
+  edge sidebar (`sessions.chat.sidebar.left`) that shows the conversations.
+- **Notifications.** One notification per conversation; see below.
+- **Resume after close.** Undoing a close reopens the agent in a new window with
+  the same conversation and model.
+- **Queued prompts.** A prompt sent while the agent works shows with a
+  `Queued` mark until the agent takes it up.
+- **Usage and pace.** Usage bars and the weekly pace per agent account.
+
+### Notifications
+
+The app notifies when an agent needs you or has failed
+(`sessions.agent-notifications`; `all` adds finished). It stays quiet for a
+conversation that is on screen and for states from before the app attached.
+There is one notification per conversation: it changes with the state, goes
+away when the agent moves on or you open the conversation, and carries the
+agent's prompt, the daemon's quick answers as buttons and an inline reply,
+and, on Android 16 and newer, a Live Update chip
+(`sessions.agent-live-notifications`). A tap opens
+the Chat View on the conversation. Hosts that you follow only in the Chat View,
+with no terminal attached, notify too. Details are in the
+[tmux plugin](tmux-plugin.md#agent-notifications) guide.
+
+## Support per agent
+
+The daemon declares what each agent supports. "Partial" says why.
+
+| Feature | Claude | Codex | OpenCode | agy |
+| --- | --- | --- | --- | --- |
+| Conversation | yes | yes | yes | yes |
+| Status | hooks | app-server and hooks | server events | hooks |
+| Approvals | yes, through the hook | yes, through the app-server | yes, through the server | partial: read from the screen, answered with keys |
+| Questions | yes | partial: read as a dialog | partial: as permission requests | partial: read from the screen |
+| Model switch | yes, when idle | partial: needs the app-server, applies from the next prompt | partial: needs the server | no |
+| Permission modes | yes | no | no | no |
+| Usage and pace | yes | yes | where the host config has numbers | where the host config has numbers |
+| Activity (tasks) | yes | no | no | no |
+| Artifacts | yes | no | no | no |
+| Image chips | yes | no | no | no |
+| `!` shell cards | yes | not verified | not verified | not verified |
+| Resume after close | yes | yes | partial: only when the session id is certain | yes |
+| Interrupt | Escape | app-server | server | Escape |
+
+Other agents (for example Gemini) appear with hooks or screen rules, no
+transcript at first and keys for input.
+
+## Troubleshooting
+
+**The Chat View shows "Reconnect" and no conversations.** No daemon answered.
+Tap **Reconnect**: every bookmarked host whose socket does not answer gets a
+new session that runs `sessions.chat.connect-command`. If it keeps failing,
+check that the SSH session of the host is open and that the host runs
+`tmux-harnessd`.
+
+**The socket is missing.** Look for `$PREFIX/tmp/tpp-chatd-<host>.sock`. A
+missing file means the forward is not up: the SSH configuration has no
+`LocalForward` for that host, `PREFIX` is not set in the `ssh` environment, or
+the connection ended. A stale file blocks a new forward unless the host has
+`StreamLocalBindUnlink yes`. On the host, the daemon's socket is
+`$XDG_RUNTIME_DIR/tmux-harness/<name>.sock`.
+
+**Some features are missing.** An old daemon does not offer every endpoint, and
+the app hides what it does not send: the model and mode rows, the activity
+button, artifacts, usage and pace, closing and reordering (the row comes back
+with the daemon's reason). Update `tmux-harnessd` on the host.
+
+**"Hooks inactive — status read from the screen".** The agent started before
+the hooks were installed, or its hook configuration does not call
+`tmux-harness hook`. The state then comes from the screen and may lag. Add the
+hooks and restart the agent; resuming the conversation is enough.
+
+**A prompt may not have been received.** The app warns when a sent prompt does
+not appear in the transcript after a few seconds, unless the agent is working
+(it queues the prompt). The banner offers **Open Terminal** and **Restore
+draft**, which puts the text back into the composer.
+
+**A host is missing in the new conversation sheet.** It is not connected and
+not listed. Add it to `sessions.chat.hosts` or connect it first.

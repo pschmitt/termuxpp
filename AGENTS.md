@@ -38,6 +38,14 @@ files and usage. It listens on a Unix socket only, which the phone's ssh configu
 [design](https://github.com/pschmitt/tmux-harness/blob/main/docs/design.md) before changing the
 chat protocol, and put host-side chat work there.
 
+### Chat View documentation
+
+[`docs/en/chat-view.md`](docs/en/chat-view.md) is the Chat View's guide: setup
+(host daemon, socket forwarding, settings), how it looks and what it does.
+Every change to the Chat View's behaviour, settings, gestures or supported
+agents updates it in the same commit; screenshots in it come from the
+Robolectric screenshot tests with made-up data, never a real session.
+
 ### Feature parity across agents
 
 The Chat View treats every agent the same (Claude, Claude Work, Codex,

@@ -141,6 +141,8 @@ A unique beginning of the name is enough (`tpp action minimize`). `tpp tmux next
 `tpp tmux new` run `next-tmux-window`, `previous-tmux-window` and `new-tmux-window`. `tpp action next-conversation`
 and `tpp action previous-conversation` switch the Chat View to the next or previous agent conversation. TermuxPP must be on screen.
 
+The [Chat View guide](chat-view.md) covers setup, settings and features; this section keeps the protocol details.
+
 While TermuxPP is on screen it keeps one `/v1/events` stream open to each forwarded `tmux-harnessd` socket and
 lists the agent conversations of a host from that stream, so the Chat View, the conversation switch and the
 conversations list need no request. A host whose daemon has no event stream, or whose stream is down, is
@@ -196,9 +198,8 @@ a row is lifted and the dragged row stops at the edge of its host's rows. Conver
 (several agent panes) move together, because the window does. With TalkBack, each row has the actions "Move up" and
 "Move down" (past one window), shown where the row can move.
 
-### Tables in replies
-
-GitHub-flavoured Markdown tables in an agent's reply are drawn as grids (bold tinted header, subtle borders and zebra rows, column alignment kept) that scroll sideways when they are wider than the screen; the text follows `sessions.chat.font-size`, and file paths and links in cells stay tappable. Long-pressing outside the selectable text copies the whole message as its original Markdown (tables with their pipes).
+Tables in replies, the settings and the rest of the Chat View are described in the
+[Chat View guide](chat-view.md).
 
 ### Model and background activity
 
@@ -246,8 +247,8 @@ daemon that sends neither shows nothing of what follows.
   visible: when it has nothing yet, and at most once a minute while the host's event stream is not live; with a
   live stream it relies on the daemon's `usage.updated` events, which carry the same list and are sent only when
   something changed. The new conversation sheet shows the pace under each agent's usage meter ("+10% pace").
-- While something runs in the background, a pill under the header counts it by kind. Tapping it lists the running
-  tasks and the recent finished ones, with their time. A subagent with a transcript opens it read only, with the
+- While something runs in the background, a round button at the bottom left, above the composer, shows the count.
+  Tapping it lists the running tasks and the recent finished ones, with their time. A subagent with a transcript opens it read only, with the
   same message rendering as the chat; older messages load when you scroll up
   (`GET /v1/sessions/ID/tasks/TRANSCRIPT/items`).
 - The new conversation sheet shows the models of the selected agent in a row under the agents; **Default** starts

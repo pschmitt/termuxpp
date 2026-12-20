@@ -136,6 +136,14 @@ its path and by its key in the former `termux.properties` format.
 | `chat.connect-command` | string | `ssh {host}` | What the Chat View runs in a new session to connect a host that is not connected, with `{host}` for the host; a host with a bookmark uses the bookmark instead. For example `ssh::tmux {host}`. |
 | `chat.last-prompt-button` | string | `top` | Where the Chat View shows the "Last prompt" button while scrolled up: `top`, `bottom` or `off`. |
 | `chat.scroll-to-bottom-button` | string | `center` | Where the Chat View shows the scroll-to-bottom arrow while scrolled up, along the bottom edge: `center`, `left`, `right` or `off`. |
+| `agent-live-notifications` | bool | `true` | Android 16+ Live Update chip and interactive notification card for active coding agents. See [Chat View](chat-view.md#notifications). |
+| `chat.font` | string | `sans` | Font of the Chat View prose: `sans`, `serif`, `mono`, `terminal` or the path of a `.ttf`/`.otf` file. |
+| `chat.font-size` | int 11-28 (sp) | `16` | Prose size of the Chat View. |
+| `chat.colors.accent`, `chat.colors.user-bubble`, `chat.colors.user-text` | `#RRGGBB` | theme accent, the accent, automatic contrast | Accent colour and the colours of your message bubbles in the Chat View. |
+| `chat.hosts` | JSON list | | Host names (or `{name, url}` objects) the new conversation sheet offers although they are not connected. |
+| `chat.conversations-style` | enum: `bottom-sheet`, `dialog`, `sidebar`, `sidebar-left`, `sidebar-right` | `bottom-sheet` | How the conversation list opens. |
+| `chat.sidebar.left`, `chat.sidebar.right` | enum: `default`, `conversations`, `none` | `default` | What the edge swipe opens while the Chat View is shown. |
+| `chat.merge-sessions` | bool | `true` | List the terminal sessions in the conversation list. |
 | `create-on-single-session-switch` | bool | `false` | With only one session open, next/previous session creates a new one. |
 | `command-context` | enum: `session`, `nix`, `outer` | `session` | Where commands run: every `run-command` gesture and every extra key with a `command`. `session` follows `nix.enabled`, `nix` always uses the guest, and `outer` uses the native prefix. |
 | `tmpdir-cleanup-days` | int −1–100000 | `3` | When the last session exits, delete files in `$TMPDIR` that were not used for this many days. `-1` keeps every file and `0` deletes all of them. |

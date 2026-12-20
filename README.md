@@ -51,6 +51,7 @@ settings, updates, and the optional Nix guest.
 | [Quick start](docs/en/quickstart.md) | Install, first commands, settings, and updates. |
 | [tpp command line](docs/en/tpp-cli.md) | Control Android and the app from the shell. |
 | [Terminal settings](docs/en/terminal-settings.md) | Properties, fonts, colors, touch gestures, extra keys, and links. |
+| [Chat View](docs/en/chat-view.md) | Chat with coding agents that run in tmux on your hosts: setup, tour, features. |
 | [tmux plugin](docs/en/tmux-plugin.md) | Show remote tmux windows in the session sidebar. |
 | [Built-in integrations](docs/en/integrations.md) | Use API, Tasker, Boot, Styling, and Widget. Migrate standalone installations. |
 | [Timers](docs/en/timers.md) | Run commands on a schedule (cron, intervals, calendar times). |

@@ -8,6 +8,7 @@ page_ref: /docs/apps/termux/index.html
 - [tpp command line](tpp-cli.md)
 - [Terminal settings](terminal-settings.md)
 - [config.yaml reference](config-yaml.md)
+- [Chat View](chat-view.md)
 - [tmux plugin](tmux-plugin.md)
 - [Zellij plugin](zellij-plugin.md)
 - [Built-in integrations](integrations.md)
