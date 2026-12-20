@@ -130,6 +130,11 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
 
     /** The url prefix of an optimistic prompt's own images, drawn from {@link #localImages}. */
     private static final String LOCAL_IMAGE = "local:";
+    /** Prompts sent from here per conversation that the agent has not recorded yet, oldest first. */
+    private final Map<String, List<ChatModels.Item>> pendingBySession = new java.util.HashMap<>();
+    private List<ChatModels.Item> pending = new ArrayList<>();
+    /** The host's image urls a sent prompt's own images were adopted as, by the prompt's local id. */
+    private final Map<String, List<String>> adoptedUrls = new java.util.HashMap<>();
     /** The phone's copies of the images of optimistic prompts, by item id. */
     private final Map<String, List<Bitmap>> localImages = new java.util.HashMap<>();
 
@@ -309,6 +314,27 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
     void submitList(@NonNull List<ChatModels.Item> next) {
         rawItems.clear();
         rawItems.addAll(next);
+        // Prompts sent from here that the list does not have yet stay, with their own images: a reload, a
+        // reconnect or switching back must not drop them until the agent's record arrives
+        boolean[] used = new boolean[next.size()];
+        for (ChatModels.Item mine : new ArrayList<>(pending)) {
+            int match = -1;
+            for (int i = next.size() - 1; i >= 0; i--) {
+                ChatModels.Item item = next.get(i);
+                if (used[i] || (item.kind != ChatModels.Kind.USER && item.kind != ChatModels.Kind.SHELL)) continue;
+                if (confirms(mine, item)) {
+                    match = i;
+                    break;
+                }
+            }
+            if (match >= 0) {
+                used[match] = true;
+                adoptImages(mine, next.get(match));
+                pending.remove(mine);
+            } else {
+                rawItems.add(mine);
+            }
+        }
         rebuildRows();
         notifyDataSetChanged();
         refreshWorking();
@@ -322,9 +348,10 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
      * A sent prompt shown right away, with its images from the phone's own copies: no round trip to the host
      * before they appear. When the agent's record arrives, those bitmaps also become its images' thumbnails.
      */
-    void addOptimisticUser(@NonNull String text, @NonNull List<Bitmap> images) {
+    @Nullable
+    String addOptimisticUser(@NonNull String text, @NonNull List<Bitmap> images) {
         String trimmed = text.trim();
-        if (trimmed.isEmpty() && images.isEmpty()) return;
+        if (trimmed.isEmpty() && images.isEmpty()) return null;
         String id = "optimistic-" + System.nanoTime();
         List<ChatModels.ImageRef> refs = new ArrayList<>();
         for (int i = 0; i < images.size(); i++) {
@@ -344,8 +371,53 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
             refs
         );
         rawItems.add(item);
+        pending.add(item);
         rows.add(DisplayRow.single(item));
         notifyItemInserted(rows.size() - 1);
+        return id;
+    }
+
+    /**
+     * Sharper copies of the images of the prompt {@code id}: the bubble shows the composer's small previews at
+     * once, these replace them when decoded. If the agent's record already took the bubble's place, they become
+     * its thumbnails.
+     */
+    void upgradeOwnImages(@NonNull String id, @NonNull List<Bitmap> images) {
+        List<Bitmap> mine = localImages.get(id);
+        if (mine != null) {
+            for (int k = 0; k < Math.min(mine.size(), images.size()); k++) {
+                if (images.get(k) != null) mine.set(k, images.get(k));
+            }
+        } else {
+            List<String> urls = adoptedUrls.remove(id);
+            if (urls == null || client == null) return;
+            for (int k = 0; k < Math.min(urls.size(), images.size()); k++) {
+                if (images.get(k) != null) client.seedBitmap(urls.get(k), THUMB_WIDTH, images.get(k));
+            }
+        }
+        notifyDataSetChanged();
+    }
+
+    /** Whether the agent's record {@code item} is the prompt {@code mine} sent from here. */
+    private static boolean confirms(@NonNull ChatModels.Item mine, @NonNull ChatModels.Item item) {
+        String trimmed = item.kind == ChatModels.Kind.SHELL ? "!" + item.text.trim() : item.text.trim();
+        String existingText = mine.text.trim();
+        if (item.kind == ChatModels.Kind.SHELL) existingText = "!" + existingText.replaceFirst("^!\\s*", "");
+        return existingText.equals(trimmed)
+            || (!existingText.isEmpty() && trimmed.endsWith(existingText))
+            || (existingText.isEmpty() && !item.images.isEmpty());
+    }
+
+    /** The phone's own copies of {@code mine}'s images become the thumbnails of the agent's record. */
+    private void adoptImages(@NonNull ChatModels.Item mine, @NonNull ChatModels.Item item) {
+        List<Bitmap> own = localImages.remove(mine.id);
+        if (own == null || client == null) return;
+        List<String> urls = new ArrayList<>();
+        for (int k = 0; k < Math.min(own.size(), item.images.size()); k++) {
+            client.seedBitmap(item.images.get(k).url, THUMB_WIDTH, own.get(k));
+            urls.add(item.images.get(k).url);
+        }
+        adoptedUrls.put(mine.id, urls);
     }
 
     /** Remove the most recent optimistic local user bubble (used when send fails). */
@@ -356,6 +428,8 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
             if (!item.id.startsWith("optimistic-")) continue;
             if (target == null || target.isEmpty() || item.text.trim().equals(target)) {
                 rawItems.remove(i);
+                pending.remove(item);
+                localImages.remove(item.id);
                 rebuildRows();
                 notifyDataSetChanged();
                 refreshWorking();
@@ -380,20 +454,9 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
             for (int i = 0; i < rawItems.size(); i++) {
                 ChatModels.Item existing = rawItems.get(i);
                 if (!existing.id.startsWith("optimistic-")) continue;
-                String existingText = existing.text.trim();
-                if (item.kind == ChatModels.Kind.SHELL) {
-                    existingText = "!" + existingText.replaceFirst("^!\\s*", "");
-                }
-                boolean matches = existingText.equals(trimmed)
-                    || (!existingText.isEmpty() && trimmed.endsWith(existingText))
-                    || (existingText.isEmpty() && !item.images.isEmpty());
-                if (matches) {
-                    List<Bitmap> mine = localImages.remove(existing.id);
-                    if (mine != null && client != null) {
-                        for (int k = 0; k < Math.min(mine.size(), item.images.size()); k++) {
-                            client.seedBitmap(item.images.get(k).url, THUMB_WIDTH, mine.get(k));
-                        }
-                    }
+                if (confirms(existing, item)) {
+                    adoptImages(existing, item);
+                    pending.remove(existing);
                     rawItems.set(i, item);
                     int oldRowCount = rows.size();
                     rebuildRows();
@@ -574,6 +637,12 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
 
     /** Shows the answer lines of {@code sessionId}; the current conversation's lines are kept for later. */
     void useSummariesOf(@NonNull String sessionId) {
+        List<ChatModels.Item> nextPending = pendingBySession.get(sessionId);
+        if (nextPending == null) {
+            nextPending = new ArrayList<>();
+            pendingBySession.put(sessionId, nextPending);
+        }
+        pending = nextPending;
         List<Summary> next = summariesBySession.get(sessionId);
         if (next == null) {
             next = new ArrayList<>();

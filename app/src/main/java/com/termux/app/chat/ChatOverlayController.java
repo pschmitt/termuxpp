@@ -970,12 +970,12 @@ public final class ChatOverlayController {
     /** Shows {@code items} for {@code sessionId}, plus that conversation's prompts not in them yet. */
     private void showItems(@NonNull String sessionId, @NonNull List<ChatModels.Item> items) {
         if (adapter == null) return;
+        // The adapter keeps this conversation's own unconfirmed bubbles (with their images) across the reload
         adapter.submitList(items);
         List<String> pending = unconfirmedPrompts.get(sessionId);
         if (pending == null) return;
         for (String text : new ArrayList<>(pending)) {
             if (ChatSendTracking.confirmedIn(items, text)) pending.remove(text);
-            else adapter.addOptimisticUser(text);
         }
         if (pending.isEmpty()) unconfirmedPrompts.remove(sessionId);
     }
@@ -2291,16 +2291,26 @@ public final class ChatOverlayController {
         stagedAttachments.clear();
         refreshStagedAttachments();
         updateComposerMode();
-        // The prompt's images, decoded here from the phone's own copies: they show at once, no fetch from the host
+        // The prompt's images from the phone's own copies: the composer's previews at once, sharp copies decoded
+        // off the UI thread right after; nothing waits for the host
         List<Bitmap> ownImages = new ArrayList<>();
+        List<byte[]> ownBytes = new ArrayList<>();
         for (StagedAttachment a : toUpload) {
-            if (a.mimeType == null || !a.mimeType.startsWith("image/")) continue;
-            Bitmap b = ChatClient.decodeDownsampled(a.bytes, ChatAdapter.THUMB_WIDTH);
-            if (b != null) ownImages.add(b);
+            if (a.mimeType == null || !a.mimeType.startsWith("image/") || a.thumb == null) continue;
+            ownImages.add(a.thumb);
+            ownBytes.add(a.bytes);
         }
         if (adapter != null && (!text.isEmpty() || !ownImages.isEmpty())) {
             if (!text.isEmpty()) unconfirmedPrompts.computeIfAbsent(sid, k -> new ArrayList<>()).add(text.trim());
-            adapter.addOptimisticUser(text, ownImages);
+            String ownId = adapter.addOptimisticUser(text, ownImages);
+            if (ownId != null && !ownBytes.isEmpty()) {
+                ChatAdapter target = adapter;
+                new Thread(() -> {
+                    List<Bitmap> sharp = new ArrayList<>();
+                    for (byte[] b : ownBytes) sharp.add(ChatClient.decodeDownsampled(b, ChatAdapter.THUMB_WIDTH));
+                    activity.runOnUiThread(() -> target.upgradeOwnImages(ownId, sharp));
+                }, "chat-own-images").start();
+            }
             if (recyclerView != null && adapter.getItemCount() > 0) {
                 recyclerView.scrollToPosition(adapter.getItemCount() - 1);
             }

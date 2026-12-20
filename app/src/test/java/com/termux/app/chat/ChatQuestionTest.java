@@ -285,6 +285,31 @@ public class ChatQuestionTest {
     }
 
     @Test
+    public void ownPromptSurvivesAReloadUntilTheAgentRecordsIt() {
+        ChatAdapter adapter = adapter();
+        adapter.useSummariesOf("s1");
+        android.graphics.Bitmap own = android.graphics.Bitmap.createBitmap(4, 4, android.graphics.Bitmap.Config.ARGB_8888);
+        assertNotNull(adapter.addOptimisticUser("look at this", Collections.singletonList(own)));
+        int withBubble = adapter.getItemCount();
+        // A reload without the prompt keeps the bubble
+        adapter.submitList(new ArrayList<>(Collections.singletonList(
+            new ChatModels.Item("a", ChatModels.Kind.ASSISTANT, null, "Done", null, null, null, null, null,
+                Collections.emptyList()))));
+        assertEquals(withBubble, adapter.getItemCount());
+        // Once the agent's record is in the list, the bubble is gone and only the record shows
+        adapter.submitList(new ArrayList<>(Arrays.asList(
+            new ChatModels.Item("a", ChatModels.Kind.ASSISTANT, null, "Done", null, null, null, null, null,
+                Collections.emptyList()),
+            new ChatModels.Item("u", ChatModels.Kind.USER, null, "[Image #1] look at this", null, null, null, null,
+                null, Collections.singletonList(new ChatModels.ImageRef("i", "/v1/img/i", "image/png", null))))));
+        assertEquals(withBubble, adapter.getItemCount());
+        adapter.submitList(new ArrayList<>(Collections.singletonList(
+            new ChatModels.Item("a", ChatModels.Kind.ASSISTANT, null, "Done", null, null, null, null, null,
+                Collections.emptyList()))));
+        assertEquals(withBubble - 1, adapter.getItemCount());
+    }
+
+    @Test
     public void bannerIsKeptForMenusTheCardCannotRender() {
         assertFalse(ChatOverlayController.modalBannerShown("Menu open in terminal", tofuQuestion()));
         assertFalse(ChatOverlayController.modalBannerShown("x", bashApproval()));
