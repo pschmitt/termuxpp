@@ -30,7 +30,7 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.util.Arrays;
 
-/** The chip row and the drawer in the composer (closed, open, the armed Stop), light and dark, made-up data ({@code TPP_SCREENSHOTS} is the output). */
+/** The chip row and the drawer in the composer (closed, open, the armed Close), light and dark, made-up data ({@code TPP_SCREENSHOTS} is the output). */
 @RunWith(RobolectricTestRunner.class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = "w360dp-h740dp-xxhdpi")
@@ -70,7 +70,7 @@ public class ChatPanelsScreenshotTest {
         new File(dir).mkdirs();
         draw(dir, "panels-chips-" + mode, 0);
         draw(dir, "panels-drawer-" + mode, 1);
-        draw(dir, "panels-stop-" + mode, 2);
+        draw(dir, "panels-close-" + mode, 2);
     }
 
     private void draw(String dir, String name, int scene) throws Exception {

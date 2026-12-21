@@ -42,8 +42,8 @@ import java.util.Objects;
  * in the composer. While the conversation has panels, a chip row sits at the top of the composer: one chip per
  * panel (the kind's icon, a short name and, for a log, a status dot; a progress panel shows "3/4" instead of an
  * icon). A tap on a chip opens that panel as a drawer in the composer, under the chip row and above the input;
- * a tap on the open chip or on the chevron at the end of the row closes it; a long press on a running log chip
- * arms Stop (a second tap sends Ctrl-C to that pane only). Only the open drawer holds a stream open (a log, and
+ * a tap on the open chip or on the chevron at the end of the row closes it; a long press on any chip arms
+ * Close (a second tap kills that panel's pane in tmux, running or not). Only the open drawer holds a stream open (a log, and
  * only while the chat is shown) or fetches content (a diff, image or file, once and again when its source
  * changes); a progress panel is drawn from the session's {@code panels}. Nothing here polls: the lines arrive
  * on the stream and only the changed rows redraw.
@@ -279,17 +279,20 @@ final class ChatPanels {
     void onChipTapped(@NonNull String paneId) {
         if (paneId.equals(armedPaneId)) {
             disarm();
-            stop(paneId);
+            closePane(paneId);
             return;
         }
         if (paneId.equals(dockedId)) close();
         else open(paneId);
     }
 
-    /** The chip's long press: a running log arms Stop, a second tap within {@link #STOP_CONFIRM_MS} sends Ctrl-C. */
+    /**
+     * The chip's long press arms Close (any panel, running or not); a second tap within {@link #STOP_CONFIRM_MS}
+     * kills the panel's pane in tmux, as the agent's {@code panel close} does.
+     */
     boolean onChipLongPressed(@NonNull String paneId) {
         ChatModels.Panel p = find(paneId);
-        if (p == null || !p.isLog() || !p.running) return false;
+        if (p == null) return false;
         armedPaneId = paneId;
         handler.removeCallbacks(disarmStop);
         handler.postDelayed(disarmStop, STOP_CONFIRM_MS);
@@ -304,31 +307,32 @@ final class ChatPanels {
         rebuildChips();
     }
 
-    /** What Stop does for a pane; the default is the daemon's stop route, tests replace it. */
-    interface StopAction {
-        void stop(@NonNull String paneId);
+    /** What Close does for a pane; the default is the daemon's close route, tests replace it. */
+    interface CloseAction {
+        void close(@NonNull String paneId);
     }
 
-    @Nullable private StopAction stopAction;
+    @Nullable private CloseAction closeAction;
 
-    void setStopActionForTest(@Nullable StopAction action) {
-        stopAction = action;
+    void setCloseActionForTest(@Nullable CloseAction action) {
+        closeAction = action;
     }
 
-    private void stop(@NonNull String paneId) {
-        if (stopAction != null) {
-            stopAction.stop(paneId);
+    private void closePane(@NonNull String paneId) {
+        if (paneId.equals(dockedId)) close();
+        if (closeAction != null) {
+            closeAction.close(paneId);
             return;
         }
         ChatClient c = clients.client();
         if (c == null) return;
-        c.stopPanel(paneId, new ChatClient.Callback<Void>() {
+        c.closePanel(paneId, new ChatClient.Callback<Void>() {
             @Override public void onSuccess(Void result) {
-                Toast.makeText(context, "Stopping panel…", Toast.LENGTH_SHORT).show();
+                // The pane list drops it with the next sessions update
             }
 
             @Override public void onError(@NonNull String message) {
-                Toast.makeText(context, "Stop failed: " + message, Toast.LENGTH_SHORT).show();
+                Toast.makeText(context, "Close failed: " + message, Toast.LENGTH_SHORT).show();
             }
         });
     }
@@ -428,7 +432,7 @@ final class ChatPanels {
         wrap.setClickable(true);
         wrap.setFocusable(true);
         wrap.setSelected(open);
-        wrap.setContentDescription(armed ? "Stop panel " + p.title + ", tap again to confirm" : describe(p));
+        wrap.setContentDescription(armed ? "Close panel " + p.title + ", tap again to confirm" : describe(p));
         wrap.setOnClickListener(v -> onChipTapped(p.paneId));
         wrap.setOnLongClickListener(v -> onChipLongPressed(p.paneId));
 
@@ -445,7 +449,7 @@ final class ChatPanels {
 
         if (armed) {
             ImageView stopIcon = new ImageView(context);
-            stopIcon.setImageResource(R.drawable.ui_ic_stop);
+            stopIcon.setImageResource(R.drawable.ui_ic_close);
             stopIcon.setImageTintList(ColorStateList.valueOf(ink));
             body.addView(stopIcon, new LinearLayout.LayoutParams(dp(16), dp(16)));
         } else if (progress) {
@@ -465,7 +469,7 @@ final class ChatPanels {
             body.addView(icon, new LinearLayout.LayoutParams(dp(16), dp(16)));
         }
         TextView name = new TextView(context);
-        name.setText(armed ? "Stop?" : shortName(p.title));
+        name.setText(armed ? "Close?" : shortName(p.title));
         name.setTextColor(ink);
         name.setTextSize(TypedValue.COMPLEX_UNIT_SP, chipSp);
         name.setSingleLine(true);

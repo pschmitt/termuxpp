@@ -360,9 +360,10 @@ step.)
   the input stays on screen: it is capped at what is left once the header, the chip row and
   the input have their space. When the keyboard leaves it less than 72 dp it is hidden
   (the panel stays open and its chip selected) and comes back when the keyboard goes.
-* **Long press** on a running log's chip arms Stop: the chip turns red and reads `Stop?`;
-  a second tap within a moment (like the composer's stop button) sends Ctrl-C to that pane
-  only, otherwise it disarms. There is nothing to type into a panel; use the terminal for that.
+* **Long press** on any chip arms Close: the chip turns red and reads `Close?`; a second
+  tap within a moment closes the panel's pane in tmux too, running or not
+  (`POST /v1/panels/PANE/close`, what the agent's `tmux-harness panel close` does),
+  otherwise it disarms. There is nothing to type into a panel; use the terminal for that.
 * **Content.** Only an open log drawer holds its stream open (`GET /v1/panels/PANE/stream`),
   and only while the chat is shown: closing the drawer, opening another panel or
   conversation or leaving the chat closes it, and nothing is read for a chip alone. A dropped

@@ -677,11 +677,11 @@ public final class ChatClient {
         return new PanelSocket(ws);
     }
 
-    /** Sends Ctrl-C to a panel's pane ({@code POST /v1/panels/PANE/stop}). */
-    public void stopPanel(@NonNull String paneId, @NonNull Callback<Void> callback) {
+    /** Kills a panel's pane, running or not ({@code POST /v1/panels/PANE/close}). */
+    public void closePanel(@NonNull String paneId, @NonNull Callback<Void> callback) {
         pool.execute(() -> {
             try {
-                postJson(panelPath(paneId, "stop"), new JSONObject());
+                postJson(panelPath(paneId, "close"), new JSONObject());
                 main.post(() -> callback.onSuccess(null));
             } catch (Exception e) {
                 postError(callback, e);

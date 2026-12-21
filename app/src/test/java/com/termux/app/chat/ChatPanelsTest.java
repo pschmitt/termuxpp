@@ -68,7 +68,7 @@ public class ChatPanelsTest {
         ChatPanels p = new ChatPanels(c, ContextCompat.getColor(c, R.color.ui_surface),
             ContextCompat.getColor(c, R.color.ui_on_surface), ContextCompat.getColor(c, R.color.ui_on_surface_variant),
             source);
-        p.setStopActionForTest(stopped::add);
+        p.setCloseActionForTest(stopped::add);
         return p;
     }
 
@@ -356,12 +356,12 @@ public class ChatPanelsTest {
     }
 
     @Test
-    public void aLongPressOnARunningLogArmsStopAndTheSecondTapConfirms() {
+    public void aLongPressArmsCloseAndTheSecondTapClosesThePane() {
         panels.bind(Collections.singletonList(BUILD), "a@x");
         assertTrue(chip("%31").performLongClick());
         assertTrue(panels.isStopArmed());
         assertTrue(stopped.isEmpty());
-        assertEquals("Stop panel gradle tests+build, tap again to confirm", chip("%31").getContentDescription());
+        assertEquals("Close panel gradle tests+build, tap again to confirm", chip("%31").getContentDescription());
         chip("%31").performClick();
         assertEquals(Collections.singletonList("%31"), stopped);
         assertFalse(panels.isStopArmed());
@@ -384,11 +384,16 @@ public class ChatPanelsTest {
     }
 
     @Test
-    public void onlyARunningLogCanBeStopped() {
+    public void anyPanelCanBeClosedAndAnOpenDrawerGoesWithIt() {
         panels.bind(Arrays.asList(DIFF, DEPLOY), "a@x");
-        assertFalse(chip("%41").performLongClick());
-        assertFalse(chip("%32").performLongClick());
-        assertFalse(panels.isStopArmed());
+        chip("%41").performClick();
+        assertEquals("%41", panels.openPaneId());
+        assertTrue(chip("%41").performLongClick());
+        assertTrue(panels.isStopArmed());
+        chip("%41").performClick();
+        assertEquals(Collections.singletonList("%41"), stopped);
+        assertNull(panels.openPaneId());
+        assertTrue(chip("%32").performLongClick());
     }
 
     @Test
