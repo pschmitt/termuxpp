@@ -162,4 +162,47 @@ public class ChatPanelsModelTest {
         assertNull(c.apply("not json"));
         assertEquals(4, c.size());
     }
+
+    @Test
+    public void panelKindsSourceAndProgressAreParsed() throws Exception {
+        ChatModels.Session s = session(",\"panels\":[{\"paneId\":\"%1\",\"title\":\"a\",\"running\":true,"
+            + "\"exitStatus\":null,\"kind\":\"log\"},{\"paneId\":\"%2\",\"title\":\"d\",\"running\":true,"
+            + "\"kind\":\"diff\",\"src\":\"/s/1.diff\"},{\"paneId\":\"%3\",\"title\":\"p\",\"running\":true,"
+            + "\"kind\":\"progress\",\"progress\":{\"steps\":[{\"label\":\"a\",\"startedAt\":10,\"endedAt\":20},"
+            + "{\"label\":\"b\",\"startedAt\":20,\"endedAt\":null},{\"label\":\"c\",\"startedAt\":null,"
+            + "\"endedAt\":null}],\"current\":1}},{\"paneId\":\"%4\",\"title\":\"x\",\"kind\":\"future\"}]");
+        assertEquals("log", s.panels.get(0).kind);
+        assertTrue(s.panels.get(0).isLog());
+        assertEquals("diff", s.panels.get(1).kind);
+        assertEquals("/s/1.diff", s.panels.get(1).src);
+        assertNull(s.panels.get(1).progress);
+        ChatModels.PanelProgress p = s.panels.get(2).progress;
+        assertEquals(3, p.steps.size());
+        assertEquals(1, p.current);
+        assertEquals(1, p.finishedCount());
+        assertEquals(1f / 3f, p.fraction(), 0.001f);
+        // An unknown kind is a log; an older daemon sends none
+        assertEquals("log", s.panels.get(3).kind);
+        assertEquals("log", ChatModels.Panel.fromJson(new JSONObject("{\"paneId\":\"%5\"}")).kind);
+        assertFalse(s.panels.get(1).equals(new ChatModels.Panel("%2", "d", true, null)));
+    }
+
+    @Test
+    public void timeLeftComesFromTheFinishedSteps() {
+        java.util.List<ChatModels.PanelProgress.Step> steps = new java.util.ArrayList<>();
+        steps.add(new ChatModels.PanelProgress.Step("a", 100, 110));
+        steps.add(new ChatModels.PanelProgress.Step("b", 110, 0));
+        steps.add(new ChatModels.PanelProgress.Step("c", 0, 0));
+        steps.add(new ChatModels.PanelProgress.Step("d", 0, 0));
+        ChatModels.PanelProgress p = new ChatModels.PanelProgress(steps, 1);
+        // 10 s average: 6 s left of the running one, then two more steps
+        assertEquals(26, p.etaSeconds(114));
+        // Slower than average: only the steps after it
+        assertEquals(20, p.etaSeconds(200));
+        // No finished step yet, or all done: no estimate
+        assertEquals(-1, new ChatModels.PanelProgress(steps.subList(1, 4), 0).etaSeconds(114));
+        assertEquals(-1, new ChatModels.PanelProgress(steps, -1).etaSeconds(114));
+        assertEquals("2m 05s", ChatPanelBodies.duration(125));
+        assertEquals("9s", ChatPanelBodies.duration(9));
+    }
 }

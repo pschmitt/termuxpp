@@ -308,4 +308,93 @@ public class ChatPanelsTest {
             View.MeasureSpec.makeMeasureSpec(2000, View.MeasureSpec.AT_MOST));
         root.layout(0, 0, 1080, root.getMeasuredHeight());
     }
+
+    private static ChatModels.PanelProgress steps(int current, long... times) {
+        // times: start, end pairs per step; 0 = none
+        java.util.List<ChatModels.PanelProgress.Step> list = new ArrayList<>();
+        String[] labels = {"fetch", "build", "test", "deploy"};
+        for (int i = 0; i < labels.length; i++) {
+            list.add(new ChatModels.PanelProgress.Step(labels[i], times.length > 2 * i ? times[2 * i] : 0,
+                times.length > 2 * i + 1 ? times[2 * i + 1] : 0));
+        }
+        return new ChatModels.PanelProgress(list, current);
+    }
+
+    @Test
+    public void everyKindHasItsOwnButton() {
+        ChatModels.Panel diff = new ChatModels.Panel("%41", "git diff", true, null, "diff", "/s/a.diff", null);
+        ChatModels.Panel image = new ChatModels.Panel("%42", "shot.png", true, null, "image", "/s/shot.png", null);
+        ChatModels.Panel file = new ChatModels.Panel("%43", "A.java", true, null, "file", "/s/A.java:12", null);
+        ChatModels.Panel prog = new ChatModels.Panel("%44", "deploy", true, null, "progress", null,
+            steps(2, 100, 110, 110, 125, 125, 0));
+        panels.bind(Arrays.asList(BUILD, diff, image, file, prog), "a@x");
+        layout();
+        assertEquals(5, column().getChildCount());
+        assertEquals("Panel git diff, diff", button("%41").getContentDescription());
+        assertEquals("Panel shot.png, image", button("%42").getContentDescription());
+        assertEquals("Panel A.java, file", button("%43").getContentDescription());
+        assertEquals("Panel deploy, 2 of 4 steps", button("%44").getContentDescription());
+        // The progress button is a ring with the finished steps, no percentage; no status dot on the others
+        ViewGroup progRoot = (ViewGroup) button("%44");
+        ChatPanelBodies.ProgressRing ring = (ChatPanelBodies.ProgressRing) progRoot.getChildAt(0);
+        assertEquals("2/4", ring.label());
+        assertEquals(0.5f, ring.fraction(), 0.001f);
+        assertEquals(1, ((ViewGroup) button("%41")).getChildCount());
+        assertEquals(2, ((ViewGroup) button("%31")).getChildCount());
+    }
+
+    @Test
+    public void aProgressPanelDocksWithoutAStreamAndShowsTheSteps() {
+        ChatModels.Panel prog = new ChatModels.Panel("%44", "deploy", true, null, "progress", null,
+            steps(2, 100, 110, 110, 125, 125, 0));
+        panels.bind(Collections.singletonList(prog), "a@x");
+        panels.dock("%44");
+        assertFalse(panels.hasStream());
+        String text = allText(panels.dockView());
+        assertTrue(text, text.contains("deploy"));
+        assertTrue(text, text.contains("2/4"));
+        assertTrue(text, text.contains("Step 3 of 4 \u00b7 test"));
+        assertTrue(text, text.contains("fetch"));
+        assertFalse(text, text.contains("%"));
+        // The next step starts: the same panel, new state
+        panels.bind(Collections.singletonList(new ChatModels.Panel("%44", "deploy", true, null, "progress", null,
+            steps(3, 100, 110, 110, 125, 125, 140, 140, 0))), "a@x");
+        text = allText(panels.dockView());
+        assertTrue(text, text.contains("3/4"));
+        assertTrue(text, text.contains("Step 4 of 4 \u00b7 deploy"));
+    }
+
+    @Test
+    public void onlyARunningLogCanBeStopped() {
+        panels.bind(Collections.singletonList(new ChatModels.Panel("%41", "git diff", true, null, "diff", "/s/a",
+            null)), "a@x");
+        assertTrue(button("%41").performLongClick());
+        assertNull(findByDescriptionOrText(panels.floatingLayer(), "Stop"));
+    }
+
+    private static String allText(View v) {
+        StringBuilder sb = new StringBuilder();
+        collect(v, sb);
+        return sb.toString();
+    }
+
+    private static void collect(View v, StringBuilder sb) {
+        if (v instanceof TextView) sb.append(((TextView) v).getText()).append('\n');
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) collect(g.getChildAt(i), sb);
+        }
+    }
+
+    private static View findByDescriptionOrText(View v, String text) {
+        if (v instanceof TextView && ((TextView) v).getText().toString().startsWith(text)) return v;
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                View f = findByDescriptionOrText(g.getChildAt(i), text);
+                if (f != null) return f;
+            }
+        }
+        return null;
+    }
 }

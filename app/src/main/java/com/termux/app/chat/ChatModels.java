@@ -347,16 +347,41 @@ public final class ChatModels {
      * ({@code panels} of a session; absent from older daemons). {@code exitStatus} is null while it runs.
      */
     public static final class Panel {
+        public static final String LOG = "log";
+        public static final String DIFF = "diff";
+        public static final String IMAGE = "image";
+        public static final String FILE = "file";
+        public static final String PROGRESS = "progress";
+
         @NonNull public final String paneId;
         @NonNull public final String title;
         public final boolean running;
         @Nullable public final Integer exitStatus;
+        /** What the panel shows: {@link #LOG} (also for a daemon that sends no kind), diff, image, file or progress. */
+        @NonNull public final String kind;
+        /** A diff, image or file panel's source: the diff file, or the path with an optional {@code :line}. */
+        @Nullable public final String src;
+        /** A progress panel's steps. */
+        @Nullable public final PanelProgress progress;
 
         public Panel(@NonNull String paneId, @NonNull String title, boolean running, @Nullable Integer exitStatus) {
+            this(paneId, title, running, exitStatus, LOG, null, null);
+        }
+
+        public Panel(@NonNull String paneId, @NonNull String title, boolean running, @Nullable Integer exitStatus,
+                     @NonNull String kind, @Nullable String src, @Nullable PanelProgress progress) {
             this.paneId = paneId;
             this.title = title;
             this.running = running;
             this.exitStatus = exitStatus;
+            this.kind = kind;
+            this.src = src;
+            this.progress = progress;
+        }
+
+        /** Only a log is a command's output that can run and be stopped. */
+        public boolean isLog() {
+            return LOG.equals(kind);
         }
 
         @Nullable
@@ -366,7 +391,13 @@ public final class ChatModels {
             if (paneId.isEmpty()) return null;
             String title = o.optString("title", "");
             Integer exit = o.isNull("exitStatus") || !o.has("exitStatus") ? null : o.optInt("exitStatus", 0);
-            return new Panel(paneId, title.isEmpty() ? paneId : title, o.optBoolean("running", exit == null), exit);
+            String kind = o.optString("kind", LOG);
+            if (!DIFF.equals(kind) && !IMAGE.equals(kind) && !FILE.equals(kind) && !PROGRESS.equals(kind)) {
+                kind = LOG;
+            }
+            String src = o.isNull("src") ? null : o.optString("src", null);
+            return new Panel(paneId, title.isEmpty() ? paneId : title, o.optBoolean("running", exit == null), exit,
+                kind, src == null || src.isEmpty() ? null : src, PanelProgress.fromJson(o.optJSONObject("progress")));
         }
 
         @NonNull
@@ -385,12 +416,110 @@ public final class ChatModels {
             if (!(o instanceof Panel)) return false;
             Panel p = (Panel) o;
             return paneId.equals(p.paneId) && title.equals(p.title) && running == p.running
-                && Objects.equals(exitStatus, p.exitStatus);
+                && Objects.equals(exitStatus, p.exitStatus) && kind.equals(p.kind) && Objects.equals(src, p.src)
+                && Objects.equals(progress, p.progress);
         }
 
         @Override
         public int hashCode() {
-            return Objects.hash(paneId, title, running, exitStatus);
+            return Objects.hash(paneId, title, running, exitStatus, kind, src, progress);
+        }
+    }
+
+    /**
+     * The steps of a progress panel ({@code progress} of a panel): each with the Unix seconds it started and
+     * ended, and the index of the running one. Time left is estimated from the finished steps; there is no
+     * percentage, the count of finished steps ("3/4") is the measure.
+     */
+    public static final class PanelProgress {
+        public static final class Step {
+            @NonNull public final String label;
+            /** Unix seconds; 0 while pending. */
+            public final long startedAt;
+            /** Unix seconds; 0 until finished. */
+            public final long endedAt;
+
+            public Step(@NonNull String label, long startedAt, long endedAt) {
+                this.label = label;
+                this.startedAt = startedAt;
+                this.endedAt = endedAt;
+            }
+
+            public boolean finished() {
+                return endedAt > 0;
+            }
+
+            @Override public boolean equals(@Nullable Object o) {
+                if (!(o instanceof Step)) return false;
+                Step s = (Step) o;
+                return label.equals(s.label) && startedAt == s.startedAt && endedAt == s.endedAt;
+            }
+
+            @Override public int hashCode() {
+                return Objects.hash(label, startedAt, endedAt);
+            }
+        }
+
+        @NonNull public final List<Step> steps;
+        /** Index of the running step, -1 when all are done. */
+        public final int current;
+
+        public PanelProgress(@NonNull List<Step> steps, int current) {
+            this.steps = steps;
+            this.current = current;
+        }
+
+        @Nullable
+        public static PanelProgress fromJson(@Nullable JSONObject o) {
+            if (o == null) return null;
+            JSONArray arr = o.optJSONArray("steps");
+            if (arr == null) return null;
+            List<Step> steps = new ArrayList<>(arr.length());
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject s = arr.optJSONObject(i);
+                if (s == null) continue;
+                steps.add(new Step(s.optString("label", ""), s.optLong("startedAt", 0), s.optLong("endedAt", 0)));
+            }
+            int current = o.isNull("current") ? -1 : o.optInt("current", -1);
+            return new PanelProgress(steps, current >= steps.size() ? -1 : current);
+        }
+
+        public int finishedCount() {
+            int n = 0;
+            for (Step s : steps) if (s.finished()) n++;
+            return n;
+        }
+
+        /** The fraction of finished steps, for the ring. */
+        public float fraction() {
+            return steps.isEmpty() ? 0f : finishedCount() / (float) steps.size();
+        }
+
+        /** Seconds left, from the average duration of the finished steps; -1 while none has finished or all are. */
+        public long etaSeconds(long nowSeconds) {
+            if (current < 0) return -1;
+            long total = 0;
+            int done = 0;
+            for (Step s : steps) {
+                if (s.finished() && s.startedAt > 0) {
+                    total += Math.max(0, s.endedAt - s.startedAt);
+                    done++;
+                }
+            }
+            if (done == 0) return -1;
+            long avg = total / done;
+            long elapsed = steps.get(current).startedAt > 0 ? Math.max(0, nowSeconds - steps.get(current).startedAt) : 0;
+            return Math.max(0, avg - elapsed) + avg * (steps.size() - current - 1);
+        }
+
+        @Override public boolean equals(@Nullable Object o) {
+            if (!(o instanceof PanelProgress)) return false;
+            PanelProgress p = (PanelProgress) o;
+            return current == p.current && steps.equals(p.steps);
+        }
+
+        @Override public int hashCode() {
+            return Objects.hash(steps, current);
         }
     }
 

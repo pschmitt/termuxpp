@@ -36,11 +36,14 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * Panels in the Chat View: panes an agent opened next to its own to show something live, typically a log. A panel
- * starts floating, a round terminal button with a status dot at the bottom right above the composer (the newest
- * with its title next to it). A tap docks it under the header as a read-only live view; a long press opens a
- * small menu (Open, Stop with a second tap to confirm). Only the docked panel holds its stream open, and only
- * while the chat is shown. Nothing here polls: the lines arrive on the stream and only the changed rows redraw.
+ * Panels in the Chat View: panes an agent opened next to its own to show something, a log by default. A panel
+ * starts floating, a round button at the bottom right above the composer: a terminal with a status dot for a
+ * log, a diff, image or file icon, a ring with the finished steps ("3/4") for progress. A tap docks it under
+ * the header as a read-only view; a long press opens a small menu (Open, and for a running log Stop with a
+ * second tap to confirm). Only the docked log panel holds its stream open, and only while the chat is shown;
+ * a diff, image or file panel is fetched once when docked (and again when its source changes), a progress
+ * panel is drawn from the session's {@code panels}. Nothing here polls: the lines arrive on the stream and
+ * only the changed rows redraw.
  */
 final class ChatPanels {
     interface ClientSource {
@@ -89,6 +92,19 @@ final class ChatPanels {
     private int shownCount;
     private boolean following = true;
     private final Runnable reopen = this::openStream;
+    /** Counts the content loads of a docked diff, image or file, so that a late answer of an old one is dropped. */
+    private int contentGen;
+    @Nullable private String loadedSrc;
+    /** The right side of a docked diff or file panel's title bar: its counts, its line. */
+    @Nullable private CharSequence otherMeta;
+    @Nullable private ChatPanelBodies.DiffView diffView;
+    @Nullable private ChatPanelBodies.ProgressBody progressBody;
+    private static final java.util.concurrent.ExecutorService BUILDER =
+        java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+            Thread t = new Thread(r, "chat-panel-content");
+            t.setDaemon(true);
+            return t;
+        });
     private final Runnable disarmStop = () -> {
         if (!stopArmed) return;
         stopArmed = false;
@@ -218,7 +234,8 @@ final class ChatPanels {
             dismissMenu();
             closeStream();
         } else if (dockedId != null) {
-            openStream();
+            ChatModels.Panel p = find(dockedId);
+            if (p != null && p.isLog()) openStream();
         }
     }
 
@@ -231,11 +248,15 @@ final class ChatPanels {
         content = new ChatPanelContent();
         shownCount = 0;
         following = true;
+        loadedSrc = null;
+        otherMeta = null;
+        contentGen++;
         dock.reset();
         dock.setVisibility(View.VISIBLE);
         rebuildFloating();
         refreshDock();
-        openStream();
+        ChatModels.Panel p = find(paneId);
+        if (p != null && p.isLog()) openStream();
     }
 
     void floatDock() {
@@ -314,7 +335,8 @@ final class ChatPanels {
         handler.removeCallbacks(reopen);
         String id = dockedId;
         ChatClient c = clients.client();
-        if (id == null || c == null || !hostVisible || socket != null) return;
+        ChatModels.Panel docked = id == null ? null : find(id);
+        if (id == null || c == null || !hostVisible || socket != null || docked == null || !docked.isLog()) return;
         int gen = ++streamGen;
         socket = c.openPanelStream(id, new ChatClient.PanelListener() {
             @Override public void onMessage(@NonNull String json) {
@@ -350,11 +372,15 @@ final class ChatPanels {
 
     private void undockQuietly() {
         closeStream();
+        contentGen++;
+        loadedSrc = null;
+        otherMeta = null;
         dockedId = null;
         content = null;
         shownCount = 0;
         dock.setVisibility(View.GONE);
         dock.reset();
+        dock.showLog();
     }
 
     // ------------------------------------------------------------------ floating buttons and menu
@@ -413,8 +439,9 @@ final class ChatPanels {
         int fill = ColorUtils.blendARGB(surface, fg, dark ? 0.16f : 0.08f);
         FrameLayout root = new FrameLayout(context);
         root.setClipChildren(false);
+        if (ChatModels.Panel.PROGRESS.equals(p.kind)) return progressButton(p, fill);
         ImageView icon = new ImageView(context);
-        icon.setImageResource(R.drawable.ui_ic_menu_terminal);
+        icon.setImageResource(iconFor(p.kind));
         icon.setImageTintList(ColorStateList.valueOf(fg));
         icon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
         icon.setPadding(dp(12), dp(12), dp(12), dp(12));
@@ -428,12 +455,14 @@ final class ChatPanels {
             bg, mask));
         icon.setElevation(dp(3));
         root.addView(icon, new FrameLayout.LayoutParams(dp(48), dp(48)));
-        StatusDot dot = new StatusDot(context, fill, dp(2));
-        dot.setStatus(p.running, p.exitStatus);
-        dot.setElevation(dp(4));
-        FrameLayout.LayoutParams dlp = new FrameLayout.LayoutParams(dp(14), dp(14), Gravity.TOP | Gravity.END);
-        root.addView(dot, dlp);
-        root.setContentDescription("Panel " + p.title + ", " + statusWord(p.running, p.exitStatus));
+        if (p.isLog()) {
+            StatusDot dot = new StatusDot(context, fill, dp(2));
+            dot.setStatus(p.running, p.exitStatus);
+            dot.setElevation(dp(4));
+            FrameLayout.LayoutParams dlp = new FrameLayout.LayoutParams(dp(14), dp(14), Gravity.TOP | Gravity.END);
+            root.addView(dot, dlp);
+        }
+        root.setContentDescription("Panel " + p.title + ", " + statusWord(p));
         root.setClickable(true);
         root.setFocusable(true);
         root.setOnClickListener(v -> dock(p.paneId));
@@ -445,8 +474,46 @@ final class ChatPanels {
         return root;
     }
 
+    private static int iconFor(@NonNull String kind) {
+        switch (kind) {
+            case ChatModels.Panel.DIFF: return R.drawable.ui_ic_panel_diff;
+            case ChatModels.Panel.IMAGE: return R.drawable.ui_ic_photo_library;
+            case ChatModels.Panel.FILE: return R.drawable.ui_ic_article;
+            default: return R.drawable.ui_ic_menu_terminal;
+        }
+    }
+
+    private static String statusWord(@NonNull ChatModels.Panel p) {
+        if (ChatModels.Panel.PROGRESS.equals(p.kind)) {
+            return p.progress == null ? "progress" : p.progress.finishedCount() + " of " + p.progress.steps.size()
+                + " steps";
+        }
+        return p.isLog() ? statusWord(p.running, p.exitStatus) : p.kind;
+    }
+
     private static String statusWord(boolean running, @Nullable Integer exit) {
         return running ? "running" : exit == null ? "ended" : "exit " + exit;
+    }
+
+    /** The floating button of a progress panel: a ring of the finished steps with the count in it. */
+    @NonNull
+    private View progressButton(@NonNull ChatModels.Panel p, int fill) {
+        ChatPanelBodies.ProgressRing ring = new ChatPanelBodies.ProgressRing(context, fill,
+            ColorUtils.setAlphaComponent(muted, 70), AMBER, fg);
+        ring.setProgress(p.progress, green);
+        FrameLayout root = new FrameLayout(context);
+        root.setClipChildren(false);
+        root.addView(ring, new FrameLayout.LayoutParams(dp(48), dp(48)));
+        root.setContentDescription("Panel " + p.title + ", " + statusWord(p));
+        root.setClickable(true);
+        root.setFocusable(true);
+        root.setOnClickListener(v -> dock(p.paneId));
+        root.setOnLongClickListener(v -> {
+            showMenu(p.paneId);
+            return true;
+        });
+        root.setTag(p.paneId);
+        return root;
     }
 
     private void fillMenu() {
@@ -455,17 +522,17 @@ final class ChatPanels {
         ChatModels.Panel p = id == null ? null : find(id);
         if (p == null) return;
         TextView head = new TextView(context);
-        head.setText(p.title + " \u00b7 " + statusWord(p.running, p.exitStatus));
+        head.setText(p.title + " \u00b7 " + statusWord(p));
         head.setTextSize(13f);
         head.setTextColor(muted);
         head.setSingleLine(true);
         head.setEllipsize(android.text.TextUtils.TruncateAt.END);
         head.setPadding(dp(12), dp(8), dp(12), dp(4));
         menuCard.addView(head);
-        TextView open = menuRow("Open", R.drawable.ui_ic_menu_terminal, fg, 0);
+        TextView open = menuRow("Open", iconFor(p.kind), fg, 0);
         open.setOnClickListener(v -> dock(p.paneId));
         menuCard.addView(open, rowLp());
-        if (p.running) {
+        if (p.isLog() && p.running) {
             int ink = dark ? 0xFFFF8A8A : 0xFFB3261E;
             TextView stop = menuRow(stopArmed ? "Stop \u00b7 tap again to confirm" : "Stop", R.drawable.ui_ic_stop, ink,
                 stopArmed ? (dark ? 0xFF3A1C22 : 0xFFFBE4E4) : 0);
@@ -504,11 +571,162 @@ final class ChatPanels {
         String id = dockedId;
         ChatModels.Panel p = id == null ? null : find(id);
         if (p == null) return;
+        if (!p.isLog()) {
+            refreshOtherDock(p);
+            return;
+        }
+        dock.showLog();
         ChatPanelContent c = content;
         boolean running = c != null && c.hasSnapshot() ? c.isRunning() : p.running;
         Integer exit = c != null && c.hasSnapshot() ? c.exitStatus() : p.exitStatus;
         dock.bindTitle(p.title, running, exit);
     }
+
+    /** The dock of a diff, image, file or progress panel; a changed source is fetched again. */
+    private void refreshOtherDock(@NonNull ChatModels.Panel p) {
+        dock.bindOtherTitle(p.title, otherMeta);
+        if (ChatModels.Panel.PROGRESS.equals(p.kind)) {
+            ChatPanelBodies.ProgressBody body = progressBody();
+            body.bind(p.progress, System.currentTimeMillis() / 1000);
+            dock.setBody(body);
+            dock.bindOtherTitle(p.title, p.progress == null ? null
+                : p.progress.finishedCount() + "/" + p.progress.steps.size());
+            return;
+        }
+        if (Objects.equals(loadedSrc, p.src) && loadedSrc != null) return;
+        loadedSrc = p.src;
+        loadContent(p);
+    }
+
+    @NonNull
+    private ChatPanelBodies.ProgressBody progressBody() {
+        if (progressBody == null) {
+            progressBody = new ChatPanelBodies.ProgressBody(context, dark, fg, muted, AMBER, green);
+        }
+        return progressBody;
+    }
+
+    private void showMessage(@NonNull String text, boolean error) {
+        TextView t = new TextView(context);
+        t.setText(text);
+        t.setTextColor(error ? RED : muted);
+        t.setTextSize(13.5f);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(dp(24), dp(24), dp(24), dp(24));
+        dock.setBody(t);
+    }
+
+    private void loadContent(@NonNull ChatModels.Panel p) {
+        ChatClient c = clients.client();
+        if (c == null) return;
+        int gen = ++contentGen;
+        showMessage("Loading\u2026", false);
+        c.fetchPanelContent(p.paneId, dark ? "dark" : "light", new ChatClient.Callback<ChatClient.FilePreview>() {
+            @Override public void onSuccess(ChatClient.FilePreview preview) {
+                if (gen == contentGen && p.paneId.equals(dockedId)) showContent(p, preview, gen);
+            }
+
+            @Override public void onError(@NonNull String message) {
+                if (gen != contentGen || !p.paneId.equals(dockedId)) return;
+                loadedSrc = null;
+                showMessage("Could not load: " + message, true);
+            }
+        });
+    }
+
+    private void showContent(@NonNull ChatModels.Panel p, @NonNull ChatClient.FilePreview preview, int gen) {
+        switch (p.kind) {
+            case ChatModels.Panel.DIFF:
+                showDiff(preview);
+                break;
+            case ChatModels.Panel.IMAGE:
+                showImage(p, preview, gen);
+                break;
+            default:
+                showFile(p, preview, gen);
+                break;
+        }
+    }
+
+    private void showDiff(@NonNull ChatClient.FilePreview preview) {
+        ChatDiff d = ChatDiff.parse(preview.content == null ? "" : preview.content);
+        if (diffView == null) {
+            diffView = new ChatPanelBodies.DiffView(context, dark, dock.codeBackground(), fg, muted);
+        }
+        diffView.setDiff(d);
+        dock.setBody(diffView);
+        ChatModels.Panel p = dockedId == null ? null : find(dockedId);
+        otherMeta = d.files == 0 ? "no changes" : ChatPanelBodies.diffCounts(d.adds, d.dels, dark);
+        dock.bindOtherTitle(p == null ? "git diff" : p.title, otherMeta);
+    }
+
+    private void showImage(@NonNull ChatModels.Panel p, @NonNull ChatClient.FilePreview preview, int gen) {
+        ChatClient c = clients.client();
+        if (preview.imageUrl == null || c == null) {
+            showMessage("Not an image: " + preview.mimeType, true);
+            return;
+        }
+        c.downloadBytes(preview.imageUrl, new ChatClient.Callback<byte[]>() {
+            @Override public void onSuccess(byte[] bytes) {
+                BUILDER.execute(() -> {
+                    android.graphics.Bitmap bmp = decode(bytes);
+                    handler.post(() -> {
+                        if (gen != contentGen || !p.paneId.equals(dockedId)) return;
+                        if (bmp == null) {
+                            showMessage("Could not decode the image", true);
+                            return;
+                        }
+                        ZoomImageView zoom = new ZoomImageView(context);
+                        zoom.setImageBitmap(bmp);
+                        dock.setBody(zoom);
+                    });
+                });
+            }
+
+            @Override public void onError(@NonNull String message) {
+                if (gen == contentGen) showMessage("Could not load the image: " + message, true);
+            }
+        });
+    }
+
+    /** The image, decoded no larger than about 2048 px a side. */
+    @Nullable
+    private static android.graphics.Bitmap decode(@NonNull byte[] bytes) {
+        android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+        o.inJustDecodeBounds = true;
+        android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.length, o);
+        int sample = 1;
+        while (o.outWidth / sample > 2048 || o.outHeight / sample > 2048) sample *= 2;
+        o = new android.graphics.BitmapFactory.Options();
+        o.inSampleSize = sample;
+        return android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.length, o);
+    }
+
+    private void showFile(@NonNull ChatModels.Panel p, @NonNull ChatClient.FilePreview preview, int gen) {
+        if (!preview.isText || preview.content == null) {
+            showMessage("Not a text file (" + preview.mimeType + ")", true);
+            return;
+        }
+        int[] target = ChatCode.parseTarget(p.src == null ? "" : p.src);
+        ChatCode.Highlight hl = preview.highlight;
+        int codeFg = hl != null ? hl.foreground : fg;
+        int codeBg = hl != null ? hl.background : surface;
+        ChatCodeView codeView = new ChatCodeView(context);
+        androidx.core.text.PrecomputedTextCompat.Params params = codeView.textParams();
+        BUILDER.execute(() -> {
+            ChatCode.Built built = ChatCode.build(preview.content, hl);
+            built.precompute(params);
+            handler.post(() -> {
+                if (gen != contentGen || !p.paneId.equals(dockedId)) return;
+                codeView.setCode(built, codeFg, codeBg, TARGET_TINT, target[0], target[1]);
+                dock.setBody(codeView);
+                otherMeta = target[0] > 0 ? "line " + target[0] : null;
+                dock.bindOtherTitle(p.title, otherMeta);
+            });
+        });
+    }
+
+    private static final int TARGET_TINT = 0x557AA2F7;
 
     private int dockHeightPx() {
         int max = Math.round(context.getResources().getDisplayMetrics().heightPixels * 0.6f);
@@ -522,13 +740,16 @@ final class ChatPanels {
         private final TextView title;
         private final TextView exit;
         private final RecyclerView list;
+        private final FrameLayout bodyHost;
+        private final int codeBg;
+        @Nullable private View body;
         private final LineAdapter adapter = new LineAdapter();
         private final LinearLayoutManager lm;
 
         Dock(Context c) {
             super(c);
             setOrientation(VERTICAL);
-            int codeBg = ColorUtils.blendARGB(surface, Color.BLACK, dark ? 0.25f : 0.03f);
+            codeBg = ColorUtils.blendARGB(surface, Color.BLACK, dark ? 0.25f : 0.03f);
             setBackgroundColor(codeBg);
             setClickable(true);
 
@@ -582,7 +803,9 @@ final class ChatPanels {
                     if (rv.getScrollState() != RecyclerView.SCROLL_STATE_IDLE) following = !rv.canScrollVertically(1);
                 }
             });
-            addView(list, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+            bodyHost = new FrameLayout(c);
+            bodyHost.addView(list, new FrameLayout.LayoutParams(-1, -1));
+            addView(bodyHost, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
             addView(rule(), new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
 
             FrameLayout handle = new FrameLayout(c);
@@ -639,6 +862,42 @@ final class ChatPanels {
             adapter.notifyDataSetChanged();
             ViewGroup.LayoutParams lp = getLayoutParams();
             if (lp != null) lp.height = dockHeightPx();
+        }
+
+        int codeBackground() {
+            return codeBg;
+        }
+
+        /** Shows the log lines again (the body of any other kind is dropped). */
+        void showLog() {
+            if (body != null) {
+                bodyHost.removeView(body);
+                body = null;
+            }
+            list.setVisibility(VISIBLE);
+            dot.setVisibility(VISIBLE);
+        }
+
+        /** Shows a diff, image, file or progress view in place of the log lines. */
+        void setBody(@NonNull View view) {
+            if (body == view) return;
+            if (body != null) bodyHost.removeView(body);
+            list.setVisibility(GONE);
+            body = view;
+            bodyHost.addView(view, new FrameLayout.LayoutParams(-1, -1));
+        }
+
+        /** The title bar of a panel that is not a log: no status dot, {@code meta} (counts, steps) at the right. */
+        void bindOtherTitle(@NonNull String text, @Nullable CharSequence meta) {
+            if (!text.contentEquals(title.getText())) title.setText(text);
+            dot.setVisibility(GONE);
+            if (meta == null) {
+                exit.setVisibility(GONE);
+            } else {
+                exit.setText(meta);
+                exit.setTextColor(muted);
+                exit.setVisibility(VISIBLE);
+            }
         }
 
         void bindTitle(@NonNull String text, boolean running, @Nullable Integer exitStatus) {

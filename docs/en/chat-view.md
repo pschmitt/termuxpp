@@ -306,35 +306,59 @@ every agent.
 
 ### Panels
 
-A panel is a pane an agent opened next to its own to show something live, usually a
-log it follows (a build, a deploy, `journalctl -f`). Only panes the agent tagged for
-it (`@follow_owner`) are panels; a pane you split yourself is not. Any agent can
-open one, the chat treats them all alike.
+A panel is a pane an agent opened next to its own to show something, usually a
+log it follows (a build, a deploy, `journalctl -f`), but also a diff, an image, a
+file or the progress of a task. Only panes the agent tagged for it (`@follow_owner`)
+are panels; a pane you split yourself is not. Any agent can open one, the chat
+treats them all alike. An agent has at most one panel per kind: opening a diff
+again replaces the diff in the same panel. The agent opens them with
+`tmux-harness panel open|diff|image|file|progress` (see the tmux-harness
+design, "Panels"); on the laptop they are ordinary tmux panes showing the same.
 
-* **Floating.** A new panel is a round terminal button at the bottom right above the
-  composer, with a status dot: amber and pulsing while the command runs, green after
-  exit 0, red after any other exit status. The buttons carry no title (the docked
+| Kind | Floating button | Docked view |
+| --- | --- | --- |
+| log | terminal icon, status dot | the pane's live lines, `exit N` once ended |
+| diff | diff icon | the colored unified diff, a header per file with its `+N -M`; the title bar shows the totals |
+| image | image icon | the image with pinch-to-zoom, double tap and pan (the viewer of the chat's images) |
+| file | file icon | the file, highlighted like a file preview, the line the agent named tinted and scrolled to; the title bar shows `line N` |
+| progress | a ring filled by the finished steps with `3/4` in it | a bar of the finished steps, "Step 3 of 4 · label", the time left, and the steps with a mark (`✓` done, `●` running, `○` pending) and their durations; `3/4` in the title bar |
+
+Progress is step based: there is no percentage anywhere. The time left is the
+average duration of the finished steps times the steps still to go (less what the
+running step has already used), and it is only shown once a step has finished. It
+is calculated when the state changes, not on a timer, so it does not tick while the
+view is open. (It uses the phone's clock against the host's timestamps for the
+running step; a clock that is far off shows a too short estimate, never a wrong
+step.)
+
+* **Floating.** A new panel is a round button at the bottom right above the
+  composer. A log has a status dot: amber and pulsing while the command runs, green after
+  exit 0, red after any other exit status; the other kinds have none. The buttons carry no title (the docked
   view and the long-press menu show it); several panels stack upwards, the newest
-  on top. When the "Latest" pill is
-  set to `right`, the buttons stack above it (and above "Your prompt" at the bottom).
+  on top. When the "Latest" pill
+  is set to `right`, the buttons stack above it (and above "Your prompt" at the bottom).
   The activity button stays at the bottom left.
-* **Docked.** Tap a button and the panel docks under the header as a read-only live
-  view in the terminal font: a title row with the status dot, the title, `exit N`
-  once the command has ended, and a chevron that floats it again; the lines with
-  their colours (16, 256 and truecolor foregrounds and bold; nothing else); and a
-  handle at the bottom to drag the height, which the app remembers. The view follows
-  the newest line until you scroll up, and clips long lines instead of wrapping.
-  Only one panel is docked at a time.
-* **Long press** on a button opens a small menu: **Open** (dock it) and, while the
+* **Docked.** Tap a button and the panel docks under the header as a read-only
+  view: a title row (the status dot of a log, the title, the kind's counts or `exit N`, and
+  a chevron that floats it again), the view of its kind and a handle at the bottom to drag
+  the height, which the app remembers. A log is shown in the terminal font with its colours (16, 256 and
+  truecolor foregrounds and bold; nothing else); it follows the newest line until you scroll up and clips long lines
+  instead of wrapping. Only one panel is docked at a time.
+* **Long press** on a button opens a small menu: **Open** (dock it) and, for a log while the
   command runs, **Stop**, which asks for a second tap within a moment (like the
   composer's stop button) and then sends Ctrl-C to that pane only. There is nothing
   to type into a panel; use the terminal for that.
-* **Stream.** Only a docked panel holds its stream open (`GET /v1/panels/PANE/stream`),
+* **Content.** Only a docked log holds its stream open (`GET /v1/panels/PANE/stream`),
   and only while the chat is shown: floating it, opening another conversation or
   leaving the chat closes it, and nothing is read for a floating panel. A dropped
-  connection is retried every few seconds while the panel stays docked.
+  connection is retried every few seconds while the panel stays docked. A docked diff,
+  image or file is fetched once (`GET /v1/panels/PANE/content`) and again when the panel's
+  source changes (the agent shows another diff, image or file); a progress panel needs no
+  call, its steps arrive with the session's `panels`. Only visible rows exist (the diff is
+  a recycling list, the file view draws the lines in its window).
 * **Gone and finished.** A panel disappears when it leaves the session's `panels`
-  (the host closes its pane). A finished panel keeps its exit status until then.
+  (the host closes its pane). A finished log keeps its exit status until then.
+* **Older daemons.** One that sends no `kind` shows every panel as a log.
 
 ## Features
 

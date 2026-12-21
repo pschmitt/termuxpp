@@ -1345,18 +1345,41 @@ public final class ChatClient {
                                  @Nullable String highlight, @NonNull Callback<FilePreview> callback) {
         pool.execute(() -> {
             try {
-                JSONObject obj = getJson(scope.url(filePath, false, highlight));
-                FilePreview preview = new FilePreview(
-                    obj.optString("path", filePath),
-                    obj.optString("name", "file"),
-                    obj.optLong("size", 0),
-                    obj.optString("mimeType", "application/octet-stream"),
-                    obj.optBoolean("isText", false),
-                    obj.optBoolean("truncated", false),
-                    obj.isNull("content") ? null : obj.optString("content", null),
-                    obj.isNull("imageUrl") ? null : obj.optString("imageUrl", null),
-                    ChatCode.Highlight.parse(obj.optJSONObject("highlight"))
-                );
+                FilePreview preview = parseFilePreview(getJson(scope.url(filePath, false, highlight)), filePath);
+                main.post(() -> callback.onSuccess(preview));
+            } catch (Exception e) {
+                postError(callback, e);
+            }
+        });
+    }
+
+    @NonNull
+    private static FilePreview parseFilePreview(@NonNull JSONObject obj, @NonNull String filePath) {
+        return new FilePreview(
+            obj.optString("path", filePath),
+            obj.optString("name", "file"),
+            obj.optLong("size", 0),
+            obj.optString("mimeType", "application/octet-stream"),
+            obj.optBoolean("isText", false),
+            obj.optBoolean("truncated", false),
+            obj.isNull("content") ? null : obj.optString("content", null),
+            obj.isNull("imageUrl") ? null : obj.optString("imageUrl", null),
+            ChatCode.Highlight.parse(obj.optJSONObject("highlight"))
+        );
+    }
+
+    /**
+     * What a diff, image or file panel shows ({@code GET /v1/panels/PANE/content}): the same answer as a file
+     * preview, for the panel's own source. Asked once when the panel is docked and again when its source changes.
+     *
+     * @param highlight {@code dark} or {@code light} to have a file panel's text highlighted, or null
+     */
+    public void fetchPanelContent(@NonNull String paneId, @Nullable String highlight,
+                                  @NonNull Callback<FilePreview> callback) {
+        pool.execute(() -> {
+            try {
+                String path = panelPath(paneId, "content") + (highlight != null ? "?highlight=" + highlight : "");
+                FilePreview preview = parseFilePreview(getJson(path), paneId);
                 main.post(() -> callback.onSuccess(preview));
             } catch (Exception e) {
                 postError(callback, e);
