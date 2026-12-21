@@ -1,6 +1,12 @@
 package com.termux.app.chat;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.AnimatorSet;
+import android.animation.ObjectAnimator;
 import android.animation.ValueAnimator;
+import android.view.animation.AnticipateInterpolator;
+import android.view.animation.DecelerateInterpolator;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
@@ -221,13 +227,18 @@ final class ChatPanels {
         boolean switched = !Objects.equals(key, convKey);
         if (switched) {
             convKey = key;
+            closing.clear();
             disarm();
             undockQuietly();
             panels = Collections.emptyList();
         }
         // Another conversation always redraws: one without panels must clear the last one's chips
-        if (!switched && next.equals(panels)) return;
-        panels = new ArrayList<>(next);
+        lastBound = new ArrayList<>(next);
+        List<ChatModels.Panel> shown = new ArrayList<>(next.size());
+        for (ChatModels.Panel p : next) if (!closing.contains(p.paneId)) shown.add(p);
+        closing.retainAll(ids(next));
+        if (!switched && shown.equals(panels)) return;
+        panels = shown;
         if (dockedId != null && find(dockedId) == null) undockQuietly();
         if (armedPaneId != null && find(armedPaneId) == null) disarm();
         rebuildChips();
@@ -318,8 +329,123 @@ final class ChatPanels {
         closeAction = action;
     }
 
+    /** The daemon's last pane list, to bring a chip back when its close fails. */
+    private List<ChatModels.Panel> lastBound = Collections.emptyList();
+
+    /** A close the daemon refused: the chip comes back. */
+    void closeFailed(@NonNull String paneId) {
+        if (!closing.remove(paneId)) return;
+        bind(lastBound, convKey);
+    }
+
+    /** Panes closed from here whose removal the daemon has not reported yet: they stay out of the chips. */
+    private final java.util.Set<String> closing = new java.util.HashSet<>();
+
+    @NonNull
+    private static java.util.Set<String> ids(@NonNull List<ChatModels.Panel> list) {
+        java.util.Set<String> out = new java.util.HashSet<>();
+        for (ChatModels.Panel p : list) out.add(p.paneId);
+        return out;
+    }
+
+    /**
+     * Closes a panel: the chip pops (a quick swell, then it shrinks and fades) while its width folds so the
+     * others slide in, an open drawer drops away with it, and the row folds up after the last chip. The
+     * daemon is told at once; the chip stays out of the row until the daemon's pane list drops it too.
+     */
     private void closePane(@NonNull String paneId) {
-        if (paneId.equals(dockedId)) close();
+        closing.add(paneId);
+        View chip = chips.findViewWithTag(paneId);
+        boolean last = panels.size() == 1;
+        List<ChatModels.Panel> rest = new ArrayList<>(panels);
+        rest.remove(find(paneId));
+        panels = rest;
+        if (paneId.equals(dockedId)) animateDockOut();
+        if (chip != null) animateChipOut(chip, last);
+        else rebuildChips();
+        sendClose(paneId);
+    }
+
+    private static final long CLOSE_POP_MS = 220;
+    private static final long CLOSE_FOLD_MS = 260;
+
+    private void animateChipOut(@NonNull View chip, boolean last) {
+        chip.setPivotX(chip.getWidth() / 2f);
+        chip.setPivotY(chip.getHeight() / 2f);
+        ObjectAnimator sx = ObjectAnimator.ofFloat(chip, View.SCALE_X, 1f, 1.12f, 0.4f);
+        ObjectAnimator sy = ObjectAnimator.ofFloat(chip, View.SCALE_Y, 1f, 1.12f, 0.4f);
+        ObjectAnimator fade = ObjectAnimator.ofFloat(chip, View.ALPHA, 1f, 1f, 0f);
+        AnimatorSet pop = new AnimatorSet();
+        pop.playTogether(sx, sy, fade);
+        pop.setDuration(CLOSE_POP_MS);
+        pop.setInterpolator(new AnticipateInterpolator(0.6f));
+        int from = chip.getWidth();
+        ValueAnimator fold = ValueAnimator.ofInt(Math.max(from, 0), 0);
+        fold.setDuration(CLOSE_FOLD_MS);
+        fold.setStartDelay(CLOSE_POP_MS / 2);
+        fold.setInterpolator(new DecelerateInterpolator());
+        fold.addUpdateListener(a -> {
+            ViewGroup.LayoutParams lp = chip.getLayoutParams();
+            if (lp == null) return;
+            lp.width = (int) a.getAnimatedValue();
+            chip.setLayoutParams(lp);
+        });
+        AnimatorSet all = new AnimatorSet();
+        all.playTogether(pop, fold);
+        all.addListener(new AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(Animator animation) {
+                if (last && panels.isEmpty()) foldRowOut();
+                else rebuildChips();
+            }
+        });
+        all.start();
+    }
+
+    /** The open drawer of a closed panel slides down and fades, then goes. */
+    private void animateDockOut() {
+        dock.animate().cancel();
+        dock.animate().alpha(0f).translationY(dp(24)).setDuration(CLOSE_FOLD_MS)
+            .setInterpolator(new DecelerateInterpolator())
+            .withEndAction(() -> {
+                undockQuietly();
+                dock.setAlpha(1f);
+                dock.setTranslationY(0f);
+                closeButton.setVisibility(View.GONE);
+            }).start();
+    }
+
+    /** After the last chip: the whole row folds up and fades instead of vanishing in one frame. */
+    private void foldRowOut() {
+        int h = chipRow.getHeight();
+        if (h <= 0) {
+            rebuildChips();
+            return;
+        }
+        ValueAnimator fold = ValueAnimator.ofInt(h, 0);
+        fold.setDuration(CLOSE_FOLD_MS);
+        fold.setInterpolator(new DecelerateInterpolator());
+        fold.addUpdateListener(a -> {
+            ViewGroup.LayoutParams lp = chipRow.getLayoutParams();
+            if (lp == null) return;
+            lp.height = (int) a.getAnimatedValue();
+            chipRow.setAlpha(1f - a.getAnimatedFraction());
+            chipRow.setLayoutParams(lp);
+        });
+        fold.addListener(new AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(Animator animation) {
+                ViewGroup.LayoutParams lp = chipRow.getLayoutParams();
+                if (lp != null) {
+                    lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+                    chipRow.setLayoutParams(lp);
+                }
+                chipRow.setAlpha(1f);
+                rebuildChips();
+            }
+        });
+        fold.start();
+    }
+
+    private void sendClose(@NonNull String paneId) {
         if (closeAction != null) {
             closeAction.close(paneId);
             return;
@@ -333,6 +459,7 @@ final class ChatPanels {
 
             @Override public void onError(@NonNull String message) {
                 Toast.makeText(context, "Close failed: " + message, Toast.LENGTH_SHORT).show();
+                closeFailed(paneId);
             }
         });
     }

@@ -363,7 +363,10 @@ step.)
 * **Long press** on any chip arms Close: the chip turns red and reads `Close?`; a second
   tap within a moment closes the panel's pane in tmux too, running or not
   (`POST /v1/panels/PANE/close`, what the agent's `tmux-harness panel close` does),
-  otherwise it disarms. There is nothing to type into a panel; use the terminal for that.
+  otherwise it disarms. The chip pops and folds away while the others slide in, an open
+  drawer drops with it, and the row folds up after the last chip; a close the daemon
+  refuses brings the chip back. There is nothing to type into a panel; use the terminal
+  for that.
 * **Content.** Only an open log drawer holds its stream open (`GET /v1/panels/PANE/stream`),
   and only while the chat is shown: closing the drawer, opening another panel or
   conversation or leaving the chat closes it, and nothing is read for a chip alone. A dropped

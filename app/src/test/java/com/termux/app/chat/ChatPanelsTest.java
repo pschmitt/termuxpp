@@ -391,9 +391,42 @@ public class ChatPanelsTest {
         assertTrue(chip("%41").performLongClick());
         assertTrue(panels.isStopArmed());
         chip("%41").performClick();
+        // The daemon is told at once; the chip and the drawer animate away
         assertEquals(Collections.singletonList("%41"), stopped);
+        settle();
         assertNull(panels.openPaneId());
+        assertNull(chip("%41"));
         assertTrue(chip("%32").performLongClick());
+    }
+
+    @Test
+    public void aClosedChipStaysOutUntilTheDaemonDropsItAndComesBackWhenTheCloseFails() {
+        panels.bind(Arrays.asList(DIFF, DEPLOY), "a@x");
+        chip("%41").performLongClick();
+        chip("%41").performClick();
+        settle();
+        // An update that still lists the pane does not bring the chip back
+        panels.bind(Arrays.asList(DIFF, DEPLOY), "a@x");
+        assertNull(chip("%41"));
+        assertNotNull(chip("%32"));
+        // A refused close does
+        panels.closeFailed("%41");
+        assertNotNull(chip("%41"));
+    }
+
+    @Test
+    public void closingTheLastChipFoldsTheRowAway() {
+        panels.bind(Collections.singletonList(DIFF), "a@x");
+        chip("%41").performLongClick();
+        chip("%41").performClick();
+        settle();
+        assertEquals(View.GONE, panels.chipRow().getVisibility());
+        panels.bind(Collections.emptyList(), "a@x");
+        assertEquals(View.GONE, panels.chipRow().getVisibility());
+    }
+
+    private static void settle() {
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(1, TimeUnit.SECONDS);
     }
 
     @Test
