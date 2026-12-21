@@ -1096,8 +1096,15 @@ final class ChatPanels {
             return color;
         }
 
+        /** Whether the dot pulses now (for the tests). */
+        boolean isPulsing() {
+            return pulse != null;
+        }
+
+        /** Pulses only while it is on screen: running, attached, shown, in a visible window, animations on. */
         private void updatePulse() {
-            boolean want = running && isAttachedToWindow() && ChatWorkingIndicator.animationsEnabled();
+            boolean want = running && isAttachedToWindow() && isShown() && getWindowVisibility() == VISIBLE
+                && ChatWorkingIndicator.animationsEnabled();
             if (want && pulse == null) {
                 pulse = ValueAnimator.ofFloat(1f, 0.35f);
                 pulse.setDuration(800);
@@ -1114,6 +1121,21 @@ final class ChatPanels {
 
         @Override protected void onAttachedToWindow() {
             super.onAttachedToWindow();
+            updatePulse();
+        }
+
+        @Override protected void onWindowVisibilityChanged(int visibility) {
+            super.onWindowVisibilityChanged(visibility);
+            updatePulse();
+        }
+
+        @Override protected void onVisibilityChanged(@NonNull View changed, int visibility) {
+            super.onVisibilityChanged(changed, visibility);
+            updatePulse();
+        }
+
+        @Override public void onVisibilityAggregated(boolean isVisible) {
+            super.onVisibilityAggregated(isVisible);
             updatePulse();
         }
 

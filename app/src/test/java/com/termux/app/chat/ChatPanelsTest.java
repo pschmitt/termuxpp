@@ -149,6 +149,58 @@ public class ChatPanelsTest {
         assertEquals(0, dotColor(chip("%41")));
     }
 
+    /** What ViewRootImpl does when the activity's window is shown or hidden (the app stops or starts). */
+    private static void setWindowVisibility(View view, int visibility) {
+        try {
+            java.lang.reflect.Field info = View.class.getDeclaredField("mAttachInfo");
+            info.setAccessible(true);
+            Object attach = info.get(view);
+            java.lang.reflect.Field vis = attach.getClass().getDeclaredField("mWindowVisibility");
+            vis.setAccessible(true);
+            vis.setInt(attach, visibility);
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError(e);
+        }
+        view.dispatchWindowVisibilityChanged(visibility);
+    }
+
+    private static boolean dotPulsing(View chip) {
+        ViewGroup body = (ViewGroup) ((ViewGroup) chip).getChildAt(0);
+        View last = body.getChildAt(body.getChildCount() - 1);
+        try {
+            java.lang.reflect.Method m = last.getClass().getDeclaredMethod("isPulsing");
+            m.setAccessible(true);
+            return (Boolean) m.invoke(last);
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    @Test
+    public void aRunningChipsDotPulsesOnlyWhileItsWindowIsVisible() {
+        android.app.Activity activity = org.robolectric.Robolectric.buildActivity(android.app.Activity.class)
+            .setup().visible().get();
+        panels.bind(Arrays.asList(BUILD, DEPLOY), "a@x");
+        // Not attached to a window: no animator
+        assertFalse(dotPulsing(chip("%31")));
+        activity.setContentView(host);
+        layout();
+        assertTrue("running, attached, shown and visible", dotPulsing(chip("%31")));
+        assertFalse("a finished command never pulses", dotPulsing(chip("%32")));
+
+        // The app goes to the background: the window is not visible
+        setWindowVisibility(host, View.GONE);
+        assertFalse(dotPulsing(chip("%31")));
+        setWindowVisibility(host, View.VISIBLE);
+        assertTrue(dotPulsing(chip("%31")));
+
+        // Hidden by an ancestor
+        panels.chipRow().setVisibility(View.GONE);
+        assertFalse(dotPulsing(chip("%31")));
+        panels.chipRow().setVisibility(View.VISIBLE);
+        assertTrue(dotPulsing(chip("%31")));
+    }
+
     private static int dotColor(View chip) {
         ViewGroup body = (ViewGroup) ((ViewGroup) chip).getChildAt(0);
         View last = body.getChildAt(body.getChildCount() - 1);

@@ -105,6 +105,8 @@ final class ChatActivitySheet {
 
         Live live = new Live(context);
         dialog.setOnDismissListener(d -> live.stop());
+        // Pulses and the tick pause while the sheet's window is not visible (the app is in the background)
+        sheet.addView(new WindowProbe(context, live::setOnScreen), new LinearLayout.LayoutParams(0, 0));
         Set<String> expanded = new HashSet<>();
         Runnable[] render = new Runnable[1];
         render[0] = () -> {
@@ -297,12 +299,30 @@ final class ChatActivitySheet {
      * The running rows: their time ticks every second and their dot pulses (unless the system's animations are
      * off). Stopped when the sheet goes away.
      */
+    /** A zero-size view that reports whether its window is visible. */
+    private static final class WindowProbe extends View {
+        private final java.util.function.Consumer<Boolean> listener;
+
+        WindowProbe(Context context, java.util.function.Consumer<Boolean> listener) {
+            super(context);
+            this.listener = listener;
+        }
+
+        @Override
+        protected void onWindowVisibilityChanged(int visibility) {
+            super.onWindowVisibilityChanged(visibility);
+            listener.accept(visibility == VISIBLE);
+        }
+    }
+
     private static final class Live {
         private final Handler handler = new Handler(Looper.getMainLooper());
         private final List<TextView> lines = new ArrayList<>();
         private final List<ChatModels.Task> running = new ArrayList<>();
         private final List<ObjectAnimator> pulses = new ArrayList<>();
         private boolean stopped;
+        /** The sheet's window is on screen; the pulses and the tick pause while the app is in the background. */
+        private boolean onScreen = true;
         private final Runnable tick = new Runnable() {
             @Override
             public void run() {
@@ -337,9 +357,27 @@ final class ChatActivitySheet {
         }
 
         void start() {
-            if (stopped) return;
-            for (ObjectAnimator a : pulses) a.start();
+            if (stopped || !onScreen) return;
+            for (ObjectAnimator a : pulses) if (!a.isStarted()) a.start();
+            handler.removeCallbacks(tick);
             if (!lines.isEmpty()) handler.postDelayed(tick, 1000);
+        }
+
+        /** Whether the sheet's window is visible: pauses the pulses and the tick while it is not. */
+        void setOnScreen(boolean visible) {
+            if (onScreen == visible) return;
+            onScreen = visible;
+            if (visible) {
+                start();
+                return;
+            }
+            handler.removeCallbacks(tick);
+            for (ObjectAnimator a : pulses) a.cancel();
+        }
+
+        boolean isPulsing() {
+            for (ObjectAnimator a : pulses) if (a.isStarted()) return true;
+            return false;
         }
 
         void stop() {
