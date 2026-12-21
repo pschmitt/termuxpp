@@ -131,6 +131,8 @@ public final class TermuxConfigSchema {
         add("sessions.chat.token", "chat-token");
         add("sessions.chat.font", "chat-font");
         add("sessions.chat.font-size", "chat-font-size");
+        add("sessions.background.pause-output-after", "background-pause-output-after");
+        add("sessions.background.suspend-tmux-after", "background-suspend-tmux-after");
         add("sessions.chat.merge-sessions", "chat-merge-sessions");
         add("sessions.chat.uploads.strip-location", "chat-uploads-strip-location");
         add("sessions.chat.colors.accent", "chat-accent-color");

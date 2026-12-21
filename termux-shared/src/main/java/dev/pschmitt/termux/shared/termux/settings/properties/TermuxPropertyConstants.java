@@ -536,6 +536,22 @@ public final class TermuxPropertyConstants {
     public static final String KEY_CHAT_FONT_SIZE = "chat-font-size";
     public static final int DEFAULT_CHAT_FONT_SIZE = 16;
 
+    /**
+     * Seconds after the app was last visible at which the output of its ssh::tmux terminal sessions stops being
+     * read, so ssh stops receiving tmux redraws (0: never).
+     */
+    public static final String KEY_BACKGROUND_PAUSE_OUTPUT_AFTER = "background-pause-output-after";
+    public static final int IVALUE_BACKGROUND_AFTER_MIN = 0;
+    public static final int IVALUE_BACKGROUND_AFTER_MAX = 24 * 60 * 60;
+    public static final int DEFAULT_IVALUE_BACKGROUND_PAUSE_OUTPUT_AFTER = 30;
+
+    /**
+     * Seconds after the app was last visible at which the phone's tmux clients on the hosts are suspended through
+     * the host daemon (0: never).
+     */
+    public static final String KEY_BACKGROUND_SUSPEND_TMUX_AFTER = "background-suspend-tmux-after";
+    public static final int DEFAULT_IVALUE_BACKGROUND_SUSPEND_TMUX_AFTER = 120;
+
     /** Merge TermuxPP terminal sessions into the Chat View Conversations sheet instead of showing a separate Sessions button. */
     public static final String KEY_CHAT_MERGE_SESSIONS = "chat-merge-sessions";
 
@@ -979,6 +995,8 @@ public final class TermuxPropertyConstants {
         KEY_CHAT_TOKEN,
         KEY_CHAT_FONT,
         KEY_CHAT_FONT_SIZE,
+        KEY_BACKGROUND_PAUSE_OUTPUT_AFTER,
+        KEY_BACKGROUND_SUSPEND_TMUX_AFTER,
         KEY_CHAT_MERGE_SESSIONS,
         KEY_CHAT_UPLOADS_STRIP_LOCATION,
         KEY_CHAT_ACCENT_COLOR,

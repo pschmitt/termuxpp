@@ -138,6 +138,8 @@ its path and by its key in the former `termux.properties` format.
 | `chat.last-prompt-button` | string | `top` | Where the Chat View shows the "Your prompt" pill (with its prompt rail) while scrolled up: `top`, `bottom` or `off`. |
 | `chat.scroll-to-bottom-button` | string | `center` | Where the Chat View shows the "Latest" pill while scrolled up, along the bottom edge: `center`, `left`, `right` or `off`. |
 | `agent-live-notifications` | bool | `true` | Android 16+ Live Update chip and interactive notification card for active coding agents. See [Chat View](chat-view.md#notifications). |
+| `background.pause-output-after` | int 0-86400 (s) | `30` | Seconds after the app left the screen at which the output of `ssh::tmux` sessions stops being read; 0 is off. See [Background battery saving](terminal-settings.md#background-battery-saving). |
+| `background.suspend-tmux-after` | int 0-86400 (s) | `120` | Seconds after the app left the screen at which the phone's tmux clients are suspended on the hosts; 0 is off. |
 | `chat.font` | string | `sans` | Font of the Chat View prose: `sans`, `serif`, `mono`, `terminal` or the path of a `.ttf`/`.otf` file. |
 | `chat.font-size` | int 11-28 (sp) | `16` | Prose size of the Chat View. |
 | `chat.colors.accent`, `chat.colors.user-bubble`, `chat.colors.user-text` | `#RRGGBB` | theme accent, the accent, automatic contrast | Accent colour and the colours of your message bubbles in the Chat View. |

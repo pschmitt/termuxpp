@@ -1226,6 +1226,31 @@ power:
     timeout: 120
 ```
 
+## Background battery saving
+
+A terminal session that runs tmux over ssh receives every tmux redraw, such as the spinners of coding
+agents, all day, although nobody looks at it. TermuxPP therefore saves work while the app is not on screen
+(its activity is stopped), in two steps. Each has a delay in seconds after the app left the screen, `0`
+turns it off, and showing the app again undoes both.
+
+| Key | Meaning | Default |
+| --- | --- | --- |
+| `sessions.background.pause-output-after` | Stop reading the output of the sessions that run `ssh::tmux`. The pty fills up and ssh stops reading that channel, so the host holds the output back instead of sending it; nothing is lost and tmux redraws when reading resumes. Other channels of the same ssh connection, such as the Chat View's forwarded socket, keep working. (0 to 86400) | `30` |
+| `sessions.background.suspend-tmux-after` | Suspend the phone's tmux clients on the host (`POST /v1/clients/suspend` of [tmux-harnessd](https://github.com/pschmitt/tmux-harness), only the clients on the phone's own ssh connection). A daemon without that route (404) is skipped; the pause above still applies. (0 to 86400) | `120` |
+
+```yaml
+sessions:
+  background:
+    pause-output-after: 30
+    suspend-tmux-after: 120
+```
+
+Only sessions that the app started with a command running `ssh::tmux` (a bookmark, `sessions.startup-command`
+or `sessions.chat.connect-command`) are paused. Local sessions and other ssh sessions are never paused, so a
+remote build does not stall on a blocked terminal. When the app is shown again, the clients are resumed first
+(`POST /v1/clients/resume`) and reading the output resumes right after, so the redraw arrives. The hosts that
+were suspended are remembered across a restart of the app and resumed when it starts.
+
 ## Where it is implemented
 
 | | |

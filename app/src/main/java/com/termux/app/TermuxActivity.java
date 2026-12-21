@@ -363,6 +363,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         if (mIsInvalidState) return;
 
         mIsVisible = true;
+        if (mTermuxService != null) mTermuxService.onAppVisibilityChanged(true);
         refreshDaemonNotifications();
         // The live agent session lists of the connected hosts, for the Chat View and the palette.
         ChatSessionHub.get().start("activity",
@@ -429,6 +430,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         if (mIsInvalidState) return;
 
         mIsVisible = false;
+        if (mTermuxService != null) mTermuxService.onAppVisibilityChanged(false);
         ChatSessionHub.get().stop("activity");
         getWindow().getDecorView().removeCallbacks(mHideIdleExtraKeys);
 
@@ -494,6 +496,8 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         Logger.logDebug(LOG_TAG, "onServiceConnected");
 
         mTermuxService = ((TermuxService.LocalBinder) service).service;
+        // Visible before the service was bound: the saving that its start assumed is over
+        if (mIsVisible) mTermuxService.onAppVisibilityChanged(true);
         mTermuxTerminalSessionActivityClient.applyPaletteToSessions();
 
         setTermuxSessionsListView();

@@ -299,6 +299,19 @@ public final class PropertyInputSpec {
             case TermuxPropertyConstants.KEY_CHAT_FONT:
                 return "Font used for Chat View prose: sans (default), serif, mono, terminal (reuses TermuxPP's"
                     + " font.ttf), or a path to any custom .ttf/.otf font file.";
+            case TermuxPropertyConstants.KEY_BACKGROUND_PAUSE_OUTPUT_AFTER:
+                return "Seconds after the app left the screen at which terminal sessions running ssh::tmux stop"
+                    + " reading their output, so ssh stops receiving tmux redraws; reading resumes when the app is"
+                    + " shown. Other sessions are never paused. Format: a whole number from "
+                    + TermuxPropertyConstants.IVALUE_BACKGROUND_AFTER_MIN + " to "
+                    + TermuxPropertyConstants.IVALUE_BACKGROUND_AFTER_MAX + ". Default: "
+                    + TermuxPropertyConstants.DEFAULT_IVALUE_BACKGROUND_PAUSE_OUTPUT_AFTER + ", 0 turns it off.";
+            case TermuxPropertyConstants.KEY_BACKGROUND_SUSPEND_TMUX_AFTER:
+                return "Seconds after the app left the screen at which the phone's tmux clients are suspended on"
+                    + " the hosts (needs tmux-harnessd), and resumed when the app is shown. Format: a whole number"
+                    + " from " + TermuxPropertyConstants.IVALUE_BACKGROUND_AFTER_MIN + " to "
+                    + TermuxPropertyConstants.IVALUE_BACKGROUND_AFTER_MAX + ". Default: "
+                    + TermuxPropertyConstants.DEFAULT_IVALUE_BACKGROUND_SUSPEND_TMUX_AFTER + ", 0 turns it off.";
             case TermuxPropertyConstants.KEY_CHAT_FONT_SIZE:
                 return "Base prose font size in sp for Chat View (11 to 28). Default: 16.";
             case TermuxPropertyConstants.KEY_CHAT_MERGE_SESSIONS:
@@ -713,6 +726,11 @@ public final class PropertyInputSpec {
             case TermuxPropertyConstants.KEY_STARTUP_COMMAND:
                 return value.trim().isEmpty() ? "Command cannot be blank" : null;
 
+            case TermuxPropertyConstants.KEY_BACKGROUND_PAUSE_OUTPUT_AFTER:
+            case TermuxPropertyConstants.KEY_BACKGROUND_SUSPEND_TMUX_AFTER:
+                return intInRange(value,
+                    TermuxPropertyConstants.IVALUE_BACKGROUND_AFTER_MIN,
+                    TermuxPropertyConstants.IVALUE_BACKGROUND_AFTER_MAX, false);
             case TermuxPropertyConstants.KEY_WAKE_LOCK_TIMEOUT:
                 return intInRange(value,
                     TermuxPropertyConstants.IVALUE_WAKE_LOCK_TIMEOUT_MIN,
@@ -856,6 +874,8 @@ public final class PropertyInputSpec {
             case TermuxPropertyConstants.KEY_DELETE_TMPDIR_FILES_OLDER_THAN_X_DAYS_ON_EXIT:
                 return InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_SIGNED;
             case TermuxPropertyConstants.KEY_TERMINAL_CURSOR_BLINK_RATE:
+            case TermuxPropertyConstants.KEY_BACKGROUND_PAUSE_OUTPUT_AFTER:
+            case TermuxPropertyConstants.KEY_BACKGROUND_SUSPEND_TMUX_AFTER:
             case TermuxPropertyConstants.KEY_WAKE_LOCK_TIMEOUT:
             case TermuxPropertyConstants.KEY_EXTRA_KEYS_LONG_SWIPE_DISTANCE:
             case TermuxPropertyConstants.KEY_EXTRA_KEYS_KEY_WEIGHT:

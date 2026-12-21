@@ -963,6 +963,46 @@ public final class ChatClient {
         });
     }
 
+    /**
+     * Suspends the tmux clients of this connection ({@code POST /v1/clients/suspend}); the daemon only touches the
+     * clients on the caller's own ssh connection. Answers with the ttys it suspended. An older daemon answers 404,
+     * which arrives as {@link Callback#onNotFound}.
+     */
+    public void suspendClients(@NonNull Callback<List<String>> callback) {
+        clientsRequest("/v1/clients/suspend", "suspended", callback);
+    }
+
+    /** Resumes what {@link #suspendClients} suspended ({@code POST /v1/clients/resume}). */
+    public void resumeClients(@NonNull Callback<List<String>> callback) {
+        clientsRequest("/v1/clients/resume", "resumed", callback);
+    }
+
+    private void clientsRequest(@NonNull String path, @NonNull String key, @NonNull Callback<List<String>> callback) {
+        pool.execute(() -> {
+            try {
+                byte[] bytes = requestBytes(path, "POST", "application/json",
+                    new JSONObject().toString().getBytes(StandardCharsets.UTF_8));
+                List<String> ttys = parseTtys(bytes, key);
+                main.post(() -> callback.onSuccess(ttys));
+            } catch (Exception e) {
+                postError(callback, e);
+            }
+        });
+    }
+
+    /** The strings of {@code key} in the daemon's answer; empty for an empty or unexpected body. */
+    @NonNull
+    static List<String> parseTtys(@Nullable byte[] body, @NonNull String key) {
+        List<String> ttys = new ArrayList<>();
+        if (body == null || body.length == 0) return ttys;
+        try {
+            JSONArray array = new JSONObject(new String(body, StandardCharsets.UTF_8)).optJSONArray(key);
+            if (array != null)
+                for (int i = 0; i < array.length(); i++) ttys.add(array.optString(i));
+        } catch (JSONException ignored) { }
+        return ttys;
+    }
+
     public void focusSession(@NonNull String sessionId, @NonNull Callback<Void> callback) {
         pool.execute(() -> {
             try {

@@ -939,6 +939,17 @@ does not look like a key press. Upstream Termux shows it as soon as the finger t
 `gestures.extra-keys.long-swipe.distance` sets how far a long swipe travels, by default 70 percent of the
 row's width.
 
+## Background battery saving
+
+Upstream Termux reads every session's output all the time. TermuxPP pauses the output reader of the
+terminal sessions that the app started with an `ssh::tmux` command once the app has been off screen for
+`sessions.background.pause-output-after` seconds, and suspends the phone's tmux clients on the hosts
+after `sessions.background.suspend-tmux-after` seconds (tmux-harnessd). Both undo themselves when the app
+is shown. Local and other ssh sessions are never paused. Sources:
+[`OutputGate`](../../terminal-emulator/src/main/java/com/termux/terminal/OutputGate.java),
+[`BackgroundSaver`](../../app/src/main/java/com/termux/app/BackgroundSaver.java) and
+[documentation](terminal-settings.md#background-battery-saving).
+
 ## Wake lock
 
 Upstream Termux's wake lock also holds a high-performance Wi-Fi lock and is kept until it is

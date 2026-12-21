@@ -283,6 +283,14 @@ public abstract class TermuxSharedProperties {
                 return (int) getDeleteTMPDIRFilesOlderThanXDaysOnExitInternalPropertyValueFromValue(value);
             case TermuxPropertyConstants.KEY_WAKE_LOCK_TIMEOUT:
                 return (int) getWakeLockTimeoutInternalPropertyValueFromValue(value);
+            case TermuxPropertyConstants.KEY_BACKGROUND_PAUSE_OUTPUT_AFTER:
+                return getBackgroundAfterInternalPropertyValueFromValue(
+                    TermuxPropertyConstants.KEY_BACKGROUND_PAUSE_OUTPUT_AFTER, value,
+                    TermuxPropertyConstants.DEFAULT_IVALUE_BACKGROUND_PAUSE_OUTPUT_AFTER);
+            case TermuxPropertyConstants.KEY_BACKGROUND_SUSPEND_TMUX_AFTER:
+                return getBackgroundAfterInternalPropertyValueFromValue(
+                    TermuxPropertyConstants.KEY_BACKGROUND_SUSPEND_TMUX_AFTER, value,
+                    TermuxPropertyConstants.DEFAULT_IVALUE_BACKGROUND_SUSPEND_TMUX_AFTER);
             case TermuxPropertyConstants.KEY_TERMINAL_CURSOR_BLINK_RATE:
                 return (int) getTerminalCursorBlinkRateInternalPropertyValueFromValue(value);
             case TermuxPropertyConstants.KEY_TERMINAL_CURSOR_STYLE:
@@ -533,6 +541,15 @@ public abstract class TermuxSharedProperties {
             TermuxPropertyConstants.DEFAULT_IVALUE_WAKE_LOCK_TIMEOUT,
             TermuxPropertyConstants.IVALUE_WAKE_LOCK_TIMEOUT_MIN,
             TermuxPropertyConstants.IVALUE_WAKE_LOCK_TIMEOUT_MAX,
+            true, true, LOG_TAG);
+    }
+
+    /** Seconds hidden before a background saving step runs, 0 for never, the default if not in range. */
+    public static int getBackgroundAfterInternalPropertyValueFromValue(String key, String value, int defaultValue) {
+        return SharedProperties.getDefaultIfNotInRange(key,
+            DataUtils.getIntFromString(value, defaultValue), defaultValue,
+            TermuxPropertyConstants.IVALUE_BACKGROUND_AFTER_MIN,
+            TermuxPropertyConstants.IVALUE_BACKGROUND_AFTER_MAX,
             true, true, LOG_TAG);
     }
 
@@ -1147,6 +1164,16 @@ public abstract class TermuxSharedProperties {
             } catch (NumberFormatException ignored) { }
         }
         return TermuxPropertyConstants.DEFAULT_CHAT_FONT_SIZE;
+    }
+
+    /** Seconds hidden before the output of ssh::tmux sessions stops being read; 0 for never. */
+    public int getBackgroundPauseOutputAfterSeconds() {
+        return (int) getInternalPropertyValue(TermuxPropertyConstants.KEY_BACKGROUND_PAUSE_OUTPUT_AFTER, true);
+    }
+
+    /** Seconds hidden before the tmux clients of the phone are suspended on the hosts; 0 for never. */
+    public int getBackgroundSuspendTmuxAfterSeconds() {
+        return (int) getInternalPropertyValue(TermuxPropertyConstants.KEY_BACKGROUND_SUSPEND_TMUX_AFTER, true);
     }
 
     public boolean shouldCreateTmuxWindowOnSingleWindowSwitch() {

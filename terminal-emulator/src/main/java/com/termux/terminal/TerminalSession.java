@@ -44,6 +44,8 @@ public final class TerminalSession extends TerminalOutput {
      * terminal emulator.
      */
     final ByteQueue mProcessToTerminalIOQueue = new ByteQueue(64 * 1024);
+    /** Stops the output reader thread from reading the pty while paused, see {@link #setOutputPaused}. */
+    private final OutputGate mOutputGate = new OutputGate();
     /**
      * A queue written to from the main thread due to user interaction, and read by another thread which forwards by
      * writing to the {@link #mTerminalFileDescriptor}.
@@ -145,13 +147,8 @@ public final class TerminalSession extends TerminalOutput {
             @Override
             public void run() {
                 try (InputStream termIn = new FileInputStream(terminalFileDescriptorWrapped)) {
-                    final byte[] buffer = new byte[4096];
-                    while (true) {
-                        int read = termIn.read(buffer);
-                        if (read == -1) return;
-                        if (!mProcessToTerminalIOQueue.write(buffer, 0, read)) return;
-                        mMainThreadHandler.sendEmptyMessage(MSG_NEW_INPUT);
-                    }
+                    OutputGate.pump(termIn, mOutputGate, mProcessToTerminalIOQueue,
+                        () -> mMainThreadHandler.sendEmptyMessage(MSG_NEW_INPUT));
                 } catch (Exception e) {
                     // Ignore, just shutting down.
                 }
@@ -182,6 +179,20 @@ public final class TerminalSession extends TerminalOutput {
             }
         }.start();
 
+    }
+
+    /**
+     * Pause or resume reading the process's output. While paused the reader thread waits (it does not poll), the
+     * pty fills up and the process blocks on writing, so a program that sends output all the time (ssh with a tmux
+     * redrawing agent spinners) stops receiving it. Nothing is dropped; on resume the process carries on, and for
+     * tmux a redraw follows. Input to the process is not affected.
+     */
+    public void setOutputPaused(boolean paused) {
+        mOutputGate.setPaused(paused);
+    }
+
+    public boolean isOutputPaused() {
+        return mOutputGate.isPaused();
     }
 
     /** Write data to the shell process. */
@@ -269,6 +280,8 @@ public final class TerminalSession extends TerminalOutput {
         // Stop the reader and writer threads, and close the I/O streams
         mTerminalToProcessIOQueue.close();
         mProcessToTerminalIOQueue.close();
+        // A reader waiting at the gate must wake up to see the end
+        mOutputGate.setPaused(false);
         JNI.close(mTerminalFileDescriptor);
     }
 

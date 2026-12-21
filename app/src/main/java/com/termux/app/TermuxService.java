@@ -61,6 +61,7 @@ import dev.pschmitt.termux.shared.shell.command.ExecutionCommand.Runner;
 import dev.pschmitt.termux.shared.shell.command.ExecutionCommand.ShellCreateMode;
 import com.termux.terminal.TerminalEmulator;
 import com.termux.terminal.TerminalNotification;
+import com.termux.app.chat.ChatClient;
 import com.termux.terminal.TerminalSession;
 import com.termux.terminal.TerminalSessionClient;
 
@@ -240,6 +241,116 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
         NixppRuntimeRecovery.startWatchdog(this);
         ChatSessionHub.get().addListener(chatHubListener);
         refreshDaemonNotifications();
+
+        mBackgroundSaver = createBackgroundSaver();
+        // Hosts that a previous run left suspended; the activity that binds next reports itself visible.
+        mBackgroundSaver.recoverPersisted();
+        mBackgroundSaver.onHidden();
+    }
+
+    private final BackgroundSessions mBackgroundSessions = new BackgroundSessions();
+    private BackgroundSaver mBackgroundSaver;
+
+    private static final String BACKGROUND_PREFS = "background_saver";
+    private static final String BACKGROUND_PREF_SUSPENDED = "suspended_hosts";
+
+    @NonNull
+    private BackgroundSaver createBackgroundSaver() {
+        android.content.SharedPreferences prefs = getSharedPreferences(BACKGROUND_PREFS, MODE_PRIVATE);
+        BackgroundSaver.Scheduler scheduler = new BackgroundSaver.Scheduler() {
+            @Override
+            public void postDelayed(@NonNull Runnable runnable, long delayMs) {
+                mHandler.postDelayed(runnable, delayMs);
+            }
+
+            @Override
+            public void cancel(@NonNull Runnable runnable) {
+                mHandler.removeCallbacks(runnable);
+            }
+        };
+        BackgroundSaver.Sessions sessions = new BackgroundSaver.Sessions() {
+            @Override
+            public void setOutputPaused(boolean paused) {
+                mBackgroundSessions.setOutputPaused(paused);
+            }
+
+            @NonNull
+            @Override
+            public List<String> hosts() {
+                return mBackgroundSessions.hosts();
+            }
+        };
+        BackgroundSaver.Daemon daemon = new BackgroundSaver.Daemon() {
+            @Override
+            public void suspend(@NonNull String host, @NonNull BackgroundSaver.SuspendReply reply) {
+                hostClient(host).suspendClients(new ChatClient.Callback<List<String>>() {
+                    @Override
+                    public void onSuccess(List<String> ttys) {
+                        reply.onSuspended(ttys.size());
+                    }
+
+                    @Override
+                    public void onError(@NonNull String message) {
+                        reply.onFailed();
+                    }
+
+                    @Override
+                    public void onNotFound(@NonNull String body, @NonNull String message) {
+                        reply.onUnsupported();
+                    }
+                });
+            }
+
+            @Override
+            public void resume(@NonNull String host, @NonNull Runnable done) {
+                hostClient(host).resumeClients(new ChatClient.Callback<List<String>>() {
+                    @Override
+                    public void onSuccess(List<String> ttys) {
+                        done.run();
+                    }
+
+                    @Override
+                    public void onError(@NonNull String message) {
+                        done.run();
+                    }
+                });
+            }
+        };
+        BackgroundSaver.Store store = new BackgroundSaver.Store() {
+            @NonNull
+            @Override
+            public java.util.Set<String> load() {
+                return new java.util.LinkedHashSet<>(prefs.getStringSet(BACKGROUND_PREF_SUSPENDED,
+                    java.util.Collections.emptySet()));
+            }
+
+            @Override
+            public void save(@NonNull java.util.Set<String> hosts) {
+                prefs.edit().putStringSet(BACKGROUND_PREF_SUSPENDED, hosts).apply();
+            }
+        };
+        return new BackgroundSaver(scheduler, sessions, daemon, store,
+            () -> mProperties != null ? mProperties.getBackgroundPauseOutputAfterSeconds()
+                : TermuxPropertyConstants.DEFAULT_IVALUE_BACKGROUND_PAUSE_OUTPUT_AFTER,
+            () -> mProperties != null ? mProperties.getBackgroundSuspendTmuxAfterSeconds()
+                : TermuxPropertyConstants.DEFAULT_IVALUE_BACKGROUND_SUSPEND_TMUX_AFTER);
+    }
+
+    /** The client of {@code host}'s daemon, over the socket the phone's ssh forwards. */
+    @NonNull
+    private static ChatClient hostClient(@NonNull String host) {
+        return new ChatClient("unix://" + new java.io.File(TermuxConstants.TERMUX_TMP_PREFIX_DIR_PATH,
+            "tpp-chatd-" + host + ".sock").getAbsolutePath(), null);
+    }
+
+    /**
+     * The app's activity became visible or stopped being visible: starts or cancels the background battery saving
+     * (see {@link BackgroundSaver}).
+     */
+    public void onAppVisibilityChanged(boolean visible) {
+        if (mBackgroundSaver == null) return;
+        if (visible) mBackgroundSaver.onVisible();
+        else mBackgroundSaver.onHidden();
     }
 
     /**
@@ -898,7 +1009,13 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
         executionCommand.commandLabel = "Startup command";
         executionCommand.redactArgumentsInLogs = true;
         executionCommand.shellName = sessionName;
-        return createTermuxSession(executionCommand);
+        TermuxSession session = createTermuxSession(executionCommand);
+        // A session that runs tmux over ssh may have its output paused in the background; others never
+        if (session != null) {
+            TerminalSession terminal = session.getTerminalSession();
+            mBackgroundSessions.register(terminal.mHandle, command, terminal::setOutputPaused);
+        }
+        return session;
     }
 
     /**
@@ -992,6 +1109,7 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
     /** Remembers the session started to connect {@code host}. */
     public synchronized void registerChatHostSession(@NonNull String host, @NonNull TerminalSession session) {
         mChatHostSessions.put(host, session);
+        mBackgroundSessions.setHost(session.mHandle, host);
         mChatHostStarted.put(host, android.os.SystemClock.uptimeMillis());
     }
 
@@ -1028,6 +1146,7 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
     @Override
     public void onTermuxSessionExited(final TermuxSession termuxSession) {
         if (termuxSession != null) {
+            mBackgroundSessions.unregister(termuxSession.getTerminalSession().mHandle);
             // A host session that ended: that host is not connected any more
             for (String host : forgetChatHostSession(termuxSession.getTerminalSession())) {
                 if (mTermuxTerminalSessionActivityClient != null)

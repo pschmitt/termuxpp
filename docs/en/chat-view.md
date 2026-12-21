@@ -96,6 +96,7 @@ the section named in the first column.
 | `sessions.chat.connect-command` | `ssh {host}` | What a new session runs to connect a host that is not connected. |
 | `sessions.chat.font` | `sans` | Font of the prose: `sans`, `serif`, `mono`, `terminal` (the terminal font) or the path of a `.ttf` or `.otf` file. |
 | `sessions.chat.font-size` | `16` | Prose size in sp, 11 to 28. Code, tables and the composer follow it. |
+| `sessions.background.pause-output-after`, `sessions.background.suspend-tmux-after` | `30`, `120` | Seconds in the background before the `ssh::tmux` sessions stop reading output and before the phone's tmux clients are suspended on the hosts; 0 is off. See [Battery](#battery). |
 | `sessions.chat.colors.accent` | theme accent | Accent colour (`#RRGGBB`): send button, active conversation, default user bubble. |
 | `sessions.chat.colors.user-bubble` | the accent | Background of your messages. |
 | `sessions.chat.colors.user-text` | automatic contrast | Text colour of your messages. |
@@ -474,6 +475,15 @@ The daemon declares what each agent supports. "Partial" says why.
 
 Other agents (for example Gemini) appear with hooks or screen rules, no
 transcript at first and keys for input.
+
+## Battery
+
+While the app is not on screen, tmux over ssh would keep sending redraws (agent spinners) to the phone.
+After `sessions.background.pause-output-after` seconds (30) the terminal sessions that run `ssh::tmux`
+stop reading them, and after `sessions.background.suspend-tmux-after` seconds (120) the phone's tmux
+clients are suspended on each host through `tmux-harnessd`; both undo themselves when the app is shown.
+The Chat View's socket keeps working meanwhile, so notifications still arrive. An older daemon without
+`/v1/clients/suspend` is skipped. Details: [Background battery saving](terminal-settings.md#background-battery-saving).
 
 ## Troubleshooting
 
