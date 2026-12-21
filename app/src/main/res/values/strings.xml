@@ -117,6 +117,9 @@
     <string name="notification_agent_error">%1$s failed</string>
     <string name="notification_agent_done">%1$s is done</string>
     <string name="notification_agent_asks">%1$s asks</string>
+    <string name="notification_agent_waiting_text">Waiting for your answer</string>
+    <string name="notification_agent_error_text">Stopped on an error</string>
+    <string name="notification_agent_done_text">Finished its turn</string>
     <string name="notification_agent_answer">Answer</string>
 
 

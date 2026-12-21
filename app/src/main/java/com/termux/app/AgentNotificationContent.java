@@ -61,7 +61,10 @@ final class AgentNotificationContent {
                                        @Nullable String reportPrompt) {
         String prompt = strip(session != null ? session.prompt : null);
         String reported = strip(reportPrompt);
-        String snippet = strip(session != null ? session.lastSnippet : null);
+        // The daemon's snippet is the latest news (a reply, a running tool, an error); one that is the
+        // user's own prompt ("You: ...") tells the user nothing
+        String rawSnippet = strip(session != null ? session.lastSnippet : null);
+        String snippet = notOwn(rawSnippet);
         ChatModels.ApprovalDialog dialog = session != null ? session.dialog : null;
         if ("waiting".equals(state)) {
             if (dialog != null && !dialog.questions.isEmpty()) return question(dialog);
@@ -70,10 +73,12 @@ final class AgentNotificationContent {
             if (dialog != null) return approval(session, dialog);
             List<ChatModels.QuickOption> options = session != null && !session.options.isEmpty()
                 ? session.options : approveDeny();
-            return new AgentNotificationContent(Kind.APPROVAL, toolOnce(firstNonNull(line, snippet)), options, false);
+            // The daemon puts what the agent waits for into the snippet, and leaves the user's own prompt out
+            String waitingFor = snippet != null ? snippet : rawSnippet == null ? line : null;
+            return new AgentNotificationContent(Kind.APPROVAL, toolOnce(waitingFor), options, false);
         }
-        String text = "error".equals(state)
-            ? firstNonNull(prompt, reported, snippet) : firstNonNull(snippet, prompt, reported);
+        // Never the user's prompt: the error itself, or the agent's last words
+        String text = snippet != null ? snippet : rawSnippet == null && !"error".equals(state) ? reported : null;
         List<ChatModels.QuickOption> options = session != null ? session.options : Collections.emptyList();
         return new AgentNotificationContent(Kind.OTHER, toolOnce(text), options, false);
     }
@@ -140,12 +145,31 @@ final class AgentNotificationContent {
         return line != null && (line.equals(ASK_TOOL) || line.startsWith(ASK_TOOL + ":"));
     }
 
+    /** The agent's name as people say it: {@code claude} is Claude, {@code opencode} OpenCode. */
+    @NonNull
+    static String agentLabel(@Nullable String agent) {
+        if (agent == null || agent.isEmpty()) return "Agent";
+        switch (agent) {
+            case "claude": return "Claude";
+            case "codex": return "Codex";
+            case "opencode": return "OpenCode";
+            case "agy": return "Agy";
+            default: return Character.toUpperCase(agent.charAt(0)) + agent.substring(1);
+        }
+    }
+
     /** "Bash: Bash" is "Bash"; any other text stays. */
     @Nullable
     private static String toolOnce(@Nullable String text) {
         if (text == null) return null;
         Matcher m = TOOL_TWICE.matcher(text);
         return m.matches() ? m.group(1) : text;
+    }
+
+    /** Null for a snippet that is the user's own prompt, as the daemon writes it ({@code You: ...}). */
+    @Nullable
+    static String notOwn(@Nullable String snippet) {
+        return snippet != null && snippet.startsWith("You: ") ? null : snippet;
     }
 
     @Nullable

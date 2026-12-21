@@ -1668,6 +1668,15 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
         return "agent-daemon:" + endpoint + ":" + paneId;
     }
 
+    /** The line a notification shows when the daemon has no words for the state. */
+    private static int stateTextFor(@NonNull String state) {
+        switch (state) {
+            case "waiting": return R.string.notification_agent_waiting_text;
+            case "error": return R.string.notification_agent_error_text;
+            default: return R.string.notification_agent_done_text;
+        }
+    }
+
     private void postDaemonAgentNotification(String endpoint, ChatModels.Session session, String state) {
         NotificationManager manager = NotificationUtils.getNotificationManager(this);
         if (manager == null) return;
@@ -1687,9 +1696,8 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
             }
             title = getString(stateText, name);
         }
-        String text = content.text != null ? content.text
-            : session.title != null && !session.title.isEmpty()
-                ? AgentNotificationContent.ellipsize(session.title, AgentNotificationContent.MAX_TITLE) : title;
+        // What happened, never the user's prompt (the conversation's title is its first prompt)
+        String text = content.text != null ? content.text : getString(stateTextFor(state));
         String tag = daemonNotificationTag(endpoint, session.paneId);
         // Opens the Chat View on the conversation, with no terminal: the host may have none attached.
         Intent open = TermuxActivity.newInstance(this)
@@ -1702,7 +1710,9 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
             Notification.PRIORITY_HIGH, title, text, text, contentIntent, null,
             NotificationUtils.NOTIFICATION_MODE_ALL);
         if (builder == null) return;
-        if (session.host != null) builder.setSubText(session.host);
+        // Which agent where: "Claude · fnuc"
+        builder.setSubText(AgentNotificationContent.agentLabel(session.agent)
+            + (session.host != null && !session.host.isEmpty() ? " · " + session.host : ""));
         builder.setSmallIcon(R.drawable.ic_service_notification);
         builder.setColor(0xFF607D8B);
         builder.setAutoCancel(true);

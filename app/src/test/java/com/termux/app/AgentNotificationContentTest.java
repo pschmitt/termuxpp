@@ -114,6 +114,25 @@ public class AgentNotificationContentTest {
     }
 
     @Test
+    public void theUsersOwnPromptIsNeverTheText() {
+        // An error shows what went wrong
+        assertEquals("API Error: 400 At most 4 image(s)", AgentNotificationContent.of(
+            session("error", "add the netbox devices", "API Error: 400 At most 4 image(s)", null), "error",
+            null).text);
+        // Without one, no text: the notification says "Stopped on an error" instead of the prompt
+        assertNull(AgentNotificationContent.of(
+            session("error", "add the netbox devices", "You: add the netbox devices", null), "error", null).text);
+        // A finished turn shows the agent's last words, not the prompt
+        assertEquals("Added 3 devices.", AgentNotificationContent.of(
+            session("done", "add the netbox devices", "Added 3 devices.", null), "done", null).text);
+        assertNull(AgentNotificationContent.of(
+            session("waiting", "add the netbox devices", "You: add the netbox devices", null), "waiting",
+            null).text);
+        assertEquals("Claude", AgentNotificationContent.agentLabel("claude"));
+        assertEquals("OpenCode", AgentNotificationContent.agentLabel("opencode"));
+    }
+
+    @Test
     public void titlesAreEllipsizedAtAWord() {
         assertEquals("short", AgentNotificationContent.ellipsize("short", 20));
         assertEquals("netbird. would be nice…",

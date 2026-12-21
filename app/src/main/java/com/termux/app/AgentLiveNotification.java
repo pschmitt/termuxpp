@@ -56,6 +56,8 @@ final class AgentLiveNotification {
         @NonNull final String agent;
         @Nullable final String title;
         @Nullable final String snippet;
+        /** The host the agent runs on, when the daemon said. */
+        @Nullable String host;
         @NonNull final List<ChatModels.QuickOption> options;
         /** The question has no buttons that fit: an Answer button opens the Chat View on the conversation. */
         final boolean answerInChat;
@@ -379,11 +381,11 @@ final class AgentLiveNotification {
                                    @NonNull String state, @Nullable String prompt, @NonNull String program,
                                    @Nullable ChatModels.Session enriched) {
         String agent = enriched != null && !enriched.agent.isEmpty() ? enriched.agent : guessAgent(program);
-        String title = (enriched != null && enriched.title != null && !enriched.title.isEmpty())
-            ? enriched.title : windowName;
+        // The window's name: the conversation's own title is its first prompt
+        String title = windowName;
         AgentNotificationContent content = AgentNotificationContent.of(enriched, state, prompt);
         String snippet = content.text != null ? content.text : defaultSnippetForState(state, windowName);
-        return new Snapshot(
+        Snapshot snap = new Snapshot(
             terminal,
             windowId,
             windowName,
@@ -396,6 +398,8 @@ final class AgentLiveNotification {
             content.options,
             content.answerInChat
         );
+        snap.host = enriched != null ? enriched.host : null;
+        return snap;
     }
 
     @Nullable
@@ -436,7 +440,8 @@ final class AgentLiveNotification {
         ensureChannel(context, manager);
 
         String shortStatus = shortStatusText(snap.state);
-        String subtitle = snap.agent + " · " + snap.windowName;
+        String subtitle = AgentNotificationContent.agentLabel(snap.agent)
+            + (snap.host != null && !snap.host.isEmpty() ? " · " + snap.host : "");
 
         Intent open = TermuxActivity.newInstance(context)
             .putExtra(TermuxActivity.EXTRA_AGENT_SESSION, snap.terminal)
