@@ -359,6 +359,18 @@ view is open. (It uses the phone's clock against the host's timestamps for the
 running step; a clock that is far off shows a too short estimate, never a wrong
 step.)
 
+When no command runs and a progress panel has a running step, the left part of
+the status row (otherwise empty next to the chips) shows that step: its label in
+semi-bold, ellipsized, followed by a muted `~5 min left` (only from 5 s on, and
+only once a step has finished), and under it a thin rounded bar of the finished
+steps over all steps. With several progress panels it follows the one whose step
+started last. A running command takes the left part back; when the progress ends
+or its panel closes, the left part is empty again (and the row goes if nothing
+else is in it). Tapping it opens that panel's drawer, like its chip; a screen
+reader hears `Step 3 of 5, Evaluate importer, about 5 minutes left`. The time
+left is refreshed when the panel changes and at most every 30 s while a step
+runs; that timer stops when the row is hidden or detached.
+
 * **Chips.** The open chip is shown selected (a tonal accent fill). Screen readers hear
   `Panel gradle tests, running`, `Panel deploy, exit 0` or, for progress, `Progress Deploy, step 3
   of 4`. The "3/4" text and the drawer's bar follow the chat font size; the

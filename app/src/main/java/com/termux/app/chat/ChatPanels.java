@@ -87,6 +87,8 @@ final class ChatPanels {
     private final LinearLayout chipRow;
     /** Told when the chip row appears or goes (the status row that holds it shows or hides with it). */
     @Nullable private Runnable chipRowListener;
+    /** Told after every chip rebuild with the progress panel the status row should show (see {@link #stepPanel}). */
+    @Nullable private java.util.function.Consumer<ChatModels.Panel> stepListener;
     private final LinearLayout chips;
     private final ImageView closeButton;
     private final Dock dock;
@@ -544,6 +546,33 @@ final class ChatPanels {
             chipRow.setVisibility(vis);
             if (chipRowListener != null) chipRowListener.run();
         }
+        if (stepListener != null) stepListener.accept(stepPanel());
+    }
+
+    /** Called with {@link #stepPanel} whenever the panels change; the status row shows its current step. */
+    void setStepListener(@Nullable java.util.function.Consumer<ChatModels.Panel> listener) {
+        stepListener = listener;
+        if (listener != null) listener.accept(stepPanel());
+    }
+
+    /**
+     * The progress panel whose current step the status row shows: of the progress panels with a running step,
+     * the one whose step started last (the later panel on a tie); null with none.
+     */
+    @Nullable
+    ChatModels.Panel stepPanel() {
+        ChatModels.Panel best = null;
+        long bestStart = -1;
+        for (ChatModels.Panel p : panels) {
+            if (!ChatModels.Panel.PROGRESS.equals(p.kind) || p.progress == null) continue;
+            if (p.progress.current < 0 || p.progress.current >= p.progress.steps.size()) continue;
+            long started = p.progress.steps.get(p.progress.current).startedAt;
+            if (started >= bestStart) {
+                best = p;
+                bestStart = started;
+            }
+        }
+        return best;
     }
 
     /**

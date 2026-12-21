@@ -338,6 +338,7 @@ public class ChatRunRowTest {
         p.setCloseActionForTest(id -> { });
         bar.attachPanels(p.chipRow(), p.drawerView());
         p.setChipRowListener(bar.runRow::refreshVisibility);
+        p.setStepListener(sp -> bar.runRow.bindStep(sp == null ? null : sp.paneId, sp == null ? null : sp.progress));
         return p;
     }
 
@@ -423,5 +424,142 @@ public class ChatRunRowTest {
         assertTrue("command width " + bar.runRow.commandView().getWidth(),
             bar.runRow.commandView().getWidth() >= Math.round(96 * d));
         assertTrue(bar.runRow.pill().getRight() <= bar.runRow.getWidth());
+    }
+
+    // ---- Design A: the current step of a progress panel
+
+    private static ChatModels.Panel progress(String paneId, String title, int current, long... times) {
+        java.util.List<ChatModels.PanelProgress.Step> list = new ArrayList<>();
+        String[] labels = {"Fetch", "Build importer", "Evaluate importer", "Test", "Deploy"};
+        for (int i = 0; i < labels.length; i++) {
+            list.add(new ChatModels.PanelProgress.Step(labels[i], times.length > 2 * i ? times[2 * i] : 0,
+                times.length > 2 * i + 1 ? times[2 * i + 1] : 0));
+        }
+        return new ChatModels.Panel(paneId, title, true, null, "progress", null,
+            new ChatModels.PanelProgress(list, current));
+    }
+
+    /** Two finished steps of 60 s each, the third started {@code elapsed} s ago: 2 steps still to go. */
+    private static ChatModels.Panel runningStep(String paneId, long elapsedSecs) {
+        long now = System.currentTimeMillis() / 1000;
+        return progress(paneId, "Deploy", 2, now - 200, now - 140, now - 140, now - 80, now - elapsedSecs, 0);
+    }
+
+    @Test
+    public void stepLabelAndBarShowWhenNoCommandRuns() {
+        Context c = context();
+        ChatComposerBar bar = bar(c);
+        ChatPanels p = panels(c, bar);
+        p.bind(Collections.singletonList(runningStep("%44", 20)), "a@x");
+        ChatRunRow row = bar.runRow;
+        assertEquals(View.VISIBLE, row.getVisibility());
+        assertTrue(row.showsStep());
+        assertEquals("Evaluate importer", row.stepText());
+        assertEquals(2 / 5f, row.stepBarFraction(), 0.001f);
+        // avg 60 s: (60 - 20) + 2 * 60 = 160 s
+        assertEquals("~3 min left", row.stepEtaText());
+        assertEquals("Step 3 of 5, Evaluate importer, about 3 minutes left",
+            row.stepView().getContentDescription().toString());
+        layoutPill(bar, 1080);
+        assertTrue(row.stepView().getWidth() > 0);
+
+        row.stepView().performClick();
+        // the tap is routed to the listener with the pane id
+        final String[] opened = new String[1];
+        bar.setRunListener(new ChatRunRow.Listener() {
+            @Override public void onSendToBackground() { }
+            @Override public void onOpenActivity() { }
+            @Override public void onOpenRunning() { }
+            @Override public void onOpenStep(String paneId) { opened[0] = paneId; }
+        });
+        row.stepView().performClick();
+        assertEquals("%44", opened[0]);
+    }
+
+    @Test
+    public void aRunningCommandWinsOverTheStep() {
+        Context c = context();
+        ChatComposerBar bar = bar(c);
+        ChatPanels p = panels(c, bar);
+        p.bind(Collections.singletonList(runningStep("%44", 20)), "a@x");
+        bar.setRunning("cargo test", System.currentTimeMillis() - 5_000, false, 0);
+        assertFalse(bar.runRow.showsStep());
+        assertEquals("cargo test", bar.runRow.commandText());
+        assertFalse(bar.runRow.isStepTicking());
+        bar.setRunning(null, 0, false, 0);
+        assertTrue(bar.runRow.showsStep());
+        assertEquals("Evaluate importer", bar.runRow.stepText());
+    }
+
+    @Test
+    public void nothingWhenTheProgressFinishedOrClosed() {
+        Context c = context();
+        ChatComposerBar bar = bar(c);
+        ChatPanels p = panels(c, bar);
+        p.bind(Collections.singletonList(runningStep("%44", 20)), "a@x");
+        assertTrue(bar.runRow.showsStep());
+        long now = System.currentTimeMillis() / 1000;
+        p.bind(Collections.singletonList(progress("%44", "Deploy", -1, now - 50, now - 40, now - 40, now - 30,
+            now - 30, now - 20, now - 20, now - 10, now - 10, now - 1)), "a@x");
+        assertFalse(bar.runRow.showsStep());
+        assertEquals("", bar.runRow.stepText());
+        assertFalse(bar.runRow.isStepTicking());
+        p.bind(Collections.singletonList(runningStep("%44", 20)), "a@x");
+        assertTrue(bar.runRow.showsStep());
+        p.bind(Collections.emptyList(), "a@x");
+        assertFalse(bar.runRow.showsStep());
+        assertEquals(View.GONE, bar.runRow.getVisibility());
+        assertFalse(bar.runRow.isStepTicking());
+    }
+
+    @Test
+    public void timeLeftIsHiddenUnderFiveSeconds() {
+        Context c = context();
+        ChatComposerBar bar = bar(c);
+        ChatPanels p = panels(c, bar);
+        // avg 60 s, the running step used 58 s, no step after it: 2 s left
+        long now = System.currentTimeMillis() / 1000;
+        java.util.List<ChatModels.PanelProgress.Step> list = new ArrayList<>();
+        list.add(new ChatModels.PanelProgress.Step("Fetch", now - 120, now - 60));
+        list.add(new ChatModels.PanelProgress.Step("Build", now - 58, 0));
+        p.bind(Collections.singletonList(new ChatModels.Panel("%44", "Deploy", true, null, "progress", null,
+            new ChatModels.PanelProgress(list, 1))), "a@x");
+        assertTrue(bar.runRow.showsStep());
+        assertEquals("Build", bar.runRow.stepText());
+        assertEquals("", bar.runRow.stepEtaText());
+        assertEquals("Step 2 of 2, Build", bar.runRow.stepView().getContentDescription().toString());
+    }
+
+    @Test
+    public void mostRecentlyStartedStepWinsAmongSeveralProgressPanels() {
+        Context c = context();
+        ChatComposerBar bar = bar(c);
+        ChatPanels p = panels(c, bar);
+        long now = System.currentTimeMillis() / 1000;
+        ChatModels.Panel older = progress("%1", "A", 0, now - 300, 0);
+        ChatModels.Panel newer = progress("%2", "B", 1, now - 100, now - 90, now - 90, 0);
+        p.bind(Arrays.asList(newer, older), "a@x");
+        assertEquals("%2", p.stepPanel().paneId);
+        assertEquals("Build importer", bar.runRow.stepText());
+    }
+
+    @Test
+    public void stepRefreshTimerStopsWhenDetachedOrHidden() {
+        Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
+        activity.setTheme(R.style.Theme_TermuxApp_DayNight_NoActionBar);
+        ChatComposerBar bar = bar(activity);
+        ChatPanels p = panels(activity, bar);
+        p.bind(Collections.singletonList(runningStep("%44", 20)), "a@x");
+        assertFalse("detached", bar.runRow.isStepTicking());
+        FrameLayout root = new FrameLayout(activity);
+        activity.setContentView(root);
+        root.addView(bar.pill);
+        assertTrue("shown and attached", bar.runRow.isStepTicking());
+        p.bind(Collections.emptyList(), "a@x");
+        assertFalse("no step", bar.runRow.isStepTicking());
+        p.bind(Collections.singletonList(runningStep("%44", 20)), "a@x");
+        assertTrue(bar.runRow.isStepTicking());
+        root.removeView(bar.pill);
+        assertFalse("detached", bar.runRow.isStepTicking());
     }
 }

@@ -54,7 +54,16 @@ final class ChatRunRow extends LinearLayout {
 
         /** The running command's text: show its entry in the conversation. */
         void onOpenRunning();
+
+        /** The current step of a progress panel: open that panel's drawer (like its chip). */
+        default void onOpenStep(@NonNull String paneId) {
+        }
     }
+
+    /** The time left is shown from this many seconds. */
+    static final long MIN_ETA_SECS = 5;
+    /** While a step runs, the time left is refreshed this often (and when the panel changes). */
+    static final long STEP_REFRESH_MS = 30_000;
 
     private final LinearLayout content;
     /** Between the command and the pill: holds the panels' compact chips (see {@link #attachChips}). */
@@ -66,6 +75,20 @@ final class ChatRunRow extends LinearLayout {
     private final TextView command;
     private final TextView time;
     private final TextView label;
+    /** The current step of a progress panel: its label and time left over a thin bar (no command runs). */
+    private final LinearLayout stepBox;
+    private final StepLine stepLine;
+    private final TextView stepLabel;
+    private final TextView stepEta;
+    private final LinearLayout stepBar;
+    private final View stepFill;
+    private final View stepRest;
+    @Nullable private String stepPaneId;
+    @Nullable private ChatModels.PanelProgress stepProgress;
+    @Nullable private String shownStepEta;
+    private int shownFinished = -1;
+    private int shownTotal = -1;
+    private boolean stepTicking;
     private final ImageButton backgroundBtn;
     private final LinearLayout pill;
     private final TextView badge;
@@ -73,6 +96,15 @@ final class ChatRunRow extends LinearLayout {
     private long sinceMs;
     @Nullable private String shownTime;
     private boolean ticking;
+
+    private final Runnable stepTick = new Runnable() {
+        @Override
+        public void run() {
+            stepTicking = false;
+            refreshStep();
+            scheduleStep();
+        }
+    };
 
     private final Runnable tick = new Runnable() {
         @Override
@@ -154,6 +186,62 @@ final class ChatRunRow extends LinearLayout {
         LayoutParams labelLp = new LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         labelLp.setMarginEnd(dp(8));
         content.addView(label, labelLp);
+
+        stepBox = new LinearLayout(context);
+        stepBox.setOrientation(VERTICAL);
+        stepBox.setGravity(Gravity.CENTER_VERTICAL);
+        stepBox.setMinimumHeight(dp(44));
+        stepBox.setVisibility(GONE);
+        stepBox.setClickable(true);
+        stepBox.setFocusable(true);
+        TypedValue stepRipple = new TypedValue();
+        if (context.getTheme().resolveAttribute(android.R.attr.selectableItemBackground, stepRipple, true)) {
+            stepBox.setBackgroundResource(stepRipple.resourceId);
+        }
+        stepBox.setOnClickListener(v -> {
+            if (listener != null && stepPaneId != null) listener.onOpenStep(stepPaneId);
+        });
+        stepLine = new StepLine(context);
+        stepLabel = new TextView(context);
+        stepLabel.setTextColor(fg);
+        stepLabel.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        stepLabel.setSingleLine(true);
+        stepLabel.setEllipsize(TextUtils.TruncateAt.END);
+        stepLabel.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        stepLine.addView(stepLabel, new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT));
+        stepEta = new TextView(context);
+        stepEta.setTextColor(muted);
+        stepEta.setSingleLine(true);
+        stepEta.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        LayoutParams etaLp = new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT);
+        etaLp.setMarginStart(dp(8));
+        stepLine.addView(stepEta, etaLp);
+        stepLine.label = stepLabel;
+        stepLine.eta = stepEta;
+        stepBox.addView(stepLine, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT));
+        stepBar = new LinearLayout(context);
+        stepBar.setOrientation(HORIZONTAL);
+        GradientDrawable stepTrack = new GradientDrawable();
+        stepTrack.setCornerRadius(dp(4));
+        stepTrack.setColor(ColorUtils.setAlphaComponent(fg, dark ? 36 : 28));
+        stepBar.setBackground(stepTrack);
+        stepFill = new View(context);
+        GradientDrawable stepFillBg = new GradientDrawable();
+        stepFillBg.setCornerRadius(dp(4));
+        stepFillBg.setColor(accent);
+        stepFill.setBackground(stepFillBg);
+        stepBar.addView(stepFill, new LayoutParams(0, dp(4), 0f));
+        stepRest = new View(context);
+        stepBar.addView(stepRest, new LayoutParams(0, dp(4), 1f));
+        LayoutParams barLp = new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(4));
+        barLp.topMargin = dp(3);
+        stepBox.addView(stepBar, barLp);
+        LayoutParams stepLp = new LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        stepLp.setMarginEnd(dp(8));
+        content.addView(stepBox, stepLp);
 
         time = new TextView(context);
         time.setTextColor(muted);
@@ -261,7 +349,7 @@ final class ChatRunRow extends LinearLayout {
     /** The row is shown while a command or a background task runs or a panel chip is shown. */
     void refreshVisibility() {
         boolean chips = chipsShown();
-        boolean shown = hasRun || chips;
+        boolean shown = hasRun || chips || stepBox.getVisibility() == VISIBLE;
         if (!shown) {
             if (getVisibility() != GONE) setVisibility(GONE);
             stopTicking();
@@ -269,6 +357,7 @@ final class ChatRunRow extends LinearLayout {
         }
         if (getVisibility() != VISIBLE) setVisibility(VISIBLE);
         if (command.getVisibility() == VISIBLE) startTicking();
+        if (stepBox.getVisibility() == VISIBLE) startStepTicking();
     }
 
     private boolean chipsShown() {
@@ -289,7 +378,8 @@ final class ChatRunRow extends LinearLayout {
         if (time.getVisibility() == VISIBLE) reserve += dp(48);
         if (backgroundBtn.getVisibility() == VISIBLE) reserve += dp(48);
         if (pill.getVisibility() == VISIBLE) reserve += dp(80);
-        if (command.getVisibility() != VISIBLE && label.getVisibility() != VISIBLE) {
+        if (command.getVisibility() != VISIBLE && label.getVisibility() != VISIBLE
+            && stepBox.getVisibility() != VISIBLE) {
             reserve -= dp(MIN_LEFT_DP);
         }
         chipHost.maxWidthPx = Math.max(0, totalWidth - content.getPaddingLeft() - content.getPaddingRight()
@@ -325,6 +415,8 @@ final class ChatRunRow extends LinearLayout {
         command.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp * 0.8f);
         time.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp * 0.8f);
         label.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp * 0.875f);
+        stepLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp * 0.875f);
+        stepEta.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp * 0.75f);
         badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.max(11f, sp * 0.7f));
         // The time column keeps its width while the digits change: no relayout per second
         time.setMinWidth((int) Math.ceil(time.getPaint().measureText("0:00")));
@@ -349,6 +441,7 @@ final class ChatRunRow extends LinearLayout {
         hasRun = foreground || background;
         if (!hasRun) {
             showFlags(false, false, false);
+            refreshStep();
             refreshVisibility();
             return;
         }
@@ -365,6 +458,7 @@ final class ChatRunRow extends LinearLayout {
             if (!foreground && !shortText.contentEquals(label.getText())) label.setText(shortText);
         }
         showFlags(foreground, foreground && canBackground, background);
+        refreshStep();
         if (getVisibility() != VISIBLE) setVisibility(VISIBLE);
         if (foreground) {
             refreshTime();
@@ -391,14 +485,18 @@ final class ChatRunRow extends LinearLayout {
         return ChatActivityFormat.running(tasks);
     }
 
+    private boolean foregroundShown;
+
     private void showFlags(boolean foreground, boolean canBackground, boolean background) {
+        foregroundShown = foreground;
+        backgroundShown = background;
         setShown(dots, foreground);
         setShown(command, foreground);
         setShown(time, foreground && sinceMs > 0);
-        setShown(label, !foreground && background);
+        setShown(label, !foreground && background && stepProgress == null);
         setShown(backgroundBtn, canBackground);
         setShown(pill, background);
-        setShown(spacer, !foreground && !background);
+        setShown(spacer, !foreground && !background && stepProgress == null);
     }
 
     private static void setShown(@NonNull View v, boolean shown) {
@@ -406,7 +504,178 @@ final class ChatRunRow extends LinearLayout {
         if (v.getVisibility() != visibility) v.setVisibility(visibility);
     }
 
+    private boolean backgroundShown;
+
+    // ---- The current step of a progress panel
+
+    /**
+     * The progress panel whose running step the left part shows while no command runs: its pane id and steps.
+     * Null, or a panel without a running step, shows nothing. Cheap when nothing changed.
+     */
+    void bindStep(@Nullable String paneId, @Nullable ChatModels.PanelProgress progress) {
+        ChatModels.PanelProgress p = progress != null && progress.current >= 0
+            && progress.current < progress.steps.size() ? progress : null;
+        String id = p == null ? null : paneId;
+        boolean same = java.util.Objects.equals(id, stepPaneId) && java.util.Objects.equals(p, stepProgress);
+        if (same) return;
+        stepPaneId = id;
+        stepProgress = p;
+        showFlags(foregroundShown, backButtonShown(), backgroundShown);
+        refreshStep();
+        refreshVisibility();
+    }
+
+    private boolean backButtonShown() {
+        return backgroundBtn.getVisibility() == VISIBLE;
+    }
+
+    /** Fills the step line, its time left and the bar from the bound progress; writes only what changed. */
+    private void refreshStep() {
+        ChatModels.PanelProgress p = stepProgress;
+        boolean show = p != null && !foregroundShown;
+        setShown(stepBox, show);
+        if (!show) {
+            stopStepTicking();
+            return;
+        }
+        ChatModels.PanelProgress.Step cur = p.steps.get(p.current);
+        String name = cur.label.isEmpty() ? "Step " + (p.current + 1) : cur.label;
+        if (!name.contentEquals(stepLabel.getText())) stepLabel.setText(name);
+        long eta = p.etaSeconds(System.currentTimeMillis() / 1000);
+        String etaText = eta >= MIN_ETA_SECS ? etaShort(eta) : "";
+        if (!etaText.equals(shownStepEta)) {
+            shownStepEta = etaText;
+            stepEta.setText(etaText);
+            setShown(stepEta, !etaText.isEmpty());
+        }
+        int total = p.steps.size();
+        int finished = p.finishedCount();
+        if (finished != shownFinished || total != shownTotal) {
+            shownFinished = finished;
+            shownTotal = total;
+            stepBar.setWeightSum(Math.max(1, total));
+            ((LinearLayout.LayoutParams) stepFill.getLayoutParams()).weight = finished;
+            ((LinearLayout.LayoutParams) stepRest.getLayoutParams()).weight = Math.max(0, total - finished);
+            stepBar.requestLayout();
+        }
+        String desc = stepDescription(p.current + 1, total, name, eta >= MIN_ETA_SECS ? eta : -1);
+        if (!desc.contentEquals(stepBox.getContentDescription() == null ? "" : stepBox.getContentDescription())) {
+            stepBox.setContentDescription(desc);
+        }
+        startStepTicking();
+    }
+
+    /** {@code ~5 min left}: the muted time left of the step line. */
+    @NonNull
+    static String etaShort(long secs) {
+        if (secs < 60) return "~" + secs + " s left";
+        if (secs < 3600) return "~" + Math.max(1, (secs + 30) / 60) + " min left";
+        long mins = (secs + 30) / 60;
+        return "~" + mins / 60 + " h " + mins % 60 + " min left";
+    }
+
+    /** {@code Step 3 of 5, Evaluate importer, about 5 minutes left}: what a screen reader says. */
+    @NonNull
+    static String stepDescription(int step, int total, @NonNull String label, long etaSecs) {
+        StringBuilder b = new StringBuilder("Step ").append(step).append(" of ").append(total);
+        if (!label.isEmpty()) b.append(", ").append(label);
+        if (etaSecs >= 0) {
+            b.append(", about ");
+            if (etaSecs < 60) {
+                b.append(etaSecs).append(etaSecs == 1 ? " second" : " seconds");
+            } else if (etaSecs < 3600) {
+                long m = Math.max(1, (etaSecs + 30) / 60);
+                b.append(m).append(m == 1 ? " minute" : " minutes");
+            } else {
+                long m = (etaSecs + 30) / 60;
+                b.append(m / 60).append(m / 60 == 1 ? " hour " : " hours ").append(m % 60).append(" minutes");
+            }
+            b.append(" left");
+        }
+        return b.toString();
+    }
+
+    private boolean mayStepTick() {
+        return stepBox.getVisibility() == VISIBLE && isShown() && isAttachedToWindow()
+            && getWindowVisibility() == VISIBLE;
+    }
+
+    private void scheduleStep() {
+        if (stepTicking || !mayStepTick()) return;
+        stepTicking = true;
+        postDelayed(stepTick, STEP_REFRESH_MS);
+    }
+
+    private void startStepTicking() {
+        stopStepTicking();
+        scheduleStep();
+    }
+
+    private void stopStepTicking() {
+        removeCallbacks(stepTick);
+        stepTicking = false;
+    }
+
+    /** The step line: the label ellipsizes first, the time left always stays whole at its end. */
+    private static final class StepLine extends LinearLayout {
+        TextView label;
+        TextView eta;
+
+        StepLine(@NonNull Context context) {
+            super(context);
+            setOrientation(HORIZONTAL);
+            setGravity(Gravity.CENTER_VERTICAL);
+        }
+
+        @Override
+        protected void onMeasure(int widthSpec, int heightSpec) {
+            if (MeasureSpec.getMode(widthSpec) != MeasureSpec.UNSPECIFIED && label != null && eta != null) {
+                int used = 0;
+                if (eta.getVisibility() != GONE) {
+                    eta.measure(MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED),
+                        MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+                    used = eta.getMeasuredWidth() + ((MarginLayoutParams) eta.getLayoutParams()).getMarginStart();
+                }
+                int max = Math.max(0, MeasureSpec.getSize(widthSpec) - used);
+                if (label.getMaxWidth() != max) label.setMaxWidth(max);
+            }
+            super.onMeasure(widthSpec, heightSpec);
+        }
+    }
+
     // ---- State for tests
+
+    /** The current step's label as shown, empty while the step line is hidden. */
+    @NonNull
+    String stepText() {
+        return stepBox.getVisibility() == VISIBLE ? stepLabel.getText().toString() : "";
+    }
+
+    /** The time left as shown ({@code ~5 min left}), empty while hidden. */
+    @NonNull
+    String stepEtaText() {
+        return stepBox.getVisibility() == VISIBLE && stepEta.getVisibility() == VISIBLE
+            ? stepEta.getText().toString() : "";
+    }
+
+    boolean showsStep() {
+        return stepBox.getVisibility() == VISIBLE;
+    }
+
+    /** The bar's fill: finished steps over all, 0 while hidden. */
+    float stepBarFraction() {
+        if (stepBox.getVisibility() != VISIBLE || shownTotal <= 0) return 0f;
+        return shownFinished / (float) shownTotal;
+    }
+
+    @NonNull
+    View stepView() {
+        return stepBox;
+    }
+
+    boolean isStepTicking() {
+        return stepTicking;
+    }
 
     /** The foreground command as shown. */
     @NonNull
@@ -507,11 +776,15 @@ final class ChatRunRow extends LinearLayout {
             refreshTime();
             startTicking();
         }
+        if (stepBox.getVisibility() == VISIBLE) {
+            refreshStep();
+        }
     }
 
     @Override
     protected void onDetachedFromWindow() {
         stopTicking();
+        stopStepTicking();
         super.onDetachedFromWindow();
     }
 
@@ -524,6 +797,11 @@ final class ChatRunRow extends LinearLayout {
         } else {
             stopTicking();
         }
+        if (visibility == VISIBLE && stepBox.getVisibility() == VISIBLE) {
+            refreshStep();
+        } else {
+            stopStepTicking();
+        }
     }
 
     @Override
@@ -531,8 +809,10 @@ final class ChatRunRow extends LinearLayout {
         super.onVisibilityChanged(changed, visibility);
         if (visibility != VISIBLE) {
             stopTicking();
-        } else if (command.getVisibility() == VISIBLE) {
-            startTicking();
+            stopStepTicking();
+        } else {
+            if (command.getVisibility() == VISIBLE) startTicking();
+            if (stepBox.getVisibility() == VISIBLE) startStepTicking();
         }
     }
 
