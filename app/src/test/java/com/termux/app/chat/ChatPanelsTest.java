@@ -129,13 +129,32 @@ public class ChatPanelsTest {
     }
 
     @Test
-    public void aChipsNameIsShortAndItsDescriptionNamesTheState() {
-        assertEquals("gradle test\u2026", ChatPanels.shortName("gradle tests+build"));
-        assertEquals("deploy fnuc", ChatPanels.shortName("deploy fnuc"));
+    public void aChipHasNoNameAndItsDescriptionNamesTheState() {
         panels.bind(Arrays.asList(BUILD, DEPLOY, FAILED), "a@x");
         assertEquals("Panel gradle tests+build, running", chip("%31").getContentDescription());
         assertEquals("Panel deploy fnuc, exit 0", chip("%32").getContentDescription());
         assertEquals("Panel nix flake check, exit 1", chip("%33").getContentDescription());
+        // Compact: no text at all on an icon chip, and the touch target is at least 44dp wide
+        layout();
+        assertEquals("", allText(chip("%31")));
+        float d = c.getResources().getDisplayMetrics().density;
+        assertTrue(chip("%31").getMeasuredWidth() >= Math.round(44 * d));
+        panels.bind(Collections.singletonList(DIFF), "a@x");
+        layout();
+        assertEquals("", allText(chip("%41")));
+        assertTrue(chip("%41").getMeasuredWidth() >= Math.round(44 * d));
+    }
+
+    @Test
+    public void theChipRowListenerHearsWhenTheRowAppearsAndGoes() {
+        int[] calls = {0};
+        panels.setChipRowListener(() -> calls[0]++);
+        panels.bind(Collections.singletonList(BUILD), "a@x");
+        assertEquals(1, calls[0]);
+        panels.bind(Arrays.asList(BUILD, DEPLOY), "a@x");
+        assertEquals("no change of visibility", 1, calls[0]);
+        panels.bind(Collections.emptyList(), "a@x");
+        assertEquals(2, calls[0]);
     }
 
     @Test
@@ -530,7 +549,7 @@ public class ChatPanelsTest {
     }
 
     @Test
-    public void theComposerPutsTheChipRowOnTopAndTheDrawerUnderIt() {
+    public void theComposerPutsTheChipsInTheStatusRowAndTheDrawerUnderIt() {
         ChatComposerBar bar = new ChatComposerBar(c, ContextCompat.getColor(c, R.color.ui_surface),
             ContextCompat.getColor(c, R.color.ui_on_surface), ContextCompat.getColor(c, R.color.ui_on_surface_variant),
             new ChatComposerBar.Listener() {
@@ -541,11 +560,11 @@ public class ChatPanelsTest {
             });
         ChatPanels p = newPanels(() -> null);
         bar.attachPanels(p.chipRow(), p.drawerView());
-        assertSame(p.chipRow(), bar.pill.getChildAt(0));
+        assertSame(bar.runRow, bar.pill.getChildAt(0));
         assertSame(p.drawerView(), bar.pill.getChildAt(1));
         assertSame(bar.uploadRow, bar.pill.getChildAt(2));
-        assertSame(bar.runRow, bar.pill.getChildAt(3));
-        assertSame(bar.inputRow, bar.pill.getChildAt(4));
+        assertSame(bar.inputRow, bar.pill.getChildAt(3));
+        assertSame(bar.runRow, ((View) p.chipRow().getParent().getParent()).getParent());
     }
 
     private static View findByDescription(View v, String d) {

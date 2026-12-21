@@ -3401,6 +3401,7 @@ public final class ChatOverlayController {
             configuredAccentColor != null ? configuredAccentColor : accent, () -> client);
         panels.setTypography(configuredFontSizeSp);
         composerBar.attachPanels(panels.chipRow(), panels.drawerView());
+        panels.setChipRowListener(composerBar.runRow::refreshVisibility);
         overlay.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             if (panels != null) panels.setOverlayHeightPx(b - t);
         });

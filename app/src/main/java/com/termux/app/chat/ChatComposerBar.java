@@ -53,16 +53,19 @@ final class ChatComposerBar {
     }
 
     /**
-     * The rounded surface, top to bottom: the panel chip row and the open panel's drawer (both from
-     * {@link #attachPanels}, gone without panels), the upload row, the run row (while something runs) and the
-     * input row.
+     * The rounded surface, top to bottom: the status row (run row with the panels' compact chips, gone without
+     * a command, background task or panel), the open panel's drawer (from {@link #attachPanels}), the upload row
+     * and the input row.
      */
     final LinearLayout pill;
     /** The row with the attach button, the field, voice and send. */
     final LinearLayout inputRow;
-    /** The row above the input while something runs: the command, "Send to background", the activity pill. */
+    /**
+     * The status row above the input: the command, "Send to background", the panels' compact chips and the
+     * activity pill.
+     */
     final ChatRunRow runRow;
-    /** Above the run row while large attachments upload. */
+    /** Under the drawer, above the input, while large attachments upload. */
     final ChatUploadRow uploadRow;
     final EditText input;
     final ImageButton attachBtn;
@@ -242,11 +245,11 @@ final class ChatComposerBar {
         pill.setBackground(pillBg);
         // The corners clip the run row's tonal fills and ripples to the pill
         pill.setClipToOutline(true);
-        uploadRow = new ChatUploadRow(context, surface, fg, muted, accent);
-        pill.addView(uploadRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT));
         runRow = new ChatRunRow(context, surface, fg, muted, accent);
         pill.addView(runRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT));
+        uploadRow = new ChatUploadRow(context, surface, fg, muted, accent);
+        pill.addView(uploadRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT));
         inputRow = new LinearLayout(context);
         inputRow.setGravity(Gravity.BOTTOM);
@@ -343,13 +346,16 @@ final class ChatComposerBar {
         runRow.setTypography(sp);
     }
 
-    /** Puts the panels' chip row at the very top of the pill and the open panel's drawer under it. */
+    /**
+     * Puts the panels' compact chips into the status row (the run row, at the top of the pill) and the open
+     * panel's drawer right under it.
+     */
     void attachPanels(@NonNull View chipRow, @NonNull View drawer) {
-        pill.addView(chipRow, 0, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT));
+        runRow.attachChips(chipRow);
         ViewGroup.LayoutParams lp = drawer.getLayoutParams();
-        if (lp instanceof LinearLayout.LayoutParams) pill.addView(drawer, 1, lp);
-        else pill.addView(drawer, 1, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+        int at = pill.indexOfChild(runRow) + 1;
+        if (lp instanceof LinearLayout.LayoutParams) pill.addView(drawer, at, lp);
+        else pill.addView(drawer, at, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT));
     }
 

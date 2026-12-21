@@ -45,9 +45,10 @@ import java.util.Objects;
 
 /**
  * Panels in the Chat View: panes an agent opened next to its own to show something, a log by default. They live
- * in the composer. While the conversation has panels, a chip row sits at the top of the composer: one chip per
- * panel (the kind's icon, a short name and, for a log, a status dot; a progress panel shows "3/4" instead of an
- * icon). A tap on a chip opens that panel as a drawer in the composer, under the chip row and above the input;
+ * in the composer. While the conversation has panels, compact chips sit at the right of the composer's status row
+ * (see {@link ChatRunRow}): one chip per panel (the kind's icon and, for a log, a status dot; a progress panel
+ * shows "3/4" instead of an icon; no names, the content descriptions have them). A tap on a chip opens that
+ * panel as a drawer in the composer, under the status row and above the input;
  * a tap on the open chip or on the chevron at the end of the row closes it; a long press on any chip arms
  * Close (a second tap kills that panel's pane in tmux, running or not). Only the open drawer holds a stream open (a log, and
  * only while the chat is shown) or fetches content (a diff, image or file, once and again when its source
@@ -67,7 +68,6 @@ final class ChatPanels {
     private static final int HIDE_BELOW_DP = 72;
     /** What the overlay needs besides the drawer: header, chip row, input row, a few lines of the chat. */
     private static final int RESERVED_DP = 240;
-    private static final int NAME_CHARS = 12;
     private static final int AMBER = 0xFFE0A43A;
     private static final int RED = 0xFFE5534B;
 
@@ -85,6 +85,8 @@ final class ChatPanels {
     private final Handler handler = new Handler(Looper.getMainLooper());
 
     private final LinearLayout chipRow;
+    /** Told when the chip row appears or goes (the status row that holds it shows or hides with it). */
+    @Nullable private Runnable chipRowListener;
     private final LinearLayout chips;
     private final ImageView closeButton;
     private final Dock dock;
@@ -143,7 +145,7 @@ final class ChatPanels {
         chipRow = new LinearLayout(context);
         chipRow.setOrientation(LinearLayout.HORIZONTAL);
         chipRow.setGravity(Gravity.CENTER_VERTICAL);
-        chipRow.setPadding(dp(6), dp(2), dp(2), 0);
+        chipRow.setPadding(0, 0, 0, 0);
         HorizontalScrollView scroller = new HorizontalScrollView(context);
         scroller.setHorizontalScrollBarEnabled(false);
         scroller.setOverScrollMode(View.OVER_SCROLL_NEVER);
@@ -151,7 +153,7 @@ final class ChatPanels {
         chips.setOrientation(LinearLayout.HORIZONTAL);
         chips.setGravity(Gravity.CENTER_VERTICAL);
         scroller.addView(chips, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)));
-        chipRow.addView(scroller, new LinearLayout.LayoutParams(0, dp(44), 1f));
+        chipRow.addView(scroller, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)));
         closeButton = new ImageView(context);
         closeButton.setImageResource(R.drawable.ui_ic_menu_chevron_down);
         closeButton.setImageTintList(ColorStateList.valueOf(muted));
@@ -173,7 +175,14 @@ final class ChatPanels {
 
     // ------------------------------------------------------------------ views for the composer
 
-    /** The chip row, for the top of the composer; gone (no space) while the conversation has no panels. */
+    /** Called after the chip row's visibility may have changed. */
+    void setChipRowListener(@Nullable Runnable listener) {
+        chipRowListener = listener;
+    }
+
+    /**
+     * The compact chip row, for the composer's status row; gone (no space) while the conversation has no panels.
+     */
     @NonNull
     View chipRow() {
         return chipRow;
@@ -414,9 +423,9 @@ final class ChatPanels {
             }).start();
     }
 
-    /** After the last chip: the whole row folds up and fades instead of vanishing in one frame. */
+    /** After the last chip: the chip area folds in and fades instead of vanishing in one frame. */
     private void foldRowOut() {
-        int h = chipRow.getHeight();
+        int h = chipRow.getWidth();
         if (h <= 0) {
             rebuildChips();
             return;
@@ -427,7 +436,7 @@ final class ChatPanels {
         fold.addUpdateListener(a -> {
             ViewGroup.LayoutParams lp = chipRow.getLayoutParams();
             if (lp == null) return;
-            lp.height = (int) a.getAnimatedValue();
+            lp.width = (int) a.getAnimatedValue();
             chipRow.setAlpha(1f - a.getAnimatedFraction());
             chipRow.setLayoutParams(lp);
         });
@@ -435,7 +444,7 @@ final class ChatPanels {
             @Override public void onAnimationEnd(Animator animation) {
                 ViewGroup.LayoutParams lp = chipRow.getLayoutParams();
                 if (lp != null) {
-                    lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+                    lp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
                     chipRow.setLayoutParams(lp);
                 }
                 chipRow.setAlpha(1f);
@@ -531,18 +540,16 @@ final class ChatPanels {
         for (ChatModels.Panel p : panels) chips.addView(chip(p));
         closeButton.setVisibility(dockedId != null ? View.VISIBLE : View.GONE);
         int vis = panels.isEmpty() ? View.GONE : View.VISIBLE;
-        if (chipRow.getVisibility() != vis) chipRow.setVisibility(vis);
-    }
-
-    /** The chip's visible name: the title, ellipsized at about 12 characters. */
-    @NonNull
-    static String shortName(@NonNull String title) {
-        return title.length() <= NAME_CHARS ? title : title.substring(0, NAME_CHARS - 1) + "\u2026";
+        if (chipRow.getVisibility() != vis) {
+            chipRow.setVisibility(vis);
+            if (chipRowListener != null) chipRowListener.run();
+        }
     }
 
     /**
-     * One chip: a 32dp rounded pill inside a 44dp tall touch target. Shows the kind's icon (a progress panel its
-     * "3/4" in the accent colour), the short name and, for a log, the status dot; the open one is tonal accent.
+     * One compact chip: a 32dp rounded pill inside a 44dp touch target, with no name (the content description
+     * has it). Shows the kind's icon (a progress panel its "3/4" in the accent colour) and, for a log, the status
+     * dot; the open one is tonal accent, the armed one a red close icon.
      */
     @NonNull
     private View chip(@NonNull ChatModels.Panel p) {
@@ -566,7 +573,7 @@ final class ChatPanels {
         LinearLayout body = new LinearLayout(context);
         body.setOrientation(LinearLayout.HORIZONTAL);
         body.setGravity(Gravity.CENTER_VERTICAL);
-        body.setPadding(dp(10), 0, dp(10), 0);
+        body.setPadding(dp(9), 0, dp(9), 0);
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(dp(16));
         bg.setColor(fill);
@@ -595,28 +602,20 @@ final class ChatPanels {
             icon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
             body.addView(icon, new LinearLayout.LayoutParams(dp(16), dp(16)));
         }
-        TextView name = new TextView(context);
-        name.setText(armed ? "Close?" : shortName(p.title));
-        name.setTextColor(ink);
-        name.setTextSize(TypedValue.COMPLEX_UNIT_SP, chipSp);
-        name.setSingleLine(true);
-        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT);
-        nlp.setMarginStart(dp(6));
-        body.addView(name, nlp);
         if (p.isLog() && !armed) {
             StatusDot dot = new StatusDot(context, fill, 0);
             dot.setStatus(p.running, p.exitStatus);
             LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(8), dp(8));
-            dlp.setMarginStart(dp(6));
+            dlp.setMarginStart(dp(5));
             body.addView(dot, dlp);
         }
         FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
-            ViewGroup.LayoutParams.MATCH_PARENT);
+            ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER_HORIZONTAL);
         blp.topMargin = dp(6);
         blp.bottomMargin = dp(6);
         wrap.addView(body, blp);
+        // Icon-only chips still have a 44dp touch target
+        wrap.setMinimumWidth(dp(44));
         LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44));
         wlp.setMarginEnd(dp(2));
         wrap.setLayoutParams(wlp);

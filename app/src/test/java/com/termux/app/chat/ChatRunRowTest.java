@@ -2,6 +2,7 @@ package com.termux.app.chat;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 import android.app.Activity;
@@ -96,7 +97,7 @@ public class ChatRunRowTest {
 
         bar.setRunning("cargo test --workspace", System.currentTimeMillis() - 103_000, false, 0);
         assertEquals(View.VISIBLE, bar.runRow.getVisibility());
-        assertTrue(measuredHeight(bar.pill, 1080) >= idle + Math.round(48 * c.getResources().getDisplayMetrics().density));
+        assertTrue(measuredHeight(bar.pill, 1080) >= idle + Math.round(44 * c.getResources().getDisplayMetrics().density));
 
         bar.setRunning(null, 0, false, 0);
         assertEquals(View.GONE, bar.runRow.getVisibility());
@@ -155,7 +156,7 @@ public class ChatRunRowTest {
         bar.setRunning(null, 0, false, 1);
         ChatRunRow row = bar.runRow;
         assertEquals(View.VISIBLE, row.getVisibility());
-        assertEquals("1 running in the background", row.labelText());
+        assertEquals("1 in background", row.labelText());
         assertEquals("", row.timeText());
         assertFalse(row.showsBackgroundButton());
         assertTrue(row.showsPill());
@@ -328,5 +329,99 @@ public class ChatRunRowTest {
                 }
             }
         }
+    }
+
+    private ChatPanels panels(Context c, ChatComposerBar bar) {
+        ChatPanels p = new ChatPanels(c, ContextCompat.getColor(c, R.color.ui_surface),
+            ContextCompat.getColor(c, R.color.ui_on_surface), ContextCompat.getColor(c, R.color.ui_on_surface_variant),
+            ACCENT, () -> null);
+        p.setCloseActionForTest(id -> { });
+        bar.attachPanels(p.chipRow(), p.drawerView());
+        p.setChipRowListener(bar.runRow::refreshVisibility);
+        return p;
+    }
+
+    private static void layoutPill(ChatComposerBar bar, int width) {
+        measuredHeight(bar.pill, width);
+        bar.pill.layout(0, 0, width, bar.pill.getMeasuredHeight());
+    }
+
+    @Test
+    public void statusRowIsShownForPanelsAloneAndGoneWithoutAnything() {
+        Context c = context();
+        ChatComposerBar bar = bar(c);
+        ChatPanels p = panels(c, bar);
+        int idle = measuredHeight(bar.pill, 1080);
+        assertEquals(View.GONE, bar.runRow.getVisibility());
+
+        p.bind(Collections.singletonList(ChatPanelsTest.BUILD), "a@x");
+        assertEquals(View.VISIBLE, bar.runRow.getVisibility());
+        float d = c.getResources().getDisplayMetrics().density;
+        assertEquals(idle + Math.round(44 * d) + Math.max(1, Math.round(d)), measuredHeight(bar.pill, 1080));
+
+        // A command and a background task share the same single row
+        bar.setRunning("make", System.currentTimeMillis() - 1_000, true, 2);
+        assertEquals(idle + Math.round(44 * d) + Math.max(1, Math.round(d)), measuredHeight(bar.pill, 1080));
+
+        // The command ends: the panels keep the row
+        bar.setRunning(null, 0, false, 0);
+        assertEquals(View.VISIBLE, bar.runRow.getVisibility());
+        p.bind(Collections.emptyList(), "a@x");
+        assertEquals(View.GONE, bar.runRow.getVisibility());
+        assertEquals(idle, measuredHeight(bar.pill, 1080));
+    }
+
+    @Test
+    public void pillOrderIsStatusRowThenDrawerThenUploadThenInput() {
+        Context c = context();
+        ChatComposerBar bar = bar(c);
+        ChatPanels p = panels(c, bar);
+        assertEquals(0, bar.pill.indexOfChild(bar.runRow));
+        assertEquals(1, bar.pill.indexOfChild(p.drawerView()));
+        assertEquals(2, bar.pill.indexOfChild(bar.uploadRow));
+        assertEquals(3, bar.pill.indexOfChild(bar.inputRow));
+        // The chips sit in the status row, before the pill
+        assertSame(bar.runRow, ((View) p.chipRow().getParent().getParent()).getParent());
+    }
+
+    @Test
+    public void chipsTapAndLongPressWorkInsideTheStatusRow() {
+        Context c = context();
+        ChatComposerBar bar = bar(c);
+        ChatPanels p = panels(c, bar);
+        p.bind(Arrays.asList(ChatPanelsTest.BUILD, ChatPanelsTest.DEPLOY), "a@x");
+        bar.setRunning("make", System.currentTimeMillis() - 1_000, true, 1);
+        layoutPill(bar, 1080);
+        View chip = bar.runRow.findViewWithTag("%31");
+        assertEquals("Panel gradle tests+build, running", chip.getContentDescription());
+        chip.performClick();
+        assertEquals("%31", p.openPaneId());
+        assertTrue(bar.runRow.findViewWithTag("%31").isSelected());
+        layoutPill(bar, 1080);
+        assertTrue(p.drawerView().getTop() >= bar.runRow.getBottom());
+        // Long press arms Close
+        assertTrue(bar.runRow.findViewWithTag("%32").performLongClick());
+        assertTrue(p.isStopArmed());
+        // The command and the background button are still reachable
+        bar.runRow.backgroundButton().performClick();
+        assertEquals(1, toBackground.get());
+        bar.runRow.commandView().performClick();
+        assertEquals(1, openRunning.get());
+    }
+
+    @Test
+    public void chipsNeverPushTheCommandBelow96dp() {
+        Context c = context();
+        ChatComposerBar bar = bar(c);
+        ChatPanels p = panels(c, bar);
+        p.bind(Arrays.asList(ChatPanelsTest.BUILD, ChatPanelsTest.DEPLOY, ChatPanelsTest.FAILED,
+            ChatPanelsTest.DIFF, new ChatModels.Panel("%51", "a", true, null),
+            new ChatModels.Panel("%52", "b", true, null), new ChatModels.Panel("%53", "c", true, null)), "a@x");
+        bar.setRunning("cargo test --workspace", System.currentTimeMillis() - 1_000, true, 3);
+        layoutPill(bar, 720);
+        float d = c.getResources().getDisplayMetrics().density;
+        assertTrue("command width " + bar.runRow.commandView().getWidth(),
+            bar.runRow.commandView().getWidth() >= Math.round(96 * d));
+        assertTrue(bar.runRow.pill().getRight() <= bar.runRow.getWidth());
     }
 }

@@ -12,6 +12,7 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -26,8 +27,10 @@ import com.termux.R;
 import java.util.List;
 
 /**
- * The top row of the Chat View's composer, inside the same rounded surface and above the input row, separated
- * from it by a 1dp divider. It is there while something runs and gone (no space) otherwise:
+ * The status row: the single row at the top of the Chat View's composer, inside the same rounded surface and
+ * above the input row, 44dp high and separated from what follows by a 1dp divider. At its right it holds the
+ * panels' compact chips ({@link #attachChips}), then the background pill. It is there while something runs or a
+ * panel exists and gone (no space) otherwise:
  * <ul>
  *   <li>a foreground command: three dots, the command in a monospace font on one line (tapping it opens the
  *   command's entry in the conversation), its elapsed time and, while the daemon says the agent can, a "Send
@@ -39,6 +42,9 @@ import java.util.List;
  * and in a visible window, and writes the text only when it changed.
  */
 final class ChatRunRow extends LinearLayout {
+    /** The left text (command or label) keeps at least this much width next to the chips. */
+    static final int MIN_LEFT_DP = 96;
+
     interface Listener {
         /** "Send to background": the foreground command moves to the background. */
         void onSendToBackground();
@@ -51,6 +57,11 @@ final class ChatRunRow extends LinearLayout {
     }
 
     private final LinearLayout content;
+    /** Between the command and the pill: holds the panels' compact chips (see {@link #attachChips}). */
+    private final ChipHost chipHost;
+    /** Fills the left side while only chips and/or the pill are shown, so they stay at the right. */
+    private final View spacer;
+    private boolean hasRun;
     private final ChatWorkingIndicator.Dots dots;
     private final TextView command;
     private final TextView time;
@@ -77,12 +88,19 @@ final class ChatRunRow extends LinearLayout {
         setOrientation(VERTICAL);
         setVisibility(GONE);
 
-        content = new LinearLayout(context);
+        content = new LinearLayout(context) {
+            @Override
+            protected void onMeasure(int widthSpec, int heightSpec) {
+                limitChips(MeasureSpec.getMode(widthSpec) == MeasureSpec.UNSPECIFIED ? Integer.MAX_VALUE
+                    : MeasureSpec.getSize(widthSpec));
+                super.onMeasure(widthSpec, heightSpec);
+            }
+        };
         content.setOrientation(HORIZONTAL);
         content.setGravity(Gravity.CENTER_VERTICAL);
-        content.setMinimumHeight(dp(48));
-        // End and top clear the composer's 24dp corner, so the buttons' fills stay inside the rounded surface
-        content.setPadding(dp(14), dp(4), dp(12), dp(2));
+        content.setMinimumHeight(dp(44));
+        // The end clears the composer's 24dp corner, so the buttons' fills stay inside the rounded surface
+        content.setPadding(dp(14), 0, dp(8), 0);
         addView(content, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         boolean dark = ColorUtils.calculateLuminance(surface) < 0.5;
@@ -101,6 +119,7 @@ final class ChatRunRow extends LinearLayout {
         cmdLp.setMarginStart(dp(10));
         cmdLp.setMarginEnd(dp(8));
         command.setMinHeight(dp(44));
+        command.setMinWidth(dp(MIN_LEFT_DP));
         command.setGravity(Gravity.CENTER_VERTICAL);
         command.setClickable(true);
         command.setFocusable(true);
@@ -120,6 +139,7 @@ final class ChatRunRow extends LinearLayout {
         label.setEllipsize(TextUtils.TruncateAt.END);
         // The label opens the activity sheet like the pill: it is the bigger target
         label.setMinHeight(dp(44));
+        label.setMinWidth(dp(MIN_LEFT_DP));
         label.setGravity(Gravity.CENTER_VERTICAL);
         label.setClickable(true);
         label.setFocusable(true);
@@ -157,6 +177,15 @@ final class ChatRunRow extends LinearLayout {
         LayoutParams btnLp = new LayoutParams(dp(44), dp(44));
         btnLp.setMarginStart(dp(4));
         content.addView(backgroundBtn, btnLp);
+
+        spacer = new View(context);
+        content.addView(spacer, new LayoutParams(0, 1, 1f));
+
+        chipHost = new ChipHost(context);
+        LayoutParams hostLp = new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT);
+        hostLp.setMarginStart(dp(4));
+        content.addView(chipHost, hostLp);
 
         pill = new LinearLayout(context);
         pill.setOrientation(HORIZONTAL);
@@ -218,6 +247,74 @@ final class ChatRunRow extends LinearLayout {
             ColorStateList.valueOf(ColorUtils.setAlphaComponent(accent, 70)), bg, mask), 0, dp(2), 0, dp(2));
     }
 
+    /**
+     * Puts the panels' chip row at the right of the status row, before the background pill. The row keeps its
+     * own visibility; call {@link #refreshVisibility} when it changes.
+     */
+    void attachChips(@NonNull View chipRow) {
+        chipHost.removeAllViews();
+        chipHost.addView(chipRow, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT));
+        refreshVisibility();
+    }
+
+    /** The row is shown while a command or a background task runs or a panel chip is shown. */
+    void refreshVisibility() {
+        boolean chips = chipsShown();
+        boolean shown = hasRun || chips;
+        if (!shown) {
+            if (getVisibility() != GONE) setVisibility(GONE);
+            stopTicking();
+            return;
+        }
+        if (getVisibility() != VISIBLE) setVisibility(VISIBLE);
+        if (command.getVisibility() == VISIBLE) startTicking();
+    }
+
+    private boolean chipsShown() {
+        for (int i = 0; i < chipHost.getChildCount(); i++) {
+            if (chipHost.getChildAt(i).getVisibility() != GONE) return true;
+        }
+        return false;
+    }
+
+    /** The chip area never pushes the left text below {@link #MIN_LEFT_DP}: it gets what the left side leaves. */
+    private void limitChips(int totalWidth) {
+        if (totalWidth == Integer.MAX_VALUE) {
+            chipHost.maxWidthPx = Integer.MAX_VALUE;
+            return;
+        }
+        int reserve = dp(MIN_LEFT_DP);
+        if (dots.getVisibility() == VISIBLE) reserve += dp(30);
+        if (time.getVisibility() == VISIBLE) reserve += dp(48);
+        if (backgroundBtn.getVisibility() == VISIBLE) reserve += dp(48);
+        if (pill.getVisibility() == VISIBLE) reserve += dp(80);
+        if (command.getVisibility() != VISIBLE && label.getVisibility() != VISIBLE) {
+            reserve -= dp(MIN_LEFT_DP);
+        }
+        chipHost.maxWidthPx = Math.max(0, totalWidth - content.getPaddingLeft() - content.getPaddingRight()
+            - reserve - dp(8));
+    }
+
+    /** At most {@link #maxWidthPx} wide: its chips scroll inside. */
+    private static final class ChipHost extends FrameLayout {
+        int maxWidthPx = Integer.MAX_VALUE;
+
+        ChipHost(@NonNull Context context) {
+            super(context);
+        }
+
+        @Override
+        protected void onMeasure(int widthSpec, int heightSpec) {
+            int mode = MeasureSpec.getMode(widthSpec);
+            int size = MeasureSpec.getSize(widthSpec);
+            if (maxWidthPx != Integer.MAX_VALUE && (mode == MeasureSpec.UNSPECIFIED || size > maxWidthPx)) {
+                widthSpec = MeasureSpec.makeMeasureSpec(maxWidthPx, MeasureSpec.AT_MOST);
+            }
+            super.onMeasure(widthSpec, heightSpec);
+        }
+    }
+
     void setListener(@Nullable Listener listener) {
         this.listener = listener;
     }
@@ -249,9 +346,10 @@ final class ChatRunRow extends LinearLayout {
         command.setEllipsize(code ? TextUtils.TruncateAt.MIDDLE : TextUtils.TruncateAt.END);
         boolean foreground = commandText != null;
         boolean background = backgroundCount > 0;
-        if (!foreground && !background) {
-            if (getVisibility() != GONE) setVisibility(GONE);
-            stopTicking();
+        hasRun = foreground || background;
+        if (!hasRun) {
+            showFlags(false, false, false);
+            refreshVisibility();
             return;
         }
         this.sinceMs = sinceMs;
@@ -263,7 +361,8 @@ final class ChatRunRow extends LinearLayout {
             if (!desc.contentEquals(pill.getContentDescription() == null ? "" : pill.getContentDescription())) {
                 pill.setContentDescription(desc);
             }
-            if (!foreground && !desc.contentEquals(label.getText())) label.setText(desc);
+            String shortText = backgroundLabel(backgroundCount);
+            if (!foreground && !shortText.contentEquals(label.getText())) label.setText(shortText);
         }
         showFlags(foreground, foreground && canBackground, background);
         if (getVisibility() != VISIBLE) setVisibility(VISIBLE);
@@ -281,6 +380,12 @@ final class ChatRunRow extends LinearLayout {
         return count + " running in the background";
     }
 
+    /** {@code 3 in background}: the muted label of the status row. */
+    @NonNull
+    static String backgroundLabel(int count) {
+        return count + " in background";
+    }
+
     /** The running background tasks: shells, monitors and agents together. */
     static int count(@NonNull List<ChatModels.Task> tasks) {
         return ChatActivityFormat.running(tasks);
@@ -293,6 +398,7 @@ final class ChatRunRow extends LinearLayout {
         setShown(label, !foreground && background);
         setShown(backgroundBtn, canBackground);
         setShown(pill, background);
+        setShown(spacer, !foreground && !background);
     }
 
     private static void setShown(@NonNull View v, boolean shown) {

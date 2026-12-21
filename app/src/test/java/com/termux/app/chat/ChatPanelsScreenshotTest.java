@@ -71,6 +71,7 @@ public class ChatPanelsScreenshotTest {
         draw(dir, "panels-chips-" + mode, 0);
         draw(dir, "panels-drawer-" + mode, 1);
         draw(dir, "panels-close-" + mode, 2);
+        draw(dir, "panels-statusrow-idle-" + mode, 3);
     }
 
     private void draw(String dir, String name, int scene) throws Exception {
@@ -111,6 +112,12 @@ public class ChatPanelsScreenshotTest {
             @Override public void onStop() { }
         });
         bar.attachPanels(panels.chipRow(), panels.drawerView());
+        panels.setChipRowListener(bar.runRow::refreshVisibility);
+        // The one status row: the running command and "Send to background" at the left, the compact chips and
+        // the background pill at the right
+        if (scene == 3) bar.setRunning(null, 0, false, 1);
+        else if (scene != 0) bar.setRunning("Run the tests and the debug build", false,
+            System.currentTimeMillis() - 103_000, true, scene == 2 ? 2 : 0);
         bar.update(false, false, 0xFFD97757);
         root.addView(bar.pill, new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT));
 

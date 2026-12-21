@@ -269,8 +269,8 @@ The composer sits at the bottom. Its hint names the agent
   and other EXIF data unless `sessions.chat.uploads.strip-location` is off.
   Screenshots and other small images are sent as they are (a small photo
   that carries location data is saved again without it).
-  While attachments of 512 KB or more in all go to the host, a row on top
-  of the composer shows the upload ("Uploading 2 images · 4.1 MB of 12 MB")
+  While attachments of 512 KB or more in all go to the host, a row above
+  the input (under the status row and an open panel drawer) shows the upload ("Uploading 2 images · 4.1 MB of 12 MB")
   with a progress bar; it goes once they are sent.
   A sent prompt shows its images at once from the phone's own copies;
   a prompt of only images shows them large instead of as chips.
@@ -284,10 +284,16 @@ The composer sits at the bottom. Its hint names the agent
 Send a prompt that starts with `!` to run a shell command in the agent, where
 the agent supports it.
 
+The composer has at most two rows: one **status row** at the top and the input
+row. The status row (the "run row") holds what runs and the panels' chips (see
+"Panels"); it is 44 dp high and sits in the same rounded surface. Only the upload
+row and an open panel's drawer may add a transient row between the two.
+
 ### Run row
 
-The row above the composer's input is there only while something runs; with
-nothing running it is gone and takes no space. It holds, from the start:
+The status row at the top of the composer is there only while a command runs, a
+background task runs or the conversation has a panel; with none of these it is
+gone and takes no space. At the left it holds:
 
 - the foreground command with its time and, where the agent can move it, the
   "Send to background" button (see above). It shows the command's title (the
@@ -297,14 +303,20 @@ nothing running it is gone and takes no space. It holds, from the start:
   in), so you see the full command and its output. While it shows, the list has no
   separate "Running …" row; that row comes back for queued prompts. Thinking
   and compaction show only in the list;
+At the right it holds the panels' compact chips (see "Panels"), which scroll
+sideways when they do not fit and never push the left text below 96 dp, then:
+
 - a pill with a stack icon and a count badge while background commands,
   monitors or subagents run (`3 running in the background` for screen readers).
   It opens the activity sheet with the running and the recent finished
   background tasks. A subagent that has a transcript opens it read-only, with
   the same rendering.
 
-With only background tasks running, the row shows the muted label `1 running in
-the background` and the pill; tapping either opens the activity sheet. The time is the only thing that changes every
+With only background tasks running, the left shows the muted label `1 in
+background`; tapping it or the pill opens the activity sheet. With only panels,
+the left is empty and the chips sit at the right. The "Send to background"
+button is the 44 dp icon button (arrow down, content description "Send to
+background") between the time and the chips. The time is the only thing that changes every
 second; it ticks only while the row is on screen, and the dots animate only
 then, too. Text follows the chat font size. "Send to background" exists only
 for agents that report it (Claude today, see the table below); the count covers
@@ -321,14 +333,15 @@ again replaces the diff in the same panel. The agent opens them with
 `tmux-harness panel open|diff|image|file|progress` (see the tmux-harness
 design, "Panels"); on the laptop they are ordinary tmux panes showing the same.
 
-Panels live in the composer. While the conversation has panels, the top of the
-composer's pill holds a row of chips, one per panel in the host's order; with no
-panels the row is gone and takes no space. A chip is a 32 dp rounded pill (its touch
-area is 44 dp high) with the kind's icon, the panel's title cut at about 12
-characters and, for a log, a status dot: amber and pulsing while the command runs,
-green after exit 0, red after any other exit status. The row scrolls sideways when
-the chips do not fit. Tapping a chip opens that panel as a drawer in the composer,
-under the chip row and above the upload row, the run row and the input.
+Panels live in the composer. While the conversation has panels, the composer's
+status row (see "Run row"; there is no separate chip row) holds compact chips at
+its right, one per panel in the host's order, before the background pill. A chip is
+a 32 dp rounded pill (its touch area is 44 dp square or more) with only the kind's
+icon and, for a log, a status dot: amber and pulsing while the command runs, green
+after exit 0, red after any other exit status. A progress chip shows `3/4`. Chips
+carry no names; screen readers hear them (see Chips below). The chips scroll
+sideways when they do not fit. Tapping a chip opens that panel as a drawer in the
+composer, under the status row and above the upload row and the input.
 
 | Kind | Chip | Drawer |
 | --- | --- | --- |
@@ -348,24 +361,24 @@ step.)
 
 * **Chips.** The open chip is shown selected (a tonal accent fill). Screen readers hear
   `Panel gradle tests, running`, `Panel deploy, exit 0` or, for progress, `Progress Deploy, step 3
-  of 4`. The chips, their title and the drawer's bar follow the chat font size; the
+  of 4`. The "3/4" text and the drawer's bar follow the chat font size; the
   log lines stay at the terminal's code size.
 * **Drawer.** The body sits on the code background, 250 dp high by default. Drag the handle
   at its bottom edge to resize it (120 dp up to 60% of the chat's height); the app remembers
   the height. A log is shown in the terminal font with its colours (16, 256 and truecolor
   foregrounds and bold; nothing else); it follows the newest line until you scroll up and
   clips long lines instead of wrapping. Only one panel is open at a time: another chip swaps
-  the body. Tapping the open chip again, or the chevron at the end of the chip row (shown
+  the body. Tapping the open chip again, or the chevron after the chips (shown
   while a drawer is open), closes the drawer.
 * **Keyboard.** The soft keyboard shrinks the chat, and the drawer shrinks with it so that
-  the input stays on screen: it is capped at what is left once the header, the chip row and
+  the input stays on screen: it is capped at what is left once the header, the status row and
   the input have their space. When the keyboard leaves it less than 72 dp it is hidden
   (the panel stays open and its chip selected) and comes back when the keyboard goes.
-* **Long press** on any chip arms Close: the chip turns red and reads `Close?`; a second
+* **Long press** on any chip arms Close: the chip turns red and shows a close icon (`Close panel gradle tests, tap again to confirm` for screen readers); a second
   tap within a moment closes the panel's pane in tmux too, running or not
   (`POST /v1/panels/PANE/close`, what the agent's `tmux-harness panel close` does),
   otherwise it disarms. The chip pops and folds away while the others slide in, an open
-  drawer drops with it, and the row folds up after the last chip; a close the daemon
+  drawer drops with it, and the chip area folds in after the last chip (the status row goes too when nothing else runs); a close the daemon
   refuses brings the chip back. There is nothing to type into a panel; use the terminal
   for that.
 * **Content.** Only an open log drawer holds its stream open (`GET /v1/panels/PANE/stream`),
