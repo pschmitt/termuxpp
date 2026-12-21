@@ -1551,7 +1551,20 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
     public void onDesktopNotification(TerminalSession session, TerminalNotification notification) {
         if (mProperties != null && !mProperties.areTerminalDesktopNotificationsEnabled()
             && notification.kind == TerminalNotification.Kind.SHOW) return;
+        if (notification.kind == TerminalNotification.Kind.SHOW && isCoveredAgentNotification(session, notification))
+            return;
         terminalNotifications.onNotification(session, notification);
+    }
+
+    /**
+     * An agent's own terminal notification from a tmux session whose host the daemon covers: the app already
+     * notifies about that agent (daemon source or Live Update), so this one would be a duplicate. The OSC does
+     * not name its pane, so the match is the host plus the agent wording of the notification.
+     */
+    private boolean isCoveredAgentNotification(TerminalSession session, TerminalNotification notification) {
+        TmuxWindows.PaneContext context = tmuxWindows.getContext(session.mHandle);
+        return context != null && daemonNotifications.coversHost(context.host)
+            && TerminalNotifications.looksLikeAgentNotification(notification.title, notification.body);
     }
 
     /** A program's notification was tapped and opened its session. */

@@ -94,7 +94,7 @@ public final class ChatOverlayController {
     /** The header: avatar, title and meta line; its tap opens the conversation sheet. */
     @Nullable private ChatHeader header;
     /** The agents of each host (by endpoint), asked for the models they offer. */
-    private final Map<String, List<ChatClient.HostAgent>> hostAgentsByUrl = new HashMap<>();
+    private final HostAgentsMemory hostAgentsByUrl = new HostAgentsMemory();
     @Nullable private LinearLayout approvalBar;
     @Nullable private TextView approvalPromptView;
     @Nullable private LinearLayout warningBar;
@@ -1926,12 +1926,19 @@ public final class ChatOverlayController {
         c.listAgents(new ChatClient.Callback<List<ChatClient.HostAgent>>() {
             @Override
             public void onSuccess(List<ChatClient.HostAgent> agents) {
-                hostAgentsByUrl.put(url, agents);
+                hostAgentsByUrl.loaded(url, agents);
                 showModelSheet(session, c, agents);
             }
 
             @Override
+            public void onNotFound(@NonNull String body, @NonNull String message) {
+                hostAgentsByUrl.notFound(url);
+                showModelSheet(session, c, java.util.Collections.emptyList());
+            }
+
+            @Override
             public void onError(@NonNull String message) {
+                // Not remembered (a timeout says nothing about the host): the next open asks again.
                 showModelSheet(session, c, java.util.Collections.emptyList());
             }
         });

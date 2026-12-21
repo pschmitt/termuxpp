@@ -52,6 +52,18 @@ public class DaemonAgentNotificationsTest {
     }
 
     @Test
+    public void coversHostOnlyForHostsWithAgentWindows() {
+        assertFalse(notifications.coversHost("box"));
+        update(session("%1", "working"));
+        assertTrue(notifications.coversHost("box"));
+        assertTrue(notifications.coversHost("BOX.example.org"));
+        assertFalse(notifications.coversHost("other"));
+        assertFalse(notifications.coversHost(null));
+        notifications.forget(ENDPOINT);
+        assertFalse(notifications.coversHost("box"));
+    }
+
+    @Test
     public void theFirstListOnlyRecordsStates() {
         update(session("%1", "waiting"), session("%2", "error"));
         assertEquals(Collections.emptyList(), events);

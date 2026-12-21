@@ -459,6 +459,22 @@ the Chat View on the conversation. Hosts that you follow only in the Chat View,
 with no terminal attached, notify too. Details are in the
 [tmux plugin](tmux-plugin.md#agent-notifications) guide.
 
+An agent's own terminal notification (Claude Code's "Claude is waiting for your
+input", OSC 9, 777 or 99) would be a second one for the same event, so the app
+drops it in a tmux session whose host's daemon is connected and notifies about
+its agents. The terminal notification does not say which pane it comes from, so
+the match is the host and the wording: a title that starts with an agent name
+(Claude, Codex, OpenCode, Antigravity, agy) or a text with "waiting for your
+input", "needs your permission" or "needs your attention". Other terminal
+notifications (a finished build, `notify-send`) are shown as usual, and with
+`sessions.agent-notifications` set to `off` nothing is dropped.
+
+The agent list of the new-conversation sheet and the model picker come from the
+host's daemon. When that request fails (a timeout right after the daemon
+restarted) the app does not remember an empty list: the sheet asks once more
+after three seconds, and the model picker asks again the next time it opens.
+Only a 404 (an older daemon) is remembered.
+
 ## Support per agent
 
 The daemon declares what each agent supports. "Partial" says why.

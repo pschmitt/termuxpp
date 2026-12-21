@@ -131,6 +131,22 @@ final class TerminalNotifications {
         this.host = host;
     }
 
+    /**
+     * Whether a terminal notification is what a coding agent sends itself ("Claude Code" / "Claude is waiting for
+     * your input", Codex, OpenCode, Antigravity). The app notifies about those from the host daemon, so they are
+     * duplicates there. Anything else (a build that finished, {@code notify-send}) is not.
+     */
+    static boolean looksLikeAgentNotification(@Nullable String title, @Nullable String body) {
+        String t = title == null ? "" : title.toLowerCase(Locale.ROOT);
+        String b = body == null ? "" : body.toLowerCase(Locale.ROOT);
+        for (String name : new String[] {"claude", "codex", "opencode", "antigravity", "agy"}) {
+            if (t.equals(name) || t.startsWith(name + " ") || t.startsWith(name + ":")) return true;
+        }
+        String all = t + "\n" + b;
+        return all.contains("waiting for your input") || all.contains("needs your permission")
+            || all.contains("needs your attention") || all.contains("is waiting for you");
+    }
+
     static String tag(String handle, String id) {
         return "osc:" + handle + ":" + id;
     }

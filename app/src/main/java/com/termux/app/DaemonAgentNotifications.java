@@ -177,4 +177,12 @@ final class DaemonAgentNotifications {
         for (Set<String> windows : new ArrayList<>(covered.values())) if (windows.contains(key)) return true;
         return false;
     }
+
+    /** Whether a live daemon stream of a host knows any agent window, i.e. the host's agents are notified here. */
+    boolean coversHost(@Nullable String host) {
+        String prefix = hostKey(host) + "\n";
+        for (Set<String> windows : new ArrayList<>(covered.values()))
+            for (String key : windows) if (key.startsWith(prefix)) return true;
+        return false;
+    }
 }

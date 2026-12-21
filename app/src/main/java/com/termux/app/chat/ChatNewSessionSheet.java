@@ -670,7 +670,7 @@ final class ChatNewSessionSheet {
         // The agents of the selected host's own config (GET /v1/agents) replace the built-in list while that
         // host is connected; the sessions.chat.agents setting still overrides them. Daemons that predate the
         // endpoint answer 404, which leaves the built-in list.
-        final Map<String, List<ChatClient.HostAgent>> hostAgentsByUrl = new LinkedHashMap<>();
+        final HostAgentsMemory hostAgentsByUrl = new HostAgentsMemory();
         final boolean[] showingHostAgents = {false};
         final java.util.function.Consumer<List<ChatClient.HostAgent>> showAgents = hostAgents -> {
             boolean fromHost = hostAgents != null && !hostAgents.isEmpty();
@@ -717,14 +717,24 @@ final class ChatNewSessionSheet {
             c.listAgents(new ChatClient.Callback<List<ChatClient.HostAgent>>() {
                 @Override
                 public void onSuccess(List<ChatClient.HostAgent> result) {
-                    hostAgentsByUrl.put(url, result);
+                    hostAgentsByUrl.loaded(url, result);
                     if (selectedHost[0] == host && dialog.isShowing()) showAgents.accept(result);
                 }
 
                 @Override
+                public void onNotFound(@NonNull String body, @NonNull String message) {
+                    // An older daemon without the endpoint: remember that, and keep the built-in agents.
+                    hostAgentsByUrl.notFound(url);
+                }
+
+                @Override
                 public void onError(@NonNull String message) {
-                    // An older daemon: remember that, and keep the built-in agents.
-                    hostAgentsByUrl.put(url, Collections.emptyList());
+                    // A timeout or dropped connection says nothing about the agents: remember nothing, and ask
+                    // once more shortly while this host is still the selected one.
+                    if (!hostAgentsByUrl.failed(url)) return;
+                    agentRow.postDelayed(() -> {
+                        if (selectedHost[0] == host && dialog.isShowing()) loadHostAgents[0].run();
+                    }, 3000);
                 }
             });
         };
