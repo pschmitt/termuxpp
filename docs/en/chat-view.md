@@ -151,7 +151,8 @@ The protocol details of closing and reordering are in
 The info sheet of a conversation shows the title and host, a **Model** row, for
 Claude a **Permission mode** row, a read-only **Context** row (the share of the
 context window in use and what the session cost, for the agents that report
-them), the Claude artifacts the conversation created, and the agent's usage: the 5 hour and weekly bars, the reset time and
+them; agy reports no window size, so its row shows the tokens in context, such as
+`102k tokens`), the Claude artifacts the conversation created, and the agent's usage: the 5 hour and weekly bars, the reset time and
 the pace, which is how far the weekly usage is ahead of a linear burn. The
 pace is green at or below 0, amber up to +15 and red above. Both resets are
 shown in local time: the time only when the window resets today (`Resets
@@ -415,8 +416,8 @@ The daemon declares what each agent supports. "Partial" says why.
 | Activity (tasks) | yes | background terminals | background shells | no |
 | Panels (followed logs) | yes | yes | yes | yes |
 | Queue count (`N queued`) | yes, from the transcript | yes, from the app-server | yes, from the inbox | no: the mark only |
-| Usage limit card | yes | yes, a window at 100 % | no live channel | no |
-| Effort and context share | yes, from the status line (needs `tmux-harness statusline`) | effort, and the context share from token usage | effort (model variant); cost, no context share | no |
+| Usage limit card | yes | yes, a window at 100 % | no live channel | yes, from its log |
+| Effort and context share | yes, from the status line (needs `tmux-harness statusline`) | effort, and the context share from token usage | effort (model variant); cost, no context share | effort (model id suffix); tokens in context, no share, no cost |
 | Artifacts | yes | no | no | no |
 | Image chips | yes | no | no | no |
 | `!` shell cards | yes | not verified | not verified | not verified |

@@ -104,6 +104,13 @@ public class ChatFactsTest {
         assertEquals("12% used", ChatConversationSheet.contextSummary(
             ChatModels.Tokens.fromJson(new JSONObject("{\"contextPercent\":12}"))));
         assertNull(ChatConversationSheet.contextSummary(null));
+        assertEquals("102k tokens", ChatConversationSheet.contextSummary(
+            ChatModels.Tokens.fromJson(new JSONObject("{\"context\":102345}"))));
+        assertEquals("40% used", ChatConversationSheet.contextSummary(
+            ChatModels.Tokens.fromJson(new JSONObject("{\"contextPercent\":40,\"context\":80000}"))));
+        assertEquals("1.2M", ChatConversationSheet.compactTokens(1_234_567));
+        assertEquals("9.5k", ChatConversationSheet.compactTokens(9_500));
+        assertEquals("2k", ChatConversationSheet.compactTokens(2_000));
     }
 
     @Test

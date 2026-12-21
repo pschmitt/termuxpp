@@ -98,8 +98,17 @@ final class ChatConversationSheet {
         if (tokens == null) return null;
         List<String> parts = new ArrayList<>();
         if (tokens.contextPercent >= 0) parts.add(tokens.contextPercent + "% used");
+        else if (tokens.context > 0) parts.add(compactTokens(tokens.context) + " tokens");
         if (tokens.cost >= 0) parts.add(String.format(Locale.US, "$%.2f", tokens.cost));
         return parts.isEmpty() ? null : TextUtils.join(" \u00b7 ", parts);
+    }
+
+    /** 950, 12.3k, 102k, 1.2M. */
+    static String compactTokens(long n) {
+        if (n < 1000) return Long.toString(n);
+        if (n < 10_000) return String.format(Locale.US, "%.1fk", n / 1000.0).replace(".0k", "k");
+        if (n < 1_000_000) return (n / 1000) + "k";
+        return String.format(Locale.US, "%.1fM", n / 1_000_000.0).replace(".0M", "M");
     }
 
     /** The views of the sheet, kept for tests. */

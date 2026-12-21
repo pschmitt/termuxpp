@@ -531,11 +531,18 @@ public final class ChatModels {
         public final double cost;
         /** Tokens used by the whole session; 0 when unknown. */
         public final long total;
+        /** Tokens in the context now; 0 when unknown (agy gives this without a window size). */
+        public final long context;
 
         public Tokens(int contextPercent, double cost, long total) {
+            this(contextPercent, cost, total, 0);
+        }
+
+        public Tokens(int contextPercent, double cost, long total, long context) {
             this.contextPercent = contextPercent;
             this.cost = cost;
             this.total = total;
+            this.context = context;
         }
 
         @Nullable
@@ -545,15 +552,17 @@ public final class ChatModels {
             double cost = o.has("cost") ? o.optDouble("cost", -1) : -1;
             if (Double.isNaN(cost)) cost = -1;
             long total = o.optLong("total", 0);
-            if (percent < 0 && cost < 0 && total <= 0) return null;
-            return new Tokens(Math.min(percent, 100), cost, total);
+            long context = o.optLong("context", 0);
+            if (percent < 0 && cost < 0 && total <= 0 && context <= 0) return null;
+            return new Tokens(Math.min(percent, 100), cost, total, Math.max(context, 0));
         }
 
         @Override
         public boolean equals(@Nullable Object o) {
             if (!(o instanceof Tokens)) return false;
             Tokens t = (Tokens) o;
-            return contextPercent == t.contextPercent && Double.compare(cost, t.cost) == 0 && total == t.total;
+            return contextPercent == t.contextPercent && Double.compare(cost, t.cost) == 0 && total == t.total
+                && context == t.context;
         }
 
         @Override
