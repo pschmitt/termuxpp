@@ -17,12 +17,10 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -42,11 +40,10 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
-/** HTTP + SSE client for {@code tpp-chatd}, using built-in {@link HttpURLConnection} and an in-memory bitmap cache. */
+/** HTTP + WebSocket client for {@code tpp-chatd}, using built-in {@link HttpURLConnection} and an in-memory bitmap cache. */
 public final class ChatClient {
     private static final int CONNECT_TIMEOUT_MS = 6000;
     private static final int READ_TIMEOUT_MS = 15000;
-    private static final int SSE_READ_TIMEOUT_MS = 45000;
 
     public interface Callback<T> {
         void onSuccess(T result);
@@ -96,28 +93,6 @@ public final class ChatClient {
          */
         default void onSent(boolean delivered, boolean queued, boolean steered, boolean verified) { }
         void onDisconnected(@NonNull String reason);
-    }
-
-    public static final class StreamHandle {
-        private final AtomicBoolean cancelled = new AtomicBoolean(false);
-        private volatile HttpURLConnection connection;
-        private volatile LocalSocket unixSocket;
-
-        public void cancel() {
-            cancelled.set(true);
-            HttpURLConnection conn = connection;
-            if (conn != null) {
-                try { conn.disconnect(); } catch (Exception ignored) { }
-            }
-            LocalSocket sock = unixSocket;
-            if (sock != null) {
-                try { sock.close(); } catch (Exception ignored) { }
-            }
-        }
-
-        boolean isCancelled() {
-            return cancelled.get();
-        }
     }
 
     private final String baseUrl;
@@ -427,16 +402,24 @@ public final class ChatClient {
         });
     }
 
+    /** The session of a tmux window (id such as {@code @3}, or its index): found in the host's session list. */
     public void locateSession(@Nullable String windowId, @NonNull Callback<ChatModels.Session> callback) {
-        pool.execute(() -> {
-            try {
-                String path = windowId != null && !windowId.isEmpty()
-                    ? "/v1/locate?window=" + URLEncoder.encode(windowId, "UTF-8")
-                    : "/v1/locate";
-                ChatModels.Session session = ChatModels.Session.fromJson(getJson(path));
-                main.post(() -> callback.onSuccess(session));
-            } catch (Exception e) {
-                postError(callback, e);
+        listSessions(false, new Callback<List<ChatModels.Session>>() {
+            @Override
+            public void onSuccess(List<ChatModels.Session> sessions) {
+                for (ChatModels.Session s : sessions) {
+                    if (windowId == null || windowId.isEmpty() || s.windowId.equals(windowId)
+                        || String.valueOf(s.windowIndex).equals(windowId)) {
+                        callback.onSuccess(s);
+                        return;
+                    }
+                }
+                callback.onError("No session for window " + windowId);
+            }
+
+            @Override
+            public void onError(@NonNull String message) {
+                callback.onError(message);
             }
         });
     }
@@ -788,92 +771,6 @@ public final class ChatClient {
             }
         });
         return new SessionSocket(ws);
-    }
-
-    @NonNull
-    public StreamHandle streamEvents(@NonNull String sessionId, long byteOffset, @NonNull StreamListener listener) {
-        StreamHandle handle = new StreamHandle();
-        pool.execute(() -> {
-            try {
-                String path = "/v1/sessions/" + URLEncoder.encode(sessionId, "UTF-8")
-                    + "/events?offset=" + byteOffset;
-                InputStream stream;
-                if (unixSocketPath != null) {
-                    LocalSocket sock = openUnixStream(path, "GET", "text/event-stream", null, null, null, SSE_READ_TIMEOUT_MS);
-                    handle.unixSocket = sock;
-                    stream = sock.getInputStream();
-                } else {
-                    HttpURLConnection conn = open(path, "GET", SSE_READ_TIMEOUT_MS);
-                    conn.setRequestProperty("Accept", "text/event-stream");
-                    handle.connection = conn;
-                    int code = conn.getResponseCode();
-                    if (code != 200) throw new IOException("HTTP " + code);
-                    stream = conn.getInputStream();
-                }
-                try (BufferedReader reader = new BufferedReader(
-                    new InputStreamReader(stream, StandardCharsets.UTF_8))) {
-                    String eventType = "message";
-                    StringBuilder data = new StringBuilder();
-                    String line;
-                    while (!handle.isCancelled() && (line = reader.readLine()) != null) {
-                        if (line.isEmpty()) {
-                            if (data.length() > 0) {
-                                dispatchSse(eventType, data.toString(), listener);
-                                data.setLength(0);
-                            }
-                            eventType = "message";
-                        } else if (line.startsWith("event:")) {
-                            eventType = line.substring(6).trim();
-                        } else if (line.startsWith("data:")) {
-                            if (data.length() > 0) data.append('\n');
-                            data.append(line.substring(5).trim());
-                        }
-                    }
-                }
-                if (!handle.isCancelled()) {
-                    main.post(() -> listener.onDisconnected("Stream closed"));
-                }
-            } catch (Exception e) {
-                if (!handle.isCancelled()) {
-                    String msg = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
-                    main.post(() -> listener.onDisconnected(msg));
-                }
-            }
-        });
-        return handle;
-    }
-
-    private void dispatchSse(String eventType, String payload, StreamListener listener) {
-        try {
-            if ("item".equals(eventType)) {
-                ChatModels.Item item = ChatModels.Item.fromJson(new JSONObject(payload));
-                if (item != null) main.post(() -> listener.onItem(item, -1));
-            } else if ("state".equals(eventType)) {
-                JSONObject obj = new JSONObject(payload);
-                String state = obj.isNull("state") ? null : obj.optString("state", null);
-                String prompt = obj.isNull("prompt") ? null : obj.optString("prompt", null);
-                String modal = obj.isNull("modal") ? null : obj.optString("modal", null);
-                String paneError = obj.isNull("paneError") ? null : obj.optString("paneError", null);
-                ChatModels.ApprovalDialog dialog = ChatModels.ApprovalDialog.fromJson(obj.optJSONObject("dialog"));
-                boolean queued = obj.optBoolean("queued", false);
-                boolean canBackground = obj.optBoolean("canBackground", false);
-                boolean compacting = obj.optBoolean("compacting", false);
-                int queueSize = Math.max(0, obj.optInt("queueSize", 0));
-                main.post(() -> {
-                    listener.onCompacting(compacting);
-                    listener.onQueueSize(queueSize);
-                    listener.onState(state, prompt, modal, paneError, dialog, queued, canBackground);
-                });
-            } else if ("draft".equals(eventType)) {
-                JSONObject obj = new JSONObject(payload);
-                String text = obj.isNull("text") ? "" : obj.optString("text", "");
-                List<ChatModels.PendingAttachment> attachments =
-                    ChatModels.PendingAttachment.listFromJson(obj.optJSONArray("attachments"));
-                List<ChatModels.ImageChip> chips =
-                    ChatModels.ImageChip.listFromJson(obj.optJSONArray("chips"));
-                main.post(() -> listener.onDraft(text, attachments, chips));
-            }
-        } catch (Exception ignored) { }
     }
 
     /** Makes {@code bitmap} the thumbnail of {@code relativeUrl}: an image the phone already has needs no fetch. */
