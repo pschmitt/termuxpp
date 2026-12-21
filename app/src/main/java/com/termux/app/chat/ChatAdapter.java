@@ -64,6 +64,29 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         void onFileClick(@NonNull String pathOrUrl);
     }
 
+    /** A tap on the line under a prompt that did not reach the agent. */
+    interface FailedPromptListener {
+        void onFailedPrompt(@NonNull View anchor, @NonNull String itemId, @NonNull String text,
+                            @NonNull SendFailure failure);
+    }
+
+    /** Why a prompt sent from here did not reach the agent. */
+    static final class SendFailure {
+        @NonNull final String reason;
+        /** No answer came, which is not a refusal: the prompt may still arrive. */
+        final boolean unsure;
+
+        SendFailure(@NonNull String reason, boolean unsure) {
+            this.reason = reason;
+            this.unsure = unsure;
+        }
+
+        @NonNull
+        String label() {
+            return unsure ? "May not have arrived" : "Could not be sent";
+        }
+    }
+
     private static final class DisplayRow {
         final String id;
         @Nullable final ChatModels.Item single;
@@ -137,6 +160,73 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
     private final Map<String, List<String>> adoptedUrls = new java.util.HashMap<>();
     /** The phone's copies of the images of optimistic prompts, by item id. */
     private final Map<String, List<Bitmap>> localImages = new java.util.HashMap<>();
+    /** Prompts sent from here that did not reach the agent, by their bubble's id. */
+    private final Map<String, SendFailure> failures = new java.util.HashMap<>();
+    @Nullable private FailedPromptListener failedPromptListener;
+
+    void setFailedPromptListener(@Nullable FailedPromptListener listener) {
+        failedPromptListener = listener;
+    }
+
+    /**
+     * Marks the newest optimistic bubble of {@code text} (any, when null or empty) as not delivered: a small line
+     * under it says so instead of a card over the conversation. Returns its id, or null when there is none.
+     */
+    @Nullable
+    String markLastOptimisticFailed(@Nullable String text, @NonNull String reason, boolean unsure) {
+        String target = text != null ? text.trim() : null;
+        for (int i = rawItems.size() - 1; i >= 0; i--) {
+            ChatModels.Item item = rawItems.get(i);
+            if (!item.id.startsWith("optimistic-")) continue;
+            if (target == null || target.isEmpty() || item.text.trim().equals(target)) {
+                SendFailure old = failures.get(item.id);
+                // A refusal is not softened by a later "no answer yet"
+                if (old != null && !old.unsure && unsure) return item.id;
+                failures.put(item.id, new SendFailure(reason, unsure));
+                notifyRow(item.id);
+                return item.id;
+            }
+        }
+        return null;
+    }
+
+    /** Removes the optimistic bubble {@code id} (a failed prompt deleted, edited or sent again). */
+    void removeOptimistic(@NonNull String id) {
+        for (int i = rawItems.size() - 1; i >= 0; i--) {
+            ChatModels.Item item = rawItems.get(i);
+            if (!item.id.equals(id)) continue;
+            rawItems.remove(i);
+            pending.remove(item);
+            localImages.remove(id);
+            failures.remove(id);
+            rebuildRows();
+            notifyDataSetChanged();
+            refreshWorking();
+            return;
+        }
+    }
+
+    @Nullable
+    SendFailure failureOf(@NonNull String id) {
+        return failures.get(id);
+    }
+
+    /** The phone's own copies of an optimistic bubble's images (empty when none). */
+    @NonNull
+    List<Bitmap> ownImagesOf(@NonNull String id) {
+        List<Bitmap> own = localImages.get(id);
+        return own != null ? new ArrayList<>(own) : new ArrayList<>();
+    }
+
+    private void notifyRow(@NonNull String id) {
+        for (int r = rows.size() - 1; r >= 0; r--) {
+            if (id.equals(rows.get(r).id)) {
+                notifyItemChanged(r);
+                return;
+            }
+        }
+        notifyDataSetChanged();
+    }
 
     /** Answer lines per conversation: each stays in the conversation it was answered in. */
     private final java.util.Map<String, List<Summary>> summariesBySession = new java.util.HashMap<>();
@@ -488,6 +578,7 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
                 rawItems.remove(i);
                 pending.remove(item);
                 localImages.remove(item.id);
+                failures.remove(item.id);
                 rebuildRows();
                 notifyDataSetChanged();
                 refreshWorking();
@@ -515,6 +606,8 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
                 if (confirms(existing, item)) {
                     adoptImages(existing, item);
                     pending.remove(existing);
+                    // It arrived after all
+                    failures.remove(existing.id);
                     rawItems.set(i, item);
                     int oldRowCount = rows.size();
                     rebuildRows();
@@ -1059,8 +1152,12 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         lp.setMarginStart(dp(48));
         root.addView(bubble, lp);
 
-        // Sent, but the agent holds it until its turn ends
-        if (queued && item.id.startsWith("optimistic-")) {
+        SendFailure failure = failures.get(item.id);
+        if (failure != null) {
+            root.addView(sendFailureLine(item, failure), new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        } else if (queued && item.id.startsWith("optimistic-")) {
+            // Sent, but the agent holds it until its turn ends
             TextView caption = new TextView(context);
             caption.setText("\u23F1 Queued");
             caption.setTextSize(11.5f);
@@ -1069,6 +1166,54 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
             root.addView(caption, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         }
+    }
+
+    /** Salmon for a prompt the agent refused or never got, amber for one that may still arrive. */
+    static final int FAILED_COLOR = 0xFFF4A49A;
+    static final int UNSURE_COLOR = 0xFFE9B96E;
+
+    /**
+     * The line under a prompt that did not reach the agent: "Could not be sent" and a round "!" (or "May not have
+     * arrived" and "?"). A tap offers sending it again, editing and deleting it.
+     */
+    @NonNull
+    private View sendFailureLine(@NonNull ChatModels.Item item, @NonNull SendFailure failure) {
+        int color = failure.unsure ? UNSURE_COLOR : FAILED_COLOR;
+        LinearLayout line = new LinearLayout(context);
+        line.setOrientation(LinearLayout.HORIZONTAL);
+        line.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
+        line.setPadding(dp(8), dp(5), dp(2), dp(5));
+        TextView label = new TextView(context);
+        label.setText(failure.label());
+        label.setTextColor(color);
+        label.setTextSize(Math.max(12.5f, fontSizeSp * 0.8f));
+        line.addView(label);
+        TextView badge = new TextView(context);
+        badge.setText(failure.unsure ? "?" : "!");
+        badge.setTextColor(0xFF1E1E22);
+        badge.setTextSize(12f);
+        badge.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        badge.setGravity(Gravity.CENTER);
+        badge.setIncludeFontPadding(false);
+        GradientDrawable dot = new GradientDrawable();
+        dot.setShape(GradientDrawable.OVAL);
+        dot.setColor(color);
+        badge.setBackground(dot);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(18), dp(18));
+        blp.setMarginStart(dp(7));
+        line.addView(badge, blp);
+        GradientDrawable mask = new GradientDrawable();
+        mask.setCornerRadius(dp(12));
+        mask.setColor(0xFF000000);
+        line.setBackground(new android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(ColorUtils.setAlphaComponent(color, 60)), null, mask));
+        line.setContentDescription(failure.label() + ". " + failure.reason + ". Tap for options");
+        line.setOnClickListener(v -> {
+            if (failedPromptListener != null) {
+                failedPromptListener.onFailedPrompt(v, item.id, item.text, failure);
+            }
+        });
+        return line;
     }
 
     /** Output lines a folded shell card shows. */

@@ -545,10 +545,20 @@ hooks and restart the agent; resuming the conversation is enough.
 
 **A prompt may not have been received.** The daemon reports on every send
 whether the agent took the prompt (its transcript, a hook or its API shows it,
-or it queued the prompt while working). The app warns only when it did not: 15
-seconds after a send the composer took but nothing confirmed, or 30 seconds
-after sending when the daemon sends no report, unless the agent is working. The card offers **Restore draft**, which puts the
-text back into the composer, and **Open terminal**.
+or it queued the prompt while working). The app says so only when it did not,
+in a small line under the prompt's bubble:
+
+- **Could not be sent** (red "!"): the daemon refused the send or the upload
+  failed.
+- **May not have arrived** (amber "?"): nothing confirmed the prompt, 15
+  seconds after a send the composer took, or 30 seconds after sending when the
+  daemon sends no report (never while the agent is working). It may still
+  arrive; the line then goes away.
+
+A tap on the line shows why, and offers **Send again** (with its
+attachments), **Edit** (the text and attachments back in the composer),
+**Delete** and **Open terminal**. A menu open in the terminal still gets a
+card, which offers to close it.
 
 **A host is missing in the new conversation sheet.** It is not connected and
 not listed. Add it to `sessions.chat.hosts` or connect it first.

@@ -1029,6 +1029,32 @@ public final class ChatOverlayController {
     /** Prompts sent per conversation whose user message has not come back from the transcript yet. */
     private final Map<String, List<String>> unconfirmedPrompts = new HashMap<>();
 
+    /** A prompt as it was sent: enough to send it again or put it back into the composer. */
+    private static final class SendAttempt {
+        final String sessionId;
+        /** The bubble's text (agent syntax), and what went to the daemon. */
+        final String shown;
+        final String planText;
+        final List<StagedAttachment> attachments;
+        final boolean clearFirst;
+        @Nullable final String replaces;
+
+        SendAttempt(String sessionId, String shown, String planText, List<StagedAttachment> attachments,
+                    boolean clearFirst, @Nullable String replaces) {
+            this.sessionId = sessionId;
+            this.shown = shown;
+            this.planText = planText;
+            this.attachments = attachments;
+            this.clearFirst = clearFirst;
+            this.replaces = replaces;
+        }
+    }
+
+    /** The prompt being sent now, until it is delivered or fails. */
+    @Nullable private SendAttempt lastSend;
+    /** Prompts that did not reach the agent, by their bubble's id: the failure line's menu sends them again. */
+    private final Map<String, SendAttempt> failedSends = new HashMap<>();
+
     /** Shows {@code items} for {@code sessionId}, plus that conversation's prompts not in them yet. */
     private void showItems(@NonNull String sessionId, @NonNull List<ChatModels.Item> items) {
         if (adapter == null) return;
@@ -1406,6 +1432,10 @@ public final class ChatOverlayController {
             // An agent that is still working queues the prompt: it reaches the transcript (and clears this) only
             // when the current turn ends, so that is no sign of a lost prompt.
             if ("working".equals(currentAgentState)) return;
+            if (markFailed(unconfirmed, "The agent has not recorded it yet. It may still arrive.", true)) {
+                pendingDeliveryText = null;
+                return;
+            }
             showWarningBanner(
                 "Prompt may not have been received by the agent",
                 true,
@@ -1455,6 +1485,12 @@ public final class ChatOverlayController {
         clearPendingDelivery();
         if (failedText != null) {
             for (List<String> pending : unconfirmedPrompts.values()) pending.remove(failedText.trim());
+        }
+        // A prompt that did not go through: a small line under its bubble, not a card over the conversation. A
+        // menu open in the terminal still gets the card, which offers to close it.
+        if (!isModal && failedText != null && !failedText.isEmpty()
+            && markFailed(failedText, ChatNoticeCard.sentenceCase(message), false)) {
+            return;
         }
         if (adapter != null && failedText != null && !failedText.isEmpty()) {
             adapter.removeLastOptimistic(failedText);
@@ -2600,8 +2636,87 @@ public final class ChatOverlayController {
                 recyclerView.scrollToPosition(adapter.getItemCount() - 1);
             }
         }
+        lastSend = new SendAttempt(sid, text, plan.text, toUpload, clearFirst, plan.replaces);
         schedulePendingDelivery(text);
         uploadAndSend(sid, plan.text, toUpload, 0, new ArrayList<>(), clearFirst, plan.replaces, true);
+    }
+
+    /** The menu behind a failed prompt's line. */
+    private void onFailedPrompt(@NonNull View anchor, @NonNull String itemId, @NonNull String text,
+                                @NonNull ChatAdapter.SendFailure failure) {
+        ChatFailedPromptMenu.show(activity, anchor, failure, new ChatFailedPromptMenu.Listener() {
+            @Override
+            public void onRetry() {
+                retryFailedPrompt(itemId, text);
+            }
+
+            @Override
+            public void onEdit() {
+                SendAttempt a = failedSends.remove(itemId);
+                if (adapter != null) adapter.removeOptimistic(itemId);
+                forgetUnconfirmed(text);
+                if (composerInput == null) return;
+                setComposerTextProgrammatically(fromAgentSyntax(text));
+                if (a != null && !a.attachments.isEmpty()) {
+                    stagedAttachments.addAll(a.attachments);
+                    refreshStagedAttachments();
+                }
+                updateComposerMode();
+                composerInput.requestFocus();
+                composerInput.setSelection(composerInput.getText().length());
+            }
+
+            @Override
+            public void onDelete() {
+                failedSends.remove(itemId);
+                forgetUnconfirmed(text);
+                if (adapter != null) adapter.removeOptimistic(itemId);
+            }
+
+            @Override
+            public void onOpenTerminal() {
+                hide();
+            }
+        });
+    }
+
+    /** Sends a failed prompt again, with its attachments: the old bubble makes way for a new one. */
+    private void retryFailedPrompt(@NonNull String itemId, @NonNull String text) {
+        if (client == null || activeSession == null || adapter == null) return;
+        SendAttempt a = failedSends.remove(itemId);
+        if (a == null) {
+            a = new SendAttempt(activeSession.id, text, text, new ArrayList<>(), false, null);
+        }
+        if (!a.sessionId.equals(activeSession.id)) return;
+        List<Bitmap> own = adapter.ownImagesOf(itemId);
+        adapter.removeOptimistic(itemId);
+        forgetUnconfirmed(text);
+        if (!a.shown.isEmpty()) unconfirmedPrompts.computeIfAbsent(a.sessionId, k -> new ArrayList<>()).add(a.shown.trim());
+        adapter.addOptimisticUser(a.shown, own);
+        if (recyclerView != null && adapter.getItemCount() > 0) {
+            recyclerView.scrollToPosition(adapter.getItemCount() - 1);
+        }
+        lastSend = a;
+        schedulePendingDelivery(a.shown);
+        uploadAndSend(a.sessionId, a.planText, new ArrayList<>(a.attachments), 0, new ArrayList<>(), a.clearFirst,
+            a.replaces, true);
+    }
+
+    private void forgetUnconfirmed(@NonNull String text) {
+        for (List<String> pending : unconfirmedPrompts.values()) pending.remove(text.trim());
+    }
+
+    /**
+     * Marks the bubble of {@code text} as not delivered, the attempt kept for "Send again". False when there is no
+     * such bubble (then the caller says it another way).
+     */
+    private boolean markFailed(@Nullable String text, @NonNull String reason, boolean unsure) {
+        if (adapter == null || text == null) return false;
+        String id = adapter.markLastOptimisticFailed(text, reason, unsure);
+        if (id == null) return false;
+        SendAttempt a = lastSend;
+        if (a != null && a.shown.trim().equals(text.trim())) failedSends.put(id, a);
+        return true;
     }
 
     /**
@@ -3162,6 +3277,7 @@ public final class ChatOverlayController {
         adapter.setTypography(configuredTypeface, configuredFontSizeSp);
         adapter.setQuestionCardListener(questionCardListener);
         adapter.setRunListener(this::updateRunRow);
+        adapter.setFailedPromptListener(this::onFailedPrompt);
         recyclerView.setAdapter(adapter);
         recyclerView.addOnItemTouchListener(new ConversationSwipeListener());
         recyclerView.addOnScrollListener(new RecyclerView.OnScrollListener() {

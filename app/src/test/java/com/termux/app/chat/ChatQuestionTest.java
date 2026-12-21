@@ -309,6 +309,51 @@ public class ChatQuestionTest {
     }
 
     @Test
+    public void aPromptThatFailedSaysSoUnderItsBubble() {
+        ChatAdapter adapter = adapter();
+        adapter.useSummariesOf("s1");
+        String id = adapter.addOptimisticUser("Nö", Collections.emptyList());
+        assertNotNull(id);
+        assertEquals(id, adapter.markLastOptimisticFailed("Nö", "Not delivered", false));
+        int last = adapter.getItemCount() - 1;
+        LinearLayout parent = new LinearLayout(context());
+        ChatAdapter.Holder holder = adapter.onCreateViewHolder(parent, adapter.getItemViewType(last));
+        adapter.onBindViewHolder(holder, last);
+        View line = null;
+        for (View v : all(holder.container)) {
+            if (v instanceof TextView && "Could not be sent".contentEquals(((TextView) v).getText())) {
+                line = (View) v.getParent();
+            }
+        }
+        assertNotNull("the line under the bubble", line);
+        String[] tapped = new String[1];
+        adapter.setFailedPromptListener((anchor, itemId, text, failure) -> tapped[0] = itemId + "|" + text + "|"
+            + failure.reason);
+        line.performClick();
+        assertEquals(id + "|Nö|Not delivered", tapped[0]);
+        // "No answer yet" does not soften a refusal
+        adapter.markLastOptimisticFailed("Nö", "maybe", true);
+        assertFalse(adapter.failureOf(id).unsure);
+        // It arrived after all: the agent's record replaces the bubble and its line
+        adapter.upsert(new ChatModels.Item("u", ChatModels.Kind.USER, null, "Nö", null, null, null, null, null,
+            Collections.emptyList()));
+        assertNull(adapter.failureOf(id));
+    }
+
+    @Test
+    public void aDeletedFailedPromptIsGone() {
+        ChatAdapter adapter = adapter();
+        adapter.useSummariesOf("s1");
+        int before = adapter.getItemCount();
+        String id = adapter.addOptimisticUser("oops", Collections.emptyList());
+        adapter.markLastOptimisticFailed("oops", "x", true);
+        assertTrue(adapter.failureOf(id).unsure);
+        adapter.removeOptimistic(id);
+        assertEquals(before, adapter.getItemCount());
+        assertNull(adapter.failureOf(id));
+    }
+
+    @Test
     public void ownPromptSurvivesAReloadUntilTheAgentRecordsIt() {
         ChatAdapter adapter = adapter();
         adapter.useSummariesOf("s1");

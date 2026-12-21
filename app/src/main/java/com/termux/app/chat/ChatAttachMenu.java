@@ -137,7 +137,7 @@ public final class ChatAttachMenu {
     }
 
     @NonNull
-    private static View row(Context context, @DrawableRes int icon, String label, int fg, int muted, Runnable action) {
+    static View row(Context context, @DrawableRes int icon, String label, int fg, int muted, Runnable action) {
         LinearLayout row = new LinearLayout(context);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setMinimumHeight(dp(context, 52));
@@ -164,7 +164,7 @@ public final class ChatAttachMenu {
         return row;
     }
 
-    private static int dp(Context context, int v) {
+    static int dp(Context context, int v) {
         return Math.round(v * context.getResources().getDisplayMetrics().density);
     }
 }
