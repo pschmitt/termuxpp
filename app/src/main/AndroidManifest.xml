@@ -86,6 +86,10 @@
         android:theme="@style/Theme.TermuxApp.DayNight.DarkActionBar"
         tools:targetApi="m">
 
+        <!-- Lets `simpleperf` and the Android Studio profiler measure the release app over ADB
+             (battery and CPU work); nothing else changes, and no other app can profile it. -->
+        <profileable android:shell="true" tools:targetApi="q" />
+
         <meta-data android:name="io.sentry.auto-init" android:value="false" />
 
         <activity
