@@ -4,6 +4,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
@@ -16,6 +17,7 @@ import android.widget.TextView;
 import androidx.appcompat.view.ContextThemeWrapper;
 import androidx.core.content.ContextCompat;
 import androidx.recyclerview.widget.LinearLayoutManager;
+import android.widget.ImageView;
 
 import com.termux.R;
 
@@ -36,44 +38,58 @@ import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 
-/** Floating buttons, docking, the long-press menu and Stop's second tap. */
+/** The chip row, the drawer, switching, Stop's second tap, the keyboard's cap and what a drawer holds open. */
 @RunWith(RobolectricTestRunner.class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = "w360dp-h780dp-xxhdpi")
 public class ChatPanelsTest {
     private Context c;
     private ChatPanels panels;
-    private FrameLayout host;
+    private LinearLayout host;
     private final List<String> stopped = new ArrayList<>();
 
     static final ChatModels.Panel BUILD = new ChatModels.Panel("%31", "gradle tests+build", true, null);
     static final ChatModels.Panel DEPLOY = new ChatModels.Panel("%32", "deploy fnuc", false, 0);
+    static final ChatModels.Panel FAILED = new ChatModels.Panel("%33", "nix flake check", false, 1);
+    static final ChatModels.Panel DIFF = new ChatModels.Panel("%41", "git diff", true, null, "diff", "/s/a.diff", null);
 
     @Before
     public void setUp() {
         c = new ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_TermuxApp_DayNight_NoActionBar);
-        panels = new ChatPanels(c, ContextCompat.getColor(c, R.color.ui_surface),
-            ContextCompat.getColor(c, R.color.ui_on_surface), ContextCompat.getColor(c, R.color.ui_on_surface_variant),
-            () -> null);
-        panels.setStopActionForTest(stopped::add);
-        host = new FrameLayout(c);
-        host.addView(panels.floatingLayer(), new FrameLayout.LayoutParams(-1, -1));
+        panels = newPanels(() -> null);
+        host = new LinearLayout(c);
+        host.setOrientation(LinearLayout.VERTICAL);
+        host.addView(panels.chipRow(), new LinearLayout.LayoutParams(-1, -2));
+        host.addView(panels.drawerView());
         layout();
+    }
+
+    private ChatPanels newPanels(ChatPanels.ClientSource source) {
+        ChatPanels p = new ChatPanels(c, ContextCompat.getColor(c, R.color.ui_surface),
+            ContextCompat.getColor(c, R.color.ui_on_surface), ContextCompat.getColor(c, R.color.ui_on_surface_variant),
+            source);
+        p.setStopActionForTest(stopped::add);
+        return p;
     }
 
     private void layout() {
         host.measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(1600, View.MeasureSpec.EXACTLY));
-        host.layout(0, 0, 1080, 1600);
+            View.MeasureSpec.makeMeasureSpec(2000, View.MeasureSpec.AT_MOST));
+        host.layout(0, 0, 1080, host.getMeasuredHeight());
     }
 
-    private LinearLayout column() {
-        ViewGroup layer = (ViewGroup) panels.floatingLayer();
-        return (LinearLayout) layer.getChildAt(1);
+    private LinearLayout chips() {
+        LinearLayout row = (LinearLayout) panels.chipRow();
+        android.widget.HorizontalScrollView scroller = (android.widget.HorizontalScrollView) row.getChildAt(0);
+        return (LinearLayout) scroller.getChildAt(0);
     }
 
-    private View button(String paneId) {
-        return host.findViewWithTag(paneId);
+    private View chip(String paneId) {
+        return chips().findViewWithTag(paneId);
+    }
+
+    private static ChatClient deadClient() {
+        return new ChatClient("http://127.0.0.1:1", null);
     }
 
     private static String snapshot(int n, boolean running, Integer exit) throws Exception {
@@ -88,59 +104,358 @@ public class ChatPanelsTest {
     }
 
     @Test
-    public void aNewPanelAppearsFloatingNewestOnTop() {
-        panels.bind(Arrays.asList(DEPLOY, BUILD), "a@x");
+    public void noPanelsNoChipRowAndNoSpace() {
+        panels.bind(Collections.emptyList(), "a@x");
         layout();
-        assertEquals(2, column().getChildCount());
-        assertTrue(panels.hasFloating());
-        assertNull(panels.dockedPaneId());
-        // Newest (the last the host lists) on top; bare buttons, no title labels
-        LinearLayout top = (LinearLayout) column().getChildAt(0);
-        LinearLayout bottom = (LinearLayout) column().getChildAt(1);
-        assertEquals(1, top.getChildCount());
-        assertEquals(1, bottom.getChildCount());
-        assertEquals("%31", top.getChildAt(0).getTag());
-        assertNotNull(button("%31"));
-        assertEquals("Panel gradle tests+build, running", button("%31").getContentDescription());
-        assertEquals("Panel deploy fnuc, exit 0", button("%32").getContentDescription());
+        assertEquals(View.GONE, panels.chipRow().getVisibility());
+        assertEquals(View.GONE, panels.drawerView().getVisibility());
+        assertEquals(0, host.getMeasuredHeight());
+        assertFalse(panels.hasChips());
     }
 
     @Test
-    public void anotherConversationWithoutPanelsClearsTheButtons() {
+    public void oneChipPerPanelInPanelOrderAndAtLeast44dpHigh() {
         panels.bind(Arrays.asList(DEPLOY, BUILD), "a@x");
         layout();
-        assertEquals(2, column().getChildCount());
+        assertEquals(View.VISIBLE, panels.chipRow().getVisibility());
+        assertEquals(2, chips().getChildCount());
+        assertEquals("%32", chips().getChildAt(0).getTag());
+        assertEquals("%31", chips().getChildAt(1).getTag());
+        float d = c.getResources().getDisplayMetrics().density;
+        assertTrue(chip("%31").getMeasuredHeight() >= Math.round(44 * d));
+        // Nothing is open yet: no drawer, no close chevron
+        assertNull(panels.openPaneId());
+        assertEquals(View.GONE, panels.drawerView().getVisibility());
+    }
+
+    @Test
+    public void aChipsNameIsShortAndItsDescriptionNamesTheState() {
+        assertEquals("gradle test\u2026", ChatPanels.shortName("gradle tests+build"));
+        assertEquals("deploy fnuc", ChatPanels.shortName("deploy fnuc"));
+        panels.bind(Arrays.asList(BUILD, DEPLOY, FAILED), "a@x");
+        assertEquals("Panel gradle tests+build, running", chip("%31").getContentDescription());
+        assertEquals("Panel deploy fnuc, exit 0", chip("%32").getContentDescription());
+        assertEquals("Panel nix flake check, exit 1", chip("%33").getContentDescription());
+    }
+
+    @Test
+    public void aLogChipHasAStatusDotAmberGreenRed() {
+        panels.bind(Arrays.asList(BUILD, DEPLOY, FAILED), "a@x");
+        assertEquals(0xFFE0A43A, dotColor(chip("%31")));
+        assertEquals(0xFF2E7D3A, dotColor(chip("%32")));
+        assertEquals(0xFFE5534B, dotColor(chip("%33")));
+        // A diff chip has no dot
+        panels.bind(Collections.singletonList(DIFF), "a@x");
+        assertEquals(0, dotColor(chip("%41")));
+    }
+
+    private static int dotColor(View chip) {
+        ViewGroup body = (ViewGroup) ((ViewGroup) chip).getChildAt(0);
+        View last = body.getChildAt(body.getChildCount() - 1);
+        if (last instanceof ImageView || last instanceof TextView) return 0;
+        try {
+            java.lang.reflect.Method m = last.getClass().getDeclaredMethod("color");
+            m.setAccessible(true);
+            return (Integer) m.invoke(last);
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    @Test
+    public void aFinishedLogKeepsItsExitStatusChip() {
+        panels.bind(Collections.singletonList(BUILD), "a@x");
+        panels.bind(Collections.singletonList(new ChatModels.Panel("%31", "gradle tests+build", false, 1)), "a@x");
+        assertEquals("Panel gradle tests+build, exit 1", chip("%31").getContentDescription());
+        assertEquals(0xFFE5534B, dotColor(chip("%31")));
+    }
+
+    @Test
+    public void everyKindHasItsChipAndAProgressChipShowsItsCountInsteadOfAnIcon() {
+        ChatModels.Panel image = new ChatModels.Panel("%42", "shot.png", true, null, "image", "/s/shot.png", null);
+        ChatModels.Panel file = new ChatModels.Panel("%43", "A.java", true, null, "file", "/s/A.java:12", null);
+        ChatModels.Panel prog = new ChatModels.Panel("%44", "Deploy", true, null, "progress", null,
+            steps(3, 100, 110, 110, 125, 125, 140, 140, 0));
+        panels.bind(Arrays.asList(BUILD, DIFF, image, file, prog), "a@x");
+        assertEquals(5, chips().getChildCount());
+        assertEquals("Panel git diff, diff", chip("%41").getContentDescription());
+        assertEquals("Panel shot.png, image", chip("%42").getContentDescription());
+        assertEquals("Panel A.java, file", chip("%43").getContentDescription());
+        assertEquals("Progress Deploy, step 3 of 4", chip("%44").getContentDescription());
+        ViewGroup progBody = (ViewGroup) ((ViewGroup) chip("%44")).getChildAt(0);
+        assertEquals("3/4", ((TextView) progBody.getChildAt(0)).getText().toString());
+        assertFalse(allText(chip("%44")).contains("%"));
+        assertTrue(progBody.getChildAt(0) instanceof TextView);
+        // The others lead with an icon
+        assertTrue(((ViewGroup) ((ViewGroup) chip("%41")).getChildAt(0)).getChildAt(0) instanceof ImageView);
+        assertTrue(chip("%41").isClickable());
+    }
+
+    @Test
+    public void aTapOpensTheDrawerAndTheOpenChipIsSelected() {
+        panels.bind(Arrays.asList(DEPLOY, BUILD), "a@x");
+        chip("%31").performClick();
+        layout();
+        assertEquals("%31", panels.openPaneId());
+        assertEquals(View.VISIBLE, panels.drawerView().getVisibility());
+        assertTrue(chip("%31").isSelected());
+        assertFalse(chip("%32").isSelected());
+        assertNotNull(findByDescription(panels.chipRow(), "Close the panel"));
+        assertEquals(View.VISIBLE, findByDescription(panels.chipRow(), "Close the panel").getVisibility());
+        assertTrue(panels.drawerHeightPx() > 0);
+        // The drawer sits under the chip row
+        assertTrue(panels.drawerView().getTop() >= panels.chipRow().getBottom());
+    }
+
+    @Test
+    public void tappingTheOpenChipAgainClosesIt() {
+        panels.bind(Arrays.asList(DEPLOY, BUILD), "a@x");
+        chip("%31").performClick();
+        chip("%31").performClick();
+        assertNull(panels.openPaneId());
+        assertEquals(View.GONE, panels.drawerView().getVisibility());
+        assertFalse(chip("%31").isSelected());
+    }
+
+    @Test
+    public void theChevronClosesTheDrawer() {
+        panels.bind(Arrays.asList(DEPLOY, BUILD), "a@x");
+        chip("%32").performClick();
+        View chevron = findByDescription(panels.chipRow(), "Close the panel");
+        assertEquals(View.VISIBLE, chevron.getVisibility());
+        chevron.performClick();
+        assertNull(panels.openPaneId());
+        assertEquals(View.GONE, panels.drawerView().getVisibility());
+        assertEquals(View.GONE, findByDescription(panels.chipRow(), "Close the panel").getVisibility());
+    }
+
+    @Test
+    public void onlyOnePanelIsOpenAndAChipSwitchesTheBody() {
+        ChatModels.Panel prog = new ChatModels.Panel("%44", "Deploy", true, null, "progress", null,
+            steps(2, 100, 110, 110, 125, 125, 0));
+        panels.bind(Arrays.asList(BUILD, prog), "a@x");
+        chip("%31").performClick();
+        assertEquals("%31", panels.openPaneId());
+        chip("%44").performClick();
+        assertEquals("%44", panels.openPaneId());
+        assertTrue(chip("%44").isSelected());
+        assertFalse(chip("%31").isSelected());
+        String text = allText(panels.drawerView());
+        assertTrue(text, text.contains("Step 3 of 4 \u00b7 test"));
+        chip("%31").performClick();
+        assertEquals("%31", panels.openPaneId());
+        assertFalse(allText(panels.drawerView()).contains("Step 3 of 4"));
+    }
+
+    @Test
+    public void aPanelThatLeavesTheSessionClosesItsDrawer() {
+        panels.bind(Arrays.asList(DEPLOY, BUILD), "a@x");
+        panels.open("%31");
+        panels.bind(Collections.singletonList(DEPLOY), "a@x");
+        assertNull(panels.openPaneId());
+        assertEquals(View.GONE, panels.drawerView().getVisibility());
+        assertEquals(1, chips().getChildCount());
+        panels.bind(Collections.emptyList(), "a@x");
+        assertEquals(0, chips().getChildCount());
+        assertEquals(View.GONE, panels.chipRow().getVisibility());
+    }
+
+    @Test
+    public void anotherConversationClearsTheChipsAndClosesTheDrawer() {
+        panels.bind(Collections.singletonList(BUILD), "a@x");
+        panels.open("%31");
         panels.bind(Collections.emptyList(), "b@x");
         layout();
-        assertEquals(0, column().getChildCount());
-        assertFalse(panels.hasFloating());
+        assertNull(panels.openPaneId());
+        assertEquals(0, chips().getChildCount());
+        assertEquals(View.GONE, panels.chipRow().getVisibility());
+        assertEquals(View.GONE, panels.drawerView().getVisibility());
+        // And a conversation that has panels rebinds its own
+        panels.bind(Arrays.asList(DEPLOY, FAILED), "c@x");
+        assertEquals(2, chips().getChildCount());
+        assertNull(panels.openPaneId());
     }
 
     @Test
-    public void noPanelsNoButtons() {
-        panels.bind(Collections.emptyList(), "a@x");
-        assertEquals(0, column().getChildCount());
-        assertFalse(panels.hasFloating());
-    }
-
-    @Test
-    public void aTapDocksAndTheChevronFloatsAgain() throws Exception {
-        panels.bind(Arrays.asList(DEPLOY, BUILD), "a@x");
-        button("%31").performClick();
-        assertEquals("%31", panels.dockedPaneId());
-        assertEquals(View.VISIBLE, panels.dockView().getVisibility());
-        // The docked one leaves the floating column
-        assertNull(button("%31"));
-        assertEquals(1, column().getChildCount());
-        // Without a client there is no stream to open
+    public void onlyAnOpenLogDrawerHoldsAStream() {
+        ChatClient client = deadClient();
+        panels = newPanels(() -> client);
+        panels.bind(Arrays.asList(BUILD, DIFF, DEPLOY), "a@x");
+        // Chips alone hold nothing
         assertFalse(panels.hasStream());
+        panels.open("%31");
+        assertTrue(panels.hasStream());
+        // Another panel's drawer: the log's stream is closed, a diff holds none
+        panels.open("%41");
+        assertFalse(panels.hasStream());
+        panels.open("%31");
+        assertTrue(panels.hasStream());
+        panels.close();
+        assertFalse(panels.hasStream());
+        // A drawer that is open but whose chat is hidden holds none either
+        panels.open("%31");
+        panels.setHostVisible(false);
+        assertFalse(panels.hasStream());
+        assertEquals("%31", panels.openPaneId());
+        panels.setHostVisible(true);
+        assertTrue(panels.hasStream());
+        // Leaving the conversation closes it
+        panels.bind(Collections.emptyList(), "b@x");
+        assertFalse(panels.hasStream());
+    }
 
-        View chevron = findByDescription(panels.dockView(), "Float the panel");
-        assertNotNull(chevron);
-        chevron.performClick();
-        assertNull(panels.dockedPaneId());
-        assertEquals(View.GONE, panels.dockView().getVisibility());
-        assertNotNull(button("%31"));
+    @Test
+    public void streamLinesFillTheDrawerAndStayAtTheBottom() throws Exception {
+        panels.bind(Collections.singletonList(BUILD), "a@x");
+        panels.open("%31");
+        panels.onStreamMessage(snapshot(80, true, null));
+        layout();
+        LinearLayoutManager lm = (LinearLayoutManager) panels.linesForTest().getLayoutManager();
+        assertEquals(80, panels.shownLines());
+        assertEquals(79, lm.findLastVisibleItemPosition());
+
+        // More lines: the view follows, and only visible rows are bound
+        JSONObject up = new JSONObject();
+        up.put("type", "update");
+        up.put("count", 90);
+        up.put("changes", new JSONArray().put(new JSONArray().put(89).put("\u001b[32mlast\u001b[0m")));
+        panels.onStreamMessage(up.toString());
+        layout();
+        assertEquals(89, lm.findLastVisibleItemPosition());
+        assertTrue(panels.linesForTest().getChildCount() < 40);
+    }
+
+    @Test
+    public void theDrawerBarShowsTheExitStatusFromTheStream() throws Exception {
+        panels.bind(Collections.singletonList(BUILD), "a@x");
+        panels.open("%31");
+        panels.onStreamMessage(snapshot(3, true, null));
+        assertNull(textWith(panels.drawerView(), "exit"));
+        panels.onStreamMessage("{\"type\":\"status\",\"running\":false,\"exitStatus\":7}");
+        assertNotNull(textWith(panels.drawerView(), "exit 7"));
+    }
+
+    @Test
+    public void aProgressDrawerNeedsNoStreamAndFollowsTheSession() {
+        ChatModels.Panel prog = new ChatModels.Panel("%44", "deploy", true, null, "progress", null,
+            steps(2, 100, 110, 110, 125, 125, 0));
+        panels.bind(Collections.singletonList(prog), "a@x");
+        panels.open("%44");
+        assertFalse(panels.hasStream());
+        String text = allText(panels.drawerView());
+        assertTrue(text, text.contains("2/4"));
+        assertTrue(text, text.contains("Step 3 of 4 \u00b7 test"));
+        assertFalse(text, text.contains("%"));
+        panels.bind(Collections.singletonList(new ChatModels.Panel("%44", "deploy", true, null, "progress", null,
+            steps(3, 100, 110, 110, 125, 125, 140, 140, 0))), "a@x");
+        text = allText(panels.drawerView());
+        assertTrue(text, text.contains("3/4"));
+        assertTrue(text, text.contains("Step 4 of 4 \u00b7 deploy"));
+        assertEquals("3/4", ((TextView) ((ViewGroup) ((ViewGroup) chip("%44")).getChildAt(0)).getChildAt(0))
+            .getText().toString());
+    }
+
+    @Test
+    public void aLongPressOnARunningLogArmsStopAndTheSecondTapConfirms() {
+        panels.bind(Collections.singletonList(BUILD), "a@x");
+        assertTrue(chip("%31").performLongClick());
+        assertTrue(panels.isStopArmed());
+        assertTrue(stopped.isEmpty());
+        assertEquals("Stop panel gradle tests+build, tap again to confirm", chip("%31").getContentDescription());
+        chip("%31").performClick();
+        assertEquals(Collections.singletonList("%31"), stopped);
+        assertFalse(panels.isStopArmed());
+        // It did not open the drawer
+        assertNull(panels.openPaneId());
+    }
+
+    @Test
+    public void stopDisarmsAfterThreeSeconds() {
+        panels.bind(Collections.singletonList(BUILD), "a@x");
+        chip("%31").performLongClick();
+        assertTrue(panels.isStopArmed());
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(ChatPanels.STOP_CONFIRM_MS + 100,
+            TimeUnit.MILLISECONDS);
+        assertFalse(panels.isStopArmed());
+        assertEquals("Panel gradle tests+build, running", chip("%31").getContentDescription());
+        chip("%31").performClick();
+        assertTrue(stopped.isEmpty());
+        assertEquals("%31", panels.openPaneId());
+    }
+
+    @Test
+    public void onlyARunningLogCanBeStopped() {
+        panels.bind(Arrays.asList(DIFF, DEPLOY), "a@x");
+        assertFalse(chip("%41").performLongClick());
+        assertFalse(chip("%32").performLongClick());
+        assertFalse(panels.isStopArmed());
+    }
+
+    @Test
+    public void theDrawerHasADefaultHeightAndIsCappedByTheOverlay() {
+        panels.bind(Collections.singletonList(BUILD), "a@x");
+        float d = c.getResources().getDisplayMetrics().density;
+        panels.setOverlayHeightPx(Math.round(780 * d));
+        panels.open("%31");
+        assertEquals(Math.round(250 * d), panels.drawerHeightPx());
+        // The keyboard halves the overlay: the drawer shrinks, the input row stays on screen
+        panels.setOverlayHeightPx(Math.round(380 * d));
+        int shrunk = panels.drawerHeightPx();
+        assertTrue(shrunk > 0 && shrunk <= Math.round(380 * d - 240 * d) && shrunk < Math.round(250 * d));
+        assertTrue(shrunk >= Math.round(72 * d));
+        assertEquals(View.VISIBLE, panels.drawerView().getVisibility());
+        // The keyboard leaves hardly any room: hidden, but the panel stays open and selected
+        panels.setOverlayHeightPx(Math.round(290 * d));
+        assertEquals(View.GONE, panels.drawerView().getVisibility());
+        assertEquals("%31", panels.openPaneId());
+        assertTrue(chip("%31").isSelected());
+        // The keyboard goes: back to the default
+        panels.setOverlayHeightPx(Math.round(780 * d));
+        assertEquals(View.VISIBLE, panels.drawerView().getVisibility());
+        assertEquals(Math.round(250 * d), panels.drawerHeightPx());
+    }
+
+    @Test
+    public void theHandleResizesWithinTheLimits() {
+        panels.bind(Collections.singletonList(BUILD), "a@x");
+        float d = c.getResources().getDisplayMetrics().density;
+        panels.setOverlayHeightPx(Math.round(780 * d));
+        panels.open("%31");
+        layout();
+        View handle = findByDescription(panels.drawerView(), "Resize the panel");
+        assertNotNull(handle);
+        drag(handle, -2000f);
+        assertEquals(Math.round(120 * d), panels.drawerHeightPx());
+        drag(handle, 4000f);
+        assertEquals(Math.round(780 * d * 0.6f), panels.drawerHeightPx());
+    }
+
+    private void drag(View handle, float dy) {
+        long t = android.os.SystemClock.uptimeMillis();
+        handle.dispatchTouchEvent(android.view.MotionEvent.obtain(t, t, android.view.MotionEvent.ACTION_DOWN, 10f, 10f, 0));
+        handle.dispatchTouchEvent(android.view.MotionEvent.obtain(t, t + 10, android.view.MotionEvent.ACTION_MOVE, 10f,
+            10f + dy, 0));
+        handle.dispatchTouchEvent(android.view.MotionEvent.obtain(t, t + 20, android.view.MotionEvent.ACTION_UP, 10f,
+            10f + dy, 0));
+    }
+
+    @Test
+    public void theComposerPutsTheChipRowOnTopAndTheDrawerUnderIt() {
+        ChatComposerBar bar = new ChatComposerBar(c, ContextCompat.getColor(c, R.color.ui_surface),
+            ContextCompat.getColor(c, R.color.ui_on_surface), ContextCompat.getColor(c, R.color.ui_on_surface_variant),
+            new ChatComposerBar.Listener() {
+                @Override public void onAttach() { }
+                @Override public void onVoice() { }
+                @Override public void onSend() { }
+                @Override public void onStop() { }
+            });
+        ChatPanels p = newPanels(() -> null);
+        bar.attachPanels(p.chipRow(), p.drawerView());
+        assertSame(p.chipRow(), bar.pill.getChildAt(0));
+        assertSame(p.drawerView(), bar.pill.getChildAt(1));
+        assertSame(bar.uploadRow, bar.pill.getChildAt(2));
+        assertSame(bar.runRow, bar.pill.getChildAt(3));
+        assertSame(bar.inputRow, bar.pill.getChildAt(4));
     }
 
     private static View findByDescription(View v, String d) {
@@ -155,138 +470,15 @@ public class ChatPanelsTest {
         return null;
     }
 
-    @Test
-    public void aPanelThatLeavesTheSessionDisappears() {
-        panels.bind(Arrays.asList(DEPLOY, BUILD), "a@x");
-        panels.dock("%31");
-        panels.bind(Collections.singletonList(DEPLOY), "a@x");
-        assertNull(panels.dockedPaneId());
-        assertEquals(View.GONE, panels.dockView().getVisibility());
-        assertEquals(1, column().getChildCount());
-        panels.bind(Collections.emptyList(), "a@x");
-        assertEquals(0, column().getChildCount());
-    }
-
-    @Test
-    public void aFinishedPanelKeepsItsStatus() {
-        panels.bind(Collections.singletonList(BUILD), "a@x");
-        panels.bind(Collections.singletonList(new ChatModels.Panel("%31", "gradle tests+build", false, 1)), "a@x");
-        assertEquals("Panel gradle tests+build, exit 1", button("%31").getContentDescription());
-    }
-
-    @Test
-    public void anotherConversationClosesTheDock() {
-        panels.bind(Collections.singletonList(BUILD), "a@x");
-        panels.dock("%31");
-        panels.bind(Collections.singletonList(BUILD), "b@x");
-        assertNull(panels.dockedPaneId());
-        assertNotNull(button("%31"));
-    }
-
-    @Test
-    public void hidingTheChatClosesTheStreamState() {
-        panels.bind(Collections.singletonList(BUILD), "a@x");
-        panels.dock("%31");
-        panels.setHostVisible(false);
-        assertFalse(panels.hasStream());
-        // Still docked: it opens again when the chat is back
-        assertEquals("%31", panels.dockedPaneId());
-        panels.setHostVisible(true);
-    }
-
-    @Test
-    public void longPressOpensTheMenuWithOpenAndStop() {
-        panels.bind(Collections.singletonList(BUILD), "a@x");
-        assertTrue(button("%31").performLongClick());
-        assertTrue(panels.isMenuOpen());
-        ViewGroup card = (ViewGroup) ((ViewGroup) panels.floatingLayer()).getChildAt(2);
-        // Header, Open, Stop; nothing else
-        assertEquals(3, card.getChildCount());
-        assertEquals("Open", ((TextView) card.getChildAt(1)).getText().toString());
-        assertEquals("Stop", ((TextView) card.getChildAt(2)).getText().toString());
-        card.getChildAt(1).performClick();
-        assertFalse(panels.isMenuOpen());
-        assertEquals("%31", panels.dockedPaneId());
-    }
-
-    @Test
-    public void aFinishedPanelsMenuHasNoStop() {
-        panels.bind(Collections.singletonList(DEPLOY), "a@x");
-        button("%32").performLongClick();
-        ViewGroup card = (ViewGroup) ((ViewGroup) panels.floatingLayer()).getChildAt(2);
-        assertEquals(2, card.getChildCount());
-    }
-
-    @Test
-    public void stopNeedsASecondTap() {
-        panels.bind(Collections.singletonList(BUILD), "a@x");
-        button("%31").performLongClick();
-        ViewGroup card = (ViewGroup) ((ViewGroup) panels.floatingLayer()).getChildAt(2);
-        card.getChildAt(2).performClick();
-        assertTrue(panels.isStopArmed());
-        assertTrue(stopped.isEmpty());
-        card = (ViewGroup) ((ViewGroup) panels.floatingLayer()).getChildAt(2);
-        assertEquals("Stop \u00b7 tap again to confirm", ((TextView) card.getChildAt(2)).getText().toString());
-        card.getChildAt(2).performClick();
-        assertEquals(Collections.singletonList("%31"), stopped);
-        assertFalse(panels.isMenuOpen());
-        assertFalse(panels.isStopArmed());
-    }
-
-    @Test
-    public void stopDisarmsAfterThreeSeconds() {
-        panels.bind(Collections.singletonList(BUILD), "a@x");
-        button("%31").performLongClick();
-        panels.onStopTapped();
-        assertTrue(panels.isStopArmed());
-        Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(ChatPanels.STOP_CONFIRM_MS + 100,
-            TimeUnit.MILLISECONDS);
-        assertFalse(panels.isStopArmed());
-        assertTrue(panels.isMenuOpen());
-        panels.onStopTapped();
-        assertTrue(stopped.isEmpty());
-    }
-
-    @Test
-    public void theScrimClosesTheMenu() {
-        panels.bind(Collections.singletonList(BUILD), "a@x");
-        button("%31").performLongClick();
-        ((ViewGroup) panels.floatingLayer()).getChildAt(0).performClick();
-        assertFalse(panels.isMenuOpen());
-    }
-
-    @Test
-    public void streamLinesFillTheDockAndStayAtTheBottom() throws Exception {
-        LinearLayout root = new LinearLayout(c);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.addView(panels.dockView());
-        panels.bind(Collections.singletonList(BUILD), "a@x");
-        panels.dock("%31");
-        panels.onStreamMessage(snapshot(80, true, null));
-        measureDock(root);
-        LinearLayoutManager lm = (LinearLayoutManager) panels.linesForTest().getLayoutManager();
-        assertEquals(80, panels.shownLines());
-        assertEquals(79, lm.findLastVisibleItemPosition());
-
-        // More lines: the view follows, and only visible rows are bound
-        JSONObject up = new JSONObject();
-        up.put("type", "update");
-        up.put("count", 90);
-        up.put("changes", new JSONArray().put(new JSONArray().put(89).put("\u001b[32mlast\u001b[0m")));
-        panels.onStreamMessage(up.toString());
-        measureDock(root);
-        assertEquals(89, lm.findLastVisibleItemPosition());
-        assertTrue(panels.linesForTest().getChildCount() < 40);
-    }
-
-    @Test
-    public void theDockTitleShowsTheExitStatusFromTheStream() throws Exception {
-        panels.bind(Collections.singletonList(BUILD), "a@x");
-        panels.dock("%31");
-        panels.onStreamMessage(snapshot(3, true, null));
-        assertNull(textWith(panels.dockView(), "exit"));
-        panels.onStreamMessage("{\"type\":\"status\",\"running\":false,\"exitStatus\":7}");
-        assertNotNull(textWith(panels.dockView(), "exit 7"));
+    private static ChatModels.PanelProgress steps(int current, long... times) {
+        // times: start, end pairs per step; 0 = none
+        java.util.List<ChatModels.PanelProgress.Step> list = new ArrayList<>();
+        String[] labels = {"fetch", "build", "test", "deploy"};
+        for (int i = 0; i < labels.length; i++) {
+            list.add(new ChatModels.PanelProgress.Step(labels[i], times.length > 2 * i ? times[2 * i] : 0,
+                times.length > 2 * i + 1 ? times[2 * i + 1] : 0));
+        }
+        return new ChatModels.PanelProgress(list, current);
     }
 
     private static TextView textWith(View v, String s) {
@@ -303,75 +495,6 @@ public class ChatPanelsTest {
         return null;
     }
 
-    private static void measureDock(LinearLayout root) {
-        root.measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(2000, View.MeasureSpec.AT_MOST));
-        root.layout(0, 0, 1080, root.getMeasuredHeight());
-    }
-
-    private static ChatModels.PanelProgress steps(int current, long... times) {
-        // times: start, end pairs per step; 0 = none
-        java.util.List<ChatModels.PanelProgress.Step> list = new ArrayList<>();
-        String[] labels = {"fetch", "build", "test", "deploy"};
-        for (int i = 0; i < labels.length; i++) {
-            list.add(new ChatModels.PanelProgress.Step(labels[i], times.length > 2 * i ? times[2 * i] : 0,
-                times.length > 2 * i + 1 ? times[2 * i + 1] : 0));
-        }
-        return new ChatModels.PanelProgress(list, current);
-    }
-
-    @Test
-    public void everyKindHasItsOwnButton() {
-        ChatModels.Panel diff = new ChatModels.Panel("%41", "git diff", true, null, "diff", "/s/a.diff", null);
-        ChatModels.Panel image = new ChatModels.Panel("%42", "shot.png", true, null, "image", "/s/shot.png", null);
-        ChatModels.Panel file = new ChatModels.Panel("%43", "A.java", true, null, "file", "/s/A.java:12", null);
-        ChatModels.Panel prog = new ChatModels.Panel("%44", "deploy", true, null, "progress", null,
-            steps(2, 100, 110, 110, 125, 125, 0));
-        panels.bind(Arrays.asList(BUILD, diff, image, file, prog), "a@x");
-        layout();
-        assertEquals(5, column().getChildCount());
-        assertEquals("Panel git diff, diff", button("%41").getContentDescription());
-        assertEquals("Panel shot.png, image", button("%42").getContentDescription());
-        assertEquals("Panel A.java, file", button("%43").getContentDescription());
-        assertEquals("Panel deploy, 2 of 4 steps", button("%44").getContentDescription());
-        // The progress button is a ring with the finished steps, no percentage; no status dot on the others
-        ViewGroup progRoot = (ViewGroup) button("%44");
-        ChatPanelBodies.ProgressRing ring = (ChatPanelBodies.ProgressRing) progRoot.getChildAt(0);
-        assertEquals("2/4", ring.label());
-        assertEquals(0.5f, ring.fraction(), 0.001f);
-        assertEquals(1, ((ViewGroup) button("%41")).getChildCount());
-        assertEquals(2, ((ViewGroup) button("%31")).getChildCount());
-    }
-
-    @Test
-    public void aProgressPanelDocksWithoutAStreamAndShowsTheSteps() {
-        ChatModels.Panel prog = new ChatModels.Panel("%44", "deploy", true, null, "progress", null,
-            steps(2, 100, 110, 110, 125, 125, 0));
-        panels.bind(Collections.singletonList(prog), "a@x");
-        panels.dock("%44");
-        assertFalse(panels.hasStream());
-        String text = allText(panels.dockView());
-        assertTrue(text, text.contains("deploy"));
-        assertTrue(text, text.contains("2/4"));
-        assertTrue(text, text.contains("Step 3 of 4 \u00b7 test"));
-        assertTrue(text, text.contains("fetch"));
-        assertFalse(text, text.contains("%"));
-        // The next step starts: the same panel, new state
-        panels.bind(Collections.singletonList(new ChatModels.Panel("%44", "deploy", true, null, "progress", null,
-            steps(3, 100, 110, 110, 125, 125, 140, 140, 0))), "a@x");
-        text = allText(panels.dockView());
-        assertTrue(text, text.contains("3/4"));
-        assertTrue(text, text.contains("Step 4 of 4 \u00b7 deploy"));
-    }
-
-    @Test
-    public void onlyARunningLogCanBeStopped() {
-        panels.bind(Collections.singletonList(new ChatModels.Panel("%41", "git diff", true, null, "diff", "/s/a",
-            null)), "a@x");
-        assertTrue(button("%41").performLongClick());
-        assertNull(findByDescriptionOrText(panels.floatingLayer(), "Stop"));
-    }
-
     private static String allText(View v) {
         StringBuilder sb = new StringBuilder();
         collect(v, sb);
@@ -384,17 +507,5 @@ public class ChatPanelsTest {
             ViewGroup g = (ViewGroup) v;
             for (int i = 0; i < g.getChildCount(); i++) collect(g.getChildAt(i), sb);
         }
-    }
-
-    private static View findByDescriptionOrText(View v, String text) {
-        if (v instanceof TextView && ((TextView) v).getText().toString().startsWith(text)) return v;
-        if (v instanceof ViewGroup) {
-            ViewGroup g = (ViewGroup) v;
-            for (int i = 0; i < g.getChildCount(); i++) {
-                View f = findByDescriptionOrText(g.getChildAt(i), text);
-                if (f != null) return f;
-            }
-        }
-        return null;
     }
 }

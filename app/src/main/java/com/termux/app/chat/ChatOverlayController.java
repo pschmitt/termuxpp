@@ -262,6 +262,7 @@ public final class ChatOverlayController {
             adapter.setTypography(configuredTypeface, configuredFontSizeSp);
         }
         if (composerBar != null) composerBar.setTypography(configuredTypeface, configuredFontSizeSp);
+        if (panels != null) panels.setTypography(configuredFontSizeSp);
         if (scrollToBottomBtn != null) scrollToBottomBtn.setFontSize(configuredFontSizeSp);
         if (lastPromptBtn != null) lastPromptBtn.setFontSize(configuredFontSizeSp);
         if (promptRail != null) promptRail.setFontSize(configuredFontSizeSp);
@@ -1738,19 +1739,11 @@ public final class ChatOverlayController {
     }
 
     /**
-     * Feeds the composer's run row (the foreground command, "Send to background", the background-task pill) and
-     * gives the end of the list room for the floating panel buttons.
+     * Feeds the composer's run row (the foreground command, "Send to background", the background-task pill).
      */
     private void bindRunRow(@NonNull ChatModels.Session session) {
         backgroundTaskCount = ChatRunRow.count(session.tasks);
         updateRunRow();
-        if (recyclerView == null) return;
-        int bottom = dp(14);
-        if (panels != null && panels.hasFloating()) bottom = Math.max(bottom, dp(62));
-        if (recyclerView.getPaddingBottom() == bottom) return;
-        recyclerView.setClipToPadding(false);
-        recyclerView.setPadding(recyclerView.getPaddingLeft(), recyclerView.getPaddingTop(),
-            recyclerView.getPaddingRight(), bottom);
     }
 
     /** The run row follows the working model, the daemon's {@code canBackground} and the background tasks. */
@@ -1790,7 +1783,7 @@ public final class ChatOverlayController {
         bindLimit(session);
     }
 
-    /** The conversation's panels; another conversation closes the docked one and its stream. */
+    /** The conversation's panels; another conversation closes the open drawer and its stream. */
     private void bindPanels(@NonNull ChatModels.Session session) {
         if (panels == null) return;
         panels.setHostVisible(visible);
@@ -3258,22 +3251,6 @@ public final class ChatOverlayController {
             railLp.bottomMargin = dp(Math.max(56, bottomStackedPrompt + 8));
             listFrame.addView(promptRail, railLp);
         }
-        // Panels (logs the agent follows): round buttons at the bottom right above the composer. When "Latest" (and "Your prompt") sit at the right too, the buttons
-        // stack above them.
-        panels = new ChatPanels(activity, surface, fg, muted, () -> client);
-        int panelBottom = 6;
-        if (scrollGravity == Gravity.END) {
-            panelBottom = lastPromptAtBottom ? bottomStackedPrompt + 8 : (latestOff ? 6 : 52);
-        } else if (lastPromptAtBottom && scrollGravity == Gravity.START) {
-            panelBottom = 6;
-        }
-        panels.setFloatingInsets(panelBottom, 8);
-        panels.setOnFloatingChanged(() -> {
-            if (activeSession != null) bindRunRow(activeSession);
-        });
-        listFrame.addView(panels.floatingLayer(), new FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        overlay.addView(panels.dockView(), 1);
         adapter.registerAdapterDataObserver(new RecyclerView.AdapterDataObserver() {
             @Override public void onChanged() {
                 onAdapterDataChanged(true);
@@ -3418,6 +3395,15 @@ public final class ChatOverlayController {
             if (client != null) ChatImageViewerDialog.show(activity, client, "/v1/images/" + id);
         });
         composerBar.setTypography(configuredTypeface, configuredFontSizeSp);
+        // Panels (logs the agent follows, diffs, images, files, progress): a chip row on top of the composer and
+        // the open panel's drawer under it. The drawer follows the overlay's height, which the keyboard shrinks
+        panels = new ChatPanels(activity, surface, fg, muted,
+            configuredAccentColor != null ? configuredAccentColor : accent, () -> client);
+        panels.setTypography(configuredFontSizeSp);
+        composerBar.attachPanels(panels.chipRow(), panels.drawerView());
+        overlay.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            if (panels != null) panels.setOverlayHeightPx(b - t);
+        });
         completion = new ChatCompletionController(activity, composerBar, surface, fg, muted,
             new ChatCompletionController.Host() {
                 @Override public ChatClient client() { return client; }

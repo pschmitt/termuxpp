@@ -320,13 +320,22 @@ again replaces the diff in the same panel. The agent opens them with
 `tmux-harness panel open|diff|image|file|progress` (see the tmux-harness
 design, "Panels"); on the laptop they are ordinary tmux panes showing the same.
 
-| Kind | Floating button | Docked view |
+Panels live in the composer. While the conversation has panels, the top of the
+composer's pill holds a row of chips, one per panel in the host's order; with no
+panels the row is gone and takes no space. A chip is a 32 dp rounded pill (its touch
+area is 44 dp high) with the kind's icon, the panel's title cut at about 12
+characters and, for a log, a status dot: amber and pulsing while the command runs,
+green after exit 0, red after any other exit status. The row scrolls sideways when
+the chips do not fit. Tapping a chip opens that panel as a drawer in the composer,
+under the chip row and above the upload row, the run row and the input.
+
+| Kind | Chip | Drawer |
 | --- | --- | --- |
 | log | terminal icon, status dot | the pane's live lines, `exit N` once ended |
-| diff | diff icon | the colored unified diff, a header per file with its `+N -M`; the title bar shows the totals |
+| diff | diff icon | the colored unified diff, a header per file with its `+N -M`; the bar shows the totals |
 | image | image icon | the image with pinch-to-zoom, double tap and pan (the viewer of the chat's images) |
-| file | file icon | the file, highlighted like a file preview, the line the agent named tinted and scrolled to; the title bar shows `line N` |
-| progress | a ring filled by the finished steps with `3/4` in it | a bar of the finished steps, "Step 3 of 4 · label", the time left, and the steps with a mark (`✓` done, `●` running, `○` pending) and their durations; `3/4` in the title bar |
+| file | file icon | the file, highlighted like a file preview, the line the agent named tinted and scrolled to; the bar shows `line N` |
+| progress | `3/4` in the accent colour instead of an icon | a bar of the finished steps, "Step 3 of 4 · label", the time left, and the steps with a mark (`✓` done, `●` running, `○` pending) and their durations; `3/4` in the bar |
 
 Progress is step based: there is no percentage anywhere. The time left is the
 average duration of the finished steps times the steps still to go (less what the
@@ -336,33 +345,36 @@ view is open. (It uses the phone's clock against the host's timestamps for the
 running step; a clock that is far off shows a too short estimate, never a wrong
 step.)
 
-* **Floating.** A new panel is a round button at the bottom right above the
-  composer. A log has a status dot: amber and pulsing while the command runs, green after
-  exit 0, red after any other exit status; the other kinds have none. The buttons carry no title (the docked
-  view and the long-press menu show it); several panels stack upwards, the newest
-  on top. When the "Latest" pill
-  is set to `right`, the buttons stack above it (and above "Your prompt" at the bottom).
-  The activity button stays at the bottom left.
-* **Docked.** Tap a button and the panel docks under the header as a read-only
-  view: a title row (the status dot of a log, the title, the kind's counts or `exit N`, and
-  a chevron that floats it again), the view of its kind and a handle at the bottom to drag
-  the height, which the app remembers. A log is shown in the terminal font with its colours (16, 256 and
-  truecolor foregrounds and bold; nothing else); it follows the newest line until you scroll up and clips long lines
-  instead of wrapping. Only one panel is docked at a time.
-* **Long press** on a button opens a small menu: **Open** (dock it) and, for a log while the
-  command runs, **Stop**, which asks for a second tap within a moment (like the
-  composer's stop button) and then sends Ctrl-C to that pane only. There is nothing
-  to type into a panel; use the terminal for that.
-* **Content.** Only a docked log holds its stream open (`GET /v1/panels/PANE/stream`),
-  and only while the chat is shown: floating it, opening another conversation or
-  leaving the chat closes it, and nothing is read for a floating panel. A dropped
-  connection is retried every few seconds while the panel stays docked. A docked diff,
+* **Chips.** The open chip is shown selected (a tonal accent fill). Screen readers hear
+  `Panel gradle tests, running`, `Panel deploy, exit 0` or, for progress, `Progress Deploy, step 3
+  of 4`. The chips, their title and the drawer's bar follow the chat font size; the
+  log lines stay at the terminal's code size.
+* **Drawer.** The body sits on the code background, 250 dp high by default. Drag the handle
+  at its bottom edge to resize it (120 dp up to 60% of the chat's height); the app remembers
+  the height. A log is shown in the terminal font with its colours (16, 256 and truecolor
+  foregrounds and bold; nothing else); it follows the newest line until you scroll up and
+  clips long lines instead of wrapping. Only one panel is open at a time: another chip swaps
+  the body. Tapping the open chip again, or the chevron at the end of the chip row (shown
+  while a drawer is open), closes the drawer.
+* **Keyboard.** The soft keyboard shrinks the chat, and the drawer shrinks with it so that
+  the input stays on screen: it is capped at what is left once the header, the chip row and
+  the input have their space. When the keyboard leaves it less than 72 dp it is hidden
+  (the panel stays open and its chip selected) and comes back when the keyboard goes.
+* **Long press** on a running log's chip arms Stop: the chip turns red and reads `Stop?`;
+  a second tap within a moment (like the composer's stop button) sends Ctrl-C to that pane
+  only, otherwise it disarms. There is nothing to type into a panel; use the terminal for that.
+* **Content.** Only an open log drawer holds its stream open (`GET /v1/panels/PANE/stream`),
+  and only while the chat is shown: closing the drawer, opening another panel or
+  conversation or leaving the chat closes it, and nothing is read for a chip alone. A dropped
+  connection is retried every few seconds while the drawer stays open. An open diff,
   image or file is fetched once (`GET /v1/panels/PANE/content`) and again when the panel's
   source changes (the agent shows another diff, image or file); a progress panel needs no
   call, its steps arrive with the session's `panels`. Only visible rows exist (the diff is
   a recycling list, the file view draws the lines in its window).
 * **Gone and finished.** A panel disappears when it leaves the session's `panels`
-  (the host closes its pane). A finished log keeps its exit status until then.
+  (the host closes its pane); an open drawer of it closes. Opening another conversation
+  rebinds the chips and closes the drawer. A finished log keeps its exit status chip until
+  then. There is no setting to bring back the old floating buttons or the view under the header.
 * **Older daemons.** One that sends no `kind` shows every panel as a log.
 
 ## Features

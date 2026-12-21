@@ -52,7 +52,11 @@ final class ChatComposerBar {
         void onStop();
     }
 
-    /** The rounded surface: the run row on top (while something runs) and the input row below. */
+    /**
+     * The rounded surface, top to bottom: the panel chip row and the open panel's drawer (both from
+     * {@link #attachPanels}, gone without panels), the upload row, the run row (while something runs) and the
+     * input row.
+     */
     final LinearLayout pill;
     /** The row with the attach button, the field, voice and send. */
     final LinearLayout inputRow;
@@ -337,6 +341,16 @@ final class ChatComposerBar {
         if (typeface != null) input.setTypeface(typeface);
         uploadRow.setTextSize(sp);
         runRow.setTypography(sp);
+    }
+
+    /** Puts the panels' chip row at the very top of the pill and the open panel's drawer under it. */
+    void attachPanels(@NonNull View chipRow, @NonNull View drawer) {
+        pill.addView(chipRow, 0, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT));
+        ViewGroup.LayoutParams lp = drawer.getLayoutParams();
+        if (lp instanceof LinearLayout.LayoutParams) pill.addView(drawer, 1, lp);
+        else pill.addView(drawer, 1, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT));
     }
 
     /** What the run row's buttons do. */

@@ -12,11 +12,13 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -36,14 +38,15 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * Panels in the Chat View: panes an agent opened next to its own to show something, a log by default. A panel
- * starts floating, a round button at the bottom right above the composer: a terminal with a status dot for a
- * log, a diff, image or file icon, a ring with the finished steps ("3/4") for progress. A tap docks it under
- * the header as a read-only view; a long press opens a small menu (Open, and for a running log Stop with a
- * second tap to confirm). Only the docked log panel holds its stream open, and only while the chat is shown;
- * a diff, image or file panel is fetched once when docked (and again when its source changes), a progress
- * panel is drawn from the session's {@code panels}. Nothing here polls: the lines arrive on the stream and
- * only the changed rows redraw.
+ * Panels in the Chat View: panes an agent opened next to its own to show something, a log by default. They live
+ * in the composer. While the conversation has panels, a chip row sits at the top of the composer: one chip per
+ * panel (the kind's icon, a short name and, for a log, a status dot; a progress panel shows "3/4" instead of an
+ * icon). A tap on a chip opens that panel as a drawer in the composer, under the chip row and above the input;
+ * a tap on the open chip or on the chevron at the end of the row closes it; a long press on a running log chip
+ * arms Stop (a second tap sends Ctrl-C to that pane only). Only the open drawer holds a stream open (a log, and
+ * only while the chat is shown) or fetches content (a diff, image or file, once and again when its source
+ * changes); a progress panel is drawn from the session's {@code panels}. Nothing here polls: the lines arrive
+ * on the stream and only the changed rows redraw.
  */
 final class ChatPanels {
     interface ClientSource {
@@ -52,8 +55,13 @@ final class ChatPanels {
 
     static final long STOP_CONFIRM_MS = 3000;
     private static final long RECONNECT_MS = 3000;
-    private static final int DEFAULT_DOCK_DP = 220;
-    private static final int MIN_DOCK_DP = 96;
+    private static final int DEFAULT_DRAWER_DP = 250;
+    private static final int MIN_DRAWER_DP = 120;
+    /** Below this the drawer is hidden (kept open) instead of squeezed: the keyboard left no room. */
+    private static final int HIDE_BELOW_DP = 72;
+    /** What the overlay needs besides the drawer: header, chip row, input row, a few lines of the chat. */
+    private static final int RESERVED_DP = 240;
+    private static final int NAME_CHARS = 12;
     private static final int AMBER = 0xFFE0A43A;
     private static final int RED = 0xFFE5534B;
 
@@ -66,25 +74,22 @@ final class ChatPanels {
     private final int muted;
     private final int divider;
     private final int green;
+    private final int accent;
     private final SharedPreferences prefs;
     private final Handler handler = new Handler(Looper.getMainLooper());
 
-    private final FrameLayout floating;
-    private final View menuScrim;
-    private final LinearLayout column;
-    private final LinearLayout menuCard;
+    private final LinearLayout chipRow;
+    private final LinearLayout chips;
+    private final ImageView closeButton;
     private final Dock dock;
 
     @NonNull private List<ChatModels.Panel> panels = Collections.emptyList();
     @Nullable private String convKey;
     @Nullable private String dockedId;
-    @Nullable private String menuPaneId;
-    private boolean stopArmed;
+    @Nullable private String armedPaneId;
     private boolean hostVisible = true;
-    private int bottomInsetDp = 6;
-    private int endInsetDp = 8;
-    private boolean hadFloating;
-    @Nullable private Runnable onFloatingChanged;
+    private float chipSp = 13f;
+    private int overlayHeightPx;
 
     @Nullable private ChatPanelContent content;
     @Nullable private ChatClient.PanelSocket socket;
@@ -92,10 +97,10 @@ final class ChatPanels {
     private int shownCount;
     private boolean following = true;
     private final Runnable reopen = this::openStream;
-    /** Counts the content loads of a docked diff, image or file, so that a late answer of an old one is dropped. */
+    /** Counts the content loads of an open diff, image or file, so that a late answer of an old one is dropped. */
     private int contentGen;
     @Nullable private String loadedSrc;
-    /** The right side of a docked diff or file panel's title bar: its counts, its line. */
+    /** The right side of an open diff or file panel's bar: its counts, its line. */
     @Nullable private CharSequence otherMeta;
     @Nullable private ChatPanelBodies.DiffView diffView;
     @Nullable private ChatPanelBodies.ProgressBody progressBody;
@@ -106,105 +111,109 @@ final class ChatPanels {
             return t;
         });
     private final Runnable disarmStop = () -> {
-        if (!stopArmed) return;
-        stopArmed = false;
-        fillMenu();
+        if (armedPaneId == null) return;
+        armedPaneId = null;
+        rebuildChips();
     };
 
     ChatPanels(@NonNull Context context, int surface, int fg, int muted, @NonNull ClientSource clients) {
+        this(context, surface, fg, muted, 0xFF5E81AC, clients);
+    }
+
+    /** {@code accent}: the Chat View's accent, for the open chip and a progress chip's "3/4". */
+    ChatPanels(@NonNull Context context, int surface, int fg, int muted, int accent, @NonNull ClientSource clients) {
         this.context = context;
         this.clients = clients;
         this.surface = surface;
         this.fg = fg;
         this.muted = muted;
+        this.accent = accent;
         this.dark = ColorUtils.calculateLuminance(surface) < 0.5;
         this.density = context.getResources().getDisplayMetrics().density;
         this.divider = ColorUtils.blendARGB(surface, fg, 0.14f);
         this.green = dark ? 0xFF8FC79A : 0xFF2E7D3A;
         this.prefs = context.getSharedPreferences("chat_panels", Context.MODE_PRIVATE);
 
-        floating = new FrameLayout(context);
-        floating.setClipChildren(false);
-        floating.setClipToPadding(false);
-
-        menuScrim = new View(context);
-        menuScrim.setBackgroundColor(dark ? 0x8C000000 : 0x5914141E);
-        menuScrim.setVisibility(View.GONE);
-        menuScrim.setOnClickListener(v -> dismissMenu());
-        floating.addView(menuScrim, new FrameLayout.LayoutParams(-1, -1));
-
-        column = new LinearLayout(context);
-        column.setOrientation(LinearLayout.VERTICAL);
-        column.setGravity(Gravity.END);
-        column.setClipChildren(false);
-        floating.addView(column, new FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-            Gravity.BOTTOM | Gravity.END));
-
-        menuCard = new LinearLayout(context);
-        menuCard.setOrientation(LinearLayout.VERTICAL);
-        menuCard.setPadding(dp(8), dp(8), dp(8), dp(8));
-        menuCard.setElevation(dp(8));
-        GradientDrawable cardBg = new GradientDrawable();
-        cardBg.setCornerRadius(dp(18));
-        cardBg.setColor(ColorUtils.blendARGB(surface, fg, dark ? 0.08f : 0.04f));
-        menuCard.setBackground(cardBg);
-        menuCard.setVisibility(View.GONE);
-        floating.addView(menuCard, new FrameLayout.LayoutParams(dp(288), ViewGroup.LayoutParams.WRAP_CONTENT,
-            Gravity.BOTTOM | Gravity.END));
+        chipRow = new LinearLayout(context);
+        chipRow.setOrientation(LinearLayout.HORIZONTAL);
+        chipRow.setGravity(Gravity.CENTER_VERTICAL);
+        chipRow.setPadding(dp(6), dp(2), dp(2), 0);
+        HorizontalScrollView scroller = new HorizontalScrollView(context);
+        scroller.setHorizontalScrollBarEnabled(false);
+        scroller.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        chips = new LinearLayout(context);
+        chips.setOrientation(LinearLayout.HORIZONTAL);
+        chips.setGravity(Gravity.CENTER_VERTICAL);
+        scroller.addView(chips, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)));
+        chipRow.addView(scroller, new LinearLayout.LayoutParams(0, dp(44), 1f));
+        closeButton = new ImageView(context);
+        closeButton.setImageResource(R.drawable.ui_ic_menu_chevron_down);
+        closeButton.setImageTintList(ColorStateList.valueOf(muted));
+        closeButton.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        closeButton.setPadding(dp(12), dp(12), dp(12), dp(12));
+        closeButton.setContentDescription("Close the panel");
+        closeButton.setClickable(true);
+        closeButton.setFocusable(true);
+        closeButton.setBackground(new RippleDrawable(ColorStateList.valueOf(ColorUtils.setAlphaComponent(muted, 60)),
+            null, new GradientDrawable()));
+        closeButton.setOnClickListener(v -> close());
+        closeButton.setVisibility(View.GONE);
+        chipRow.addView(closeButton, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        chipRow.setVisibility(View.GONE);
 
         dock = new Dock(context);
         dock.setVisibility(View.GONE);
-        applyInsets();
     }
 
-    // ------------------------------------------------------------------ views for the controller
+    // ------------------------------------------------------------------ views for the composer
 
-    /** Covers the message list; passes touches through except on its buttons and an open menu. */
+    /** The chip row, for the top of the composer; gone (no space) while the conversation has no panels. */
     @NonNull
-    View floatingLayer() {
-        return floating;
+    View chipRow() {
+        return chipRow;
     }
 
-    /** Goes under the header; gone while no panel is docked. */
+    /** The drawer, for the composer under the chip row; gone while no panel is open. */
     @NonNull
-    View dockView() {
+    View drawerView() {
         return dock;
     }
 
-    /** Where the floating buttons sit: dp from the bottom and the right edge of the message list. */
-    void setFloatingInsets(int bottomDp, int endDp) {
-        bottomInsetDp = bottomDp;
-        endInsetDp = endDp;
-        applyInsets();
+    /** The chat font size (sp) for the chips and the drawer's bar. */
+    void setTypography(float sizeSp) {
+        chipSp = Math.max(11f, Math.min(28f, sizeSp));
+        dock.setTextSize(chipSp);
+        rebuildChips();
     }
 
-    /** Called when the first floating button appears or the last goes, so the list can make room. */
-    void setOnFloatingChanged(@Nullable Runnable r) {
-        onFloatingChanged = r;
-    }
-
-    boolean hasFloating() {
-        return floatingPanels().size() > 0;
+    /**
+     * The height of the overlay the composer sits in. The keyboard shrinks it, and the drawer shrinks with it so
+     * that the input row stays visible: it is capped at 60% of the overlay and at what is left after
+     * {@link #RESERVED_DP}; with less than {@link #HIDE_BELOW_DP} left it is hidden (the panel stays open).
+     */
+    void setOverlayHeightPx(int px) {
+        if (px == overlayHeightPx) return;
+        overlayHeightPx = px;
+        dock.applyHeight();
     }
 
     // ------------------------------------------------------------------ state
 
     @Nullable
-    String dockedPaneId() {
+    String openPaneId() {
         return dockedId;
     }
 
-    boolean isMenuOpen() {
-        return menuCard.getVisibility() == View.VISIBLE;
-    }
-
     boolean isStopArmed() {
-        return stopArmed;
+        return armedPaneId != null;
     }
 
     boolean hasStream() {
         return socket != null;
+    }
+
+    boolean hasChips() {
+        return !panels.isEmpty();
     }
 
     /** The panels of the shown conversation ({@code key} names it); a change of conversation closes everything. */
@@ -212,18 +221,17 @@ final class ChatPanels {
         boolean switched = !Objects.equals(key, convKey);
         if (switched) {
             convKey = key;
-            dismissMenu();
+            disarm();
             undockQuietly();
             panels = Collections.emptyList();
         }
-        // Another conversation always redraws: one without panels must clear the last one's buttons
+        // Another conversation always redraws: one without panels must clear the last one's chips
         if (!switched && next.equals(panels)) return;
         panels = new ArrayList<>(next);
         if (dockedId != null && find(dockedId) == null) undockQuietly();
-        if (menuPaneId != null && find(menuPaneId) == null) dismissMenu();
-        rebuildFloating();
+        if (armedPaneId != null && find(armedPaneId) == null) disarm();
+        rebuildChips();
         refreshDock();
-        if (menuPaneId != null) fillMenu();
     }
 
     /** The chat is shown or hidden: a hidden chat holds no stream. */
@@ -231,7 +239,7 @@ final class ChatPanels {
         if (hostVisible == visible) return;
         hostVisible = visible;
         if (!visible) {
-            dismissMenu();
+            disarm();
             closeStream();
         } else if (dockedId != null) {
             ChatModels.Panel p = find(dockedId);
@@ -239,9 +247,10 @@ final class ChatPanels {
         }
     }
 
-    void dock(@NonNull String paneId) {
+    /** Opens a panel's drawer (another open one closes: one at a time). */
+    void open(@NonNull String paneId) {
         if (find(paneId) == null) return;
-        dismissMenu();
+        disarm();
         if (paneId.equals(dockedId)) return;
         closeStream();
         dockedId = paneId;
@@ -253,51 +262,46 @@ final class ChatPanels {
         contentGen++;
         dock.reset();
         dock.setVisibility(View.VISIBLE);
-        rebuildFloating();
+        dock.applyHeight();
+        rebuildChips();
         refreshDock();
         ChatModels.Panel p = find(paneId);
         if (p != null && p.isLog()) openStream();
     }
 
-    void floatDock() {
+    /** Closes the drawer; its stream closes with it. */
+    void close() {
         undockQuietly();
-        rebuildFloating();
+        rebuildChips();
     }
 
-    void showMenu(@NonNull String paneId) {
-        if (find(paneId) == null) return;
-        menuPaneId = paneId;
-        stopArmed = false;
-        handler.removeCallbacks(disarmStop);
-        fillMenu();
-        menuScrim.setVisibility(View.VISIBLE);
-        menuCard.setVisibility(View.VISIBLE);
-        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) menuCard.getLayoutParams();
-        lp.setMarginEnd(dp(endInsetDp));
-        lp.bottomMargin = dp(bottomInsetDp) + column.getChildCount() * dp(56) + dp(4);
-        menuCard.setLayoutParams(lp);
-    }
-
-    void dismissMenu() {
-        menuPaneId = null;
-        stopArmed = false;
-        handler.removeCallbacks(disarmStop);
-        menuScrim.setVisibility(View.GONE);
-        menuCard.setVisibility(View.GONE);
-    }
-
-    /** The menu's Stop: the first tap arms it, the second within {@link #STOP_CONFIRM_MS} sends Ctrl-C. */
-    void onStopTapped() {
-        String id = menuPaneId;
-        if (id == null) return;
-        if (!stopArmed) {
-            stopArmed = true;
-            fillMenu();
-            handler.postDelayed(disarmStop, STOP_CONFIRM_MS);
+    /** The chip's tap: opens its panel, closes it when it is the open one; a tap on an armed Stop confirms it. */
+    void onChipTapped(@NonNull String paneId) {
+        if (paneId.equals(armedPaneId)) {
+            disarm();
+            stop(paneId);
             return;
         }
-        dismissMenu();
-        stop(id);
+        if (paneId.equals(dockedId)) close();
+        else open(paneId);
+    }
+
+    /** The chip's long press: a running log arms Stop, a second tap within {@link #STOP_CONFIRM_MS} sends Ctrl-C. */
+    boolean onChipLongPressed(@NonNull String paneId) {
+        ChatModels.Panel p = find(paneId);
+        if (p == null || !p.isLog() || !p.running) return false;
+        armedPaneId = paneId;
+        handler.removeCallbacks(disarmStop);
+        handler.postDelayed(disarmStop, STOP_CONFIRM_MS);
+        rebuildChips();
+        return true;
+    }
+
+    private void disarm() {
+        if (armedPaneId == null) return;
+        armedPaneId = null;
+        handler.removeCallbacks(disarmStop);
+        rebuildChips();
     }
 
     /** What Stop does for a pane; the default is the daemon's stop route, tests replace it. */
@@ -383,7 +387,7 @@ final class ChatPanels {
         dock.showLog();
     }
 
-    // ------------------------------------------------------------------ floating buttons and menu
+    // ------------------------------------------------------------------ the chips
 
     @Nullable
     private ChatModels.Panel find(@NonNull String paneId) {
@@ -391,87 +395,101 @@ final class ChatPanels {
         return null;
     }
 
+    private void rebuildChips() {
+        chips.removeAllViews();
+        for (ChatModels.Panel p : panels) chips.addView(chip(p));
+        closeButton.setVisibility(dockedId != null ? View.VISIBLE : View.GONE);
+        int vis = panels.isEmpty() ? View.GONE : View.VISIBLE;
+        if (chipRow.getVisibility() != vis) chipRow.setVisibility(vis);
+    }
+
+    /** The chip's visible name: the title, ellipsized at about 12 characters. */
     @NonNull
-    private List<ChatModels.Panel> floatingPanels() {
-        List<ChatModels.Panel> list = new ArrayList<>();
-        for (ChatModels.Panel p : panels) if (!p.paneId.equals(dockedId)) list.add(p);
-        return list;
+    static String shortName(@NonNull String title) {
+        return title.length() <= NAME_CHARS ? title : title.substring(0, NAME_CHARS - 1) + "\u2026";
     }
 
-    private void applyInsets() {
-        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) column.getLayoutParams();
-        lp.bottomMargin = dp(bottomInsetDp);
-        lp.setMarginEnd(dp(endInsetDp));
-        column.setLayoutParams(lp);
-    }
-
-    private void rebuildFloating() {
-        column.removeAllViews();
-        List<ChatModels.Panel> list = floatingPanels();
-        // The host lists the oldest first: the newest is on top. No title label: the docked view and the
-        // long-press menu name it, and the button's content description does for screen readers
-        for (int i = list.size() - 1; i >= 0; i--) {
-            ChatModels.Panel p = list.get(i);
-            LinearLayout row = new LinearLayout(context);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setClipChildren(false);
-            row.addView(button(p));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            if (i < list.size() - 1) lp.topMargin = dp(8);
-            column.addView(row, lp);
-        }
-        if (menuPaneId != null) {
-            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) menuCard.getLayoutParams();
-            lp.bottomMargin = dp(bottomInsetDp) + column.getChildCount() * dp(56) + dp(4);
-            menuCard.setLayoutParams(lp);
-        }
-        boolean has = !list.isEmpty();
-        if (has != hadFloating) {
-            hadFloating = has;
-            if (onFloatingChanged != null) onFloatingChanged.run();
-        }
-    }
-
+    /**
+     * One chip: a 32dp rounded pill inside a 44dp tall touch target. Shows the kind's icon (a progress panel its
+     * "3/4" in the accent colour), the short name and, for a log, the status dot; the open one is tonal accent.
+     */
     @NonNull
-    private View button(@NonNull ChatModels.Panel p) {
-        int fill = ColorUtils.blendARGB(surface, fg, dark ? 0.16f : 0.08f);
-        FrameLayout root = new FrameLayout(context);
-        root.setClipChildren(false);
-        if (ChatModels.Panel.PROGRESS.equals(p.kind)) return progressButton(p, fill);
-        ImageView icon = new ImageView(context);
-        icon.setImageResource(iconFor(p.kind));
-        icon.setImageTintList(ColorStateList.valueOf(fg));
-        icon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        icon.setPadding(dp(12), dp(12), dp(12), dp(12));
+    private View chip(@NonNull ChatModels.Panel p) {
+        boolean open = p.paneId.equals(dockedId);
+        boolean armed = p.paneId.equals(armedPaneId);
+        boolean progress = ChatModels.Panel.PROGRESS.equals(p.kind);
+        int fill = armed ? (dark ? 0xFF3A1C22 : 0xFFFBE4E4)
+            : open ? ColorUtils.blendARGB(surface, accent, dark ? 0.32f : 0.20f)
+            : ColorUtils.blendARGB(surface, fg, dark ? 0.16f : 0.10f);
+        int ink = armed ? (dark ? 0xFFFF8A8A : 0xFFB3261E) : fg;
+
+        FrameLayout wrap = new FrameLayout(context);
+        wrap.setTag(p.paneId);
+        wrap.setClickable(true);
+        wrap.setFocusable(true);
+        wrap.setSelected(open);
+        wrap.setContentDescription(armed ? "Stop panel " + p.title + ", tap again to confirm" : describe(p));
+        wrap.setOnClickListener(v -> onChipTapped(p.paneId));
+        wrap.setOnLongClickListener(v -> onChipLongPressed(p.paneId));
+
+        LinearLayout body = new LinearLayout(context);
+        body.setOrientation(LinearLayout.HORIZONTAL);
+        body.setGravity(Gravity.CENTER_VERTICAL);
+        body.setPadding(dp(10), 0, dp(10), 0);
         GradientDrawable bg = new GradientDrawable();
-        bg.setShape(GradientDrawable.OVAL);
+        bg.setCornerRadius(dp(16));
         bg.setColor(fill);
-        GradientDrawable mask = new GradientDrawable();
-        mask.setShape(GradientDrawable.OVAL);
-        mask.setColor(0xFF000000);
-        icon.setBackground(new RippleDrawable(ColorStateList.valueOf(ColorUtils.setAlphaComponent(muted, 60)),
-            bg, mask));
-        icon.setElevation(dp(3));
-        root.addView(icon, new FrameLayout.LayoutParams(dp(48), dp(48)));
-        if (p.isLog()) {
-            StatusDot dot = new StatusDot(context, fill, dp(2));
-            dot.setStatus(p.running, p.exitStatus);
-            dot.setElevation(dp(4));
-            FrameLayout.LayoutParams dlp = new FrameLayout.LayoutParams(dp(14), dp(14), Gravity.TOP | Gravity.END);
-            root.addView(dot, dlp);
+        body.setBackground(new RippleDrawable(ColorStateList.valueOf(ColorUtils.setAlphaComponent(muted, 60)), bg,
+            null));
+        body.setDuplicateParentStateEnabled(false);
+
+        if (armed) {
+            ImageView stopIcon = new ImageView(context);
+            stopIcon.setImageResource(R.drawable.ui_ic_stop);
+            stopIcon.setImageTintList(ColorStateList.valueOf(ink));
+            body.addView(stopIcon, new LinearLayout.LayoutParams(dp(16), dp(16)));
+        } else if (progress) {
+            TextView count = new TextView(context);
+            count.setText(p.progress == null ? "\u2026"
+                : p.progress.finishedCount() + "/" + p.progress.steps.size());
+            count.setTextColor(accent);
+            count.setTextSize(TypedValue.COMPLEX_UNIT_SP, chipSp);
+            count.setTypeface(Typeface.DEFAULT_BOLD);
+            count.setSingleLine(true);
+            body.addView(count);
+        } else {
+            ImageView icon = new ImageView(context);
+            icon.setImageResource(iconFor(p.kind));
+            icon.setImageTintList(ColorStateList.valueOf(ink));
+            icon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+            body.addView(icon, new LinearLayout.LayoutParams(dp(16), dp(16)));
         }
-        root.setContentDescription("Panel " + p.title + ", " + statusWord(p));
-        root.setClickable(true);
-        root.setFocusable(true);
-        root.setOnClickListener(v -> dock(p.paneId));
-        root.setOnLongClickListener(v -> {
-            showMenu(p.paneId);
-            return true;
-        });
-        root.setTag(p.paneId);
-        return root;
+        TextView name = new TextView(context);
+        name.setText(armed ? "Stop?" : shortName(p.title));
+        name.setTextColor(ink);
+        name.setTextSize(TypedValue.COMPLEX_UNIT_SP, chipSp);
+        name.setSingleLine(true);
+        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT);
+        nlp.setMarginStart(dp(6));
+        body.addView(name, nlp);
+        if (p.isLog() && !armed) {
+            StatusDot dot = new StatusDot(context, fill, 0);
+            dot.setStatus(p.running, p.exitStatus);
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(8), dp(8));
+            dlp.setMarginStart(dp(6));
+            body.addView(dot, dlp);
+        }
+        FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.MATCH_PARENT);
+        blp.topMargin = dp(6);
+        blp.bottomMargin = dp(6);
+        wrap.addView(body, blp);
+        LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44));
+        wlp.setMarginEnd(dp(2));
+        wrap.setLayoutParams(wlp);
+        return wrap;
     }
 
     private static int iconFor(@NonNull String kind) {
@@ -483,86 +501,18 @@ final class ChatPanels {
         }
     }
 
-    private static String statusWord(@NonNull ChatModels.Panel p) {
+    /** "Panel gradle tests, running", "Progress Deploy, step 3 of 4": what a screen reader says. */
+    @NonNull
+    static String describe(@NonNull ChatModels.Panel p) {
         if (ChatModels.Panel.PROGRESS.equals(p.kind)) {
-            return p.progress == null ? "progress" : p.progress.finishedCount() + " of " + p.progress.steps.size()
-                + " steps";
+            return "Progress " + p.title + (p.progress == null ? ""
+                : ", step " + p.progress.finishedCount() + " of " + p.progress.steps.size());
         }
-        return p.isLog() ? statusWord(p.running, p.exitStatus) : p.kind;
+        return "Panel " + p.title + ", " + (p.isLog() ? statusWord(p.running, p.exitStatus) : p.kind);
     }
 
     private static String statusWord(boolean running, @Nullable Integer exit) {
         return running ? "running" : exit == null ? "ended" : "exit " + exit;
-    }
-
-    /** The floating button of a progress panel: a ring of the finished steps with the count in it. */
-    @NonNull
-    private View progressButton(@NonNull ChatModels.Panel p, int fill) {
-        ChatPanelBodies.ProgressRing ring = new ChatPanelBodies.ProgressRing(context, fill,
-            ColorUtils.setAlphaComponent(muted, 70), AMBER, fg);
-        ring.setProgress(p.progress, green);
-        FrameLayout root = new FrameLayout(context);
-        root.setClipChildren(false);
-        root.addView(ring, new FrameLayout.LayoutParams(dp(48), dp(48)));
-        root.setContentDescription("Panel " + p.title + ", " + statusWord(p));
-        root.setClickable(true);
-        root.setFocusable(true);
-        root.setOnClickListener(v -> dock(p.paneId));
-        root.setOnLongClickListener(v -> {
-            showMenu(p.paneId);
-            return true;
-        });
-        root.setTag(p.paneId);
-        return root;
-    }
-
-    private void fillMenu() {
-        menuCard.removeAllViews();
-        String id = menuPaneId;
-        ChatModels.Panel p = id == null ? null : find(id);
-        if (p == null) return;
-        TextView head = new TextView(context);
-        head.setText(p.title + " \u00b7 " + statusWord(p));
-        head.setTextSize(13f);
-        head.setTextColor(muted);
-        head.setSingleLine(true);
-        head.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        head.setPadding(dp(12), dp(8), dp(12), dp(4));
-        menuCard.addView(head);
-        TextView open = menuRow("Open", iconFor(p.kind), fg, 0);
-        open.setOnClickListener(v -> dock(p.paneId));
-        menuCard.addView(open, rowLp());
-        if (p.isLog() && p.running) {
-            int ink = dark ? 0xFFFF8A8A : 0xFFB3261E;
-            TextView stop = menuRow(stopArmed ? "Stop \u00b7 tap again to confirm" : "Stop", R.drawable.ui_ic_stop, ink,
-                stopArmed ? (dark ? 0xFF3A1C22 : 0xFFFBE4E4) : 0);
-            if (stopArmed) stop.setTypeface(Typeface.DEFAULT_BOLD);
-            stop.setOnClickListener(v -> onStopTapped());
-            menuCard.addView(stop, rowLp());
-        }
-    }
-
-    private LinearLayout.LayoutParams rowLp() {
-        return new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
-    }
-
-    @NonNull
-    private TextView menuRow(@NonNull String text, int icon, int ink, int fill) {
-        TextView t = new TextView(context);
-        t.setText(text);
-        t.setTextSize(16f);
-        t.setTextColor(ink);
-        t.setGravity(Gravity.CENTER_VERTICAL);
-        t.setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, 0, 0);
-        t.setCompoundDrawableTintList(ColorStateList.valueOf(ink));
-        t.setCompoundDrawablePadding(dp(12));
-        t.setPadding(dp(12), 0, dp(12), 0);
-        t.setClickable(true);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(12));
-        bg.setColor(fill);
-        t.setBackground(new RippleDrawable(ColorStateList.valueOf(ColorUtils.setAlphaComponent(muted, 60)), bg, null));
-        return t;
     }
 
     // ------------------------------------------------------------------ the dock
@@ -728,13 +678,7 @@ final class ChatPanels {
 
     private static final int TARGET_TINT = 0x557AA2F7;
 
-    private int dockHeightPx() {
-        int max = Math.round(context.getResources().getDisplayMetrics().heightPixels * 0.6f);
-        int h = Math.round(prefs.getInt("dock_dp", DEFAULT_DOCK_DP) * density);
-        return Math.max(dp(MIN_DOCK_DP), Math.min(max, h));
-    }
-
-    /** The docked view: a title row, the lines, a drag handle at the bottom. */
+    /** The drawer: a slim title row (name, counts or exit status), the body, a drag handle at the bottom edge. */
     private final class Dock extends LinearLayout {
         private final StatusDot dot;
         private final TextView title;
@@ -750,18 +694,22 @@ final class ChatPanels {
             super(c);
             setOrientation(VERTICAL);
             codeBg = ColorUtils.blendARGB(surface, Color.BLACK, dark ? 0.25f : 0.03f);
-            setBackgroundColor(codeBg);
+            GradientDrawable shape = new GradientDrawable();
+            shape.setCornerRadius(dp(16));
+            shape.setColor(codeBg);
+            setBackground(shape);
+            setClipToOutline(true);
             setClickable(true);
 
             LinearLayout bar = new LinearLayout(c);
             bar.setOrientation(HORIZONTAL);
             bar.setGravity(Gravity.CENTER_VERTICAL);
-            bar.setPadding(dp(14), dp(2), dp(2), dp(2));
+            bar.setPadding(dp(14), dp(2), dp(10), dp(2));
             dot = new StatusDot(c, codeBg, 0);
             bar.addView(dot, new LayoutParams(dp(9), dp(9)));
             title = new TextView(c);
             title.setTextColor(fg);
-            title.setTextSize(14f);
+            title.setTextSize(TypedValue.COMPLEX_UNIT_SP, chipSp);
             title.setTypeface(Typeface.DEFAULT_BOLD);
             title.setSingleLine(true);
             title.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -769,24 +717,12 @@ final class ChatPanels {
             tlp.setMarginStart(dp(8));
             bar.addView(title, tlp);
             exit = new TextView(c);
-            exit.setTextSize(13f);
+            exit.setTextSize(TypedValue.COMPLEX_UNIT_SP, chipSp);
             exit.setTypeface(Typeface.DEFAULT_BOLD);
             exit.setVisibility(GONE);
             LayoutParams elp = new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             elp.setMarginEnd(dp(2));
             bar.addView(exit, elp);
-            ImageView minimise = new ImageView(c);
-            minimise.setImageResource(R.drawable.ui_ic_menu_chevron_down);
-            minimise.setImageTintList(ColorStateList.valueOf(muted));
-            minimise.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-            minimise.setPadding(dp(12), dp(12), dp(12), dp(12));
-            minimise.setContentDescription("Float the panel");
-            minimise.setClickable(true);
-            minimise.setFocusable(true);
-            minimise.setBackground(new RippleDrawable(ColorStateList.valueOf(ColorUtils.setAlphaComponent(muted, 60)),
-                null, new GradientDrawable()));
-            minimise.setOnClickListener(v -> floatDock());
-            bar.addView(minimise, new LayoutParams(dp(44), dp(44)));
             addView(bar, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             addView(rule(), new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
 
@@ -825,15 +761,17 @@ final class ChatPanels {
                         case MotionEvent.ACTION_DOWN:
                             startY = e.getRawY();
                             startH = Dock.this.getHeight();
+                            userDp = Math.round(startH / density);
                             v.getParent().requestDisallowInterceptTouchEvent(true);
                             return true;
                         case MotionEvent.ACTION_MOVE:
-                            setDockHeightPx(startH + Math.round(e.getRawY() - startY));
+                            userDp = Math.round((startH + (e.getRawY() - startY)) / density);
+                            applyHeight();
                             return true;
                         case MotionEvent.ACTION_UP:
                         case MotionEvent.ACTION_CANCEL:
-                            prefs.edit().putInt("dock_dp", Math.round(Dock.this.getLayoutParams().height / density))
-                                .apply();
+                            userDp = Math.max(MIN_DRAWER_DP, userDp);
+                            prefs.edit().putInt("drawer_dp", userDp).apply();
                             return true;
                         default:
                             return false;
@@ -841,7 +779,44 @@ final class ChatPanels {
                 }
             });
             addView(handle, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(24)));
-            setLayoutParams(new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dockHeightPx()));
+            LayoutParams lp = new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(userDp));
+            lp.setMargins(dp(8), dp(2), dp(8), dp(4));
+            setLayoutParams(lp);
+        }
+
+        private int userDp = Math.max(MIN_DRAWER_DP, prefs.getInt("drawer_dp", DEFAULT_DRAWER_DP));
+
+        void setTextSize(float sp) {
+            title.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
+            exit.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
+        }
+
+        /** The most the drawer may be: 60% of the overlay, and what the input row and header leave. */
+        int maxHeightPx() {
+            int h = overlayHeightPx > 0 ? overlayHeightPx : getResources().getDisplayMetrics().heightPixels;
+            return Math.min(Math.round(h * 0.6f), h - dp(RESERVED_DP));
+        }
+
+        /** The height the drawer has now; 0 while it is hidden for lack of room (it stays open). */
+        int shownHeightPx() {
+            return getVisibility() == VISIBLE ? getLayoutParams().height : 0;
+        }
+
+        /** The drawer's height: the user's, clamped to 120dp..max; hidden below 72dp of room. */
+        void applyHeight() {
+            if (dockedId == null) return;
+            int max = maxHeightPx();
+            ViewGroup.LayoutParams lp = getLayoutParams();
+            if (max < dp(HIDE_BELOW_DP)) {
+                if (getVisibility() != GONE) setVisibility(GONE);
+                return;
+            }
+            if (getVisibility() != VISIBLE) setVisibility(VISIBLE);
+            int h = Math.max(Math.min(dp(MIN_DRAWER_DP), max), Math.min(max, dp(userDp)));
+            if (lp.height != h) {
+                lp.height = h;
+                setLayoutParams(lp);
+            }
         }
 
         private View rule() {
@@ -850,18 +825,9 @@ final class ChatPanels {
             return v;
         }
 
-        void setDockHeightPx(int px) {
-            int max = Math.round(getContext().getResources().getDisplayMetrics().heightPixels * 0.6f);
-            ViewGroup.LayoutParams lp = getLayoutParams();
-            lp.height = Math.max(dp(MIN_DOCK_DP), Math.min(max, px));
-            setLayoutParams(lp);
-        }
-
         void reset() {
             shownCount = 0;
             adapter.notifyDataSetChanged();
-            ViewGroup.LayoutParams lp = getLayoutParams();
-            if (lp != null) lp.height = dockHeightPx();
         }
 
         int codeBackground() {
@@ -1045,6 +1011,11 @@ final class ChatPanels {
     @NonNull
     RecyclerView linesForTest() {
         return dock.list();
+    }
+
+    /** The drawer's height in px now (0 while hidden for lack of room). */
+    int drawerHeightPx() {
+        return dock.shownHeightPx();
     }
 
     int shownLines() {
