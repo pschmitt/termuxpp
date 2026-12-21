@@ -1251,6 +1251,18 @@ remote build does not stall on a blocked terminal. When the app is shown again, 
 (`POST /v1/clients/resume`) and reading the output resumes right after, so the redraw arrives. The hosts that
 were suspended are remembered across a restart of the app and resumed when it starts.
 
+### Dead connections
+
+ssh's keepalive notices a dead connection only after minutes (`ServerAliveInterval=120` twice), and a phone
+changes networks all the time. For the same sessions, the app therefore probes each host through its
+forwarded daemon socket when the app becomes visible and when the default network changes (Wi-Fi to mobile
+and back, debounced by two seconds): with the resume call while the host is suspended, else with a cheap
+`GET /v1/sessions?summary=1`, with a 4 second timeout and never more than one probe per host at a time. When the
+probe gets no connection at all (a connection error or the timeout, not an HTTP error such as 404), the
+ssh connection is dead: the app ends the `ssh` processes below that host's session with SIGTERM, and the
+retry loop of `ssh::tmux` reconnects at once. A host that answers is left alone, and so is every other host.
+What it does is in the app's log.
+
 ## Where it is implemented
 
 | | |

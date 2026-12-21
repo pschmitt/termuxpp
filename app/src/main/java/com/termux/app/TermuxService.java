@@ -243,6 +243,8 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
         refreshDaemonNotifications();
 
         mBackgroundSaver = createBackgroundSaver();
+        mConnectionWatchdog = createConnectionWatchdog();
+        registerNetworkWatch();
         // Hosts that a previous run left suspended; the activity that binds next reports itself visible.
         mBackgroundSaver.recoverPersisted();
         mBackgroundSaver.onHidden();
@@ -250,6 +252,9 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
 
     private final BackgroundSessions mBackgroundSessions = new BackgroundSessions();
     private BackgroundSaver mBackgroundSaver;
+    private BackgroundSaver.Store mBackgroundStore;
+    private ConnectionWatchdog mConnectionWatchdog;
+    @Nullable private android.net.ConnectivityManager.NetworkCallback mNetworkWatch;
 
     private static final String BACKGROUND_PREFS = "background_saver";
     private static final String BACKGROUND_PREF_SUSPENDED = "suspended_hosts";
@@ -316,7 +321,7 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
                 });
             }
         };
-        BackgroundSaver.Store store = new BackgroundSaver.Store() {
+        BackgroundSaver.Store store = mBackgroundStore = new BackgroundSaver.Store() {
             @NonNull
             @Override
             public java.util.Set<String> load() {
@@ -336,6 +341,91 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
                 : TermuxPropertyConstants.DEFAULT_IVALUE_BACKGROUND_SUSPEND_TMUX_AFTER);
     }
 
+    /**
+     * The watchdog for the ssh connections of the ssh::tmux sessions: probes a host's forwarded daemon socket and
+     * ends its ssh when nothing answers (see {@link ConnectionWatchdog}).
+     */
+    @NonNull
+    private ConnectionWatchdog createConnectionWatchdog() {
+        BackgroundSaver.Scheduler scheduler = new BackgroundSaver.Scheduler() {
+            @Override
+            public void postDelayed(@NonNull Runnable runnable, long delayMs) {
+                mHandler.postDelayed(runnable, delayMs);
+            }
+
+            @Override
+            public void cancel(@NonNull Runnable runnable) {
+                mHandler.removeCallbacks(runnable);
+            }
+        };
+        BackgroundSaver.Sessions sessions = new BackgroundSaver.Sessions() {
+            @Override
+            public void setOutputPaused(boolean paused) { }
+
+            @NonNull
+            @Override
+            public List<String> hosts() {
+                return mBackgroundSessions.hosts();
+            }
+        };
+        ConnectionWatchdog.Prober prober = (host, alive) -> {
+            // A suspended host is probed with the resume call that the app makes for it anyway
+            boolean resume = mBackgroundStore != null && mBackgroundStore.load().contains(host);
+            hostClient(host).setReadTimeoutMs(ConnectionWatchdog.PROBE_TIMEOUT_MS)
+                .probe(resume, new ChatClient.Callback<Boolean>() {
+                    @Override
+                    public void onSuccess(Boolean result) {
+                        alive.accept(result);
+                    }
+
+                    @Override
+                    public void onError(@NonNull String message) {
+                        alive.accept(true);
+                    }
+                });
+        };
+        ConnectionWatchdog.Killer killer = host -> {
+            List<Integer> shells = mBackgroundSessions.shellPids(host);
+            new Thread(() -> {
+                List<Integer> killed = SshProcesses.terminateSsh(shells);
+                Logger.logInfo(LOG_TAG, "Ended ssh " + killed + " of the sessions of " + host);
+            }, "termuxpp-ssh-watchdog").start();
+        };
+        return new ConnectionWatchdog(scheduler, sessions, prober, killer,
+            message -> Logger.logInfo(LOG_TAG, message));
+    }
+
+    /** Tells the watchdog when the default network changes: a new network or none (not every capability change). */
+    private void registerNetworkWatch() {
+        android.net.ConnectivityManager connectivity =
+            (android.net.ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+        if (connectivity == null) return;
+        mNetworkWatch = new android.net.ConnectivityManager.NetworkCallback() {
+            private android.net.Network current;
+
+            @Override
+            public void onAvailable(@NonNull android.net.Network network) {
+                if (network.equals(current)) return;
+                current = network;
+                mHandler.post(() -> mConnectionWatchdog.onNetworkChanged());
+            }
+
+            @Override
+            public void onLost(@NonNull android.net.Network network) {
+                if (network.equals(current)) current = null;
+                mHandler.post(() -> mConnectionWatchdog.onNetworkChanged());
+            }
+        };
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 24) connectivity.registerDefaultNetworkCallback(mNetworkWatch);
+            else connectivity.registerNetworkCallback(new android.net.NetworkRequest.Builder()
+                .addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET).build(), mNetworkWatch);
+        } catch (RuntimeException e) {
+            Logger.logWarn(LOG_TAG, "Cannot follow network changes: " + e.getMessage());
+            mNetworkWatch = null;
+        }
+    }
+
     /** The client of {@code host}'s daemon, over the socket the phone's ssh forwards. */
     @NonNull
     private static ChatClient hostClient(@NonNull String host) {
@@ -349,8 +439,10 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
      */
     public void onAppVisibilityChanged(boolean visible) {
         if (mBackgroundSaver == null) return;
-        if (visible) mBackgroundSaver.onVisible();
-        else mBackgroundSaver.onHidden();
+        if (visible) {
+            mBackgroundSaver.onVisible();
+            if (mConnectionWatchdog != null) mConnectionWatchdog.onVisible();
+        } else mBackgroundSaver.onHidden();
     }
 
     /**
@@ -445,6 +537,13 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
         if (agentLiveNotification != null) {
             agentLiveNotification.cancel();
             agentLiveNotification = null;
+        }
+        if (mNetworkWatch != null) {
+            try {
+                ((android.net.ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE))
+                    .unregisterNetworkCallback(mNetworkWatch);
+            } catch (RuntimeException ignored) { }
+            mNetworkWatch = null;
         }
         ChatSessionHub.get().removeListener(chatHubListener);
         if (chatHubStarted) ChatSessionHub.get().stop(CHAT_HUB_OWNER);
@@ -1013,7 +1112,17 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
         // A session that runs tmux over ssh may have its output paused in the background; others never
         if (session != null) {
             TerminalSession terminal = session.getTerminalSession();
-            mBackgroundSessions.register(terminal.mHandle, command, terminal::setOutputPaused);
+            mBackgroundSessions.register(terminal.mHandle, command, new BackgroundSessions.Pausable() {
+                @Override
+                public void setOutputPaused(boolean paused) {
+                    terminal.setOutputPaused(paused);
+                }
+
+                @Override
+                public int shellPid() {
+                    return terminal.getPid();
+                }
+            });
         }
         return session;
     }

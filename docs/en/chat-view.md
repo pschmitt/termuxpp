@@ -485,6 +485,10 @@ clients are suspended on each host through `tmux-harnessd`; both undo themselves
 The Chat View's socket keeps working meanwhile, so notifications still arrive. An older daemon without
 `/v1/clients/suspend` is skipped. Details: [Background battery saving](terminal-settings.md#background-battery-saving).
 
+The same sessions are also checked for a dead connection when the app comes back and when the network
+changes: if a host's daemon does not answer at all within 4 seconds, its `ssh` is ended so that `ssh::tmux`
+reconnects at once instead of after ssh's keepalive ([details](terminal-settings.md#dead-connections)).
+
 ## Troubleshooting
 
 **The Chat View shows "Reconnect" and no conversations.** No daemon answered.

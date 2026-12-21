@@ -1,6 +1,7 @@
 package com.termux.app.chat;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
 
@@ -122,5 +123,60 @@ public class ChatClientClientsTest {
         client().suspendClients(r);
         await(r);
         assertTrue(r.notFound);
+    }
+
+    private static final class Alive implements ChatClient.Callback<Boolean> {
+        volatile Boolean alive;
+        @Override public void onSuccess(Boolean result) { alive = result; }
+        @Override public void onError(@NonNull String message) { alive = null; }
+    }
+
+    private void await(Alive r) throws Exception {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(8);
+        while (r.alive == null && System.nanoTime() < deadline) {
+            shadowOf(Looper.getMainLooper()).idleFor(50, TimeUnit.MILLISECONDS);
+            Thread.sleep(20);
+        }
+        assertTrue("no answer", r.alive != null);
+    }
+
+    @Test
+    public void aProbeThatGetsAnAnswerIsAlive() throws Exception {
+        body = "[]";
+        Alive r = new Alive();
+        client().probe(false, r);
+        await(r);
+        assertTrue(r.alive);
+        assertEquals("GET /v1/sessions?summary=1", requests.get(0));
+    }
+
+    @Test
+    public void anHttp404IsNotADeadConnection() throws Exception {
+        status = 404;
+        Alive r = new Alive();
+        client().probe(true, r);
+        await(r);
+        assertTrue(r.alive);
+        assertEquals("POST /v1/clients/resume", requests.get(0));
+    }
+
+    @Test
+    public void aRefusedConnectionIsDead() throws Exception {
+        int port = server.getLocalPort();
+        server.close();
+        Alive r = new Alive();
+        new ChatClient("http://127.0.0.1:" + port, null).setReadTimeoutMs(500).probe(false, r);
+        await(r);
+        assertFalse(r.alive);
+    }
+
+    @Test
+    public void aSilentDaemonTimesOutAndIsDead() throws Exception {
+        try (ServerSocket silent = new ServerSocket(0, 5, InetAddress.getLoopbackAddress())) {
+            Alive r = new Alive();
+            new ChatClient("http://127.0.0.1:" + silent.getLocalPort(), null).setReadTimeoutMs(300).probe(false, r);
+            await(r);
+            assertFalse(r.alive);
+        }
     }
 }

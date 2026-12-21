@@ -947,7 +947,9 @@ terminal sessions that the app started with an `ssh::tmux` command once the app 
 after `sessions.background.suspend-tmux-after` seconds (tmux-harnessd). Both undo themselves when the app
 is shown. Local and other ssh sessions are never paused. Sources:
 [`OutputGate`](../../terminal-emulator/src/main/java/com/termux/terminal/OutputGate.java),
-[`BackgroundSaver`](../../app/src/main/java/com/termux/app/BackgroundSaver.java) and
+[`BackgroundSaver`](../../app/src/main/java/com/termux/app/BackgroundSaver.java),
+[`ConnectionWatchdog`](../../app/src/main/java/com/termux/app/ConnectionWatchdog.java) (ends the ssh of a host whose daemon
+does not answer after the app is shown or the network changes) and
 [documentation](terminal-settings.md#background-battery-saving).
 
 ## Wake lock

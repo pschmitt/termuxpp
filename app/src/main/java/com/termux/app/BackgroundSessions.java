@@ -17,9 +17,14 @@ import java.util.regex.Pattern;
  */
 public final class BackgroundSessions {
 
-    /** What a registered session offers: pausing its output. */
+    /** What a registered session offers: pausing its output, and the pid of its shell. */
     public interface Pausable {
         void setOutputPaused(boolean paused);
+
+        /** The pid of the session's shell (the root of its processes), 0 when it has none. */
+        default int shellPid() {
+            return 0;
+        }
     }
 
     private static final Pattern TMUX_SSH = Pattern.compile("^\\s*ssh::tmux(\\s|$)");
@@ -73,6 +78,17 @@ public final class BackgroundSessions {
         for (Entry entry : mEntries.values())
             if (entry.host != null && !hosts.contains(entry.host)) hosts.add(entry.host);
         return hosts;
+    }
+
+    /** The shell pids of the registered sessions that connect {@code host}. */
+    @NonNull
+    public synchronized List<Integer> shellPids(@NonNull String host) {
+        List<Integer> pids = new ArrayList<>();
+        for (Entry entry : mEntries.values()) {
+            int pid = entry.session.shellPid();
+            if (host.equals(entry.host) && pid > 0) pids.add(pid);
+        }
+        return pids;
     }
 
     public synchronized int size() {

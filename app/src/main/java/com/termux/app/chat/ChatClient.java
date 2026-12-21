@@ -98,6 +98,8 @@ public final class ChatClient {
     private final String baseUrl;
     @Nullable private final String unixSocketPath;
     @Nullable private final String token;
+    /** Read timeout of this client's requests; {@link #READ_TIMEOUT_MS} unless {@link #setReadTimeoutMs}. */
+    private volatile int readTimeoutMs = READ_TIMEOUT_MS;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService pool = Executors.newCachedThreadPool();
     private final LruCache<String, Bitmap> imageCache;
@@ -972,6 +974,37 @@ public final class ChatClient {
         clientsRequest("/v1/clients/suspend", "suspended", callback);
     }
 
+    /** A shorter (or longer) read timeout for this client's requests, for the liveness probe. */
+    public ChatClient setReadTimeoutMs(int timeoutMs) {
+        readTimeoutMs = timeoutMs;
+        return this;
+    }
+
+    /**
+     * Whether the connection to the daemon is alive: it answered, with anything. {@code resume} probes with
+     * {@code POST /v1/clients/resume} (what the app calls anyway for a suspended host), else with a cheap
+     * {@code GET /v1/sessions?summary=1}. An HTTP error (also 404) is an answer; only a connection error or a
+     * timeout is false, which means the ssh connection that forwards the socket is dead. Always
+     * {@link Callback#onSuccess}.
+     */
+    public void probe(boolean resume, @NonNull Callback<Boolean> callback) {
+        pool.execute(() -> {
+            boolean alive;
+            try {
+                if (resume) requestBytes("/v1/clients/resume", "POST", "application/json",
+                    new JSONObject().toString().getBytes(StandardCharsets.UTF_8));
+                else requestBytes("/v1/sessions?summary=1", "GET", null, null);
+                alive = true;
+            } catch (HttpError e) {
+                alive = true;
+            } catch (Exception e) {
+                alive = false;
+            }
+            final boolean result = alive;
+            main.post(() -> callback.onSuccess(result));
+        });
+    }
+
     /** Resumes what {@link #suspendClients} suspended ({@code POST /v1/clients/resume}). */
     public void resumeClients(@NonNull Callback<List<String>> callback) {
         clientsRequest("/v1/clients/resume", "resumed", callback);
@@ -1577,12 +1610,12 @@ public final class ChatClient {
                                 @Nullable String filename, @Nullable byte[] body, @Nullable UploadProgress progress)
         throws IOException {
         if (unixSocketPath != null) {
-            try (LocalSocket sock = openUnixStream(path, method, null, contentType, filename, body, READ_TIMEOUT_MS,
+            try (LocalSocket sock = openUnixStream(path, method, null, contentType, filename, body, readTimeoutMs,
                 progress)) {
                 return readAll(sock.getInputStream());
             }
         }
-        HttpURLConnection conn = open(path, method, READ_TIMEOUT_MS);
+        HttpURLConnection conn = open(path, method, readTimeoutMs);
         if (body != null) {
             conn.setDoOutput(true);
             // Streamed, not buffered whole first, so the progress follows the network
