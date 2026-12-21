@@ -549,6 +549,11 @@ final class ChatPanels {
         if (stepListener != null) stepListener.accept(stepPanel());
     }
 
+    /** Whether a long press armed closing the panel {@code paneId}. */
+    boolean isArmed(@Nullable String paneId) {
+        return paneId != null && paneId.equals(armedPaneId);
+    }
+
     /** Called with {@link #stepPanel} whenever the panels change; the status row shows its current step. */
     void setStepListener(@Nullable java.util.function.Consumer<ChatModels.Panel> listener) {
         stepListener = listener;

@@ -58,7 +58,15 @@ final class ChatRunRow extends LinearLayout {
         /** The current step of a progress panel: open that panel's drawer (like its chip). */
         default void onOpenStep(@NonNull String paneId) {
         }
+
+        /** A long press on the current step: arm closing that panel (a tap then confirms, like its chip). */
+        default boolean onCloseStep(@NonNull String paneId) {
+            return false;
+        }
     }
+
+    /** The step line while its panel's Close is armed. */
+    static final String CLOSE_STEP_TEXT = "Tap again to close";
 
     /** The time left is shown from this many seconds. */
     static final long MIN_ETA_SECS = 5;
@@ -86,6 +94,10 @@ final class ChatRunRow extends LinearLayout {
     @Nullable private String stepPaneId;
     @Nullable private ChatModels.PanelProgress stepProgress;
     @Nullable private String shownStepEta;
+    /** The step's panel is armed to close: the line asks for the confirming tap. */
+    private boolean stepArmed;
+    private final int stepFg;
+    private final boolean darkSurface;
     private int shownFinished = -1;
     private int shownTotal = -1;
     private boolean stepTicking;
@@ -136,6 +148,8 @@ final class ChatRunRow extends LinearLayout {
         addView(content, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         boolean dark = ColorUtils.calculateLuminance(surface) < 0.5;
+        stepFg = fg;
+        darkSurface = dark;
         int tonal = ColorUtils.blendARGB(surface, accent, dark ? 0.24f : 0.14f);
 
         dots = new ChatWorkingIndicator.Dots(context, muted);
@@ -201,6 +215,8 @@ final class ChatRunRow extends LinearLayout {
         stepBox.setOnClickListener(v -> {
             if (listener != null && stepPaneId != null) listener.onOpenStep(stepPaneId);
         });
+        stepBox.setOnLongClickListener(v -> listener != null && stepPaneId != null
+            && listener.onCloseStep(stepPaneId));
         stepLine = new StepLine(context);
         stepLabel = new TextView(context);
         stepLabel.setTextColor(fg);
@@ -513,13 +529,21 @@ final class ChatRunRow extends LinearLayout {
      * Null, or a panel without a running step, shows nothing. Cheap when nothing changed.
      */
     void bindStep(@Nullable String paneId, @Nullable ChatModels.PanelProgress progress) {
+        bindStep(paneId, progress, false);
+    }
+
+    /** As above; {@code armed}: a long press armed closing the step's panel. */
+    void bindStep(@Nullable String paneId, @Nullable ChatModels.PanelProgress progress, boolean armed) {
         ChatModels.PanelProgress p = progress != null && progress.current >= 0
             && progress.current < progress.steps.size() ? progress : null;
         String id = p == null ? null : paneId;
-        boolean same = java.util.Objects.equals(id, stepPaneId) && java.util.Objects.equals(p, stepProgress);
+        boolean arm = id != null && armed;
+        boolean same = java.util.Objects.equals(id, stepPaneId) && java.util.Objects.equals(p, stepProgress)
+            && arm == stepArmed;
         if (same) return;
         stepPaneId = id;
         stepProgress = p;
+        stepArmed = arm;
         showFlags(foregroundShown, backButtonShown(), backgroundShown);
         refreshStep();
         refreshVisibility();
@@ -540,9 +564,11 @@ final class ChatRunRow extends LinearLayout {
         }
         ChatModels.PanelProgress.Step cur = p.steps.get(p.current);
         String name = cur.label.isEmpty() ? "Step " + (p.current + 1) : cur.label;
-        if (!name.contentEquals(stepLabel.getText())) stepLabel.setText(name);
+        String shown = stepArmed ? CLOSE_STEP_TEXT : name;
+        if (!shown.contentEquals(stepLabel.getText())) stepLabel.setText(shown);
+        stepLabel.setTextColor(stepArmed ? (darkSurface ? 0xFFFF8A8A : 0xFFB3261E) : stepFg);
         long eta = p.etaSeconds(System.currentTimeMillis() / 1000);
-        String etaText = eta >= MIN_ETA_SECS ? etaShort(eta) : "";
+        String etaText = !stepArmed && eta >= MIN_ETA_SECS ? etaShort(eta) : "";
         if (!etaText.equals(shownStepEta)) {
             shownStepEta = etaText;
             stepEta.setText(etaText);
@@ -558,7 +584,8 @@ final class ChatRunRow extends LinearLayout {
             ((LinearLayout.LayoutParams) stepRest.getLayoutParams()).weight = Math.max(0, total - finished);
             stepBar.requestLayout();
         }
-        String desc = stepDescription(p.current + 1, total, name, eta >= MIN_ETA_SECS ? eta : -1);
+        String desc = stepArmed ? "Close the progress panel, tap again to confirm"
+            : stepDescription(p.current + 1, total, name, eta >= MIN_ETA_SECS ? eta : -1);
         if (!desc.contentEquals(stepBox.getContentDescription() == null ? "" : stepBox.getContentDescription())) {
             stepBox.setContentDescription(desc);
         }

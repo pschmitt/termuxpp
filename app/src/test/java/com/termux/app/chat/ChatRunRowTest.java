@@ -331,14 +331,40 @@ public class ChatRunRowTest {
         }
     }
 
+    /** The panes the tests' panels were asked to close. */
+    private final java.util.List<String> closed = new java.util.ArrayList<>();
+
+    @Test
+    public void aLongPressOnTheStepArmsCloseAndATapConfirms() {
+        Context c = context();
+        ChatComposerBar bar = bar(c);
+        ChatPanels p = panels(c, bar);
+        p.bind(Collections.singletonList(runningStep("%44", 20)), "a@x");
+        bar.setRunListener(new ChatRunRow.Listener() {
+            @Override public void onSendToBackground() { }
+            @Override public void onOpenActivity() { }
+            @Override public void onOpenRunning() { }
+            @Override public void onOpenStep(String paneId) { p.onChipTapped(paneId); }
+            @Override public boolean onCloseStep(String paneId) { return p.onChipLongPressed(paneId); }
+        });
+        ChatRunRow row = bar.runRow;
+        assertTrue(row.stepView().performLongClick());
+        assertEquals(ChatRunRow.CLOSE_STEP_TEXT, row.stepText());
+        assertEquals("", row.stepEtaText());
+        assertTrue(closed.isEmpty());
+        row.stepView().performClick();
+        assertEquals(Collections.singletonList("%44"), closed);
+    }
+
     private ChatPanels panels(Context c, ChatComposerBar bar) {
         ChatPanels p = new ChatPanels(c, ContextCompat.getColor(c, R.color.ui_surface),
             ContextCompat.getColor(c, R.color.ui_on_surface), ContextCompat.getColor(c, R.color.ui_on_surface_variant),
             ACCENT, () -> null);
-        p.setCloseActionForTest(id -> { });
+        p.setCloseActionForTest(closed::add);
         bar.attachPanels(p.chipRow(), p.drawerView());
         p.setChipRowListener(bar.runRow::refreshVisibility);
-        p.setStepListener(sp -> bar.runRow.bindStep(sp == null ? null : sp.paneId, sp == null ? null : sp.progress));
+        p.setStepListener(sp -> bar.runRow.bindStep(sp == null ? null : sp.paneId, sp == null ? null : sp.progress,
+            sp != null && p.isArmed(sp.paneId)));
         return p;
     }
 

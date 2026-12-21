@@ -366,8 +366,9 @@ only once a step has finished), and under it a thin rounded bar of the finished
 steps over all steps. With several progress panels it follows the one whose step
 started last. A running command takes the left part back; when the progress ends
 or its panel closes, the left part is empty again (and the row goes if nothing
-else is in it). Tapping it opens that panel's drawer, like its chip; a screen
-reader hears `Step 3 of 5, Evaluate importer, about 5 minutes left`. The time
+else is in it). Tapping it opens that panel's drawer, like its chip; a long
+press arms closing the panel (the line turns red, `Tap again to close`) and a tap
+within 3 s closes it in tmux, again like its chip. A screen reader hears `Step 3 of 5, Evaluate importer, about 5 minutes left`. The time
 left is refreshed when the panel changes and at most every 30 s while a step
 runs; that timer stops when the row is hidden or detached.
 

@@ -3511,6 +3511,9 @@ public final class ChatOverlayController {
             @Override public void onOpenStep(@NonNull String paneId) {
                 if (panels != null) panels.onChipTapped(paneId);
             }
+            @Override public boolean onCloseStep(@NonNull String paneId) {
+                return panels != null && panels.onChipLongPressed(paneId);
+            }
         });
         composerBar.setImagesPastedListener(this::stagePastedImages);
         chips = new ChatChips(activity, (id, cb) -> {
@@ -3529,7 +3532,7 @@ public final class ChatOverlayController {
         composerBar.attachPanels(panels.chipRow(), panels.drawerView());
         panels.setChipRowListener(composerBar.runRow::refreshVisibility);
         panels.setStepListener(p -> composerBar.runRow.bindStep(p == null ? null : p.paneId,
-            p == null ? null : p.progress));
+            p == null ? null : p.progress, p != null && panels.isArmed(p.paneId)));
         overlay.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             if (panels != null) panels.setOverlayHeightPx(b - t);
         });
