@@ -834,14 +834,42 @@ public final class ChatClient {
         });
     }
 
+    /** Bytes of a request body written so far, reported on the main thread as they go out. */
+    public interface UploadProgress {
+        void onProgress(long sent);
+    }
+
+    /** Like {@link #uploadFile}, reporting the bytes sent; {@code progress} may be null. */
+    public void uploadFile(@NonNull String sessionId, @NonNull String mimeType,
+                           @Nullable String filename, @NonNull byte[] bytes,
+                           @Nullable UploadProgress progress, @NonNull Callback<String> callback) {
+        uploadFileWithPath(sessionId, mimeType, filename, bytes, progress, new Callback<String[]>() {
+            @Override
+            public void onSuccess(String[] result) {
+                callback.onSuccess(result[0]);
+            }
+
+            @Override
+            public void onError(@NonNull String message) {
+                callback.onError(message);
+            }
+        });
+    }
+
     /** Like {@link #uploadFile}; the result is {@code {id, path}}, the path being the file on the host. */
     public void uploadFileWithPath(@NonNull String sessionId, @NonNull String mimeType,
                                    @Nullable String filename, @NonNull byte[] bytes,
                                    @NonNull Callback<String[]> callback) {
+        uploadFileWithPath(sessionId, mimeType, filename, bytes, null, callback);
+    }
+
+    public void uploadFileWithPath(@NonNull String sessionId, @NonNull String mimeType,
+                                   @Nullable String filename, @NonNull byte[] bytes,
+                                   @Nullable UploadProgress progress, @NonNull Callback<String[]> callback) {
         pool.execute(() -> {
             try {
                 String path = "/v1/sessions/" + URLEncoder.encode(sessionId, "UTF-8") + "/upload";
-                byte[] resp = requestBytes(path, "POST", mimeType, filename, bytes);
+                byte[] resp = requestBytes(path, "POST", mimeType, filename, bytes, progress);
                 JSONObject obj = new JSONObject(new String(resp, StandardCharsets.UTF_8));
                 String[] result = {obj.getString("id"), obj.optString("path", "")};
                 main.post(() -> callback.onSuccess(result));
@@ -1485,18 +1513,44 @@ public final class ChatClient {
     private byte[] requestBytes(String path, String method, @Nullable String contentType,
                                 @Nullable String filename, @Nullable byte[] body)
         throws IOException {
+        return requestBytes(path, method, contentType, filename, body, null);
+    }
+
+    /** Body chunks: progress is reported once per chunk, at most. */
+    private static final int BODY_CHUNK = 64 * 1024;
+
+    /** Writes {@code body} in chunks, reporting the bytes written so far on the main thread. */
+    private void writeBody(OutputStream out, byte[] body, @Nullable UploadProgress progress) throws IOException {
+        if (progress == null) {
+            out.write(body);
+            return;
+        }
+        for (int off = 0; off < body.length; off += BODY_CHUNK) {
+            int n = Math.min(BODY_CHUNK, body.length - off);
+            out.write(body, off, n);
+            final long sent = off + n;
+            main.post(() -> progress.onProgress(sent));
+        }
+    }
+
+    private byte[] requestBytes(String path, String method, @Nullable String contentType,
+                                @Nullable String filename, @Nullable byte[] body, @Nullable UploadProgress progress)
+        throws IOException {
         if (unixSocketPath != null) {
-            try (LocalSocket sock = openUnixStream(path, method, null, contentType, filename, body, READ_TIMEOUT_MS)) {
+            try (LocalSocket sock = openUnixStream(path, method, null, contentType, filename, body, READ_TIMEOUT_MS,
+                progress)) {
                 return readAll(sock.getInputStream());
             }
         }
         HttpURLConnection conn = open(path, method, READ_TIMEOUT_MS);
         if (body != null) {
             conn.setDoOutput(true);
+            // Streamed, not buffered whole first, so the progress follows the network
+            if (progress != null) conn.setFixedLengthStreamingMode(body.length);
             if (contentType != null) conn.setRequestProperty("Content-Type", contentType);
             if (filename != null && !filename.isEmpty()) conn.setRequestProperty("X-Filename", filename);
             try (OutputStream out = conn.getOutputStream()) {
-                out.write(body);
+                writeBody(out, body, progress);
             }
         }
         int code = conn.getResponseCode();
@@ -1507,7 +1561,7 @@ public final class ChatClient {
 
     private LocalSocket openUnixStream(String path, String method, @Nullable String accept,
                                        @Nullable String contentType, @Nullable String filename,
-                                       @Nullable byte[] body, int timeoutMs)
+                                       @Nullable byte[] body, int timeoutMs, @Nullable UploadProgress progress)
         throws IOException {
         LocalSocket sock = new LocalSocket();
         sock.connect(new LocalSocketAddress(unixSocketPath, LocalSocketAddress.Namespace.FILESYSTEM));
@@ -1524,7 +1578,7 @@ public final class ChatClient {
         req.append("\r\n");
         OutputStream out = sock.getOutputStream();
         out.write(req.toString().getBytes(StandardCharsets.US_ASCII));
-        if (body != null) out.write(body);
+        if (body != null) writeBody(out, body, progress);
         out.flush();
         // Consume HTTP status line and response headers.
         InputStream in = sock.getInputStream();

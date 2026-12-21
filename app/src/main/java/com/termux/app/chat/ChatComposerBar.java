@@ -58,6 +58,8 @@ final class ChatComposerBar {
     final LinearLayout inputRow;
     /** The row above the input while something runs: the command, "Send to background", the activity pill. */
     final ChatRunRow runRow;
+    /** Above the run row while large attachments upload. */
+    final ChatUploadRow uploadRow;
     final EditText input;
     final ImageButton attachBtn;
     final ImageButton micBtn;
@@ -236,6 +238,9 @@ final class ChatComposerBar {
         pill.setBackground(pillBg);
         // The corners clip the run row's tonal fills and ripples to the pill
         pill.setClipToOutline(true);
+        uploadRow = new ChatUploadRow(context, surface, fg, muted, accent);
+        pill.addView(uploadRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT));
         runRow = new ChatRunRow(context, surface, fg, muted, accent);
         pill.addView(runRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -330,6 +335,7 @@ final class ChatComposerBar {
         float sp = Math.max(11f, Math.min(28f, sizeSp));
         input.setTextSize(sp);
         if (typeface != null) input.setTypeface(typeface);
+        uploadRow.setTextSize(sp);
         runRow.setTypography(sp);
     }
 
@@ -345,6 +351,11 @@ final class ChatComposerBar {
      */
     void setRunning(@Nullable String command, long sinceMs, boolean canBackground, int backgroundCount) {
         runRow.bind(command, sinceMs, canBackground, backgroundCount);
+    }
+
+    /** The upload row: see {@link ChatUploadRow#bind}; a negative {@code sent} hides it. */
+    void setUpload(int files, boolean images, long sent, long total) {
+        uploadRow.bind(files, images, sent, total);
     }
 
     /** {@code code}: the text is the command itself (monospace), else the command's title. */

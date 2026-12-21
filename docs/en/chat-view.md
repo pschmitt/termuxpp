@@ -268,6 +268,9 @@ The composer sits at the bottom. Its hint names the agent
   and other EXIF data unless `sessions.chat.uploads.strip-location` is off.
   Screenshots and other small images are sent as they are (a small photo
   that carries location data is saved again without it).
+  While attachments of 512 KB or more in all go to the host, a row on top
+  of the composer shows the upload ("Uploading 2 images · 4.1 MB of 12 MB")
+  with a progress bar; it goes once they are sent.
   A sent prompt shows its images at once from the phone's own copies;
   a prompt of only images shows them large instead of as chips.
 - The microphone starts voice input and puts the text into the field.

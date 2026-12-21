@@ -2728,7 +2728,22 @@ public final class ChatOverlayController {
         if (client == null) return;
         if (index < toUpload.size()) {
             StagedAttachment item = toUpload.get(index);
-            client.uploadFile(sessionId, item.mimeType, item.filename, item.bytes, new ChatClient.Callback<String>() {
+            long total = 0;
+            long before = 0;
+            for (int i = 0; i < toUpload.size(); i++) {
+                total += toUpload.get(i).bytes.length;
+                if (i < index) before += toUpload.get(i).bytes.length;
+            }
+            final long allBytes = total;
+            final long done = before;
+            final int files = toUpload.size();
+            boolean allImages = true;
+            for (StagedAttachment a : toUpload) allImages &= a.mimeType.startsWith("image/");
+            final boolean images = allImages;
+            if (composerBar != null) composerBar.setUpload(files, images, done, allBytes);
+            client.uploadFile(sessionId, item.mimeType, item.filename, item.bytes,
+                sent -> { if (composerBar != null) composerBar.setUpload(files, images, done + sent, allBytes); },
+                new ChatClient.Callback<String>() {
                 @Override
                 public void onSuccess(String id) {
                     uploadedIds.add(id);
@@ -2737,6 +2752,7 @@ public final class ChatOverlayController {
 
                 @Override
                 public void onError(@NonNull String message) {
+                    if (composerBar != null) composerBar.setUpload(0, false, -1, 0);
                     if (submit) {
                         handleSendFailure("File upload failed: " + message, false);
                     } else {
@@ -2746,6 +2762,7 @@ public final class ChatOverlayController {
             });
             return;
         }
+        if (composerBar != null) composerBar.setUpload(0, false, -1, 0);
         if (submit && sessionSocket != null && sessionSocket.isOpen()) {
             sessionSocket.sendMessage(text, uploadedIds, clearFirst, replaces);
         } else {
