@@ -29,8 +29,9 @@ import java.util.List;
  * The top row of the Chat View's composer, inside the same rounded surface and above the input row, separated
  * from it by a 1dp divider. It is there while something runs and gone (no space) otherwise:
  * <ul>
- *   <li>a foreground command: three dots, the command in a monospace font on one line, its elapsed time and,
- *   while the daemon says the agent can, a "Send to background" button;</li>
+ *   <li>a foreground command: three dots, the command in a monospace font on one line (tapping it opens the
+ *   command's entry in the conversation), its elapsed time and, while the daemon says the agent can, a "Send
+ *   to background" button;</li>
  *   <li>background tasks (shells, monitors, agents): a pill with the stack icon and an accent count badge that
  *   opens the activity sheet. With no foreground command the row shows just that pill and a muted label.</li>
  * </ul>
@@ -44,6 +45,9 @@ final class ChatRunRow extends LinearLayout {
 
         /** The pill: open the activity sheet. */
         void onOpenActivity();
+
+        /** The running command's text: show its entry in the conversation. */
+        void onOpenRunning();
     }
 
     private final LinearLayout content;
@@ -96,6 +100,18 @@ final class ChatRunRow extends LinearLayout {
         LayoutParams cmdLp = new LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         cmdLp.setMarginStart(dp(10));
         cmdLp.setMarginEnd(dp(8));
+        command.setMinHeight(dp(44));
+        command.setGravity(Gravity.CENTER_VERTICAL);
+        command.setClickable(true);
+        command.setFocusable(true);
+        command.setContentDescription(null);
+        TypedValue cmdRipple = new TypedValue();
+        if (context.getTheme().resolveAttribute(android.R.attr.selectableItemBackground, cmdRipple, true)) {
+            command.setBackgroundResource(cmdRipple.resourceId);
+        }
+        command.setOnClickListener(v -> {
+            if (listener != null) listener.onOpenRunning();
+        });
         content.addView(command, cmdLp);
 
         label = new TextView(context);
@@ -327,6 +343,10 @@ final class ChatRunRow extends LinearLayout {
 
     View label() {
         return label;
+    }
+
+    View commandView() {
+        return command;
     }
 
     @NonNull

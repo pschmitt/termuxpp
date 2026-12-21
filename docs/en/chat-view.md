@@ -288,7 +288,9 @@ nothing running it is gone and takes no space. It holds, from the start:
 - the foreground command with its time and, where the agent can move it, the
   "Send to background" button (see above). It shows the command's title (the
   agent's description, such as `Commit, bump, deploy, verify`) and the command
-  line itself only when there is no title. While it shows, the list has no
+  line itself only when there is no title. Tapping it scrolls the
+  conversation to that command's entry and opens it (and the group it sits
+  in), so you see the full command and its output. While it shows, the list has no
   separate "Running …" row; that row comes back for queued prompts. Thinking
   and compaction show only in the list;
 - a pill with a stack icon and a count badge while background commands,

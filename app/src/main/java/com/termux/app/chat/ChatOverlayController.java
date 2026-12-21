@@ -1656,6 +1656,18 @@ public final class ChatOverlayController {
         armRail();
     }
 
+    /** The composer's running command: its entry in the conversation, opened; the activity sheet when it has none. */
+    private void revealRunningCommand() {
+        if (adapter == null || layoutManager == null || recyclerView == null) return;
+        int position = adapter.revealRunning();
+        if (position < 0) {
+            openActivitySheet();
+            return;
+        }
+        recyclerView.stopScroll();
+        layoutManager.scrollToPositionWithOffset(position, dp(8));
+    }
+
     /** Scroll so that your {@code index}th message is near the top. */
     private void jumpToPrompt(int index) {
         if (layoutManager == null || recyclerView == null || index < 0 || index >= promptPositions.length) return;
@@ -3378,6 +3390,7 @@ public final class ChatOverlayController {
         composerBar.setRunListener(new ChatRunRow.Listener() {
             @Override public void onSendToBackground() { runInBackground(); }
             @Override public void onOpenActivity() { openActivitySheet(); }
+            @Override public void onOpenRunning() { revealRunningCommand(); }
         });
         composerBar.setImagesPastedListener(this::stagePastedImages);
         chips = new ChatChips(activity, (id, cb) -> {

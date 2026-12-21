@@ -1837,6 +1837,36 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         return sb;
     }
 
+    /**
+     * Opens the newest running tool call: expands it, and the group it sits in,
+     * so its command and output show. Returns its row's position, or -1 when
+     * nothing runs.
+     */
+    int revealRunning() {
+        for (int i = rows.size() - 1; i >= 0; i--) {
+            DisplayRow row = rows.get(i);
+            ChatModels.Item hit = null;
+            if (row.single != null && isRunningTool(row.single)) {
+                hit = row.single;
+            } else if (row.activity != null) {
+                for (int j = row.activity.size() - 1; j >= 0 && hit == null; j--) {
+                    if (isRunningTool(row.activity.get(j))) hit = row.activity.get(j);
+                }
+                if (hit != null && row.activity.size() > 1) expandedIds.add(row.id);
+            }
+            if (hit != null) {
+                expandedIds.add(hit.id);
+                notifyItemChanged(i);
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private static boolean isRunningTool(ChatModels.Item item) {
+        return item.kind == ChatModels.Kind.TOOL_CALL && "running".equals(item.status);
+    }
+
     private void toggleExpand(String id, int position) {
         if (!expandedIds.remove(id)) expandedIds.add(id);
         notifyItemChanged(position);

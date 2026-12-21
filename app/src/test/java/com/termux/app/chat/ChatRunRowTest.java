@@ -44,6 +44,7 @@ public class ChatRunRowTest {
 
     private final AtomicInteger toBackground = new AtomicInteger();
     private final AtomicInteger openActivity = new AtomicInteger();
+    private final AtomicInteger openRunning = new AtomicInteger();
 
     private static Context context() {
         return new ContextThemeWrapper(RuntimeEnvironment.getApplication(),
@@ -63,6 +64,7 @@ public class ChatRunRowTest {
         bar.setRunListener(new ChatRunRow.Listener() {
             @Override public void onSendToBackground() { toBackground.incrementAndGet(); }
             @Override public void onOpenActivity() { openActivity.incrementAndGet(); }
+            @Override public void onOpenRunning() { openRunning.incrementAndGet(); }
         });
         return bar;
     }
@@ -169,6 +171,9 @@ public class ChatRunRowTest {
         bar.setRunning("ls", System.currentTimeMillis() - 1_000, false, 1);
         assertEquals("", row.labelText());
         assertEquals("ls", row.commandText());
+        // Tapping the command opens its entry in the conversation
+        row.commandView().performClick();
+        assertEquals(1, openRunning.get());
     }
 
     @Test
