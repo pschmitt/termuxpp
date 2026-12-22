@@ -1681,6 +1681,11 @@ public final class ChatOverlayController {
                 }
                 // The pane's state is unknown until the stream is back
                 if (adapter != null) adapter.setCanBackground(false);
+                if (reconnectAttempt > 0) {
+                    // Not just a hiccup: no row may go on counting "Thinking…"
+                    stateFresh = false;
+                    updateWorkingRow(null);
+                }
                 setStatus("Reconnecting…");
                 scheduleReconnect(sessionId);
             }

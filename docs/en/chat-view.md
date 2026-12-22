@@ -225,7 +225,10 @@ due · attempt 8 · …` in OpenCode, `Retrying in 12s · attempt 3/10` in Claud
 
 While the agent works, a row at the end of the conversation shows three
 animated dots and its status (`Thinking…` or, say, `Running Bash · cargo
-test`) with the time since the turn started.
+test`) with the time since the turn started. The row goes away while
+the connection to the host is lost (after the first failed retry): what the
+agent does is not known then. A connection without a sign of life for 50 seconds
+counts as lost.
 
 While a command runs in the foreground, the composer grows a row on top, inside
 the same rounded surface and above the input, with a thin divider between them:

@@ -37,6 +37,11 @@ final class ChatWebSocket {
     }
 
     private static final int CONNECT_TIMEOUT_MS = 5000;
+    /**
+     * The daemon pings every 20 seconds. After this much silence the connection is dead: a forward over SSH can
+     * stay open with nobody at its other end.
+     */
+    static int idleTimeoutMs = 50_000;
     private final SecureRandom random = new SecureRandom();
     private final AtomicBoolean closed = new AtomicBoolean(false);
     private final ExecutorService writeExec = Executors.newSingleThreadExecutor();
@@ -94,6 +99,7 @@ final class ChatWebSocket {
             if (unixSocketPath != null) {
                 LocalSocket sock = new LocalSocket();
                 sock.connect(new LocalSocketAddress(unixSocketPath, LocalSocketAddress.Namespace.FILESYSTEM));
+                sock.setSoTimeout(idleTimeoutMs);
                 transport = sock;
                 rawIn = sock.getInputStream();
                 rawOut = sock.getOutputStream();
@@ -112,6 +118,7 @@ final class ChatWebSocket {
                 }
                 sock.connect(new InetSocketAddress(host, port), CONNECT_TIMEOUT_MS);
                 sock.setTcpNoDelay(true);
+                sock.setSoTimeout(idleTimeoutMs);
                 transport = sock;
                 rawIn = sock.getInputStream();
                 rawOut = sock.getOutputStream();
@@ -173,6 +180,8 @@ final class ChatWebSocket {
                 }
                 byte[] mask = masked ? readFully(in, 4) : null;
                 byte[] payload = readFully(in, (int) len);
+                // Closing a local socket does not wake its reader: one more frame may still come
+                if (closed.get()) break;
                 if (mask != null) {
                     for (int i = 0; i < payload.length; i++) {
                         payload[i] ^= mask[i & 3];

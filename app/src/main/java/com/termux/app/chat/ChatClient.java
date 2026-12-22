@@ -39,6 +39,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 
 /** HTTP + WebSocket client for {@code tpp-chatd}, using built-in {@link HttpURLConnection} and an in-memory bitmap cache. */
 public class ChatClient {
@@ -589,8 +590,10 @@ public class ChatClient {
 
     public static final class SessionSocket {
         private final ChatWebSocket ws;
+        private final AtomicBoolean closed;
 
-        SessionSocket(ChatWebSocket ws) {
+        SessionSocket(ChatWebSocket ws, @NonNull AtomicBoolean closed) {
+            this.closed = closed;
             this.ws = ws;
         }
 
@@ -657,7 +660,9 @@ public class ChatClient {
             } catch (Exception ignored) { }
         }
 
+        /** Closes the stream; its listener hears nothing more. Call it on the main thread, as the listener is. */
         public void close() {
+            closed.set(true);
             ws.close();
         }
     }
@@ -730,10 +735,15 @@ public class ChatClient {
         } catch (Exception e) {
             path = "/v1/sessions/" + sessionId + "/ws?offset=" + byteOffset;
         }
+        // What is on its way when the caller closes the socket belongs to a conversation no longer shown
+        AtomicBoolean closed = new AtomicBoolean();
+        Consumer<Runnable> deliver = call -> main.post(() -> {
+            if (!closed.get()) call.run();
+        });
         ChatWebSocket ws = new ChatWebSocket(baseUrl, unixSocketPath, token, path, new ChatWebSocket.Listener() {
             @Override
             public void onOpen() {
-                main.post(listener::onOpen);
+                deliver.accept(listener::onOpen);
             }
 
             @Override
@@ -743,13 +753,13 @@ public class ChatClient {
                     String type = obj.optString("type", "");
                     if ("ready".equals(type)) {
                         long offset = obj.optLong("byteOffset", -1);
-                        main.post(() -> listener.onReady(offset));
+                        deliver.accept(() -> listener.onReady(offset));
                     } else if ("item".equals(type)) {
                         JSONObject itemObj = obj.optJSONObject("item");
                         long offset = obj.optLong("byteOffset", -1);
                         if (itemObj != null) {
                             ChatModels.Item item = ChatModels.Item.fromJson(itemObj);
-                            if (item != null) main.post(() -> listener.onItem(item, offset));
+                            if (item != null) deliver.accept(() -> listener.onItem(item, offset));
                         }
                     } else if ("state".equals(type)) {
                         String state = obj.isNull("state") ? null : obj.optString("state", null);
@@ -761,7 +771,7 @@ public class ChatClient {
                         boolean canBackground = obj.optBoolean("canBackground", false);
                         boolean compacting = obj.optBoolean("compacting", false);
                         int queueSize = Math.max(0, obj.optInt("queueSize", 0));
-                        main.post(() -> {
+                        deliver.accept(() -> {
                             listener.onCompacting(compacting);
                             listener.onQueueSize(queueSize);
                             listener.onState(state, prompt, modal, paneError, dialog, queued, canBackground);
@@ -772,27 +782,27 @@ public class ChatClient {
                             ChatModels.PendingAttachment.listFromJson(obj.optJSONArray("attachments"));
                         List<ChatModels.ImageChip> chips =
                             ChatModels.ImageChip.listFromJson(obj.optJSONArray("chips"));
-                        main.post(() -> listener.onDraft(text, attachments, chips));
+                        deliver.accept(() -> listener.onDraft(text, attachments, chips));
                     } else if ("sent".equals(type)) {
                         boolean delivered = obj.optBoolean("delivered", false);
                         boolean queued = obj.optBoolean("queued", false);
                         boolean steered = obj.optBoolean("steered", false);
                         boolean verified = obj.optBoolean("verified", false);
-                        main.post(() -> listener.onSent(delivered, queued, steered, verified));
+                        deliver.accept(() -> listener.onSent(delivered, queued, steered, verified));
                     } else if ("error".equals(type)) {
                         String code = obj.isNull("code") ? null : obj.optString("code", null);
                         String msg = obj.optString("message", "Unknown error");
-                        main.post(() -> listener.onError(code, msg));
+                        deliver.accept(() -> listener.onError(code, msg));
                     }
                 } catch (Exception ignored) { }
             }
 
             @Override
             public void onClosed(@NonNull String reason) {
-                main.post(() -> listener.onDisconnected(reason));
+                deliver.accept(() -> listener.onDisconnected(reason));
             }
         });
-        return new SessionSocket(ws);
+        return new SessionSocket(ws, closed);
     }
 
     /** Makes {@code bitmap} the thumbnail of {@code relativeUrl}: an image the phone already has needs no fetch. */
