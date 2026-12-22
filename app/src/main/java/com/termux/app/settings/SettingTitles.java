@@ -83,6 +83,7 @@ public final class SettingTitles {
         title("sessions.chat.conversations-style", "Chat View conversations picker");
         title("sessions.chat.last-prompt-button", "Chat View last prompt button");
         title("sessions.chat.scroll-to-bottom-button", "Chat View scroll-to-bottom arrow");
+        title("sessions.chat.back-button", "Chat View back button");
         title("gestures.feedback.pills", "Pill names and icons");
         title("gestures.extra-keys.long-swipe.distance", "Long swipe distance");
         title("gestures.extra-keys.key-weight", "Key weight in a fling");

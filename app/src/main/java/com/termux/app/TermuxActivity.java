@@ -1285,8 +1285,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
     public void onBackPressed() {
         boolean sidebar = getDrawer().isDrawerVisible(Gravity.END) || getDrawer().isDrawerVisible(Gravity.START);
         if (isChatViewVisible() && !sidebar) {
-            // Back closes an open completion list first
-            if (!chatOverlay.dismissCompletion()) chatOverlay.hide();
+            chatOverlay.back(mProperties.getChatBackButton());
             return;
         }
         if (getDrawer().isDrawerVisible(Gravity.END)) {

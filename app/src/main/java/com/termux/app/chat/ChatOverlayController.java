@@ -539,6 +539,39 @@ public final class ChatOverlayController {
         return completion != null && completion.dismiss();
     }
 
+    /** How long the conversation list may take to open before Back counts as the first one again. */
+    private static final long BACK_LIST_MS = 3000;
+    /** When Back asked for the conversation list that is not open yet; 0 when none is awaited. */
+    private long backListAskedAt;
+
+    /**
+     * The Back button or gesture: closes an open completion list, else does what the setting says
+     * (TermuxPropertyConstants.KEY_CHAT_BACK_BUTTON).
+     */
+    public void back(@NonNull String action) {
+        if (dismissCompletion()) return;
+        if (TermuxPropertyConstants.CHAT_BACK_LEAVE.equals(action)) {
+            leaveApp();
+        } else if (TermuxPropertyConstants.CHAT_BACK_TERMINAL.equals(action) || configuredUrl == null) {
+            hide();
+        } else {
+            long now = android.os.SystemClock.uptimeMillis();
+            // Again before the list is there (a slow or lost host): the user wants out
+            if (backListAskedAt != 0 && now - backListAskedAt < BACK_LIST_MS) {
+                leaveApp();
+            } else {
+                backListAskedAt = now;
+                openConversationsSheet(null, true);
+            }
+        }
+    }
+
+    /** Leaves the app; the chat is still open when the user comes back. */
+    private void leaveApp() {
+        backListAskedAt = 0;
+        activity.moveTaskToBack(true);
+    }
+
     public void hideWithoutFocusing() {
         hide(false);
     }
@@ -2317,6 +2350,11 @@ public final class ChatOverlayController {
     }
 
     public void openConversationsSheet(@Nullable String styleOverride) {
+        openConversationsSheet(styleOverride, false);
+    }
+
+    /** @param byBack Back opened the list: Back in it leaves the app instead of returning to the chat. */
+    private void openConversationsSheet(@Nullable String styleOverride, boolean byBack) {
         if (configuredUrl == null) return;
         String style = (styleOverride != null && !styleOverride.trim().isEmpty())
             ? styleOverride.trim()
@@ -2326,6 +2364,11 @@ public final class ChatOverlayController {
                 @Override
                 public void onSuccess(ChatClient.DiscoveryResult result) {
                     recordConnectedHosts(result);
+                    if (byBack) {
+                        // Left, or back in the terminal, before the list was there
+                        if (backListAskedAt == 0 || !visible) return;
+                        backListAskedAt = 0;
+                    }
                     List<ChatModels.Session> sessions = result.sessions;
                     ChatConversationsSheet.show(
                         activity,
@@ -2362,6 +2405,12 @@ public final class ChatOverlayController {
                             @Override
                             public void onReturnToTerminal() {
                                 hide();
+                            }
+
+                            @Override
+                            public boolean onBack() {
+                                if (byBack) leaveApp();
+                                return byBack;
                             }
 
                             @Override

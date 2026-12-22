@@ -331,6 +331,12 @@ public abstract class TermuxSharedProperties {
                     if (value != null && place.equalsIgnoreCase(value.trim())) return place;
                 }
                 return TermuxPropertyConstants.DEFAULT_CHAT_SCROLL_TO_BOTTOM_BUTTON;
+            case TermuxPropertyConstants.KEY_CHAT_BACK_BUTTON:
+                for (String action : new String[] {TermuxPropertyConstants.CHAT_BACK_CONVERSATIONS,
+                    TermuxPropertyConstants.CHAT_BACK_TERMINAL, TermuxPropertyConstants.CHAT_BACK_LEAVE}) {
+                    if (value != null && action.equalsIgnoreCase(value.trim())) return action;
+                }
+                return TermuxPropertyConstants.DEFAULT_CHAT_BACK_BUTTON;
             case TermuxPropertyConstants.KEY_CHAT_PANEL_LAYOUT:
                 for (String layout : new String[] {TermuxPropertyConstants.CHAT_PANEL_LAYOUT_TABS,
                     TermuxPropertyConstants.CHAT_PANEL_LAYOUT_FLOATING, TermuxPropertyConstants.CHAT_PANEL_LAYOUT_READING,
@@ -1709,6 +1715,13 @@ public abstract class TermuxSharedProperties {
         Object own = getInternalPropertyValue(key, true);
         if (own instanceof Boolean) return (Boolean) own;
         return (boolean) getInternalPropertyValue(TermuxPropertyConstants.KEY_PICKER_FULLSCREEN, true);
+    }
+
+    /** What the back button does in the Chat View: conversations, terminal or leave. */
+    @NonNull
+    public String getChatBackButton() {
+        Object value = getInternalPropertyValue(TermuxPropertyConstants.KEY_CHAT_BACK_BUTTON, true);
+        return value instanceof String ? (String) value : TermuxPropertyConstants.DEFAULT_CHAT_BACK_BUTTON;
     }
 
     /** Where the Chat View shows its scroll-to-bottom arrow: center, left, right or off. */

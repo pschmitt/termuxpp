@@ -452,6 +452,10 @@ public final class PropertyInputSpec {
                 return "Where commands assigned to taps, extra-key swipes, and extra-key buttons run. "
                     + "session follows sessions.nix.enabled, nix always enters the managed guest, and outer uses the native Termux prefix. "
                     + "Default: session.";
+            case TermuxPropertyConstants.KEY_CHAT_BACK_BUTTON:
+                return "What the back button or gesture does in the Chat View, after it closed the keyboard and open"
+                    + " lists: conversations (default) opens the conversation list and leaves the app when pressed"
+                    + " again, terminal closes the chat, leave leaves the app. The chat stays open when you leave.";
             case TermuxPropertyConstants.KEY_CHAT_SCROLL_TO_BOTTOM_BUTTON:
                 return "Where the Chat View shows the \"Latest\" pill that scrolls back to the newest message while you"
                     + " are scrolled up, along the bottom edge: center (default), left, right, or off.";
@@ -657,6 +661,11 @@ public final class PropertyInputSpec {
                     if (mode.equalsIgnoreCase(value)) return null;
                 }
                 return "Expected off, attention or all";
+            case TermuxPropertyConstants.KEY_CHAT_BACK_BUTTON:
+                for (String action : choices(key)) {
+                    if (action.equalsIgnoreCase(value)) return null;
+                }
+                return "Expected conversations, terminal or leave";
             case TermuxPropertyConstants.KEY_CHAT_SCROLL_TO_BOTTOM_BUTTON:
                 for (String place : choices(key)) {
                     if (place.equalsIgnoreCase(value)) return null;
@@ -948,6 +957,9 @@ public final class PropertyInputSpec {
         if (TermuxPropertyConstants.KEY_TERMINAL_PICKER_POSITION.equals(key))
             return new String[] {TermuxPropertyConstants.PICKER_POSITION_TOP,
                 TermuxPropertyConstants.PICKER_POSITION_CENTER, TermuxPropertyConstants.PICKER_POSITION_TERMINAL};
+        if (TermuxPropertyConstants.KEY_CHAT_BACK_BUTTON.equals(key))
+            return new String[] {TermuxPropertyConstants.CHAT_BACK_CONVERSATIONS,
+                TermuxPropertyConstants.CHAT_BACK_TERMINAL, TermuxPropertyConstants.CHAT_BACK_LEAVE};
         if (TermuxPropertyConstants.KEY_CHAT_SCROLL_TO_BOTTOM_BUTTON.equals(key))
             return new String[] {TermuxPropertyConstants.CHAT_SCROLL_TO_BOTTOM_CENTER,
                 TermuxPropertyConstants.CHAT_SCROLL_TO_BOTTOM_LEFT, TermuxPropertyConstants.CHAT_SCROLL_TO_BOTTOM_RIGHT,

@@ -147,6 +147,7 @@ public final class TermuxConfigSchema {
         add("sessions.chat.conversations-style", "chat-conversations-style");
         add("sessions.chat.last-prompt-button", "chat-last-prompt-button");
         add("sessions.chat.scroll-to-bottom-button", "chat-scroll-to-bottom-button");
+        add("sessions.chat.back-button", "chat-back-button");
         add("sessions.command-context", "gesture-command-context");
         add("sessions.tmpdir-cleanup-days", "delete-tmpdir-files-older-than-x-days-on-exit");
         add("sessions.nix.enabled", "nix-session");

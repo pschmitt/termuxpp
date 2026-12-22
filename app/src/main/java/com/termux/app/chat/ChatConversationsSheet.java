@@ -68,6 +68,8 @@ public final class ChatConversationsSheet {
         void onSelectTermuxSession(@NonNull String handle);
         void onSwitchSession();
         void onReturnToTerminal();
+        /** Back in the list. Returns whether it did more than close the list, which happens either way. */
+        default boolean onBack() { return false; }
 
         /**
          * A row was swiped away: close the conversation. Answer on the main thread with
@@ -388,6 +390,12 @@ public final class ChatConversationsSheet {
         boolean[] sheetOpen = {true};
         Runnable[] unsubscribeLive = {null};
         ChatUndoStack<UndoItem> undoStack = listener.undoStack();
+        dialog.setOnKeyListener((d, key, event) -> {
+            if (key != android.view.KeyEvent.KEYCODE_BACK || event.getAction() != android.view.KeyEvent.ACTION_UP
+                || event.isCanceled() || !listener.onBack()) return false;
+            d.dismiss();
+            return true;
+        });
         dialog.setOnDismissListener(d -> {
             sheetOpen[0] = false;
             if (unsubscribeLive[0] != null) {

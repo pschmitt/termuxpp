@@ -636,6 +636,16 @@ public final class TermuxPropertyConstants {
     public static final String CHAT_SCROLL_TO_BOTTOM_OFF = "off";
     public static final String DEFAULT_CHAT_SCROLL_TO_BOTTOM_BUTTON = CHAT_SCROLL_TO_BOTTOM_CENTER;
 
+    /** What the back button does in the Chat View once nothing is left to close. */
+    public static final String KEY_CHAT_BACK_BUTTON = "chat-back-button";
+    /** Opens the conversation list; pressed again it leaves the app with the chat still open. */
+    public static final String CHAT_BACK_CONVERSATIONS = "conversations";
+    /** Closes the chat and shows the terminal. */
+    public static final String CHAT_BACK_TERMINAL = "terminal";
+    /** Leaves the app with the chat still open. */
+    public static final String CHAT_BACK_LEAVE = "leave";
+    public static final String DEFAULT_CHAT_BACK_BUTTON = CHAT_BACK_CONVERSATIONS;
+
     /** Where the session picker and the tmux window picker open. */
     public static final String KEY_TERMINAL_PICKER_POSITION = "terminal-picker-position";
     /** At the top of the screen. */
@@ -1049,6 +1059,7 @@ public final class TermuxPropertyConstants {
         KEY_CHAT_CONVERSATIONS_STYLE,
         KEY_CHAT_LAST_PROMPT_BUTTON,
         KEY_CHAT_SCROLL_TO_BOTTOM_BUTTON,
+        KEY_CHAT_BACK_BUTTON,
         KEY_CHAT_SIDEBAR_LEFT,
         KEY_CHAT_SIDEBAR_RIGHT,
         KEY_SIDEBAR_TERMINAL_LEFT,

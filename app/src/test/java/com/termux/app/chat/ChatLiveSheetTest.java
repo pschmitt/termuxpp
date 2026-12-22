@@ -10,6 +10,7 @@ import android.app.Activity;
 import android.content.Context;
 import android.os.Looper;
 import android.view.ContextThemeWrapper;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ImageView;
@@ -52,6 +53,9 @@ public class ChatLiveSheetTest {
 
     private static final class Env implements ChatConversationsSheet.LiveSource {
         AppCompatDialog dialog;
+        /** What the host does on Back in the list, and how often it was asked. */
+        boolean backHandled;
+        int backs;
         final Map<String, List<ChatModels.Session>> live = new LinkedHashMap<>();
         final List<Runnable> subscribers = new ArrayList<>();
         final List<ChatConversationsSheet.CloseCallback> closes = new ArrayList<>();
@@ -175,6 +179,10 @@ public class ChatLiveSheetTest {
                 @Override public void onSelectTermuxSession(@NonNull String handle) { }
                 @Override public void onSwitchSession() { }
                 @Override public void onReturnToTerminal() { }
+                @Override public boolean onBack() {
+                    env.backs++;
+                    return env.backHandled;
+                }
                 @Override public void onCloseSession(@NonNull ChatModels.Session s,
                                                      @NonNull ChatConversationsSheet.CloseCallback cb) {
                     env.closes.add(cb);
@@ -196,6 +204,25 @@ public class ChatLiveSheetTest {
             View.MeasureSpec.makeMeasureSpec(2200, View.MeasureSpec.EXACTLY));
         decor.layout(0, 0, 1080, 2200);
         return env;
+    }
+
+    private static void pressBack(Env env) {
+        env.dialog.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK));
+        env.dialog.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK));
+        idle(1000);
+    }
+
+    @Test
+    public void backAsksTheHostOnceAndClosesTheListEitherWay() throws Exception {
+        for (String style : new String[] {"bottom", "dialog", "sidebar-left"}) {
+            for (boolean handled : new boolean[] {true, false}) {
+                Env env = open(style, session("a", 1, "idle"));
+                env.backHandled = handled;
+                pressBack(env);
+                assertEquals(style, 1, env.backs);
+                assertFalse(style, env.dialog.isShowing());
+            }
+        }
     }
 
     @Test

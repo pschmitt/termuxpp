@@ -109,6 +109,7 @@ the section named in the first column.
 | `sessions.chat.long-answers-from-start` | `true` | Show an answer that does not fit on the screen from its first line instead of its last. See [Long answers](#long-answers). |
 | `sessions.chat.uploads.strip-location` | `true` | Remove the location and other EXIF data from photos you send. Large photos are shrunk either way (see [Composer](#composer)); with this off they keep their EXIF data. |
 | `sessions.chat.last-prompt-button` | `top` | Place of the "Your prompt" pill (and its rail) while scrolled up: `top`, `bottom` (stacked above the "Latest" pill) or `off`. |
+| `sessions.chat.back-button` | `conversations` | What the back button or gesture does once the keyboard and open lists are closed: `conversations` opens the conversation list, and back in that list leaves the app; `terminal` closes the chat and shows the terminal; `leave` leaves the app. Leaving keeps the chat open. |
 | `sessions.chat.scroll-to-bottom-button` | `center` | Place of the "Latest" pill along the bottom edge: `center`, `left` (right of the activity button), `right` or `off`. |
 | `sessions.chat.agents` | empty | JSON list that overrides, removes (`"enabled": false`) or adds agents of the new conversation sheet. The host's own list wins as the base. |
 | `sessions.chat.hosts` | empty | Hosts the new conversation sheet offers although they are not connected yet. |
