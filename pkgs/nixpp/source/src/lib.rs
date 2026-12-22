@@ -31,6 +31,7 @@ pub mod progress;
 pub mod provision;
 pub mod runner;
 pub(crate) mod runtime_apk;
+pub mod runtime_dir;
 pub mod server;
 pub mod services;
 mod setup;

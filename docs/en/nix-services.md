@@ -13,6 +13,11 @@ OpenSSH server in the guest, `nix/system/sshd.nix`) and
 `nixppModules.adb-reverse-tunnel` (`nix/system/adb-reverse-tunnel.nix`). Add
 them to `modules`.
 
+SSH sessions do not pass the guest launcher, so the sshd service gives them
+their environment itself: `PATH`, the Nix settings and `XDG_RUNTIME_DIR`
+(`/run/user/<uid>`), also for commands such as `ssh HOST nixpp upgrade`.
+`nixpp` sets `XDG_RUNTIME_DIR` to that directory when it is started without it.
+
 ## Generation handover
 
 After a switch the supervisor starts the services, including sshd, from the new

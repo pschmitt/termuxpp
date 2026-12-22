@@ -13,6 +13,13 @@ let
   ];
   hostKey =
     name: lib.replaceStrings [ "%r" ] [ config.nixpp.sops.runtimeDir ] config.sops.secrets.${name}.path;
+  sessionEnvironment = lib.concatStringsSep " " [
+    "PATH=${config.user.home}/.nix-profile/bin:/run/current-system/sw/bin:/bin:/usr/bin"
+    "NIXPP_RUNTIME=/run/nixpp-runtime"
+    "NIX_CONF_DIR=${home.xdg.configHome}/nix"
+    "NIX_SSL_CERT_FILE=${certificate}"
+    "SSL_CERT_FILE=${certificate}"
+  ];
 in
 {
   options.nixpp.sshd.extraAuthorizedKeys = lib.mkOption {
@@ -31,12 +38,16 @@ in
       secrets = lib.genAttrs keyNames (_: { });
     };
 
+    # The environment of SSH sessions, which do not pass the launcher. Only the
+    # phone knows the uid in the runtime directory's path, and sshd takes one
+    # SetEnv, so all of it is given here rather than in sshd_config.
     services.sshd.command = [
-      "${pkgs.openssh}/bin/sshd"
-      "-D"
-      "-e"
-      "-f"
-      "/etc/ssh/sshd_config"
+      (toString (
+        pkgs.writeShellScript "nixpp-sshd" ''
+          exec ${pkgs.openssh}/bin/sshd -D -e -f /etc/ssh/sshd_config \
+            -o "SetEnv=${sessionEnvironment} XDG_RUNTIME_DIR=/run/user/$(${pkgs.coreutils}/bin/id -u)"
+        ''
+      ))
     ];
 
     environment.etc = {
@@ -50,7 +61,6 @@ in
         PermitRootLogin no
         UsePAM no
         AllowUsers ${config.user.name}
-        SetEnv PATH=${config.user.home}/.nix-profile/bin:/run/current-system/sw/bin:/bin:/usr/bin NIXPP_RUNTIME=/run/nixpp-runtime NIX_CONF_DIR=${home.xdg.configHome}/nix NIX_SSL_CERT_FILE=${certificate} SSL_CERT_FILE=${certificate}
         AuthorizedKeysFile /etc/ssh/authorized_keys %h/.ssh/authorized_keys
         Subsystem sftp internal-sftp
       '';

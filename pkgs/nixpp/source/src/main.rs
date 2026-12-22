@@ -8,5 +8,8 @@ fn main() -> std::process::ExitCode {
         eprintln!("nixpp: cannot reserve guest signal stack: {error}");
         return std::process::ExitCode::FAILURE;
     }
+    // The guest only: Android has no /run/user.
+    #[cfg(target_os = "linux")]
+    nixpp::runtime_dir::ensure();
     nixpp::cli::run()
 }
