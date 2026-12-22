@@ -368,10 +368,25 @@ started last. A running command takes the left part back; when the progress ends
 or its panel closes, the left part is empty again (and the row goes if nothing
 else is in it). Tapping it opens that panel's drawer, like its chip; a long
 press arms closing the panel (the line turns red, `Tap again to close`) and a tap
-within 3 s closes it in tmux, again like its chip. A screen reader hears `Step 3 of 5, Evaluate importer, about 5 minutes left`. The time
+within 3 s closes it in tmux, again like its chip. Swiping the line sideways
+(either way) does the same as the long press: it follows the finger and fades, and
+released past about a third of its width (or flung) it springs back and arms
+closing; a shorter swipe only springs back. It is claimed only once the movement is
+clearly horizontal, so the tap, the long press and scrolling the conversation are
+unaffected. A screen reader hears `Step 3 of 5, Evaluate importer, about 5 minutes left`. The time
 left is refreshed when the panel changes and at most every 30 s while a step
 runs; that timer stops when the row is hidden or detached.
 
+* **Close panel.** Dragging up past the end of an open drawer's content (a log at its
+  tail, a diff, file, image or progress view scrolled to its end, or content that does
+  not scroll at all) pulls a full-width `Close panel` button (red, 48 dp) up from the
+  bottom edge, the content moving up with the finger. Released past the button's
+  height it stays about 4 s and then slides away again; released earlier it slides
+  back at once. Tapping it closes the panel in tmux like a confirmed chip close, with
+  no second tap: revealing it was deliberate. The button is not part of the log, so
+  following the tail is unchanged; nothing is drawn or measured while it is hidden.
+  For screen readers the drawer has a `Close panel` action, since the drag alone is
+  not accessible.
 * **Chips.** The open chip is shown selected (a tonal accent fill). Screen readers hear
   `Panel gradle tests, running`, `Panel deploy, exit 0` or, for progress, `Progress Deploy, step 3
   of 4`. The "3/4" text and the drawer's bar follow the chat font size; the

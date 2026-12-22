@@ -10,6 +10,9 @@ import android.graphics.drawable.RippleDrawable;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.VelocityTracker;
+import android.view.ViewConfiguration;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
@@ -85,6 +88,7 @@ final class ChatRunRow extends LinearLayout {
     private final TextView label;
     /** The current step of a progress panel: its label and time left over a thin bar (no command runs). */
     private final LinearLayout stepBox;
+    @Nullable private StepSwipe stepSwipe;
     private final StepLine stepLine;
     private final TextView stepLabel;
     private final TextView stepEta;
@@ -217,6 +221,7 @@ final class ChatRunRow extends LinearLayout {
         });
         stepBox.setOnLongClickListener(v -> listener != null && stepPaneId != null
             && listener.onCloseStep(stepPaneId));
+        stepBox.setOnTouchListener(stepSwipe = new StepSwipe());
         stepLine = new StepLine(context);
         stepLabel = new TextView(context);
         stepLabel.setTextColor(fg);
@@ -812,6 +817,7 @@ final class ChatRunRow extends LinearLayout {
     protected void onDetachedFromWindow() {
         stopTicking();
         stopStepTicking();
+        if (stepSwipe != null) stepSwipe.reset(stepBox);
         super.onDetachedFromWindow();
     }
 
@@ -841,6 +847,97 @@ final class ChatRunRow extends LinearLayout {
             if (command.getVisibility() == VISIBLE) startTicking();
             if (stepBox.getVisibility() == VISIBLE) startStepTicking();
         }
+    }
+
+    /**
+     * A horizontal swipe on the step line (either way) moves it with the finger and fades it; released past
+     * {@link #SWIPE_FRACTION} of its width, or flung, it springs back and arms closing the panel exactly like the
+     * long press ({@link Listener#onCloseStep}). A shorter swipe only springs back. The gesture is claimed once
+     * horizontal movement clearly dominates and passes the touch slop, so the tap, the long press and the
+     * conversation's vertical scrolling are untouched.
+     */
+    private final class StepSwipe implements View.OnTouchListener {
+        private final int slop = ViewConfiguration.get(getContext()).getScaledTouchSlop();
+        private final float flingPx = 600f * getResources().getDisplayMetrics().density;
+        private float downX;
+        private float downY;
+        private boolean swiping;
+        @Nullable private VelocityTracker tracker;
+
+        @Override public boolean onTouch(View v, MotionEvent e) {
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    swiping = false;
+                    downX = e.getX();
+                    downY = e.getY();
+                    recycle();
+                    tracker = VelocityTracker.obtain();
+                    tracker.addMovement(e);
+                    return false;
+                case MotionEvent.ACTION_MOVE: {
+                    if (tracker != null) tracker.addMovement(e);
+                    float dx = e.getX() - downX;
+                    float dy = e.getY() - downY;
+                    if (!swiping) {
+                        if (Math.abs(dx) <= slop || Math.abs(dx) < 2f * Math.abs(dy)) return false;
+                        swiping = true;
+                        v.cancelLongPress();
+                        v.setPressed(false);
+                        if (v.getParent() != null) v.getParent().requestDisallowInterceptTouchEvent(true);
+                    }
+                    v.animate().cancel();
+                    v.setTranslationX(dx);
+                    v.setAlpha(1f - 0.7f * Math.min(1f, Math.abs(dx) / Math.max(1f, v.getWidth())));
+                    return true;
+                }
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL: {
+                    boolean was = swiping;
+                    swiping = false;
+                    if (!was) {
+                        recycle();
+                        return false;
+                    }
+                    float dx = e.getX() - downX;
+                    float vx = 0f;
+                    if (tracker != null) {
+                        tracker.addMovement(e);
+                        tracker.computeCurrentVelocity(1000);
+                        vx = tracker.getXVelocity();
+                    }
+                    recycle();
+                    boolean arm = e.getActionMasked() == MotionEvent.ACTION_UP
+                        && (Math.abs(dx) >= SWIPE_FRACTION * v.getWidth()
+                            || (Math.abs(vx) >= flingPx && vx * dx > 0f));
+                    springBack(v);
+                    if (arm && listener != null && stepPaneId != null) listener.onCloseStep(stepPaneId);
+                    return true;
+                }
+                default:
+                    return false;
+            }
+        }
+
+        private void recycle() {
+            if (tracker != null) {
+                tracker.recycle();
+                tracker = null;
+            }
+        }
+
+        void reset(View v) {
+            swiping = false;
+            recycle();
+            v.animate().cancel();
+            v.setTranslationX(0f);
+            v.setAlpha(1f);
+        }
+    }
+
+    private static final float SWIPE_FRACTION = 0.35f;
+
+    private void springBack(@NonNull View v) {
+        v.animate().translationX(0f).alpha(1f).setDuration(160).start();
     }
 
     private int dp(int v) {

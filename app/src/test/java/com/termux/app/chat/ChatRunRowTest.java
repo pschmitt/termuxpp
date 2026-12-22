@@ -10,6 +10,7 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.view.ContextThemeWrapper;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
@@ -354,6 +355,127 @@ public class ChatRunRowTest {
         assertTrue(closed.isEmpty());
         row.stepView().performClick();
         assertEquals(Collections.singletonList("%44"), closed);
+    }
+
+    private static boolean touch(View v, int action, float x, float y, long t) {
+        MotionEvent e = MotionEvent.obtain(0, t, action, x, y, 0);
+        boolean r = v.dispatchTouchEvent(e);
+        e.recycle();
+        return r;
+    }
+
+    /** A drag from the middle of the view by dx, dy, in a few steps, then lifted. */
+    private static void drag(View v, float dx, float dy) {
+        float x0 = v.getWidth() / 2f;
+        float y0 = v.getHeight() / 2f;
+        touch(v, MotionEvent.ACTION_DOWN, x0, y0, 0);
+        for (int i = 1; i <= 5; i++) {
+            touch(v, MotionEvent.ACTION_MOVE, x0 + dx * i / 5f, y0 + dy * i / 5f, i * 300L);
+        }
+        touch(v, MotionEvent.ACTION_UP, x0 + dx, y0 + dy, 1800);
+    }
+
+    private ChatRunRow swipeRow(ChatComposerBar bar, ChatPanels p) {
+        bar.setRunListener(new ChatRunRow.Listener() {
+            @Override public void onSendToBackground() { }
+            @Override public void onOpenActivity() { }
+            @Override public void onOpenRunning() { }
+            @Override public void onOpenStep(String paneId) { p.onChipTapped(paneId); }
+            @Override public boolean onCloseStep(String paneId) { return p.onChipLongPressed(paneId); }
+        });
+        return bar.runRow;
+    }
+
+    @Test
+    public void aSwipePastAThirdOfTheStepLineArmsCloseAndATapConfirms() {
+        Context c = context();
+        ChatComposerBar bar = bar(c);
+        ChatPanels p = panels(c, bar);
+        p.bind(Collections.singletonList(runningStep("%44", 20)), "a@x");
+        ChatRunRow row = swipeRow(bar, p);
+        layoutPill(bar, 1080);
+        View step = row.stepView();
+        assertTrue(step.getWidth() > 0);
+        drag(step, -step.getWidth() * 0.5f, 3f);
+        assertEquals(ChatRunRow.CLOSE_STEP_TEXT, row.stepText());
+        assertTrue(closed.isEmpty());
+        // The other way works too, and the tap still confirms
+        step.performClick();
+        assertEquals(Collections.singletonList("%44"), closed);
+    }
+
+    @Test
+    public void aSwipeToTheRightArmsToo() {
+        Context c = context();
+        ChatComposerBar bar = bar(c);
+        ChatPanels p = panels(c, bar);
+        p.bind(Collections.singletonList(runningStep("%44", 20)), "a@x");
+        ChatRunRow row = swipeRow(bar, p);
+        layoutPill(bar, 1080);
+        View step = row.stepView();
+        drag(step, step.getWidth() * 0.5f, -2f);
+        assertEquals(ChatRunRow.CLOSE_STEP_TEXT, row.stepText());
+    }
+
+    @Test
+    public void aShortSwipeSpringsBackAndDoesNothing() {
+        Context c = context();
+        ChatComposerBar bar = bar(c);
+        ChatPanels p = panels(c, bar);
+        p.bind(Collections.singletonList(runningStep("%44", 20)), "a@x");
+        ChatRunRow row = swipeRow(bar, p);
+        layoutPill(bar, 1080);
+        View step = row.stepView();
+        String before = row.stepText();
+        drag(step, step.getWidth() * 0.15f, 0f);
+        assertEquals(before, row.stepText());
+        assertFalse(p.isArmed("%44"));
+        assertTrue(closed.isEmpty());
+    }
+
+    @Test
+    public void aVerticalDragOnTheStepLineIsLeftToTheScroller() {
+        Context c = context();
+        ChatComposerBar bar = bar(c);
+        ChatPanels p = panels(c, bar);
+        p.bind(Collections.singletonList(runningStep("%44", 20)), "a@x");
+        ChatRunRow row = swipeRow(bar, p);
+        layoutPill(bar, 1080);
+        View step = row.stepView();
+        float x0 = step.getWidth() / 2f;
+        touch(step, MotionEvent.ACTION_DOWN, x0, 10, 0);
+        touch(step, MotionEvent.ACTION_MOVE, x0 + 40, 200, 20);
+        assertEquals(0f, step.getTranslationX(), 0f);
+        touch(step, MotionEvent.ACTION_UP, x0 + 40, 200, 40);
+        assertFalse(p.isArmed("%44"));
+    }
+
+    @Test
+    public void aTapAndALongPressStillWorkWithTheSwipeHandler() {
+        Context c = context();
+        ChatComposerBar bar = bar(c);
+        ChatPanels p = panels(c, bar);
+        p.bind(Collections.singletonList(runningStep("%44", 20)), "a@x");
+        ChatRunRow row = swipeRow(bar, p);
+        layoutPill(bar, 1080);
+        View step = row.stepView();
+        List<String> opened = new ArrayList<>();
+        bar.setRunListener(new ChatRunRow.Listener() {
+            @Override public void onSendToBackground() { }
+            @Override public void onOpenActivity() { }
+            @Override public void onOpenRunning() { }
+            @Override public void onOpenStep(String paneId) { opened.add(paneId); }
+            @Override public boolean onCloseStep(String paneId) { return p.onChipLongPressed(paneId); }
+        });
+        assertTrue(step.performLongClick());
+        assertEquals(ChatRunRow.CLOSE_STEP_TEXT, row.stepText());
+        // A plain tap is not claimed by the swipe: the view keeps it, and the line stays put
+        assertTrue(touch(step, MotionEvent.ACTION_DOWN, 10, 10, 0));
+        assertTrue(touch(step, MotionEvent.ACTION_UP, 10, 10, 30));
+        assertEquals(0f, step.getTranslationX(), 0f);
+        assertEquals(1f, step.getAlpha(), 0f);
+        step.performClick();
+        assertEquals(Collections.singletonList("%44"), opened);
     }
 
     private ChatPanels panels(Context c, ChatComposerBar bar) {

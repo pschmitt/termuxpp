@@ -8,6 +8,7 @@ import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
@@ -616,5 +617,92 @@ public class ChatPanelsTest {
             ViewGroup g = (ViewGroup) v;
             for (int i = 0; i < g.getChildCount(); i++) collect(g.getChildAt(i), sb);
         }
+    }
+
+    private void touch(View v, int action, float y, long t) {
+        MotionEvent e = MotionEvent.obtain(0, t, action, 100f, y, 0);
+        v.dispatchTouchEvent(e);
+        e.recycle();
+    }
+
+    /** A finger drag on the drawer's body: up by dy px, in steps, then lifted. */
+    private void dragUp(float dy) {
+        View body = panels.revealHostForTest();
+        float y0 = body.getHeight() * 0.8f;
+        touch(body, MotionEvent.ACTION_DOWN, y0, 0);
+        for (int i = 1; i <= 5; i++) touch(body, MotionEvent.ACTION_MOVE, y0 - dy * i / 5f, i * 20L);
+        touch(body, MotionEvent.ACTION_UP, y0 - dy, 120);
+    }
+
+    private void openLogAtItsEnd() throws Exception {
+        panels.bind(Collections.singletonList(BUILD), "a@x");
+        panels.open("%31");
+        panels.onStreamMessage(snapshot(80, true, null));
+        layout();
+        assertFalse(panels.linesForTest().canScrollVertically(1));
+    }
+
+    @Test
+    public void draggingUpAtTheEndOfTheLogRevealsClosePanelAndTappingItCloses() throws Exception {
+        openLogAtItsEnd();
+        View btn = panels.revealButtonForTest();
+        assertEquals(View.INVISIBLE, btn.getVisibility());
+        float d = c.getResources().getDisplayMetrics().density;
+        dragUp(120 * d);
+        assertTrue(panels.revealShownForTest());
+        assertTrue(panels.revealHeldForTest());
+        assertEquals(View.VISIBLE, btn.getVisibility());
+        assertTrue(btn.getHeight() >= Math.round(48 * d) || btn.getLayoutParams().height >= Math.round(48 * d));
+        assertTrue(stopped.isEmpty());
+        btn.performClick();
+        assertEquals(Collections.singletonList("%31"), stopped);
+    }
+
+    @Test
+    public void aShortDragAtTheEndSlidesTheButtonBack() throws Exception {
+        openLogAtItsEnd();
+        float d = c.getResources().getDisplayMetrics().density;
+        dragUp(20 * d);
+        assertFalse(panels.revealHeldForTest());
+        org.robolectric.shadows.ShadowLooper.idleMainLooper(1, TimeUnit.SECONDS);
+        assertFalse(panels.revealShownForTest());
+        assertTrue(stopped.isEmpty());
+    }
+
+    @Test
+    public void theRevealedButtonHidesAgainAfterFourSeconds() throws Exception {
+        openLogAtItsEnd();
+        float d = c.getResources().getDisplayMetrics().density;
+        dragUp(120 * d);
+        assertTrue(panels.revealHeldForTest());
+        org.robolectric.shadows.ShadowLooper.idleMainLooper(5, TimeUnit.SECONDS);
+        assertFalse(panels.revealHeldForTest());
+        assertFalse(panels.revealShownForTest());
+    }
+
+    @Test
+    public void draggingWhileTheLogCanStillScrollDownRevealsNothing() throws Exception {
+        openLogAtItsEnd();
+        panels.linesForTest().scrollToPosition(0);
+        layout();
+        assertTrue(panels.linesForTest().canScrollVertically(1));
+        float d = c.getResources().getDisplayMetrics().density;
+        dragUp(150 * d);
+        assertFalse(panels.revealShownForTest());
+        assertEquals(View.INVISIBLE, panels.revealButtonForTest().getVisibility());
+    }
+
+    @Test
+    public void closePanelIsAlsoAnAccessibilityActionOfTheDrawer() throws Exception {
+        openLogAtItsEnd();
+        androidx.core.view.accessibility.AccessibilityNodeInfoCompat info =
+            androidx.core.view.accessibility.AccessibilityNodeInfoCompat.obtain();
+        androidx.core.view.ViewCompat.onInitializeAccessibilityNodeInfo(panels.drawerView(), info);
+        boolean has = false;
+        for (androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat a
+            : info.getActionList()) {
+            if ("Close panel".contentEquals(a.getLabel())) has = true;
+        }
+        assertTrue(has);
     }
 }

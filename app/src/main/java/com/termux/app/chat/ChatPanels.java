@@ -22,6 +22,7 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
@@ -33,6 +34,7 @@ import android.widget.Toast;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.graphics.ColorUtils;
+import androidx.core.view.ViewCompat;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
@@ -848,7 +850,8 @@ final class ChatPanels {
         private final TextView title;
         private final TextView exit;
         private final RecyclerView list;
-        private final FrameLayout bodyHost;
+        private final RevealHost bodyHost;
+        private final FrameLayout bodyContent;
         private final int codeBg;
         @Nullable private View body;
         private final LineAdapter adapter = new LineAdapter();
@@ -903,8 +906,9 @@ final class ChatPanels {
                     if (rv.getScrollState() != RecyclerView.SCROLL_STATE_IDLE) following = !rv.canScrollVertically(1);
                 }
             });
-            bodyHost = new FrameLayout(c);
-            bodyHost.addView(list, new FrameLayout.LayoutParams(-1, -1));
+            bodyHost = new RevealHost(c);
+            bodyContent = bodyHost.content();
+            bodyContent.addView(list, new FrameLayout.LayoutParams(-1, -1));
             addView(bodyHost, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
             addView(rule(), new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
 
@@ -943,6 +947,12 @@ final class ChatPanels {
                 }
             });
             addView(handle, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(24)));
+            // The hidden Close panel is also an action for screen readers: the drag alone is not accessible
+            ViewCompat.addAccessibilityAction(this, "Close panel", (v, args) -> {
+                if (dockedId == null) return false;
+                closeFromReveal();
+                return true;
+            });
             LayoutParams lp = new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(userDp));
             lp.setMargins(dp(8), dp(2), dp(8), dp(4));
             setLayoutParams(lp);
@@ -990,6 +1000,7 @@ final class ChatPanels {
         }
 
         void reset() {
+            bodyHost.resetReveal();
             shownCount = 0;
             adapter.notifyDataSetChanged();
         }
@@ -1001,7 +1012,7 @@ final class ChatPanels {
         /** Shows the log lines again (the body of any other kind is dropped). */
         void showLog() {
             if (body != null) {
-                bodyHost.removeView(body);
+                bodyContent.removeView(body);
                 body = null;
             }
             list.setVisibility(VISIBLE);
@@ -1011,10 +1022,10 @@ final class ChatPanels {
         /** Shows a diff, image, file or progress view in place of the log lines. */
         void setBody(@NonNull View view) {
             if (body == view) return;
-            if (body != null) bodyHost.removeView(body);
+            if (body != null) bodyContent.removeView(body);
             list.setVisibility(GONE);
             body = view;
-            bodyHost.addView(view, new FrameLayout.LayoutParams(-1, -1));
+            bodyContent.addView(view, new FrameLayout.LayoutParams(-1, -1));
         }
 
         /** The title bar of a panel that is not a log: no status dot, {@code meta} (counts, steps) at the right. */
@@ -1061,6 +1072,11 @@ final class ChatPanels {
             return list;
         }
 
+        @NonNull
+        RevealHost revealHost() {
+            return bodyHost;
+        }
+
         private final class LineAdapter extends RecyclerView.Adapter<LineHolder> {
             @NonNull @Override public LineHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
                 TextView t = new TextView(parent.getContext());
@@ -1088,6 +1104,209 @@ final class ChatPanels {
             @Override public int getItemCount() {
                 return shownCount;
             }
+        }
+    }
+
+    /** Closes the open panel from its revealed button (or the drawer's accessibility action): no confirmation. */
+    private void closeFromReveal() {
+        String id = dockedId;
+        if (id == null) return;
+        dock.revealHost().resetReveal();
+        disarm();
+        closePane(id);
+    }
+
+    /**
+     * The drawer's body with a hidden "Close panel" below it. Dragging up past the end of the content (it cannot
+     * scroll further down, or does not scroll) slides the button in as the content moves up with the finger;
+     * released past the button's height it stays {@link #HOLD_MS}, else it slides back. The list, a diff, a file
+     * and the others know nothing of it, so the log's tail-follow is untouched. Touches are watched in
+     * {@code dispatchTouchEvent}, which a scrolling child cannot disallow, and only claimed (the child gets a
+     * cancel) once the content is at its end and the finger moved up past the touch slop.
+     */
+    private final class RevealHost extends FrameLayout {
+        private static final long HOLD_MS = 4000;
+        private static final float RESISTANCE = 0.7f;
+        private final FrameLayout inner;
+        private final LinearLayout button;
+        private final int buttonH;
+        private final int slop;
+        private float baseY;
+        private float startY;
+        private float startReveal;
+        private boolean taking;
+        private float reveal;
+        private boolean held;
+        @Nullable private ValueAnimator settle;
+        private final Runnable hide = () -> {
+            held = false;
+            animateReveal(0f);
+        };
+
+        RevealHost(Context c) {
+            super(c);
+            slop = ViewConfiguration.get(c).getScaledTouchSlop();
+            inner = new FrameLayout(c);
+            addView(inner, new LayoutParams(-1, -1));
+            buttonH = dp(48);
+            button = new LinearLayout(c);
+            button.setOrientation(LinearLayout.HORIZONTAL);
+            button.setGravity(Gravity.CENTER);
+            GradientDrawable bg = new GradientDrawable();
+            bg.setCornerRadius(dp(14));
+            bg.setColor(ColorUtils.setAlphaComponent(RED, dark ? 56 : 40));
+            button.setBackground(bg);
+            button.setClickable(true);
+            button.setFocusable(true);
+            ImageView icon = new ImageView(c);
+            icon.setImageResource(R.drawable.ui_ic_close);
+            icon.setImageTintList(ColorStateList.valueOf(RED));
+            icon.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            button.addView(icon, new LinearLayout.LayoutParams(dp(18), dp(18)));
+            TextView label = new TextView(c);
+            label.setText("Close panel");
+            label.setTextColor(RED);
+            label.setTextSize(TypedValue.COMPLEX_UNIT_SP, chipSp);
+            label.setTypeface(Typeface.DEFAULT_BOLD);
+            LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            llp.setMarginStart(dp(8));
+            button.addView(label, llp);
+            button.setContentDescription("Close panel");
+            button.setOnClickListener(v -> closeFromReveal());
+            LayoutParams blp = new LayoutParams(-1, buttonH, Gravity.BOTTOM);
+            blp.setMargins(dp(8), 0, dp(8), dp(6));
+            addView(button, blp);
+            button.setVisibility(INVISIBLE);
+        }
+
+        @NonNull
+        FrameLayout content() {
+            return inner;
+        }
+
+        private int travel() {
+            return buttonH + dp(6);
+        }
+
+        /** The content (log lines, diff, file, image, progress, message) can still scroll down. */
+        private boolean canScrollDown(@NonNull View v) {
+            if (v.canScrollVertically(1)) return true;
+            if (v instanceof RecyclerView || !(v instanceof ViewGroup)) return false;
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                View ch = g.getChildAt(i);
+                if (ch.getVisibility() == VISIBLE && canScrollDown(ch)) return true;
+            }
+            return false;
+        }
+
+        @Override public boolean dispatchTouchEvent(MotionEvent e) {
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    taking = false;
+                    baseY = e.getY();
+                    cancelSettle();
+                    handler.removeCallbacks(hide);
+                    return super.dispatchTouchEvent(e);
+                case MotionEvent.ACTION_MOVE:
+                    if (!taking) {
+                        if (canScrollDown(inner)) {
+                            baseY = e.getY();
+                            return super.dispatchTouchEvent(e);
+                        }
+                        if (e.getY() > baseY) baseY = e.getY();
+                        if (baseY - e.getY() <= slop) return super.dispatchTouchEvent(e);
+                        taking = true;
+                        startY = e.getY();
+                        startReveal = reveal;
+                        MotionEvent cancel = MotionEvent.obtain(e);
+                        cancel.setAction(MotionEvent.ACTION_CANCEL);
+                        super.dispatchTouchEvent(cancel);
+                        cancel.recycle();
+                        if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+                    }
+                    setReveal(startReveal + (startY - e.getY()) * RESISTANCE);
+                    return true;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    if (taking) {
+                        taking = false;
+                        release(e.getActionMasked() == MotionEvent.ACTION_UP);
+                        return true;
+                    }
+                    if (reveal > 0f && held) handler.postDelayed(hide, HOLD_MS);
+                    return super.dispatchTouchEvent(e);
+                default:
+                    return taking || super.dispatchTouchEvent(e);
+            }
+        }
+
+        private void release(boolean up) {
+            if (up && reveal >= buttonH) {
+                held = true;
+                animateReveal(travel());
+                handler.postDelayed(hide, HOLD_MS);
+            } else {
+                held = false;
+                animateReveal(0f);
+            }
+        }
+
+        private void setReveal(float px) {
+            reveal = Math.max(0f, Math.min(px, travel() * 1.3f));
+            inner.setTranslationY(-reveal);
+            button.setTranslationY(travel() - Math.min(reveal, travel() * 1.3f));
+            int vis = reveal > 0f ? VISIBLE : INVISIBLE;
+            if (button.getVisibility() != vis) button.setVisibility(vis);
+        }
+
+        private void animateReveal(float to) {
+            cancelSettle();
+            if (Math.abs(reveal - to) < 1f) {
+                setReveal(to);
+                return;
+            }
+            ValueAnimator a = ValueAnimator.ofFloat(reveal, to);
+            a.setDuration(160);
+            a.setInterpolator(new DecelerateInterpolator());
+            a.addUpdateListener(x -> setReveal((float) x.getAnimatedValue()));
+            settle = a;
+            a.start();
+        }
+
+        private void cancelSettle() {
+            if (settle != null) {
+                settle.cancel();
+                settle = null;
+            }
+        }
+
+        void resetReveal() {
+            cancelSettle();
+            handler.removeCallbacks(hide);
+            held = false;
+            taking = false;
+            setReveal(0f);
+        }
+
+        @Override protected void onDetachedFromWindow() {
+            cancelSettle();
+            handler.removeCallbacks(hide);
+            super.onDetachedFromWindow();
+        }
+
+        boolean isRevealed() {
+            return reveal > 0f;
+        }
+
+        boolean isHeld() {
+            return held;
+        }
+
+        @NonNull
+        View closeButton() {
+            return button;
         }
     }
 
@@ -1202,6 +1421,24 @@ final class ChatPanels {
     /** The drawer's height in px now (0 while hidden for lack of room). */
     int drawerHeightPx() {
         return dock.shownHeightPx();
+    }
+
+    @NonNull
+    View revealHostForTest() {
+        return dock.revealHost();
+    }
+
+    @NonNull
+    View revealButtonForTest() {
+        return dock.revealHost().closeButton();
+    }
+
+    boolean revealShownForTest() {
+        return dock.revealHost().isRevealed();
+    }
+
+    boolean revealHeldForTest() {
+        return dock.revealHost().isHeld();
     }
 
     int shownLines() {
