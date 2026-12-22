@@ -77,6 +77,7 @@ final class ChatHeader {
     /** An open panel's line in place of the meta line (the panel hangs from the header). */
     @Nullable private Spanned panelLine;
     @Nullable private View panelAction;
+    @Nullable private ChatPanels.Pull pull;
     private final LinearLayout topBar;
     /** What the meta line shows now: it is rebuilt only when this changes. */
     @Nullable private String shownMeta;
@@ -97,7 +98,16 @@ final class ChatHeader {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(surface);
 
-        topBar = new LinearLayout(context);
+        topBar = new LinearLayout(context) {
+            @Override public boolean onInterceptTouchEvent(android.view.MotionEvent e) {
+                return pull != null && pull.onIntercept(e);
+            }
+
+            @android.annotation.SuppressLint("ClickableViewAccessibility")
+            @Override public boolean onTouchEvent(android.view.MotionEvent e) {
+                return pull != null && pull.onTouch(e) || super.onTouchEvent(e);
+            }
+        };
         topBar.setGravity(Gravity.CENTER_VERTICAL);
         topBar.setClipChildren(false);
         topBar.setPadding(dp(6), 0, dp(6), 0);
@@ -189,6 +199,11 @@ final class ChatHeader {
         if (Objects.equals(next, status)) return;
         status = next;
         refreshMeta();
+    }
+
+    /** The swipe down that brings out a panel which hangs from the header. */
+    void setPull(@Nullable ChatPanels.Pull pull) {
+        this.pull = pull;
     }
 
     /** The panel under the header: its line and its button (left of the terminal's); null for none. */

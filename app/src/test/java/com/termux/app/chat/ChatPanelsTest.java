@@ -7,7 +7,9 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
+import android.app.Activity;
 import android.content.Context;
+import android.os.Looper;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -27,6 +29,7 @@ import org.json.JSONObject;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.Shadows;
@@ -53,6 +56,11 @@ public class ChatPanelsTest {
     static final ChatModels.Panel DEPLOY = new ChatModels.Panel("%32", "deploy fnuc", false, 0);
     static final ChatModels.Panel FAILED = new ChatModels.Panel("%33", "nix flake check", false, 1);
     static final ChatModels.Panel DIFF = new ChatModels.Panel("%41", "git diff", true, null, "diff", "/s/a.diff", null);
+
+    @org.junit.After
+    public void letTheClockRun() {
+        org.robolectric.shadows.ShadowChoreographer.setPaused(false);
+    }
 
     @Before
     public void setUp() {
@@ -590,7 +598,8 @@ public class ChatPanelsTest {
         button.performClick();
         layout();
         drag(panels.barForTest(), 180 * d);
-        assertEquals(Math.round(460 * d), panels.drawerHeightPx(), 2);
+        int slop = android.view.ViewConfiguration.get(c).getScaledTouchSlop();
+        assertEquals(Math.round(460 * d) + slop, panels.drawerHeightPx(), 2);
         assertEquals("Maximize the panel", button.getContentDescription());
     }
 
@@ -723,6 +732,163 @@ public class ChatPanelsTest {
         settle();
         // Where the finger was is the first tab, of the other panel
         assertNotNull(panels.openPaneId());
+    }
+
+    // ---- Motion
+
+    /** The chat on the screen: here the drawer slides. */
+    private float onScreen(ChatPanels.Layout l) {
+        chat(l);
+        Activity a = Robolectric.buildActivity(Activity.class).setup().get();
+        a.setContentView(chat, new ViewGroup.LayoutParams(1080, -1));
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+        assertTrue(chat.isAttachedToWindow());
+        // Frame by frame with the clock, not all at once
+        org.robolectric.shadows.ShadowChoreographer.setPaused(true);
+        org.robolectric.shadows.ShadowChoreographer.setFrameDelay(java.time.Duration.ofMillis(16));
+        layoutChat();
+        return c.getResources().getDisplayMetrics().density;
+    }
+
+    private void after(long ms) {
+        for (long t = 0; t < ms; t += 16) {
+            Shadows.shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(16));
+        }
+        layoutChat();
+    }
+
+    @Test
+    public void aTapSlidesTheDrawerOutAndAwayAndEverythingAroundItFollows() {
+        float d = onScreen(ChatPanels.Layout.TABS);
+        int full = Math.round(250 * d);
+        chip("%31").performClick();
+        after(60);
+        int early = panels.drawerHeightPx();
+        assertTrue("on its way: " + early, early > 0 && early < full);
+        assertEquals("the status row is still there", View.VISIBLE, composerBar.runRow.getVisibility());
+        assertTrue(composerBar.runRow.getAlpha() < 1f);
+        assertEquals(panels.drawerView().getBottom(), composer.getTop());
+        after(600);
+        assertEquals(full, panels.drawerHeightPx());
+        assertEquals(View.GONE, composerBar.runRow.getVisibility());
+
+        panels.tabForTest("%31").performClick();
+        after(60);
+        int late = panels.drawerHeightPx();
+        assertTrue("on its way: " + late, late > 0 && late < full);
+        assertEquals(View.VISIBLE, composerBar.runRow.getVisibility());
+        after(600);
+        assertNull(panels.openPaneId());
+        assertEquals(1f, composerBar.runRow.getAlpha(), 0f);
+        assertEquals(0, composerBar.runRow.getTop());
+    }
+
+    @Test
+    public void aTapOnThePanelThatIsClosingBringsItBack() {
+        float d = onScreen(ChatPanels.Layout.TABS);
+        panels.open("%31");
+        after(600);
+        panels.close();
+        after(60);
+        panels.onChipTapped("%31");
+        after(600);
+        assertEquals("%31", panels.openPaneId());
+        assertEquals(Math.round(250 * d), panels.drawerHeightPx());
+    }
+
+    /** A quick swipe up anywhere on the row: the last panel in it comes out. */
+    private void swipeUpOpens(ChatPanels.Layout l) {
+        float d = onScreen(l);
+        swipe(composerBar.runRow, 0, -90 * d);
+        after(700);
+        assertEquals("%31", panels.openPaneId());
+        assertEquals(Math.round(250 * d), panels.drawerHeightPx());
+        panels.close();
+        after(700);
+        assertNull(panels.openPaneId());
+        assertEquals(View.VISIBLE, composer.getVisibility());
+        // The one that was open last comes back
+        panels.open("%32");
+        after(700);
+        panels.close();
+        after(700);
+        swipe(composerBar.runRow, 0, -90 * d);
+        after(700);
+        assertEquals("%32", panels.openPaneId());
+    }
+
+    @Test
+    public void aSwipeUpOnTheStatusRowOpensThePanelWithTabs() {
+        swipeUpOpens(ChatPanels.Layout.TABS);
+    }
+
+    @Test
+    public void aSwipeUpOnTheStatusRowOpensThePanelWithThePill() {
+        swipeUpOpens(ChatPanels.Layout.FLOATING);
+    }
+
+    @Test
+    public void aSwipeUpOnTheStatusRowOpensThePanelForReading() {
+        swipeUpOpens(ChatPanels.Layout.READING);
+    }
+
+    @Test
+    public void aSwipeUpOnTheStatusRowOpensThePanelAtTheTop() {
+        swipeUpOpens(ChatPanels.Layout.TOP);
+    }
+
+    @Test
+    public void theDrawerFollowsTheFingerAndAShortPullGoesBack() {
+        float d = onScreen(ChatPanels.Layout.TABS);
+        View row = composerBar.runRow;
+        long t = android.os.SystemClock.uptimeMillis();
+        at(row, t, 0, MotionEvent.ACTION_DOWN, 60, 30);
+        at(row, t, 20, MotionEvent.ACTION_MOVE, 60, 30 - 20 * d);
+        at(row, t, 40, MotionEvent.ACTION_MOVE, 60, 30 - 80 * d);
+        int slop = android.view.ViewConfiguration.get(c).getScaledTouchSlop();
+        assertEquals(80 * d - slop, panels.drawerHeightPx(), 2f);
+        at(row, t, 700, MotionEvent.ACTION_MOVE, 60, 30 - 60 * d);
+        at(row, t, 740, MotionEvent.ACTION_MOVE, 60, 30 - 60 * d);
+        assertEquals(60 * d - slop, panels.drawerHeightPx(), 2f);
+        at(row, t, 760, MotionEvent.ACTION_UP, 60, 30 - 60 * d);
+        after(700);
+        assertNull(panels.openPaneId());
+    }
+
+    @Test
+    public void atTheTopASwipeDownOnTheHeaderPullsThePanelOut() {
+        float d = onScreen(ChatPanels.Layout.TOP);
+        swipe(((ViewGroup) header.view()).getChildAt(0), 0, 90 * d);
+        after(700);
+        assertEquals("%31", panels.openPaneId());
+    }
+
+    @Test
+    public void whileReadingTheInputSlidesAwayAndBack() {
+        onScreen(ChatPanels.Layout.READING);
+        panels.open("%31");
+        after(60);
+        assertEquals(View.VISIBLE, composer.getVisibility());
+        after(700);
+        assertEquals(View.GONE, composer.getVisibility());
+        findByDescription(panels.drawerView(), "Write a message").performClick();
+        after(60);
+        assertTrue(composer.getBottom() > chat.getHeight());
+        after(700);
+        assertEquals(View.VISIBLE, composer.getVisibility());
+        assertEquals(chat.getHeight(), composer.getBottom());
+    }
+
+    @Test
+    public void theLastPanelToFinishIsTheDoneOne() {
+        ChatModels.Panel deployRuns = new ChatModels.Panel("%32", DEPLOY.title, true, null);
+        ChatModels.Panel failed = new ChatModels.Panel("%33", "nix flake check", false, 1);
+        panels.bind(Arrays.asList(deployRuns, BUILD), "a@x");
+        assertNull(panels.donePanel());
+        panels.bind(Arrays.asList(deployRuns, BUILD, failed), "a@x");
+        assertEquals("nix flake check failed (exit 1)", ChatPanels.doneText(panels.donePanel()));
+        panels.bind(Arrays.asList(DEPLOY, BUILD, failed), "a@x");
+        assertEquals("deploy fnuc done", ChatPanels.doneText(panels.donePanel()));
     }
 
     @Test

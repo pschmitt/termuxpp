@@ -3567,6 +3567,7 @@ public final class ChatOverlayController {
         panels.setChipRowListener(composerBar.runRow::refreshVisibility);
         panels.setStepListener(p -> composerBar.runRow.bindStep(p == null ? null : p.paneId,
             p == null ? null : p.progress, p != null && panels.isArmed(p.paneId)));
+        panels.setDoneListener(p -> composerBar.runRow.bindDone(p, p != null && panels.isArmed(p.paneId)));
         overlay.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             if (panels != null) panels.setOverlayHeightPx(b - t);
         });

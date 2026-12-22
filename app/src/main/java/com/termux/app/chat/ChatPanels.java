@@ -51,7 +51,7 @@ import java.util.Objects;
  * shows "3/4" instead of an icon; no names, the content descriptions have them). A tap on a chip opens that
  * panel as a drawer; {@link Layout} says where it sits and where its controls are, {@link ChatPanelPlace} puts it
  * there. A tap on the open panel's chip or tab, or a swipe of the drawer's bar towards the edge it hangs from,
- * closes it; a long press on any chip arms
+ * closes it; a swipe up on the status row ({@link Pull}) brings a panel out. A long press on any chip arms
  * Close (a second tap kills that panel's pane in tmux, running or not). Only the open drawer holds a stream open (a log, and
  * only while the chat is shown) or fetches content (a diff, image or file, once and again when its source
  * changes); a progress panel is drawn from the session's {@code panels}. Nothing here polls: the lines arrive
@@ -101,6 +101,11 @@ final class ChatPanels {
     private static final int INPUT_DP = 66;
     /** Released faster than this towards its edge, the drawer closes. */
     private static final int FLING_DP_PER_S = 700;
+    private static final long SLIDE_OUT_MS = 300;
+    private static final long SLIDE_AWAY_MS = 240;
+    /** Quick to start, long to settle. */
+    private static final android.view.animation.Interpolator EASE =
+        new android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f);
     private static final int AMBER = 0xFFE0A43A;
     private static final int RED = 0xFFE5534B;
 
@@ -203,7 +208,7 @@ final class ChatPanels {
     @Nullable private Runnable stateListener;
     @Nullable private Runnable writeAction;
     /** {@link Layout#READING} has folded the input away: the drawer goes down to the bottom edge. */
-    private boolean inputFolded;
+    private float inputFold;
 
     @NonNull
     Layout layout() {
@@ -214,7 +219,8 @@ final class ChatPanels {
     void setLayout(@NonNull Layout next) {
         if (next == layout) return;
         layout = next;
-        inputFolded = false;
+        inputFold = 0f;
+        dock.stopMotion();
         dock.arrange();
         rebuildChips();
         refreshDock();
@@ -232,11 +238,159 @@ final class ChatPanels {
         writeAction = action;
     }
 
-    void setInputFolded(boolean folded) {
-        if (folded == inputFolded) return;
-        inputFolded = folded;
+    /** {@code fold}: 1 while the input is folded away under the drawer, 0 while it is shown, between on the way. */
+    void setInputFold(float fold) {
+        if (fold == inputFold) return;
+        inputFold = fold;
         dock.foldChanged();
         dock.applyHeight();
+    }
+
+    /** How far the drawer is out: 0 closed, 1 open, between while it slides or follows a finger. */
+    float openFraction() {
+        return isDrawerShown() ? dock.open : 0f;
+    }
+
+    /** The drawer slides or a finger holds it. */
+    boolean isMoving() {
+        return dock.held || dock.motion != null;
+    }
+
+    /** The panel a swipe brings out when it did not start on a chip: the last one that was open, else the step's. */
+    @Nullable private String lastOpenId;
+
+    @Nullable
+    private String panelToPull(float rawX, float rawY) {
+        int[] at = new int[2];
+        for (int i = 0; i < chips.getChildCount(); i++) {
+            View chip = chips.getChildAt(i);
+            chip.getLocationOnScreen(at);
+            if (rawX >= at[0] && rawX < at[0] + chip.getWidth() && rawY >= at[1] && rawY < at[1] + chip.getHeight()) {
+                return (String) chip.getTag();
+            }
+        }
+        if (lastOpenId != null && find(lastOpenId) != null) return lastOpenId;
+        ChatModels.Panel step = stepPanel();
+        if (step != null) return step.paneId;
+        return panels.isEmpty() ? null : panels.get(panels.size() - 1).paneId;
+    }
+
+    /**
+     * The swipe that brings a panel out: up on the status row, or down on the chat's header with
+     * {@link Layout#TOP}. The drawer follows the finger and goes on by itself when it lifts (a short, slow pull
+     * goes back). With {@link Layout#TOP} the drawer is at the other end of the screen from the status row: there
+     * the swipe up just opens it. Taps, long presses and sideways swipes stay with what is under the finger.
+     */
+    final class Pull {
+        private final boolean up;
+        private final int slop = ViewConfiguration.get(context).getScaledTouchSlop();
+        private float startX;
+        private float startY;
+        @Nullable private String paneId;
+        private boolean pulling;
+        @Nullable private VelocityTracker tracker;
+
+        private Pull(boolean up) {
+            this.up = up;
+        }
+
+        /** The drawer goes the way the finger does. */
+        private boolean follows() {
+            return up == (layout != Layout.TOP);
+        }
+
+        private float moved(MotionEvent e) {
+            return up ? startY - e.getRawY() : e.getRawY() - startY;
+        }
+
+        private void begin(MotionEvent e) {
+            end();
+            startX = e.getRawX();
+            startY = e.getRawY();
+            boolean free = (dockedId == null || dock.closing) && (up || layout == Layout.TOP);
+            paneId = free ? panelToPull(startX, startY) : null;
+            if (paneId != null) tracker = VelocityTracker.obtain();
+            track(tracker, e);
+        }
+
+        private void end() {
+            if (tracker != null) tracker.recycle();
+            tracker = null;
+            pulling = false;
+        }
+
+        private boolean claims(MotionEvent e) {
+            if (pulling || paneId == null) return pulling;
+            float d = moved(e);
+            if (d <= slop || d < Math.abs(e.getRawX() - startX) || find(paneId) == null) return false;
+            pulling = true;
+            // Without the slop: the drawer does not jump by it
+            startY += up ? -slop : slop;
+            if (follows()) open(paneId, true);
+            return true;
+        }
+
+        /** Watches a gesture a child got; true takes it away from it. */
+        boolean onIntercept(MotionEvent e) {
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    begin(e);
+                    return false;
+                case MotionEvent.ACTION_MOVE:
+                    track(tracker, e);
+                    return claims(e);
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    end();
+                    return false;
+                default:
+                    return false;
+            }
+        }
+
+        boolean onTouch(MotionEvent e) {
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    if (tracker == null) begin(e);
+                    return paneId != null;
+                case MotionEvent.ACTION_MOVE:
+                    track(tracker, e);
+                    if (claims(e) && follows()) dock.pullTo(moved(e));
+                    return true;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    track(tracker, e);
+                    boolean lifted = e.getActionMasked() == MotionEvent.ACTION_UP;
+                    if (pulling && follows()) dock.releasePull(moved(e), speed(tracker, up), lifted);
+                    else if (pulling && lifted && paneId != null) open(paneId);
+                    end();
+                    return true;
+                default:
+                    return true;
+            }
+        }
+    }
+
+    /** The swipe up on the status row ({@code up}), or the one down on the chat's header. */
+    @NonNull
+    Pull pull(boolean up) {
+        return new Pull(up);
+    }
+
+    /** Adds the event in screen coordinates: what is under the finger moves with it. */
+    private static void track(@Nullable VelocityTracker tracker, MotionEvent e) {
+        if (tracker == null) return;
+        MotionEvent raw = MotionEvent.obtain(e);
+        raw.setLocation(e.getRawX(), e.getRawY());
+        tracker.addMovement(raw);
+        raw.recycle();
+    }
+
+    /** The finger's speed in px/s, up or down. */
+    private static float speed(@Nullable VelocityTracker tracker, boolean up) {
+        if (tracker == null) return 0f;
+        tracker.computeCurrentVelocity(1000);
+        return up ? -tracker.getYVelocity() : tracker.getYVelocity();
     }
 
     private void stateChanged() {
@@ -362,6 +516,10 @@ final class ChatPanels {
         for (ChatModels.Panel p : next) if (!closing.contains(p.paneId)) shown.add(p);
         closing.retainAll(ids(next));
         if (!switched && shown.equals(panels)) return;
+        for (ChatModels.Panel p : shown) {
+            ChatModels.Panel before = find(p.paneId);
+            if (before != null && !isDone(before) && isDone(p)) lastDoneId = p.paneId;
+        }
         panels = shown;
         if (dockedId != null && find(dockedId) == null) undockQuietly();
         if (armedPaneId != null && find(armedPaneId) == null) disarm();
@@ -384,24 +542,34 @@ final class ChatPanels {
 
     /** Opens a panel's drawer (another open one closes: one at a time). */
     void open(@NonNull String paneId) {
+        open(paneId, false);
+    }
+
+    /** {@code pulled}: a finger pulls the drawer out ({@link Pull}); else it slides out by itself. */
+    private void open(@NonNull String paneId, boolean pulled) {
         if (find(paneId) == null) return;
         disarm();
-        if (paneId.equals(dockedId)) return;
+        if (paneId.equals(dockedId)) {
+            if (!dock.closing) return;
+            // It was on its way out: back again
+            dock.comeOut(pulled);
+            rebuildChips();
+            return;
+        }
+        boolean swap = isDrawerShown();
         closeStream();
         dockedId = paneId;
+        lastOpenId = paneId;
         content = new ChatPanelContent();
         shownCount = 0;
         following = true;
         loadedSrc = null;
         otherMeta = null;
         contentGen++;
-        // One that was sliding away stays
-        dock.animate().cancel();
-        dock.setAlpha(1f);
-        dock.setTranslationY(0f);
         dock.reset();
-        dock.setVisibility(View.VISIBLE);
-        dock.applyHeight();
+        if (!swap) dock.open = 0f;
+        dock.comeOut(pulled);
+        if (swap) dock.fadeBodyIn();
         rebuildChips();
         refreshDock();
         stateChanged();
@@ -409,9 +577,10 @@ final class ChatPanels {
         if (p != null && p.isLog()) openStream();
     }
 
-    /** Closes the drawer; its stream closes with it. */
+    /** Closes the drawer: it slides away; its stream closes with it. */
     void close() {
-        undockQuietly();
+        if (dockedId == null) return;
+        dock.slide(false, 0f);
         rebuildChips();
     }
 
@@ -422,7 +591,7 @@ final class ChatPanels {
             closePane(paneId);
             return;
         }
-        if (paneId.equals(dockedId)) close();
+        if (paneId.equals(dockedId) && !dock.closing) close();
         else open(paneId);
     }
 
@@ -491,7 +660,7 @@ final class ChatPanels {
         List<ChatModels.Panel> rest = new ArrayList<>(panels);
         rest.remove(find(paneId));
         panels = rest;
-        if (paneId.equals(dockedId)) animateDockOut();
+        if (paneId.equals(dockedId)) dock.slide(false, 0f);
         if (chip != null) animateChipOut(chip, last);
         else rebuildChips();
         sendClose(paneId);
@@ -530,21 +699,6 @@ final class ChatPanels {
             }
         });
         all.start();
-    }
-
-    /** The open drawer slides towards its edge and fades, then goes. */
-    private void animateDockOut() {
-        String id = dockedId;
-        dock.animate().cancel();
-        dock.animate().alpha(0f).translationY(dp(layout == Layout.TOP ? -24 : 24)).setDuration(CLOSE_FOLD_MS)
-            .setInterpolator(new DecelerateInterpolator())
-            .withEndAction(() -> {
-                dock.setAlpha(1f);
-                dock.setTranslationY(0f);
-                if (id == null || !id.equals(dockedId)) return;
-                undockQuietly();
-                rebuildChips();
-            }).start();
     }
 
     /** After the last chip: the chip area folds in and fades instead of vanishing in one frame. */
@@ -646,6 +800,7 @@ final class ChatPanels {
         dockedId = null;
         content = null;
         shownCount = 0;
+        dock.settleClosed();
         dock.setMaximized(false);
         dock.setVisibility(View.GONE);
         dock.reset();
@@ -671,6 +826,44 @@ final class ChatPanels {
             if (chipRowListener != null) chipRowListener.run();
         }
         if (stepListener != null) stepListener.accept(stepPanel());
+        if (doneListener != null) doneListener.accept(donePanel());
+    }
+
+    /** Told after every chip rebuild with the finished panel the status row should name (see {@link #donePanel}). */
+    @Nullable private java.util.function.Consumer<ChatModels.Panel> doneListener;
+
+    void setDoneListener(@Nullable java.util.function.Consumer<ChatModels.Panel> listener) {
+        doneListener = listener;
+        if (listener != null) listener.accept(donePanel());
+    }
+
+    /** The panel that was last seen to finish. */
+    @Nullable private String lastDoneId;
+
+    /** The finished log or progress panel the status row names: the last one to finish, else the last in the row. */
+    @Nullable
+    ChatModels.Panel donePanel() {
+        ChatModels.Panel last = lastDoneId == null ? null : find(lastDoneId);
+        if (last != null && isDone(last)) return last;
+        for (int i = panels.size() - 1; i >= 0; i--) if (isDone(panels.get(i))) return panels.get(i);
+        return null;
+    }
+
+    private static boolean isDone(@NonNull ChatModels.Panel p) {
+        if (p.isLog()) return !p.running;
+        return ChatModels.Panel.PROGRESS.equals(p.kind) && p.progress != null && p.progress.current < 0
+            && !p.progress.steps.isEmpty() && p.progress.finishedCount() == p.progress.steps.size();
+    }
+
+    static boolean isFailed(@NonNull ChatModels.Panel p) {
+        return p.isLog() && p.exitStatus != null && p.exitStatus != 0;
+    }
+
+    /** {@code deploy done}, {@code nix flake check failed (exit 1)}: how a finished panel ended. */
+    @NonNull
+    static String doneText(@NonNull ChatModels.Panel p) {
+        if (isFailed(p)) return p.title + " failed (exit " + p.exitStatus + ")";
+        return p.title + (p.isLog() && p.exitStatus == null ? " ended" : " done");
     }
 
     /** Whether a long press armed closing the panel {@code paneId}. */
@@ -712,7 +905,8 @@ final class ChatPanels {
      */
     @NonNull
     private View chip(@NonNull ChatModels.Panel p, boolean flat) {
-        boolean open = p.paneId.equals(dockedId);
+        // The status row's chip lets go as soon as the drawer starts to close
+        boolean open = p.paneId.equals(dockedId) && (flat || !dock.closing);
         boolean armed = p.paneId.equals(armedPaneId);
         boolean progress = ChatModels.Panel.PROGRESS.equals(p.kind);
         int fill = armed ? (dark ? 0xFF3A1C22 : 0xFFFBE4E4)
@@ -1009,7 +1203,7 @@ final class ChatPanels {
 
             column = new LinearLayout(c);
             column.setOrientation(LinearLayout.VERTICAL);
-            addView(column, new LayoutParams(-1, -1));
+            addView(column, new LayoutParams(-1, -1, Gravity.TOP));
             edge = new View(c);
             edge.setBackgroundColor(divider);
 
@@ -1043,7 +1237,11 @@ final class ChatPanels {
             exit.setSingleLine(true);
             exit.setVisibility(GONE);
             maximize = barButton();
-            maximize.setOnClickListener(v -> setMaximized(!maximized));
+            maximize.setOnClickListener(v -> {
+                int from = getHeight();
+                setMaximized(!maximized);
+                growFrom(from);
+            });
             write = barButton();
             write.setImageResource(R.drawable.ui_ic_chat);
             write.setImageTintList(ColorStateList.valueOf(accent));
@@ -1083,7 +1281,7 @@ final class ChatPanels {
                 step(1);
                 return true;
             });
-            setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(userDp)));
+            setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.round(userDp * density)));
             arrange();
             setMaximized(false);
         }
@@ -1125,6 +1323,8 @@ final class ChatPanels {
             bar.removeAllViews();
             detach(maximize);
             bar.setAlpha(1f);
+            // Partly out, the drawer shows the end it leads with: its top, or its bottom when it comes from the header
+            ((LayoutParams) column.getLayoutParams()).gravity = layout == Layout.TOP ? Gravity.BOTTOM : Gravity.TOP;
             boolean floating = layout == Layout.FLOATING;
             bar.drag = new Drag(layout != Layout.READING, floating);
 
@@ -1183,8 +1383,8 @@ final class ChatPanels {
         /** Folded, the row of tabs is the last thing on the screen: it keeps the input's distance to the edge. */
         void foldChanged() {
             // Reading: the grip has a strip of its own above the first line
-            column.setPadding(0, layout == Layout.READING ? dp(10) : 0, 0, layout == Layout.TOP || layout == Layout.READING && !inputFolded ? 0
-                : layout == Layout.READING ? dp(14) : dp(6));
+            int bottom = layout == Layout.TOP ? 0 : layout == Layout.READING ? Math.round(dp(14) * inputFold) : dp(6);
+            column.setPadding(0, layout == Layout.READING ? dp(10) : 0, 0, bottom);
         }
 
         private void detach(@NonNull View v) {
@@ -1265,7 +1465,7 @@ final class ChatPanels {
             private float startX;
             private float startY;
             private int startH;
-            private int startDp;
+            private float startDp;
             /** 0: not decided, 1: towards or away from the edge, 2: sideways. */
             private int axis;
             @Nullable private VelocityTracker tracker;
@@ -1273,15 +1473,6 @@ final class ChatPanels {
             Drag(boolean resizes, boolean sideways) {
                 this.resizes = resizes;
                 this.sideways = sideways;
-            }
-
-            private void track(MotionEvent e) {
-                if (tracker == null) return;
-                // On the screen: the bar moves with the finger
-                MotionEvent raw = MotionEvent.obtain(e);
-                raw.setLocation(e.getRawX(), e.getRawY());
-                tracker.addMovement(raw);
-                raw.recycle();
             }
 
             private void begin(MotionEvent e) {
@@ -1292,7 +1483,7 @@ final class ChatPanels {
                 axis = 0;
                 if (tracker != null) tracker.recycle();
                 tracker = VelocityTracker.obtain();
-                track(e);
+                track(tracker, e);
             }
 
             private void end() {
@@ -1306,8 +1497,15 @@ final class ChatPanels {
                 if (axis != 0) return true;
                 float dx = Math.abs(e.getRawX() - startX);
                 float dy = Math.abs(e.getRawY() - startY);
-                if (dy > slop && dy >= dx) axis = 1;
-                else if (sideways && dx > slop) axis = 2;
+                if (dy > slop && dy >= dx) {
+                    axis = 1;
+                    // Without the slop: the drawer does not jump by it
+                    startY += e.getRawY() > startY ? slop : -slop;
+                    startH = Dock.this.getHeight();
+                    stopMotion();
+                    closing = false;
+                    held = true;
+                } else if (sideways && dx > slop) axis = 2;
                 return axis != 0;
             }
 
@@ -1318,7 +1516,7 @@ final class ChatPanels {
                     return false;
                 }
                 if (e.getActionMasked() == MotionEvent.ACTION_MOVE) {
-                    track(e);
+                    track(tracker, e);
                     return claims(e);
                 }
                 end();
@@ -1337,21 +1535,16 @@ final class ChatPanels {
                         v.getParent().requestDisallowInterceptTouchEvent(true);
                         return true;
                     case MotionEvent.ACTION_MOVE:
-                        track(e);
-                        if (claims(e) && axis == 1 && resizes) {
-                            int px = Math.min(maxHeightPx(), Math.round(startH - towardsEdge(e.getRawY())));
-                            userDp = Math.max(MIN_DRAWER_DP, Math.round(px / density));
-                            if (maximized) setMaximized(false);
-                            else applyHeight();
-                        }
+                        track(tracker, e);
+                        if (claims(e) && axis == 1) dragTo(startH - towardsEdge(e.getRawY()), resizes);
                         return true;
                     case MotionEvent.ACTION_UP:
-                        track(e);
+                        track(tracker, e);
                         release(e);
                         end();
                         return true;
                     case MotionEvent.ACTION_CANCEL:
-                        if (axis == 1 && resizes) save();
+                        if (axis == 1) stay();
                         end();
                         return true;
                     default:
@@ -1367,24 +1560,27 @@ final class ChatPanels {
                 }
                 if (axis != 1) return;
                 float moved = towardsEdge(e.getRawY());
-                float speed = 0;
-                if (tracker != null) {
-                    tracker.computeCurrentVelocity(1000);
-                    speed = layout == Layout.TOP ? -tracker.getYVelocity() : tracker.getYVelocity();
-                }
+                float speed = speed(tracker, layout == Layout.TOP);
                 boolean flung = moved > dp(24) && speed > FLING_DP_PER_S * density;
                 boolean far = resizes ? startH - moved < dp(MIN_DRAWER_DP - 40) : moved > dp(72);
                 if (flung || far) {
                     // The swipe is no new height
-                    userDp = startDp;
-                    animateDockOut();
-                } else if (resizes) {
-                    save();
+                    restoreDp = startDp;
+                    slide(false, speed);
+                    rebuildChips();
+                } else {
+                    stay();
                 }
             }
 
+            /** Let go without closing: what is partly in comes out again, a new height is kept. */
+            private void stay() {
+                slide(true, 0f);
+                if (resizes) save();
+            }
+
             private void save() {
-                prefs.edit().putInt("drawer_dp", userDp).apply();
+                prefs.edit().putInt("drawer_dp", Math.round(userDp)).apply();
             }
         }
 
@@ -1417,7 +1613,181 @@ final class ChatPanels {
             applyHeight();
         }
 
-        private int userDp = Math.max(MIN_DRAWER_DP, prefs.getInt("drawer_dp", DEFAULT_DRAWER_DP));
+        private float userDp = Math.max(MIN_DRAWER_DP, prefs.getInt("drawer_dp", DEFAULT_DRAWER_DP));
+
+        // ---- Motion: one number says how far the drawer is out, and everything around it follows it
+
+        /** 0: closed, 1: open; between, the drawer's content keeps its size and slides in from its edge. */
+        private float open = 1f;
+        /** It is sliding away: {@link #dockedId} is still set until it is gone. */
+        private boolean closing;
+        /** A finger holds it. */
+        private boolean held;
+        /** The running slide or change of height. */
+        @Nullable private ValueAnimator motion;
+        /** A change of height on its way: from {@link #blendFrom} px (0) to the height it should have (1). */
+        private float blend = 1f;
+        private int blendFrom;
+        /** The height to go back to once the drawer is closed (the swipe that closed it had shrunk it); 0: none. */
+        private float restoreDp;
+
+        void stopMotion() {
+            ValueAnimator a = motion;
+            motion = null;
+            if (a != null) a.cancel();
+            blend = 1f;
+        }
+
+        private void setOpen(float to) {
+            open = Math.max(0f, Math.min(1f, to));
+            applyHeight();
+            stateChanged();
+        }
+
+        private void restoreHeight() {
+            if (restoreDp > 0) userDp = restoreDp;
+            restoreDp = 0;
+        }
+
+        /** The panel was opened: under the finger ({@code pulled}) or by itself, from where the drawer is. */
+        void comeOut(boolean pulled) {
+            stopMotion();
+            closing = false;
+            restoreHeight();
+            if (pulled) {
+                held = true;
+                pullFrom = Math.round(open * fullHeight());
+                setOpen(open);
+            } else {
+                applyHeight();
+                slide(true, 0f);
+            }
+        }
+
+        private int pullFrom;
+
+        /** The finger pulled the drawer {@code px} out. */
+        void pullTo(float px) {
+            if (held) setOpen((pullFrom + px) / Math.max(1, fullHeight()));
+        }
+
+        /** The finger let go {@code px} out, at {@code speed}. */
+        void releasePull(float px, float speed, boolean lifted) {
+            if (!held) return;
+            boolean flung = speed > FLING_DP_PER_S * density;
+            boolean back = speed < -FLING_DP_PER_S * density;
+            boolean out = lifted && !back && (flung || pullFrom + px > Math.min(dp(96), fullHeight() / 3));
+            slide(out, Math.abs(speed));
+            if (!out) rebuildChips();
+        }
+
+        /** A drag on the bar or grip wants the drawer {@code px} high; below the smallest height it slides in. */
+        private void dragTo(float px, boolean resizes) {
+            if (resizes) {
+                if (maximized && px < getHeight()) setMaximized(false);
+                userDp = Math.max(MIN_DRAWER_DP, Math.min(maxHeightPx(), px) / density);
+                float least = Math.min(dp(MIN_DRAWER_DP), fullHeight());
+                setOpen(px >= least ? 1f : px / Math.max(1f, least));
+            } else {
+                setOpen(px / Math.max(1, fullHeight()));
+            }
+        }
+
+        /** Slides the drawer out or away; {@code speed}: the finger's (px/s) that way, which it goes on with. */
+        void slide(boolean out, float speed) {
+            stopMotion();
+            held = false;
+            closing = !out;
+            float to = out ? 1f : 0f;
+            float way = Math.abs(to - open) * fullHeight();
+            // Not on the screen, or already there: nothing to see
+            if (!isAttachedToWindow() || way < 1f) {
+                slid(out);
+                return;
+            }
+            ValueAnimator a = ValueAnimator.ofFloat(open, to);
+            if (speed > FLING_DP_PER_S * density) {
+                // This curve starts three times as fast as its average: at the finger's own speed
+                a.setInterpolator(new DecelerateInterpolator(1.5f));
+                a.setDuration(Math.max(120, Math.min(300, Math.round(3000 * way / speed))));
+            } else {
+                a.setInterpolator(EASE);
+                a.setDuration(out ? SLIDE_OUT_MS : SLIDE_AWAY_MS);
+            }
+            a.addUpdateListener(x -> {
+                if (motion == x) setOpen((float) x.getAnimatedValue());
+            });
+            a.addListener(new AnimatorListenerAdapter() {
+                @Override public void onAnimationEnd(Animator animation) {
+                    if (motion != animation) return;
+                    motion = null;
+                    slid(out);
+                }
+            });
+            motion = a;
+            a.start();
+        }
+
+        private void slid(boolean out) {
+            if (out) {
+                setOpen(1f);
+            } else {
+                undockQuietly();
+                rebuildChips();
+            }
+        }
+
+        /** Closed, by whatever way: the next panel starts from here. */
+        void settleClosed() {
+            stopMotion();
+            held = false;
+            closing = false;
+            open = 1f;
+            restoreHeight();
+        }
+
+        /** Maximized or restored: the height goes there from {@code from} px. */
+        private void growFrom(int from) {
+            stopMotion();
+            if (!isAttachedToWindow() || dockedId == null || open < 1f || from <= 0) return;
+            blendFrom = from;
+            blend = 0f;
+            applyHeight();
+            ValueAnimator a = ValueAnimator.ofFloat(0f, 1f);
+            a.setInterpolator(EASE);
+            a.setDuration(SLIDE_OUT_MS);
+            a.addUpdateListener(x -> {
+                if (motion != x) return;
+                blend = (float) x.getAnimatedValue();
+                applyHeight();
+            });
+            a.addListener(new AnimatorListenerAdapter() {
+                @Override public void onAnimationEnd(Animator animation) {
+                    if (motion != animation) return;
+                    motion = null;
+                    blend = 1f;
+                    applyHeight();
+                    stateChanged();
+                }
+            });
+            motion = a;
+            a.start();
+        }
+
+        /** Another panel in the open drawer: its content fades in where the last one was. */
+        void fadeBodyIn() {
+            if (!isAttachedToWindow()) return;
+            bodyContent.animate().cancel();
+            bodyContent.setAlpha(0f);
+            bodyContent.animate().alpha(1f).setDuration(140).start();
+        }
+
+        /** The height of the open drawer: the user's, clamped to 120dp..max. */
+        private int fullHeight() {
+            int max = maxHeightPx();
+            return Math.max(Math.min(dp(MIN_DRAWER_DP), max),
+                Math.min(max, maximized ? max : Math.round(userDp * density)));
+        }
 
         void setTextSize(float sp) {
             title.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
@@ -1427,8 +1797,8 @@ final class ChatPanels {
         /** The most the drawer may be: what the header, the input and a bit of the chat leave. */
         int maxHeightPx() {
             int h = overlayHeightPx > 0 ? overlayHeightPx : getResources().getDisplayMetrics().heightPixels;
-            return h - dp(RESERVED_DP - (maximized ? MESSAGES_DP : 0) - (inputFolded ? INPUT_DP : 0)
-                + (layout == Layout.TOP ? STATUS_ROW_DP : 0));
+            return h - dp(RESERVED_DP - (maximized ? MESSAGES_DP : 0)
+                + (layout == Layout.TOP ? STATUS_ROW_DP : 0)) + Math.round(dp(INPUT_DP) * inputFold);
         }
 
         /** The height the drawer has now; 0 while it is hidden for lack of room (it stays open). */
@@ -1436,7 +1806,7 @@ final class ChatPanels {
             return getVisibility() == VISIBLE ? getLayoutParams().height : 0;
         }
 
-        /** The drawer's height: the user's, clamped to 120dp..max; hidden below 72dp of room. */
+        /** Gives the drawer the height it has at this point of its motion; hidden below 72dp of room. */
         void applyHeight() {
             if (dockedId == null) return;
             int max = maxHeightPx();
@@ -1452,10 +1822,22 @@ final class ChatPanels {
                 setVisibility(VISIBLE);
                 stateChanged();
             }
-            int h = Math.max(Math.min(dp(MIN_DRAWER_DP), max), Math.min(max, maximized ? max : dp(userDp)));
+            int full = fullHeight();
+            int h = open < 1f ? Math.round(full * open) : Math.round(blendFrom + (full - blendFrom) * blend);
+            // Partly out, the content keeps its full size: nothing in it is laid out again on the way
+            int inside = open < 1f ? full : ViewGroup.LayoutParams.MATCH_PARENT;
+            ViewGroup.LayoutParams clp = column.getLayoutParams();
+            if (clp.height != inside) {
+                clp.height = inside;
+                column.setLayoutParams(clp);
+            }
             if (lp.height != h) {
                 lp.height = h;
                 setLayoutParams(lp);
+                // A log at its end stays there while the height changes
+                if (open >= 1f && following && shownCount > 0 && body == null) {
+                    list.getLayoutManager().scrollToPosition(shownCount - 1);
+                }
             }
         }
 
@@ -1916,6 +2298,13 @@ final class ChatPanels {
 
     void maximizeForTest() {
         dock.setMaximized(true);
+    }
+
+    /** Stops the drawer on its way, this far out. */
+    void setOpenForTest(float fraction) {
+        dock.stopMotion();
+        dock.held = fraction < 1f;
+        dock.setOpen(fraction);
     }
 
     /** The row or the pill that takes the drags. */

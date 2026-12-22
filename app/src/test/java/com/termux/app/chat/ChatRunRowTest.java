@@ -533,16 +533,65 @@ public class ChatRunRowTest {
     }
 
     @Test
+    public void theRowIsATabAsWideAsWhatItShows() {
+        Context c = context();
+        float d = c.getResources().getDisplayMetrics().density;
+        ChatComposerBar bar = bar(c);
+        ChatPanels p = panels(c, bar);
+        p.bind(Collections.singletonList(ChatPanelsTest.BUILD), "a@x");
+        layoutPill(bar, 1080);
+        int one = bar.tabWidthForTest();
+        assertTrue("one chip: " + one, one >= Math.round(44 * d) && one < 540);
+        View chip = bar.runRow.findViewWithTag("%31");
+        assertTrue(chip.getWidth() > 0);
+        p.bind(java.util.Arrays.asList(ChatPanelsTest.BUILD, ChatPanelsTest.DEPLOY), "a@x");
+        layoutPill(bar, 1080);
+        assertTrue(bar.tabWidthForTest() > one);
+        bar.setRunning(new String(new char[2000]).replace('\0', 'x'),
+            System.currentTimeMillis() - 1_000, true, 2);
+        layoutPill(bar, 1080);
+        assertEquals(1080, bar.tabWidthForTest());
+        // It is drawn whatever the shape is
+        bar.pill.draw(new android.graphics.Canvas(
+            android.graphics.Bitmap.createBitmap(1080, bar.pill.getHeight(), android.graphics.Bitmap.Config.ARGB_8888)));
+    }
+
+    @Test
+    public void withNothingRunningTheRowSaysHowThePanelEnded() {
+        Context c = context();
+        ChatComposerBar bar = bar(c);
+        ChatPanels p = panels(c, bar);
+        p.setDoneListener(x -> bar.runRow.bindDone(x, x != null && p.isArmed(x.paneId)));
+        p.bind(Collections.singletonList(ChatPanelsTest.BUILD), "a@x");
+        assertEquals("", bar.runRow.doneText());
+        p.bind(Collections.singletonList(new ChatModels.Panel("%31", "gradle", false, 0)), "a@x");
+        assertEquals("\u2713 gradle done", bar.runRow.doneText());
+        layoutPill(bar, 1080);
+        assertTrue(bar.runRow.doneView().getWidth() > 0);
+        // A running command goes first, the background count is in the pill
+        bar.setRunning("make", System.currentTimeMillis() - 1_000, true, 0);
+        assertEquals("", bar.runRow.doneText());
+        bar.setRunning(null, 0, false, 1);
+        assertEquals("\u2713 gradle done", bar.runRow.doneText());
+        assertEquals("", bar.runRow.labelText());
+        p.onChipLongPressed("%31");
+        assertEquals(ChatRunRow.CLOSE_STEP_TEXT, bar.runRow.doneText());
+        p.bind(Collections.emptyList(), "a@x");
+        assertEquals("", bar.runRow.doneText());
+        assertEquals("1 in background", bar.runRow.labelText());
+    }
+
+    @Test
     public void aSuppressedStatusRowStaysAwayWhateverRuns() {
         Context c = context();
         ChatComposerBar bar = bar(c);
         ChatPanels p = panels(c, bar);
         p.bind(Collections.singletonList(ChatPanelsTest.BUILD), "a@x");
-        bar.setDocked(true);
+        bar.setDocked(1f, true);
         assertEquals(View.GONE, bar.runRow.getVisibility());
         bar.setRunning("make", System.currentTimeMillis() - 1_000, true, 2);
         assertEquals(View.GONE, bar.runRow.getVisibility());
-        bar.setDocked(false);
+        bar.setDocked(0f, true);
         assertEquals(View.VISIBLE, bar.runRow.getVisibility());
         assertEquals("make", bar.runRow.commandText());
     }

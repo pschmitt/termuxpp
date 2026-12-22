@@ -289,7 +289,8 @@ the agent supports it.
 
 The composer has at most two rows: one **status row** at the top and the input
 row. The status row (the "run row") holds what runs and the panels' chips (see
-"Panels"); it is 44 dp high and sits in the same rounded surface. Only the upload
+"Panels"); it is 44 dp high and only as wide as what it shows: a tab at the right end
+of the input's rounded surface. When it needs nearly the whole width it takes all of it. Only the upload
 row may add a transient row between the two.
 
 ### Run row
@@ -316,8 +317,11 @@ sideways when they do not fit and never push the left text below 96 dp, then:
   the same rendering.
 
 With only background tasks running, the left shows the muted label `1 in
-background`; tapping it or the pill opens the activity sheet. With only panels,
-the left is empty and the chips sit at the right. The "Send to background"
+background`; tapping it or the pill opens the activity sheet. With nothing running
+and a finished log or progress panel, the left says how the last one to finish ended:
+`✓ deploy done`, `✗ nix flake check failed (exit 1)`. Tapping that opens the panel, a
+long press arms closing it. A running command or progress step takes its place, and it
+goes with its panel. With only running panels the row is just their chips. The "Send to background"
 button is the 44 dp icon button (arrow down, content description "Send to
 background") between the time and the chips. The time is the only thing that changes every
 second; it ticks only while the row is on screen, and the dots animate only
@@ -363,13 +367,12 @@ running step; a clock that is far off shows a too short estimate, never a wrong
 step.)
 
 When no command runs and a progress panel has a running step, the left part of
-the status row (otherwise empty next to the chips) shows that step: its label in
+the status row shows that step: its label in
 semi-bold, ellipsized, followed by a muted `~5 min left` (only from 5 s on, and
 only once a step has finished), and under it a thin rounded bar of the finished
 steps over all steps. With several progress panels it follows the one whose step
 started last. A running command takes the left part back; when the progress ends
-or its panel closes, the left part is empty again (and the row goes if nothing
-else is in it). Tapping it opens that panel's drawer, like its chip; a long
+or its panel closes, the line goes (and the row, too, if nothing else is in it). Tapping it opens that panel's drawer, like its chip; a long
 press arms closing the panel (the line turns red, `Tap again to close`) and a tap
 within 3 s closes it in tmux, again like its chip. Swiping the line sideways
 (either way) does the same as the long press: it follows the finger and fades, and
@@ -407,7 +410,10 @@ runs; that timer stops when the row is hidden or detached.
 
   With all but `top` the status row (the running command, `Send to background`, the background
   tasks, the current step) is away while a panel is open and comes back when it closes.
-* **Drawer.** The body sits on the code background, 250 dp high by default. **Swipe** its row, pill or grip
+* **Drawer.** The body sits on the code background, 250 dp high by default. **Swipe up** on the status row to
+  bring out a panel: the one whose chip the swipe starts on, else the one that was open last. The
+  drawer follows the finger and goes on by itself when it lifts; a short, slow pull goes back. With `top` the
+  swipe up opens the panel, too, and a swipe down on the chat's header pulls it out. **Swipe** its row, pill or grip
   quickly towards the edge it hangs from (down; up for `top`) to close it, or tap the open panel's tab
   or chip. Drag the row, pill or grip slowly to resize it (120 dp up to what the header, the input and
   a few lines of the chat leave; dragged well below the smallest height it closes, too); the app remembers the

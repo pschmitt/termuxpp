@@ -31,7 +31,9 @@ import java.util.List;
 
 /**
  * The status row: the single row at the top of the Chat View's composer, inside the same rounded surface and
- * above the input row, 44dp high and separated from what follows by a 1dp divider. At its right it holds the
+ * above the input row, 44dp high. It is only as wide as what it shows and sits at the right end, a tab on top of
+ * the input row's surface ({@link #tabWidth}, drawn by {@link ChatComposerBar}); when that is nearly the whole
+ * width it takes all of it, with a 1dp divider below. At its right it holds the
  * panels' compact chips ({@link #attachChips}), then the background pill. It is there while something runs or a
  * panel exists and gone (no space) otherwise:
  * <ul>
@@ -47,6 +49,9 @@ import java.util.List;
 final class ChatRunRow extends LinearLayout {
     /** The left text (command or label) keeps at least this much width next to the chips. */
     static final int MIN_LEFT_DP = 96;
+
+    /** With less than this left over the row takes the whole width. */
+    static final int FULL_WITHIN_DP = 48;
 
     interface Listener {
         /** "Send to background": the foreground command moves to the background. */
@@ -79,8 +84,8 @@ final class ChatRunRow extends LinearLayout {
     private final LinearLayout content;
     /** Between the command and the pill: holds the panels' compact chips (see {@link #attachChips}). */
     private final ChipHost chipHost;
-    /** Fills the left side while only chips and/or the pill are shown, so they stay at the right. */
-    private final View spacer;
+    private final android.graphics.Paint divider = new android.graphics.Paint();
+    @Nullable private ChatPanels.Pull pull;
     private boolean hasRun;
     private final ChatWorkingIndicator.Dots dots;
     private final TextView command;
@@ -89,6 +94,9 @@ final class ChatRunRow extends LinearLayout {
     /** The current step of a progress panel: its label and time left over a thin bar (no command runs). */
     private final LinearLayout stepBox;
     @Nullable private StepSwipe stepSwipe;
+    /** How the last finished panel ended, while nothing runs. */
+    private final TextView done;
+    @Nullable private String donePaneId;
     private final StepLine stepLine;
     private final TextView stepLabel;
     private final TextView stepEta;
@@ -137,11 +145,21 @@ final class ChatRunRow extends LinearLayout {
         setVisibility(GONE);
 
         content = new LinearLayout(context) {
+            private boolean full;
+
             @Override
             protected void onMeasure(int widthSpec, int heightSpec) {
                 limitChips(MeasureSpec.getMode(widthSpec) == MeasureSpec.UNSPECIFIED ? Integer.MAX_VALUE
                     : MeasureSpec.getSize(widthSpec));
                 super.onMeasure(widthSpec, heightSpec);
+                // Nearly the whole width: all of it, rather than a notch at the left
+                int max = MeasureSpec.getSize(widthSpec);
+                if (MeasureSpec.getMode(widthSpec) != MeasureSpec.AT_MOST) return;
+                // It stays so while the row grows a little, as it does when a drawer comes out
+                full = getMeasuredWidth() > max - dp(full ? FULL_WITHIN_DP + 16 : FULL_WITHIN_DP);
+                if (full && getMeasuredWidth() < max) {
+                    super.onMeasure(MeasureSpec.makeMeasureSpec(max, MeasureSpec.EXACTLY), heightSpec);
+                }
             }
         };
         content.setOrientation(HORIZONTAL);
@@ -149,7 +167,10 @@ final class ChatRunRow extends LinearLayout {
         content.setMinimumHeight(dp(44));
         // The end clears the composer's 24dp corner, so the buttons' fills stay inside the rounded surface
         content.setPadding(dp(14), 0, dp(8), 0);
-        addView(content, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LayoutParams contentLp = new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT);
+        contentLp.gravity = Gravity.END;
+        addView(content, contentLp);
 
         boolean dark = ColorUtils.calculateLuminance(surface) < 0.5;
         stepFg = fg;
@@ -209,6 +230,7 @@ final class ChatRunRow extends LinearLayout {
         stepBox.setOrientation(VERTICAL);
         stepBox.setGravity(Gravity.CENTER_VERTICAL);
         stepBox.setMinimumHeight(dp(44));
+        stepBox.setMinimumWidth(dp(MIN_LEFT_DP));
         stepBox.setVisibility(GONE);
         stepBox.setClickable(true);
         stepBox.setFocusable(true);
@@ -243,7 +265,14 @@ final class ChatRunRow extends LinearLayout {
         stepLine.eta = stepEta;
         stepBox.addView(stepLine, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT));
-        stepBar = new LinearLayout(context);
+        stepBar = new LinearLayout(context) {
+            @Override
+            protected void onMeasure(int widthSpec, int heightSpec) {
+                // As wide as the line above it, which decides the width
+                super.onMeasure(MeasureSpec.getMode(widthSpec) == MeasureSpec.EXACTLY ? widthSpec
+                    : MeasureSpec.makeMeasureSpec(0, MeasureSpec.EXACTLY), heightSpec);
+            }
+        };
         stepBar.setOrientation(HORIZONTAL);
         GradientDrawable stepTrack = new GradientDrawable();
         stepTrack.setCornerRadius(dp(4));
@@ -263,6 +292,27 @@ final class ChatRunRow extends LinearLayout {
         LayoutParams stepLp = new LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         stepLp.setMarginEnd(dp(8));
         content.addView(stepBox, stepLp);
+
+        done = new TextView(context);
+        done.setTextColor(fg);
+        done.setSingleLine(true);
+        // The end says how it went
+        done.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        done.setMinHeight(dp(44));
+        done.setMinWidth(dp(MIN_LEFT_DP));
+        done.setGravity(Gravity.CENTER_VERTICAL);
+        done.setVisibility(GONE);
+        TypedValue doneRipple = new TypedValue();
+        if (context.getTheme().resolveAttribute(android.R.attr.selectableItemBackground, doneRipple, true)) {
+            done.setBackgroundResource(doneRipple.resourceId);
+        }
+        done.setOnClickListener(v -> {
+            if (listener != null && donePaneId != null) listener.onOpenStep(donePaneId);
+        });
+        done.setOnLongClickListener(v -> listener != null && donePaneId != null && listener.onCloseStep(donePaneId));
+        LayoutParams doneLp = new LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        doneLp.setMarginEnd(dp(8));
+        content.addView(done, doneLp);
 
         time = new TextView(context);
         time.setTextColor(muted);
@@ -286,9 +336,6 @@ final class ChatRunRow extends LinearLayout {
         LayoutParams btnLp = new LayoutParams(dp(44), dp(44));
         btnLp.setMarginStart(dp(4));
         content.addView(backgroundBtn, btnLp);
-
-        spacer = new View(context);
-        content.addView(spacer, new LayoutParams(0, 1, 1f));
 
         chipHost = new ChipHost(context);
         LayoutParams hostLp = new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -335,9 +382,8 @@ final class ChatRunRow extends LinearLayout {
         pillLp.setMarginStart(dp(4));
         content.addView(pill, pillLp);
 
-        View divider = new View(context);
-        divider.setBackgroundColor(ColorUtils.setAlphaComponent(fg, dark ? 36 : 28));
-        addView(divider, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(1))));
+        divider.setColor(ColorUtils.setAlphaComponent(fg, dark ? 36 : 28));
+        setPadding(0, 0, 0, Math.max(1, dp(1)));
 
         setTypography(15f);
         showFlags(false, false, false);
@@ -365,6 +411,35 @@ final class ChatRunRow extends LinearLayout {
         chipHost.addView(chipRow, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
             ViewGroup.LayoutParams.WRAP_CONTENT));
         refreshVisibility();
+    }
+
+    /** The swipe up on the row that brings out a panel. */
+    void setPull(@Nullable ChatPanels.Pull pull) {
+        this.pull = pull;
+    }
+
+    @Override
+    public boolean onInterceptTouchEvent(MotionEvent e) {
+        return pull != null && pull.onIntercept(e);
+    }
+
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    @Override
+    public boolean onTouchEvent(MotionEvent e) {
+        return pull != null && pull.onTouch(e) || super.onTouchEvent(e);
+    }
+
+    /** The width of what the row shows, at its right end; its own width when that fills it. */
+    int tabWidth() {
+        return content.getWidth();
+    }
+
+    @Override
+    protected void dispatchDraw(@NonNull android.graphics.Canvas canvas) {
+        super.dispatchDraw(canvas);
+        if (content.getWidth() >= getWidth()) {
+            canvas.drawRect(0, getHeight() - getPaddingBottom(), getWidth(), getHeight(), divider);
+        }
     }
 
     /** The row is shown while a command or a background task runs or a panel chip is shown. */
@@ -409,7 +484,7 @@ final class ChatRunRow extends LinearLayout {
         if (backgroundBtn.getVisibility() == VISIBLE) reserve += dp(48);
         if (pill.getVisibility() == VISIBLE) reserve += dp(80);
         if (command.getVisibility() != VISIBLE && label.getVisibility() != VISIBLE
-            && stepBox.getVisibility() != VISIBLE) {
+            && stepBox.getVisibility() != VISIBLE && done.getVisibility() != VISIBLE) {
             reserve -= dp(MIN_LEFT_DP);
         }
         chipHost.maxWidthPx = Math.max(0, totalWidth - content.getPaddingLeft() - content.getPaddingRight()
@@ -446,6 +521,7 @@ final class ChatRunRow extends LinearLayout {
         time.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp * 0.8f);
         label.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp * 0.875f);
         stepLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp * 0.875f);
+        done.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp * 0.875f);
         stepEta.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp * 0.75f);
         badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.max(11f, sp * 0.7f));
         // The time column keeps its width while the digits change: no relayout per second
@@ -523,10 +599,11 @@ final class ChatRunRow extends LinearLayout {
         setShown(dots, foreground);
         setShown(command, foreground);
         setShown(time, foreground && sinceMs > 0);
-        setShown(label, !foreground && background && stepProgress == null);
+        setShown(done, !foreground && stepProgress == null && donePaneId != null);
+        // The pill says how many run; how a panel ended is said nowhere else
+        setShown(label, !foreground && background && stepProgress == null && donePaneId == null);
         setShown(backgroundBtn, canBackground);
         setShown(pill, background);
-        setShown(spacer, !foreground && !background && stepProgress == null);
     }
 
     private static void setShown(@NonNull View v, boolean shown) {
@@ -561,6 +638,40 @@ final class ChatRunRow extends LinearLayout {
         showFlags(foregroundShown, backButtonShown(), backgroundShown);
         refreshStep();
         refreshVisibility();
+    }
+
+    /**
+     * The finished panel the left part names while no command and no step runs; null with none. {@code armed}: a
+     * long press armed closing it.
+     */
+    void bindDone(@Nullable ChatModels.Panel p, boolean armed) {
+        String text = p == null ? "" : armed ? CLOSE_STEP_TEXT : ChatPanels.doneText(p);
+        boolean bad = armed || p != null && ChatPanels.isFailed(p);
+        String shown = p == null ? "" : armed ? text : (bad ? "\u2717 " : "\u2713 ") + text;
+        String id = p == null ? null : p.paneId;
+        if (java.util.Objects.equals(id, donePaneId) && shown.contentEquals(done.getText())) return;
+        donePaneId = id;
+        if (p != null) {
+            android.text.SpannableString line = new android.text.SpannableString(shown);
+            int color = bad ? (darkSurface ? 0xFFFF8A8A : 0xFFB3261E) : darkSurface ? 0xFF8FC79A : 0xFF2E7D3A;
+            line.setSpan(new android.text.style.ForegroundColorSpan(color), 0, armed ? shown.length() : 1,
+                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            done.setText(line);
+            done.setContentDescription(armed ? "Close panel " + p.title + ", tap again to confirm" : text);
+        }
+        showFlags(foregroundShown, backButtonShown(), backgroundShown);
+        refreshVisibility();
+    }
+
+    /** The finished panel's line as shown, empty while hidden. */
+    @NonNull
+    String doneText() {
+        return done.getVisibility() == VISIBLE ? done.getText().toString() : "";
+    }
+
+    @NonNull
+    View doneView() {
+        return done;
     }
 
     private boolean backButtonShown() {

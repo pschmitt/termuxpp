@@ -71,6 +71,11 @@ public class ChatPanelsScreenshotTest {
         draw(dir, "panels-chips-" + mode, 0);
         draw(dir, "panels-close-" + mode, 2);
         draw(dir, "panels-statusrow-idle-" + mode, 3);
+        draw(dir, "panels-one-running-" + mode, 5);
+        for (int i = 1; i < 4; i++) {
+            pulledOut = i / 4f;
+            draw(dir, "panels-out-" + i + "-" + mode, 6);
+        }
         for (ChatPanels.Layout l : ChatPanels.Layout.values()) {
             layout = l;
             String name = l.name().toLowerCase(java.util.Locale.ROOT);
@@ -80,6 +85,7 @@ public class ChatPanelsScreenshotTest {
     }
 
     private ChatPanels.Layout layout = ChatPanels.Layout.TABS;
+    private float pulledOut;
 
     private void draw(String dir, String name, int scene) throws Exception {
         Context c = new ContextThemeWrapper(RuntimeEnvironment.getApplication(),
@@ -117,10 +123,11 @@ public class ChatPanelsScreenshotTest {
             @Override public void onStop() { }
         });
         panels.setChipRowListener(bar.runRow::refreshVisibility);
+        panels.setDoneListener(p -> bar.runRow.bindDone(p, p != null && panels.isArmed(p.paneId)));
         // The one status row: the running command and "Send to background" at the left, the compact chips and
         // the background pill at the right
         if (scene == 3) bar.setRunning(null, 0, false, 1);
-        else if (scene != 0) bar.setRunning("Run the tests and the debug build", false,
+        else if (scene != 0 && scene < 5) bar.setRunning("Run the tests and the debug build", false,
             System.currentTimeMillis() - 103_000, true, scene == 2 ? 2 : 0);
         bar.update(false, false, 0xFFD97757);
         LinearLayout composer = new LinearLayout(c);
@@ -139,7 +146,16 @@ public class ChatPanelsScreenshotTest {
             panels.onStreamMessage(snapshot(false, 0));
             if (scene == 4) panels.maximizeForTest();
         } else {
-            panels.bind(Arrays.asList(failed, deploy, build), "a@x");
+            panels.bind(scene == 5 ? java.util.Collections.singletonList(build) : Arrays.asList(failed, deploy, build),
+                "a@x");
+            if (scene == 6) {
+                // Closed and laid out first, as when a finger pulls it out
+                root.measure(View.MeasureSpec.makeMeasureSpec(Math.round(360 * d), View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(Math.round(740 * d), View.MeasureSpec.EXACTLY));
+                root.layout(0, 0, root.getMeasuredWidth(), root.getMeasuredHeight());
+                panels.open("%32");
+                panels.setOpenForTest(pulledOut);
+            }
             if (scene == 2) panels.onChipLongPressed("%31");
         }
 
