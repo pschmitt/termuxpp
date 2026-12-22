@@ -133,7 +133,7 @@ public class ChatPanelsScreenshotTest {
         LinearLayout composer = new LinearLayout(c);
         composer.addView(bar.pill, new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT));
         root.addView(composer, new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT));
-        ChatPanelPlace place = new ChatPanelPlace(root, header, list, composer, bar, panels, surface);
+        ChatPanelPlace place = new ChatPanelPlace(root, header, list, composer, bar, panels);
         place.setLayout(layout);
         panels.setOverlayHeightPx(Math.round(740 * d));
 

@@ -84,7 +84,7 @@ public final class ChatOverlayController {
 
     private final TermuxActivity activity;
     private final FrameLayout hostFrame;
-    @Nullable private LinearLayout overlay;
+    @Nullable private ChatOverlayLayout overlay;
     @Nullable private ChatClient client;
     @Nullable private ChatClient.SessionSocket sessionSocket;
     @Nullable private ChatModels.Session activeSession;
@@ -3294,8 +3294,7 @@ public final class ChatOverlayController {
         int muted = ContextCompat.getColor(activity, R.color.ui_on_surface_variant);
         int accent = MaterialColors.getColor(hostFrame, dev.pschmitt.termux.shared.R.attr.termuxUiPrimary);
 
-        overlay = new LinearLayout(activity);
-        overlay.setOrientation(LinearLayout.VERTICAL);
+        overlay = new ChatOverlayLayout(activity);
         overlay.setBackgroundColor(surface);
         overlay.setClickable(true);
         overlay.setVisibility(View.GONE);
@@ -3317,8 +3316,6 @@ public final class ChatOverlayController {
         layoutManager = new LinearLayoutManager(activity);
         layoutManager.setStackFromEnd(true);
         recyclerView.setLayoutManager(layoutManager);
-        // A gap between the last message (or the working row) and the composer; messages still scroll under it
-        recyclerView.setPadding(0, 0, 0, dp(14));
         recyclerView.setClipToPadding(false);
         adapter = new ChatAdapter(
             activity,
@@ -3472,6 +3469,8 @@ public final class ChatOverlayController {
 
         overlay.addView(listFrame, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        // A gap between the last message (or the working row) and the composer; messages scroll on behind it
+        overlay.setMessages(listFrame, recyclerView, dp(14));
 
         // Modal / send-error / delivery-warning notice: a card above the composer
         noticeCard = new ChatNoticeCard(activity, surface, fg,
@@ -3480,12 +3479,15 @@ public final class ChatOverlayController {
         LinearLayout.LayoutParams noticeLp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         noticeLp.setMargins(dp(12), dp(6), dp(12), dp(6));
+        // Messages are behind the cards: a tap on one stays on it
+        warningBar.setClickable(true);
         overlay.addView(warningBar, noticeLp);
 
         // Approval banner (shown when agent state == waiting)
         approvalBar = new LinearLayout(activity);
         approvalBar.setOrientation(LinearLayout.VERTICAL);
-        approvalBar.setBackgroundColor(ColorUtils.setAlphaComponent(0xFFBF616A, 32));
+        approvalBar.setBackgroundColor(ColorUtils.blendARGB(surface, 0xFFBF616A, 32 / 255f));
+        approvalBar.setClickable(true);
         approvalBar.setPadding(dp(14), dp(8), dp(14), dp(8));
         approvalBar.setVisibility(View.GONE);
         approvalPromptView = new TextView(activity);
@@ -3506,13 +3508,12 @@ public final class ChatOverlayController {
         stagedAttachmentsRow = new LinearLayout(activity);
         stagedAttachmentsRow.setOrientation(LinearLayout.HORIZONTAL);
         stagedAttachmentsRow.setGravity(Gravity.CENTER_VERTICAL);
-        stagedAttachmentsRow.setBackgroundColor(surface);
         stagedAttachmentsRow.setPadding(dp(12), dp(6), dp(12), dp(2));
         stagedAttachmentsRow.setVisibility(View.GONE);
         overlay.addView(stagedAttachmentsRow, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        // The composer: one rounded pill [+ | text field | mic | send] on the chat background, the staged
+        // The composer: one rounded pill [+ | text field | mic | send] over the messages, the staged
         // attachments strip above it. Swiping up from the composer bar opens the Conversations bottom sheet.
         LinearLayout composer = new LinearLayout(activity) {
             private float downX;
@@ -3546,6 +3547,14 @@ public final class ChatOverlayController {
                         break;
                 }
                 return super.onInterceptTouchEvent(ev);
+            }
+
+            /** What the pill covers is the composer's; beside it a touch goes on to the messages. */
+            @android.annotation.SuppressLint("ClickableViewAccessibility")
+            @Override
+            public boolean onTouchEvent(android.view.MotionEvent ev) {
+                return composerBar != null && composerBar.covers(ev.getX() - composerBar.pill.getLeft(),
+                    ev.getY() - composerBar.pill.getTop()) || super.onTouchEvent(ev);
             }
         };
         composer.setGravity(Gravity.BOTTOM);
@@ -3622,7 +3631,7 @@ public final class ChatOverlayController {
 
         overlay.addView(composer, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        panelPlace = new ChatPanelPlace(overlay, header, listFrame, composer, composerBar, panels, surface);
+        panelPlace = new ChatPanelPlace(overlay, header, listFrame, composer, composerBar, panels);
         panelPlace.setLayout(panelLayout);
 
         hostFrame.addView(overlay, new FrameLayout.LayoutParams(

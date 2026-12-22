@@ -280,7 +280,9 @@ answer in the terminal first, the card goes away.
 
 ### Composer
 
-The composer sits at the bottom. Its hint names the agent
+The composer sits at the bottom, over the messages: the conversation shows
+around it and scrolls behind it, and the last message stops above it.
+Its hint names the agent
 (`Message Claude…`) or the question it answers. Buttons:
 
 - **+** (a round button) opens a small menu with Camera, Photos and Files.

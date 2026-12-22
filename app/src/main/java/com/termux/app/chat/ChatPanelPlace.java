@@ -26,7 +26,6 @@ final class ChatPanelPlace {
     private final LinearLayout composer;
     private final ChatComposerBar bar;
     private final ChatPanels panels;
-    private final int surface;
     /** While reading: the input is shown under the panel. */
     private boolean writing;
     private boolean composing;
@@ -41,15 +40,13 @@ final class ChatPanelPlace {
 
     /** {@code messages}: the chat's list; the drawer goes right below it (or below the header). */
     ChatPanelPlace(@NonNull LinearLayout overlay, @NonNull ChatHeader header, @NonNull View messages,
-                   @NonNull LinearLayout composer, @NonNull ChatComposerBar bar, @NonNull ChatPanels panels,
-                   int surface) {
+                   @NonNull LinearLayout composer, @NonNull ChatComposerBar bar, @NonNull ChatPanels panels) {
         this.overlay = overlay;
         this.header = header;
         this.messages = messages;
         this.composer = composer;
         this.bar = bar;
         this.panels = panels;
-        this.surface = surface;
         bar.attachPanels(panels.chipRow());
         panels.setWriteAction(() -> {
             if (writing) fold();
@@ -183,13 +180,17 @@ final class ChatPanelPlace {
         }
     }
 
-    /** From a pill on the chat's background (0) to the drawer's base from edge to edge (1). */
+    /** From a pill over the messages (0) to the drawer's base from edge to edge (1). */
     private void dock(float f, boolean settled) {
         if (f == docked && settled == dockSettled) return;
         docked = f;
         dockSettled = settled;
         bar.setDocked(f, settled);
-        composer.setBackgroundColor(ColorUtils.blendARGB(surface, bar.pillColor, f));
+        // Around the pill the messages show; the drawer's base is solid
+        composer.setBackgroundColor(ColorUtils.setAlphaComponent(bar.pillColor, Math.round(255 * f)));
+        if (overlay instanceof ChatOverlayLayout) {
+            ((ChatOverlayLayout) overlay).setMessagesBehind(f < 1f || !settled);
+        }
         int side = Math.round(dp(12) + (dp(6) - dp(12)) * f);
         composer.setPadding(side, Math.round(dp(8) * (1f - f)), side, dp(14));
     }

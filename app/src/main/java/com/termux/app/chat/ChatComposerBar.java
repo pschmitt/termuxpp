@@ -418,6 +418,13 @@ final class ChatComposerBar {
         shape.invalidateSelf();
     }
 
+    /** Whether the surface is drawn at this point of the pill: not beside the status row's tab, nor outside. */
+    boolean covers(float x, float y) {
+        if (dock > 0f) return true;
+        if (x < 0 || y < 0 || x >= pill.getWidth() || y >= pill.getHeight()) return false;
+        return runRow.getVisibility() != View.VISIBLE || y >= runRow.getBottom() || x >= pill.getWidth() - tabW;
+    }
+
     /** How wide the status row's tab is drawn, 0 without the row. */
     int tabWidthForTest() {
         return runRow.getVisibility() == View.VISIBLE ? Math.round(tabW) : 0;

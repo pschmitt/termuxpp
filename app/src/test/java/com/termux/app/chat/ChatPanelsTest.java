@@ -666,7 +666,7 @@ public class ChatPanelsTest {
         composer.addView(composerBar.pill, new LinearLayout.LayoutParams(-1, -2));
         chat.addView(composer, new LinearLayout.LayoutParams(-1, -2));
         panels.setChipRowListener(composerBar.runRow::refreshVisibility);
-        place = new ChatPanelPlace(chat, header, messages, composer, composerBar, panels, surface);
+        place = new ChatPanelPlace(chat, header, messages, composer, composerBar, panels);
         place.setLayout(layout);
         panels.bind(Arrays.asList(DEPLOY, BUILD), "a@x");
         layoutChat();
