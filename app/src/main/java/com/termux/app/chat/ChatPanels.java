@@ -21,6 +21,7 @@ import android.os.Looper;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MotionEvent;
+import android.view.VelocityTracker;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
@@ -45,12 +46,12 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * Panels in the Chat View: panes an agent opened next to its own to show something, a log by default. They live
- * in the composer. While the conversation has panels, compact chips sit at the right of the composer's status row
+ * Panels in the Chat View: panes an agent opened next to its own to show something, a log by default. While the conversation has panels, compact chips sit at the right of the composer's status row
  * (see {@link ChatRunRow}): one chip per panel (the kind's icon and, for a log, a status dot; a progress panel
  * shows "3/4" instead of an icon; no names, the content descriptions have them). A tap on a chip opens that
- * panel as a drawer in the composer, under the status row and above the input;
- * a tap on the open chip or on the chevron at the end of the row closes it; a long press on any chip arms
+ * panel as a drawer; {@link Layout} says where it sits and where its controls are, {@link ChatPanelPlace} puts it
+ * there. A tap on the open panel's chip or tab, or a swipe of the drawer's bar towards the edge it hangs from,
+ * closes it; a long press on any chip arms
  * Close (a second tap kills that panel's pane in tmux, running or not). Only the open drawer holds a stream open (a log, and
  * only while the chat is shown) or fetches content (a diff, image or file, once and again when its source
  * changes); a progress panel is drawn from the session's {@code panels}. Nothing here polls: the lines arrive
@@ -61,16 +62,45 @@ final class ChatPanels {
         @Nullable ChatClient client();
     }
 
+    /** Where the drawer sits and what surrounds it ({@code sessions.chat.panels.layout}). */
+    enum Layout {
+        /** Edge to edge above the input; one row on top has every panel's tab and maximize. */
+        TABS,
+        /** Edge to edge above the input; a small pill floats over the content. */
+        FLOATING,
+        /** Edge to edge down to the bottom; the row of tabs is below the content and the input is folded away. */
+        READING,
+        /** Under the chat's header, which names the panel; the messages and the composer stay below. */
+        TOP;
+
+        @NonNull
+        static Layout of(@Nullable String value) {
+            for (Layout l : values()) if (l.name().equalsIgnoreCase(value)) return l;
+            return TABS;
+        }
+
+        /** The panels are tabs in the drawer's own row while it is open. */
+        boolean hasTabs() {
+            return this == TABS || this == READING;
+        }
+    }
+
     static final long STOP_CONFIRM_MS = 3000;
     private static final long RECONNECT_MS = 3000;
     private static final int DEFAULT_DRAWER_DP = 250;
     private static final int MIN_DRAWER_DP = 120;
     /** Below this the drawer is hidden (kept open) instead of squeezed: the keyboard left no room. */
     private static final int HIDE_BELOW_DP = 72;
-    /** What the overlay needs besides the drawer: header, chip row, input row, a few lines of the chat. */
-    private static final int RESERVED_DP = 240;
-    /** The same for a maximized drawer, which covers the messages: header, status row and input only. */
-    private static final int RESERVED_MAXIMIZED_DP = 200;
+    /** What the overlay needs besides the drawer: header, input row, a few lines of the chat. */
+    private static final int RESERVED_DP = 180;
+    /** A maximized drawer covers the messages: only the header and the input are left. */
+    private static final int MESSAGES_DP = 40;
+    /** The status row, which stays only with {@link Layout#TOP}. */
+    private static final int STATUS_ROW_DP = 60;
+    /** What a folded input gives back. */
+    private static final int INPUT_DP = 66;
+    /** Released faster than this towards its edge, the drawer closes. */
+    private static final int FLING_DP_PER_S = 700;
     private static final int AMBER = 0xFFE0A43A;
     private static final int RED = 0xFFE5534B;
 
@@ -93,7 +123,6 @@ final class ChatPanels {
     /** Told after every chip rebuild with the progress panel the status row should show (see {@link #stepPanel}). */
     @Nullable private java.util.function.Consumer<ChatModels.Panel> stepListener;
     private final LinearLayout chips;
-    private final ImageView closeButton;
     private final Dock dock;
 
     @NonNull private List<ChatModels.Panel> panels = Collections.emptyList();
@@ -162,23 +191,86 @@ final class ChatPanels {
         chips.setGravity(Gravity.CENTER_VERTICAL);
         scroller.addView(chips, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)));
         chipRow.addView(scroller, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)));
-        closeButton = new ImageView(context);
-        closeButton.setImageResource(R.drawable.ui_ic_menu_chevron_down);
-        closeButton.setImageTintList(ColorStateList.valueOf(muted));
-        closeButton.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        closeButton.setPadding(dp(12), dp(12), dp(12), dp(12));
-        closeButton.setContentDescription("Close the panel");
-        closeButton.setClickable(true);
-        closeButton.setFocusable(true);
-        closeButton.setBackground(new RippleDrawable(ColorStateList.valueOf(ColorUtils.setAlphaComponent(muted, 60)),
-            null, new GradientDrawable()));
-        closeButton.setOnClickListener(v -> close());
-        closeButton.setVisibility(View.GONE);
-        chipRow.addView(closeButton, new LinearLayout.LayoutParams(dp(44), dp(44)));
         chipRow.setVisibility(View.GONE);
 
         dock = new Dock(context);
         dock.setVisibility(View.GONE);
+    }
+
+    // ------------------------------------------------------------------ the layout
+
+    @NonNull private Layout layout = Layout.TABS;
+    @Nullable private Runnable stateListener;
+    @Nullable private Runnable writeAction;
+    /** {@link Layout#READING} has folded the input away: the drawer goes down to the bottom edge. */
+    private boolean inputFolded;
+
+    @NonNull
+    Layout layout() {
+        return layout;
+    }
+
+    /** Rearranges the drawer; an open panel stays open. */
+    void setLayout(@NonNull Layout next) {
+        if (next == layout) return;
+        layout = next;
+        inputFolded = false;
+        dock.arrange();
+        rebuildChips();
+        refreshDock();
+        dock.applyHeight();
+        stateChanged();
+    }
+
+    /** Told when the drawer appears or goes, and when what its header line says changes. */
+    void setStateListener(@Nullable Runnable listener) {
+        stateListener = listener;
+    }
+
+    /** What the message button of {@link Layout#READING} does. */
+    void setWriteAction(@Nullable Runnable action) {
+        writeAction = action;
+    }
+
+    void setInputFolded(boolean folded) {
+        if (folded == inputFolded) return;
+        inputFolded = folded;
+        dock.foldChanged();
+        dock.applyHeight();
+    }
+
+    private void stateChanged() {
+        if (stateListener != null) stateListener.run();
+    }
+
+    /** A panel is open and its drawer has room on the screen. */
+    boolean isDrawerShown() {
+        return dockedId != null && dock.getVisibility() == View.VISIBLE;
+    }
+
+    /** The open panel for the chat's header: its dot, name and exit status or counts. */
+    @NonNull
+    android.text.Spanned headerLine() {
+        return dock.headerLine();
+    }
+
+    /** The maximize button, which the chat's header shows with {@link Layout#TOP}. */
+    @NonNull
+    View maximizeButton() {
+        return dock.maximize;
+    }
+
+    /** The strip whose chips are on the screen now: the drawer's tabs or the status row's chips. */
+    @NonNull
+    private LinearLayout shownStrip() {
+        return isDrawerShown() && layout.hasTabs() ? dock.tabs : chips;
+    }
+
+    /** Opens the panel {@code by} places after the open one, around the ends. */
+    void step(int by) {
+        ChatModels.Panel p = dockedId == null ? null : find(dockedId);
+        if (p == null || panels.size() < 2) return;
+        open(panels.get(Math.floorMod(panels.indexOf(p) + by, panels.size())).paneId);
     }
 
     // ------------------------------------------------------------------ views for the composer
@@ -196,7 +288,7 @@ final class ChatPanels {
         return chipRow;
     }
 
-    /** The drawer, for the composer under the chip row; gone while no panel is open. */
+    /** The drawer; gone while no panel is open. {@link ChatPanelPlace} puts it where the layout wants it. */
     @NonNull
     View drawerView() {
         return dock;
@@ -303,11 +395,16 @@ final class ChatPanels {
         loadedSrc = null;
         otherMeta = null;
         contentGen++;
+        // One that was sliding away stays
+        dock.animate().cancel();
+        dock.setAlpha(1f);
+        dock.setTranslationY(0f);
         dock.reset();
         dock.setVisibility(View.VISIBLE);
         dock.applyHeight();
         rebuildChips();
         refreshDock();
+        stateChanged();
         ChatModels.Panel p = find(paneId);
         if (p != null && p.isLog()) openStream();
     }
@@ -387,7 +484,9 @@ final class ChatPanels {
      */
     private void closePane(@NonNull String paneId) {
         closing.add(paneId);
-        View chip = chips.findViewWithTag(paneId);
+        // The open panel's tab goes with the drawer; the status row's chips are not on the screen then
+        boolean goesWithDrawer = paneId.equals(dockedId) && isDrawerShown() && layout != Layout.TOP;
+        View chip = goesWithDrawer ? null : shownStrip().findViewWithTag(paneId);
         boolean last = panels.size() == 1;
         List<ChatModels.Panel> rest = new ArrayList<>(panels);
         rest.remove(find(paneId));
@@ -433,16 +532,18 @@ final class ChatPanels {
         all.start();
     }
 
-    /** The open drawer of a closed panel slides down and fades, then goes. */
+    /** The open drawer slides towards its edge and fades, then goes. */
     private void animateDockOut() {
+        String id = dockedId;
         dock.animate().cancel();
-        dock.animate().alpha(0f).translationY(dp(24)).setDuration(CLOSE_FOLD_MS)
+        dock.animate().alpha(0f).translationY(dp(layout == Layout.TOP ? -24 : 24)).setDuration(CLOSE_FOLD_MS)
             .setInterpolator(new DecelerateInterpolator())
             .withEndAction(() -> {
-                undockQuietly();
                 dock.setAlpha(1f);
                 dock.setTranslationY(0f);
-                closeButton.setVisibility(View.GONE);
+                if (id == null || !id.equals(dockedId)) return;
+                undockQuietly();
+                rebuildChips();
             }).start();
     }
 
@@ -549,6 +650,7 @@ final class ChatPanels {
         dock.setVisibility(View.GONE);
         dock.reset();
         dock.showLog();
+        stateChanged();
     }
 
     // ------------------------------------------------------------------ the chips
@@ -561,8 +663,8 @@ final class ChatPanels {
 
     private void rebuildChips() {
         chips.removeAllViews();
-        for (ChatModels.Panel p : panels) chips.addView(chip(p));
-        closeButton.setVisibility(dockedId != null ? View.VISIBLE : View.GONE);
+        for (ChatModels.Panel p : panels) chips.addView(chip(p, false));
+        dock.rebuildTabs();
         int vis = panels.isEmpty() ? View.GONE : View.VISIBLE;
         if (chipRow.getVisibility() != vis) {
             chipRow.setVisibility(vis);
@@ -605,27 +707,20 @@ final class ChatPanels {
     /**
      * One compact chip: a 32dp rounded pill inside a 44dp touch target, with no name (the content description
      * has it). Shows the kind's icon (a progress panel its "3/4" in the accent colour) and, for a log, the status
-     * dot; the open one is tonal accent, the armed one a red close icon.
+     * dot; the open one is tonal accent, the armed one a red close icon. {@code flat}: a tab in the drawer's row,
+     * without the fill.
      */
     @NonNull
-    private View chip(@NonNull ChatModels.Panel p) {
+    private View chip(@NonNull ChatModels.Panel p, boolean flat) {
         boolean open = p.paneId.equals(dockedId);
         boolean armed = p.paneId.equals(armedPaneId);
         boolean progress = ChatModels.Panel.PROGRESS.equals(p.kind);
         int fill = armed ? (dark ? 0xFF3A1C22 : 0xFFFBE4E4)
             : open ? ColorUtils.blendARGB(surface, accent, dark ? 0.32f : 0.20f)
-            : ColorUtils.blendARGB(surface, fg, dark ? 0.16f : 0.10f);
+            : flat ? Color.TRANSPARENT : ColorUtils.blendARGB(surface, fg, dark ? 0.16f : 0.10f);
         int ink = armed ? (dark ? 0xFFFF8A8A : 0xFFB3261E) : fg;
 
-        FrameLayout wrap = new FrameLayout(context);
-        wrap.setTag(p.paneId);
-        wrap.setClickable(true);
-        wrap.setFocusable(true);
-        wrap.setSelected(open);
-        wrap.setContentDescription(armed ? "Close panel " + p.title + ", tap again to confirm" : describe(p));
-        wrap.setOnClickListener(v -> onChipTapped(p.paneId));
-        wrap.setOnLongClickListener(v -> onChipLongPressed(p.paneId));
-
+        FrameLayout wrap = chipTarget(p, open, armed);
         LinearLayout body = new LinearLayout(context);
         body.setOrientation(LinearLayout.HORIZONTAL);
         body.setGravity(Gravity.CENTER_VERTICAL);
@@ -675,6 +770,20 @@ final class ChatPanels {
         LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44));
         wlp.setMarginEnd(dp(2));
         wrap.setLayoutParams(wlp);
+        return wrap;
+    }
+
+    /** What every chip and tab is: the panel's tap target. */
+    @NonNull
+    private FrameLayout chipTarget(@NonNull ChatModels.Panel p, boolean open, boolean armed) {
+        FrameLayout wrap = new FrameLayout(context);
+        wrap.setTag(p.paneId);
+        wrap.setClickable(true);
+        wrap.setFocusable(true);
+        wrap.setSelected(open);
+        wrap.setContentDescription(armed ? "Close panel " + p.title + ", tap again to confirm" : describe(p));
+        wrap.setOnClickListener(v -> onChipTapped(p.paneId));
+        wrap.setOnLongClickListener(v -> onChipLongPressed(p.paneId));
         return wrap;
     }
 
@@ -866,13 +975,26 @@ final class ChatPanels {
 
     private static final int TARGET_TINT = 0x557AA2F7;
 
-    /** The drawer: a slim title row (name, counts or exit status), the body. The title row is
-     * also the handle: the drawer stands on the input row, so its top edge is the one that moves. */
-    private final class Dock extends LinearLayout {
+    /**
+     * The drawer: the body and, depending on the {@link Layout}, a row of tabs above or below it, a pill over it or
+     * only a grip under it. Whatever carries the controls also takes the drags ({@link Drag}).
+     */
+    private final class Dock extends FrameLayout {
+        private final LinearLayout column;
+        private final View edge;
+        /** The row or the pill: tabs or the title, the exit status, maximize, the message button. */
+        private final DragBar bar;
+        private final HorizontalScrollView tabScroller;
+        private final LinearLayout tabs;
+        /** The open panel's dot and name; inside its tab or, in the pill, directly in the bar. */
+        private final LinearLayout titleBox;
         private final StatusDot dot;
         private final TextView title;
         private final TextView exit;
         private final ImageView maximize;
+        private final ImageView write;
+        private final FrameLayout topGrip;
+        private final FrameLayout bottomGrip;
         private final SidewaysList list;
         private final RevealHost bodyHost;
         private final FrameLayout bodyContent;
@@ -882,69 +1004,56 @@ final class ChatPanels {
 
         Dock(Context c) {
             super(c);
-            setOrientation(VERTICAL);
             codeBg = ColorUtils.blendARGB(surface, Color.BLACK, dark ? 0.25f : 0.03f);
-            GradientDrawable shape = new GradientDrawable();
-            shape.setCornerRadius(dp(16));
-            shape.setColor(codeBg);
-            setBackground(shape);
-            setClipToOutline(true);
             setClickable(true);
 
-            setPadding(0, 0, 0, dp(8));
+            column = new LinearLayout(c);
+            column.setOrientation(LinearLayout.VERTICAL);
+            addView(column, new LayoutParams(-1, -1));
+            edge = new View(c);
+            edge.setBackgroundColor(divider);
 
-            FrameLayout header = new FrameLayout(c);
-            FrameLayout handle = new FrameLayout(c);
-            handle.setContentDescription("Resize the panel");
-            View grip = new View(c);
-            GradientDrawable gb = new GradientDrawable();
-            gb.setCornerRadius(dp(2));
-            gb.setColor(ColorUtils.blendARGB(codeBg, fg, 0.35f));
-            grip.setBackground(gb);
-            FrameLayout.LayoutParams glp = new FrameLayout.LayoutParams(dp(40), dp(4), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-            glp.topMargin = dp(4);
-            handle.addView(grip, glp);
-            header.addView(handle, new FrameLayout.LayoutParams(-1, dp(14), Gravity.TOP));
-            OnTouchListener resize = new ResizeListener();
-            handle.setOnTouchListener(resize);
-            header.setOnTouchListener(resize);
+            tabs = new LinearLayout(c);
+            tabs.setGravity(Gravity.CENTER_VERTICAL);
+            tabScroller = new HorizontalScrollView(c);
+            tabScroller.setHorizontalScrollBarEnabled(false);
+            tabScroller.setOverScrollMode(OVER_SCROLL_NEVER);
+            tabScroller.addView(tabs, new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)));
 
-            LinearLayout bar = new LinearLayout(c);
-            bar.setOrientation(HORIZONTAL);
-            bar.setGravity(Gravity.CENTER_VERTICAL);
-            bar.setPadding(dp(14), 0, 0, 0);
+            tabScroller.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> showOpenTab());
+
+            titleBox = new LinearLayout(c);
+            titleBox.setGravity(Gravity.CENTER_VERTICAL);
             dot = new StatusDot(c, codeBg, 0);
-            bar.addView(dot, new LayoutParams(dp(9), dp(9)));
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(9), dp(9));
+            dlp.setMarginEnd(dp(8));
+            titleBox.addView(dot, dlp);
             title = new TextView(c);
             title.setTextColor(fg);
             title.setTextSize(TypedValue.COMPLEX_UNIT_SP, chipSp);
             title.setTypeface(Typeface.DEFAULT_BOLD);
             title.setSingleLine(true);
             title.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            LayoutParams tlp = new LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            tlp.setMarginStart(dp(8));
-            // Clear of the grip above it, also with a large font
-            title.setPadding(0, dp(9), 0, dp(9));
-            bar.addView(title, tlp);
+            title.setMaxWidth(dp(180));
+            titleBox.addView(title);
+
             exit = new TextView(c);
             exit.setTextSize(TypedValue.COMPLEX_UNIT_SP, chipSp);
             exit.setTypeface(Typeface.DEFAULT_BOLD);
+            exit.setSingleLine(true);
             exit.setVisibility(GONE);
-            LayoutParams elp = new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            bar.addView(exit, elp);
-            maximize = new ImageView(c);
-            maximize.setImageTintList(ColorStateList.valueOf(muted));
-            maximize.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-            maximize.setPadding(dp(13), dp(13), dp(13), dp(13));
-            maximize.setClickable(true);
-            maximize.setFocusable(true);
-            maximize.setBackground(new RippleDrawable(ColorStateList.valueOf(ColorUtils.setAlphaComponent(muted, 60)),
-                null, new GradientDrawable()));
+            maximize = barButton();
             maximize.setOnClickListener(v -> setMaximized(!maximized));
-            bar.addView(maximize, new LayoutParams(dp(44), dp(44)));
-            header.addView(bar, new FrameLayout.LayoutParams(-1, -2));
-            addView(header, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-            addView(rule(), new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
+            write = barButton();
+            write.setImageResource(R.drawable.ui_ic_chat);
+            write.setImageTintList(ColorStateList.valueOf(accent));
+            write.setContentDescription("Write a message");
+            write.setOnClickListener(v -> {
+                if (writeAction != null) writeAction.run();
+            });
+            bar = new DragBar(c);
+            topGrip = grip(Gravity.CENTER);
+            bottomGrip = grip(Gravity.CENTER);
 
             list = new SidewaysList(c);
             list.setAdapter(adapter);
@@ -958,54 +1067,346 @@ final class ChatPanels {
             bodyHost = new RevealHost(c);
             bodyContent = bodyHost.content();
             bodyContent.addView(list, new FrameLayout.LayoutParams(-1, -1));
-            addView(bodyHost, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-            // The hidden Close panel is also an action for screen readers: the drag alone is not accessible
+            // The swipes and the hidden Close panel are also actions for screen readers
             ViewCompat.addAccessibilityAction(this, "Close panel", (v, args) -> {
                 if (dockedId == null) return false;
                 closeFromReveal();
                 return true;
             });
-            LayoutParams lp = new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(userDp));
-            lp.setMargins(dp(8), dp(2), dp(8), dp(4));
-            setLayoutParams(lp);
+            ViewCompat.addAccessibilityAction(this, "Hide the panel", (v, args) -> {
+                if (dockedId == null) return false;
+                ChatPanels.this.close();
+                return true;
+            });
+            ViewCompat.addAccessibilityAction(this, "Next panel", (v, args) -> {
+                if (panels.size() < 2) return false;
+                step(1);
+                return true;
+            });
+            setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(userDp)));
+            arrange();
             setMaximized(false);
         }
 
-        /** Dragging the title row up makes the drawer taller, its top edge following the finger. */
-        private final class ResizeListener implements OnTouchListener {
-            private float startY;
-            private int startH;
+        private ImageView barButton() {
+            ImageView b = new ImageView(getContext());
+            b.setImageTintList(ColorStateList.valueOf(muted));
+            b.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+            b.setPadding(dp(13), dp(13), dp(13), dp(13));
+            b.setClickable(true);
+            b.setFocusable(true);
+            b.setBackground(new RippleDrawable(ColorStateList.valueOf(ColorUtils.setAlphaComponent(muted, 60)),
+                null, new GradientDrawable()));
+            return b;
+        }
 
-            @Override public boolean onTouch(View v, MotionEvent e) {
-                switch (e.getActionMasked()) {
-                    case MotionEvent.ACTION_DOWN:
-                        startY = e.getRawY();
-                        startH = Dock.this.getHeight();
-                        v.getParent().requestDisallowInterceptTouchEvent(true);
-                        return true;
-                    case MotionEvent.ACTION_MOVE: {
-                        float up = startY - e.getRawY();
-                        // A tap that wobbles does not leave the maximized size
-                        if (maximized && Math.abs(up) <= dp(8)) return true;
-                        int px = Math.min(maxHeightPx(), Math.round(startH + up));
-                        userDp = Math.max(MIN_DRAWER_DP, Math.round(px / density));
-                        dragged = true;
-                        if (maximized) setMaximized(false);
-                        applyHeight();
-                        return true;
-                    }
-                    case MotionEvent.ACTION_UP:
-                    case MotionEvent.ACTION_CANCEL:
-                        if (dragged) prefs.edit().putInt("drawer_dp", userDp).apply();
-                        dragged = false;
-                        return true;
-                    default:
-                        return false;
+        private FrameLayout grip(int gravity) {
+            FrameLayout handle = new FrameLayout(getContext());
+            handle.setContentDescription("Resize the panel");
+            View line = new View(getContext());
+            GradientDrawable shape = new GradientDrawable();
+            shape.setCornerRadius(dp(2));
+            shape.setColor(ColorUtils.blendARGB(codeBg, fg, 0.35f));
+            line.setBackground(shape);
+            handle.addView(line, new LayoutParams(dp(40), dp(4), gravity));
+            Drag drag = new Drag(true, false);
+            handle.setOnTouchListener((v, e) -> drag.onTouch(v, e));
+            return handle;
+        }
+
+        /** Puts the parts where the {@link #layout} has them. */
+        void arrange() {
+            column.removeAllViews();
+            removeView(bar);
+            removeView(topGrip);
+            removeView(edge);
+            detach(titleBox);
+            tabs.removeAllViews();
+            bar.removeAllViews();
+            detach(maximize);
+            bar.setAlpha(1f);
+            boolean floating = layout == Layout.FLOATING;
+            bar.drag = new Drag(layout != Layout.READING, floating);
+
+            GradientDrawable shape = new GradientDrawable();
+            shape.setColor(codeBg);
+            if (layout == Layout.TOP) {
+                float r = dp(18);
+                shape.setCornerRadii(new float[] {0, 0, 0, 0, r, r, r, r});
+            } else {
+                addView(edge, new LayoutParams(-1, Math.max(1, dp(1)), Gravity.TOP));
+            }
+            setBackground(shape);
+
+            LinearLayout.LayoutParams rest = new LinearLayout.LayoutParams(-1, 0, 1f);
+            LinearLayout.LayoutParams row = new LinearLayout.LayoutParams(-1, dp(44));
+            LinearLayout.LayoutParams button = new LinearLayout.LayoutParams(dp(44), dp(44));
+            if (layout == Layout.TOP) {
+                column.addView(bodyHost, rest);
+                column.addView(bottomGrip, new LinearLayout.LayoutParams(-1, dp(22)));
+            } else {
+                if (floating) {
+                    bar.addView(titleBox);
+                    GradientDrawable pill = new GradientDrawable();
+                    pill.setCornerRadius(dp(22));
+                    pill.setColor(ColorUtils.setAlphaComponent(ColorUtils.blendARGB(codeBg, fg, 0.18f), 0xEE));
+                    bar.setBackground(pill);
+                    bar.setPadding(dp(14), 0, 0, 0);
+                } else {
+                    bar.addView(tabScroller, new LinearLayout.LayoutParams(0, dp(44), 1f));
+                    bar.setBackground(null);
+                    bar.setPadding(dp(4), 0, 0, 0);
                 }
+                LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+                elp.setMarginStart(dp(8));
+                bar.addView(exit, elp);
+                bar.addView(maximize, button);
+                if (layout == Layout.TABS) column.addView(bar, row);
+                column.addView(bodyHost, rest);
+                if (layout == Layout.READING) {
+                    bar.addView(write, new LinearLayout.LayoutParams(dp(48), dp(44)));
+                    column.addView(bar, row);
+                    addView(topGrip, new LayoutParams(dp(96), dp(14), Gravity.TOP | Gravity.CENTER_HORIZONTAL));
+                }
+                if (floating) {
+                    LayoutParams plp = new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44),
+                        Gravity.TOP | Gravity.END);
+                    plp.topMargin = dp(8);
+                    plp.setMarginEnd(dp(8));
+                    addView(bar, plp);
+                }
+            }
+            foldChanged();
+        }
+
+        /** Folded, the row of tabs is the last thing on the screen: it keeps the input's distance to the edge. */
+        void foldChanged() {
+            // Reading: the grip has a strip of its own above the first line
+            column.setPadding(0, layout == Layout.READING ? dp(10) : 0, 0, layout == Layout.TOP || layout == Layout.READING && !inputFolded ? 0
+                : layout == Layout.READING ? dp(14) : dp(6));
+        }
+
+        private void detach(@NonNull View v) {
+            if (v.getParent() instanceof ViewGroup) ((ViewGroup) v.getParent()).removeView(v);
+        }
+
+        /** The open panel whose tab the row was last scrolled to. */
+        @Nullable private String shownTab;
+
+        /**
+         * After each layout of the row: scrolls a newly opened panel's tab into view, once; later the user's
+         * scrolling stays.
+         */
+        private void showOpenTab() {
+            if (Objects.equals(dockedId, shownTab)) return;
+            View tab = dockedId == null ? null : tabs.findViewWithTag(dockedId);
+            int width = tabScroller.getWidth();
+            if (dockedId != null && (tab == null || width == 0)) return;
+            shownTab = dockedId;
+            if (tab == null) return;
+            int left = tabScroller.getScrollX();
+            if (tab.getRight() > left + width) tabScroller.scrollTo(Math.min(tab.getLeft(), tab.getRight() - width), 0);
+            else if (tab.getLeft() < left) tabScroller.scrollTo(tab.getLeft(), 0);
+        }
+
+        /** The row's tabs: the open panel with its name, the others as in the status row. */
+        void rebuildTabs() {
+            if (!layout.hasTabs()) return;
+            detach(titleBox);
+            tabs.removeAllViews();
+            if (dockedId == null) {
+                shownTab = null;
+                return;
+            }
+            for (ChatModels.Panel p : panels) {
+                if (!p.paneId.equals(dockedId) || p.paneId.equals(armedPaneId)) {
+                    tabs.addView(chip(p, true));
+                    continue;
+                }
+                FrameLayout tab = chipTarget(p, true, false);
+                tab.setPadding(dp(8), 0, dp(8), 0);
+                tab.addView(titleBox, new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+                tab.setMinimumWidth(dp(44));
+                tabs.addView(tab, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)));
             }
         }
 
-        private boolean dragged;
+        @NonNull
+        android.text.Spanned headerLine() {
+            android.text.SpannableStringBuilder b = new android.text.SpannableStringBuilder();
+            if (dot.getVisibility() == VISIBLE) {
+                b.append("\u25CF ");
+                b.setSpan(new android.text.style.ForegroundColorSpan(dot.color()), 0, 1,
+                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+            b.append(title.getText());
+            if (exit.getVisibility() == VISIBLE) b.append("  ").append(exit.getText());
+            return b;
+        }
+
+        /** The pill steps back while a finger moves the content under it. */
+        void dimPill(boolean dim) {
+            if (layout != Layout.FLOATING) return;
+            bar.animate().alpha(dim ? 0.2f : 1f).setDuration(120).start();
+        }
+
+        /**
+         * Drags on the drawer's bar or grip. Along the way to its edge and back they resize it, the free edge
+         * following the finger (not for the bar of {@link Layout#READING}, which is at the fixed edge); a swipe
+         * towards the edge, or a drag well below the smallest height, closes it. {@code sideways}: a sideways swipe
+         * goes to the next or previous panel.
+         */
+        private final class Drag {
+            private final boolean resizes;
+            private final boolean sideways;
+            private final int slop = ViewConfiguration.get(context).getScaledTouchSlop();
+            private float startX;
+            private float startY;
+            private int startH;
+            private int startDp;
+            /** 0: not decided, 1: towards or away from the edge, 2: sideways. */
+            private int axis;
+            @Nullable private VelocityTracker tracker;
+
+            Drag(boolean resizes, boolean sideways) {
+                this.resizes = resizes;
+                this.sideways = sideways;
+            }
+
+            private void track(MotionEvent e) {
+                if (tracker == null) return;
+                // On the screen: the bar moves with the finger
+                MotionEvent raw = MotionEvent.obtain(e);
+                raw.setLocation(e.getRawX(), e.getRawY());
+                tracker.addMovement(raw);
+                raw.recycle();
+            }
+
+            private void begin(MotionEvent e) {
+                startX = e.getRawX();
+                startY = e.getRawY();
+                startH = Dock.this.getHeight();
+                startDp = userDp;
+                axis = 0;
+                if (tracker != null) tracker.recycle();
+                tracker = VelocityTracker.obtain();
+                track(e);
+            }
+
+            private void end() {
+                if (tracker != null) tracker.recycle();
+                tracker = null;
+                axis = 0;
+            }
+
+            /** Decides the axis once the finger left the tap's slop; true: this drag is ours. */
+            private boolean claims(MotionEvent e) {
+                if (axis != 0) return true;
+                float dx = Math.abs(e.getRawX() - startX);
+                float dy = Math.abs(e.getRawY() - startY);
+                if (dy > slop && dy >= dx) axis = 1;
+                else if (sideways && dx > slop) axis = 2;
+                return axis != 0;
+            }
+
+            /** Watches a gesture that a child (a tab, a button) got; true takes it away from it. */
+            boolean onIntercept(MotionEvent e) {
+                if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                    begin(e);
+                    return false;
+                }
+                if (e.getActionMasked() == MotionEvent.ACTION_MOVE) {
+                    track(e);
+                    return claims(e);
+                }
+                end();
+                return false;
+            }
+
+            /** How far the finger went towards the edge the drawer hangs from, in px. */
+            private float towardsEdge(float y) {
+                return layout == Layout.TOP ? startY - y : y - startY;
+            }
+
+            boolean onTouch(View v, MotionEvent e) {
+                switch (e.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        begin(e);
+                        v.getParent().requestDisallowInterceptTouchEvent(true);
+                        return true;
+                    case MotionEvent.ACTION_MOVE:
+                        track(e);
+                        if (claims(e) && axis == 1 && resizes) {
+                            int px = Math.min(maxHeightPx(), Math.round(startH - towardsEdge(e.getRawY())));
+                            userDp = Math.max(MIN_DRAWER_DP, Math.round(px / density));
+                            if (maximized) setMaximized(false);
+                            else applyHeight();
+                        }
+                        return true;
+                    case MotionEvent.ACTION_UP:
+                        track(e);
+                        release(e);
+                        end();
+                        return true;
+                    case MotionEvent.ACTION_CANCEL:
+                        if (axis == 1 && resizes) save();
+                        end();
+                        return true;
+                    default:
+                        return tracker != null;
+                }
+            }
+
+            private void release(MotionEvent e) {
+                if (axis == 2) {
+                    float dx = e.getRawX() - startX;
+                    if (Math.abs(dx) > dp(40)) step(dx < 0 ? 1 : -1);
+                    return;
+                }
+                if (axis != 1) return;
+                float moved = towardsEdge(e.getRawY());
+                float speed = 0;
+                if (tracker != null) {
+                    tracker.computeCurrentVelocity(1000);
+                    speed = layout == Layout.TOP ? -tracker.getYVelocity() : tracker.getYVelocity();
+                }
+                boolean flung = moved > dp(24) && speed > FLING_DP_PER_S * density;
+                boolean far = resizes ? startH - moved < dp(MIN_DRAWER_DP - 40) : moved > dp(72);
+                if (flung || far) {
+                    // The swipe is no new height
+                    userDp = startDp;
+                    animateDockOut();
+                } else if (resizes) {
+                    save();
+                }
+            }
+
+            private void save() {
+                prefs.edit().putInt("drawer_dp", userDp).apply();
+            }
+        }
+
+        /** The row or the pill: its tabs and buttons get taps, drags go to {@link #drag}. */
+        private final class DragBar extends LinearLayout {
+            @NonNull Drag drag = new Drag(true, false);
+
+            DragBar(Context c) {
+                super(c);
+                setGravity(Gravity.CENTER_VERTICAL);
+            }
+
+            @Override public boolean onInterceptTouchEvent(MotionEvent e) {
+                return drag.onIntercept(e);
+            }
+
+            @android.annotation.SuppressLint("ClickableViewAccessibility")
+            @Override public boolean onTouchEvent(MotionEvent e) {
+                return drag.onTouch(this, e);
+            }
+        }
+
         /** As tall as the chat allows; until restored, dragged or the drawer closes. The set height is kept. */
         private boolean maximized;
 
@@ -1023,10 +1424,11 @@ final class ChatPanels {
             exit.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
         }
 
-        /** The most the drawer may be: what the header, the status row, the input and a bit of the chat leave. */
+        /** The most the drawer may be: what the header, the input and a bit of the chat leave. */
         int maxHeightPx() {
             int h = overlayHeightPx > 0 ? overlayHeightPx : getResources().getDisplayMetrics().heightPixels;
-            return h - dp(maximized ? RESERVED_MAXIMIZED_DP : RESERVED_DP);
+            return h - dp(RESERVED_DP - (maximized ? MESSAGES_DP : 0) - (inputFolded ? INPUT_DP : 0)
+                + (layout == Layout.TOP ? STATUS_ROW_DP : 0));
         }
 
         /** The height the drawer has now; 0 while it is hidden for lack of room (it stays open). */
@@ -1040,21 +1442,21 @@ final class ChatPanels {
             int max = maxHeightPx();
             ViewGroup.LayoutParams lp = getLayoutParams();
             if (max < dp(HIDE_BELOW_DP)) {
-                if (getVisibility() != GONE) setVisibility(GONE);
+                if (getVisibility() != GONE) {
+                    setVisibility(GONE);
+                    stateChanged();
+                }
                 return;
             }
-            if (getVisibility() != VISIBLE) setVisibility(VISIBLE);
+            if (getVisibility() != VISIBLE) {
+                setVisibility(VISIBLE);
+                stateChanged();
+            }
             int h = Math.max(Math.min(dp(MIN_DRAWER_DP), max), Math.min(max, maximized ? max : dp(userDp)));
             if (lp.height != h) {
                 lp.height = h;
                 setLayoutParams(lp);
             }
-        }
-
-        private View rule() {
-            View v = new View(getContext());
-            v.setBackgroundColor(divider);
-            return v;
         }
 
         void reset() {
@@ -1105,6 +1507,7 @@ final class ChatPanels {
                 exit.setTextColor(muted);
                 exit.setVisibility(VISIBLE);
             }
+            stateChanged();
         }
 
         void bindTitle(@NonNull String text, boolean running, @Nullable Integer exitStatus) {
@@ -1118,6 +1521,7 @@ final class ChatPanels {
                 exit.setTextColor(exitStatus != null && exitStatus == 0 ? green : RED);
                 exit.setVisibility(VISIBLE);
             }
+            stateChanged();
         }
 
         void apply(@NonNull ChatPanelContent c, @NonNull ChatPanelContent.Change change) {
@@ -1274,7 +1678,20 @@ final class ChatPanels {
             return false;
         }
 
+        private boolean dimmed;
+
+        /** Dims the floating pill from the first real movement until the finger lifts. */
+        private void dimWhileMoving(MotionEvent e) {
+            int action = e.getActionMasked();
+            boolean over = action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL;
+            if (dimmed ? !over : action != MotionEvent.ACTION_MOVE
+                || Math.max(Math.abs(e.getX() - downX), Math.abs(e.getY() - downY)) <= slop) return;
+            dimmed = !dimmed;
+            dock.dimPill(dimmed);
+        }
+
         @Override public boolean dispatchTouchEvent(MotionEvent e) {
+            dimWhileMoving(e);
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     taking = false;
@@ -1499,6 +1916,18 @@ final class ChatPanels {
 
     void maximizeForTest() {
         dock.setMaximized(true);
+    }
+
+    /** The row or the pill that takes the drags. */
+    @NonNull
+    View barForTest() {
+        return dock.bar;
+    }
+
+    /** The drawer's own tab of a panel; null without one. */
+    @Nullable
+    View tabForTest(@NonNull String paneId) {
+        return dock.tabs.findViewWithTag(paneId);
     }
 
     /** The drawer's height in px now (0 while hidden for lack of room). */

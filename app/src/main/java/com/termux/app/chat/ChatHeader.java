@@ -74,6 +74,10 @@ final class ChatHeader {
     @Nullable private String paceText;
     @Nullable private ChatUsagePace.Level paceLevel;
     @Nullable private String status;
+    /** An open panel's line in place of the meta line (the panel hangs from the header). */
+    @Nullable private Spanned panelLine;
+    @Nullable private View panelAction;
+    private final LinearLayout topBar;
     /** What the meta line shows now: it is rebuilt only when this changes. */
     @Nullable private String shownMeta;
 
@@ -93,7 +97,7 @@ final class ChatHeader {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(surface);
 
-        LinearLayout topBar = new LinearLayout(context);
+        topBar = new LinearLayout(context);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
         topBar.setClipChildren(false);
         topBar.setPadding(dp(6), 0, dp(6), 0);
@@ -187,6 +191,20 @@ final class ChatHeader {
         refreshMeta();
     }
 
+    /** The panel under the header: its line and its button (left of the terminal's); null for none. */
+    void setPanel(@Nullable Spanned line, @Nullable View action) {
+        if (line == null && action == null && panelLine == null && panelAction == null) return;
+        if (action != panelAction) {
+            if (panelAction != null) topBar.removeView(panelAction);
+            panelAction = action;
+            if (action != null) {
+                topBar.addView(action, topBar.getChildCount() - 1, new LinearLayout.LayoutParams(dp(44), dp(44)));
+            }
+        }
+        panelLine = line;
+        refreshMeta();
+    }
+
     /** Fills the title, avatar, state dot and meta line from {@code session}. */
     void bind(@NonNull ChatModels.Session session, @Nullable String state) {
         String name = !session.windowName.isEmpty() ? session.windowName : session.agentLabel();
@@ -265,6 +283,8 @@ final class ChatHeader {
         CharSequence line;
         if (status != null) {
             line = status;
+        } else if (panelLine != null) {
+            line = panelLine;
         } else {
             SpannableStringBuilder b = new SpannableStringBuilder();
             if (host != null) b.append(host);
@@ -283,7 +303,13 @@ final class ChatHeader {
             }
             line = b;
         }
-        String key = line.toString() + (status == null && paceLevel != null ? "|" + paceLevel : "");
+        String key = line.toString() + (status == null && panelLine == null && paceLevel != null ? "|" + paceLevel : "");
+        if (line == panelLine) {
+            // The dot says how the panel does in its colour only
+            for (ForegroundColorSpan c : panelLine.getSpans(0, line.length(), ForegroundColorSpan.class)) {
+                key += "|" + c.getForegroundColor();
+            }
+        }
         if (key.equals(shownMeta)) return;
         shownMeta = key;
         meta.setText(line);

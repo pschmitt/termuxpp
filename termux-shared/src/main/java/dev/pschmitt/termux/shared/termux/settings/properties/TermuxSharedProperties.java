@@ -331,6 +331,13 @@ public abstract class TermuxSharedProperties {
                     if (value != null && place.equalsIgnoreCase(value.trim())) return place;
                 }
                 return TermuxPropertyConstants.DEFAULT_CHAT_SCROLL_TO_BOTTOM_BUTTON;
+            case TermuxPropertyConstants.KEY_CHAT_PANEL_LAYOUT:
+                for (String layout : new String[] {TermuxPropertyConstants.CHAT_PANEL_LAYOUT_TABS,
+                    TermuxPropertyConstants.CHAT_PANEL_LAYOUT_FLOATING, TermuxPropertyConstants.CHAT_PANEL_LAYOUT_READING,
+                    TermuxPropertyConstants.CHAT_PANEL_LAYOUT_TOP}) {
+                    if (value != null && layout.equalsIgnoreCase(value.trim())) return layout;
+                }
+                return TermuxPropertyConstants.DEFAULT_CHAT_PANEL_LAYOUT;
             case TermuxPropertyConstants.KEY_CHAT_LAST_PROMPT_BUTTON:
                 for (String place : new String[] {TermuxPropertyConstants.CHAT_LAST_PROMPT_BUTTON_TOP,
                     TermuxPropertyConstants.CHAT_LAST_PROMPT_BUTTON_BOTTOM, TermuxPropertyConstants.CHAT_LAST_PROMPT_BUTTON_OFF}) {
@@ -1153,6 +1160,13 @@ public abstract class TermuxSharedProperties {
     /** Base prose font size in sp for Chat View (clamped to 11..28, default 16). */
     public float getChatFontSize() {
         return fontSize(TermuxPropertyConstants.KEY_CHAT_FONT_SIZE, 11f, TermuxPropertyConstants.DEFAULT_CHAT_FONT_SIZE);
+    }
+
+    /** Where an open panel sits in the Chat View: tabs, floating, reading or top. */
+    @NonNull
+    public String getChatPanelLayout() {
+        Object value = getInternalPropertyValue(TermuxPropertyConstants.KEY_CHAT_PANEL_LAYOUT, true);
+        return value instanceof String ? (String) value : TermuxPropertyConstants.DEFAULT_CHAT_PANEL_LAYOUT;
     }
 
     /** Font choice for the Chat View's log, diff and file panels, like {@link #getChatFont()}; default terminal. */

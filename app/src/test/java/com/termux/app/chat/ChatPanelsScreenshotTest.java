@@ -69,11 +69,17 @@ public class ChatPanelsScreenshotTest {
         if (dir == null || dir.isEmpty()) return;
         new File(dir).mkdirs();
         draw(dir, "panels-chips-" + mode, 0);
-        draw(dir, "panels-drawer-" + mode, 1);
         draw(dir, "panels-close-" + mode, 2);
         draw(dir, "panels-statusrow-idle-" + mode, 3);
-        draw(dir, "panels-maximized-" + mode, 4);
+        for (ChatPanels.Layout l : ChatPanels.Layout.values()) {
+            layout = l;
+            String name = l.name().toLowerCase(java.util.Locale.ROOT);
+            draw(dir, "panels-" + name + "-" + mode, 1);
+            draw(dir, "panels-" + name + "-maximized-" + mode, 4);
+        }
     }
+
+    private ChatPanels.Layout layout = ChatPanels.Layout.TABS;
 
     private void draw(String dir, String name, int scene) throws Exception {
         Context c = new ContextThemeWrapper(RuntimeEnvironment.getApplication(),
@@ -87,14 +93,12 @@ public class ChatPanelsScreenshotTest {
         LinearLayout root = new LinearLayout(c);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(surface);
-        TextView header = new TextView(c);
-        header.setText("netbird-home-lan");
-        header.setTextColor(fg);
-        header.setTextSize(17f);
-        header.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(Math.round(64 * d), 0, 0, 0);
-        root.addView(header, new LinearLayout.LayoutParams(-1, Math.round(56 * d)));
+        ChatHeader header = new ChatHeader(c, surface, 0xFFD97757, new ChatHeader.Listener() {
+            @Override public void onMenu() { }
+            @Override public void onDetails() { }
+            @Override public void onTerminal() { }
+        });
+        root.addView(header.view(), new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         FrameLayout list = new FrameLayout(c);
         TextView chat = new TextView(c);
@@ -112,7 +116,6 @@ public class ChatPanelsScreenshotTest {
             @Override public void onSend() { }
             @Override public void onStop() { }
         });
-        bar.attachPanels(panels.chipRow(), panels.drawerView());
         panels.setChipRowListener(bar.runRow::refreshVisibility);
         // The one status row: the running command and "Send to background" at the left, the compact chips and
         // the background pill at the right
@@ -120,7 +123,12 @@ public class ChatPanelsScreenshotTest {
         else if (scene != 0) bar.setRunning("Run the tests and the debug build", false,
             System.currentTimeMillis() - 103_000, true, scene == 2 ? 2 : 0);
         bar.update(false, false, 0xFFD97757);
-        root.addView(bar.pill, new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout composer = new LinearLayout(c);
+        composer.addView(bar.pill, new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT));
+        root.addView(composer, new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT));
+        ChatPanelPlace place = new ChatPanelPlace(root, header, list, composer, bar, panels, surface);
+        place.setLayout(layout);
+        panels.setOverlayHeightPx(Math.round(740 * d));
 
         ChatModels.Panel build = new ChatModels.Panel("%31", "gradle tests+build", scene != 1 && scene != 4, scene == 1 || scene == 4 ? 0 : null);
         ChatModels.Panel deploy = new ChatModels.Panel("%32", "deploy fnuc", false, 0);

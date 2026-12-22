@@ -54,10 +54,11 @@ final class ChatComposerBar {
 
     /**
      * The rounded surface, top to bottom: the status row (run row with the panels' compact chips, gone without
-     * a command, background task or panel), the open panel's drawer (from {@link #attachPanels}), the upload row
+     * a command, background task or panel), the upload row
      * and the input row.
      */
     final LinearLayout pill;
+    final int pillColor;
     /** The row with the attach button, the field, voice and send. */
     final LinearLayout inputRow;
     /**
@@ -241,7 +242,8 @@ final class ChatComposerBar {
         GradientDrawable pillBg = new GradientDrawable();
         pillBg.setCornerRadius(dp(24));
         // A surface tint: a little of the text colour over the chat background
-        pillBg.setColor(ColorUtils.blendARGB(surface, fg, ColorUtils.calculateLuminance(surface) < 0.5 ? 0.07f : 0.05f));
+        pillColor = ColorUtils.blendARGB(surface, fg, ColorUtils.calculateLuminance(surface) < 0.5 ? 0.07f : 0.05f);
+        pillBg.setColor(pillColor);
         pill.setBackground(pillBg);
         // The corners clip the run row's tonal fills and ripples to the pill
         pill.setClipToOutline(true);
@@ -346,17 +348,19 @@ final class ChatComposerBar {
         runRow.setTypography(sp);
     }
 
-    /**
-     * Puts the panels' compact chips into the status row (the run row, at the top of the pill) and the open
-     * panel's drawer right under it.
-     */
-    void attachPanels(@NonNull View chipRow, @NonNull View drawer) {
+    /** Puts the panels' compact chips into the status row (the run row, at the top of the pill). */
+    void attachPanels(@NonNull View chipRow) {
         runRow.attachChips(chipRow);
-        ViewGroup.LayoutParams lp = drawer.getLayoutParams();
-        int at = pill.indexOfChild(runRow) + 1;
-        if (lp instanceof LinearLayout.LayoutParams) pill.addView(drawer, at, lp);
-        else pill.addView(drawer, at, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT));
+    }
+
+    /**
+     * A panel's drawer stands on the composer from edge to edge: the pill has no corners of its own then and the
+     * status row is away (the drawer has the panels' tabs).
+     */
+    void setDocked(boolean docked) {
+        runRow.setSuppressed(docked);
+        ((GradientDrawable) pill.getBackground()).setCornerRadius(docked ? 0 : dp(24));
+        pill.invalidateOutline();
     }
 
     /** What the run row's buttons do. */

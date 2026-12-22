@@ -536,6 +536,14 @@ public final class TermuxPropertyConstants {
     public static final String KEY_CHAT_FONT_SIZE = "chat-font-size";
     public static final int DEFAULT_CHAT_FONT_SIZE = 16;
 
+    /** Where an open panel sits in the Chat View and what surrounds it: tabs, floating, reading or top. */
+    public static final String KEY_CHAT_PANEL_LAYOUT = "chat-panel-layout";
+    public static final String CHAT_PANEL_LAYOUT_TABS = "tabs";
+    public static final String CHAT_PANEL_LAYOUT_FLOATING = "floating";
+    public static final String CHAT_PANEL_LAYOUT_READING = "reading";
+    public static final String CHAT_PANEL_LAYOUT_TOP = "top";
+    public static final String DEFAULT_CHAT_PANEL_LAYOUT = CHAT_PANEL_LAYOUT_TABS;
+
     /** Font of the Chat View's log, diff and file panels: like {@link #KEY_CHAT_FONT}, default terminal. */
     public static final String KEY_CHAT_PANEL_FONT = "chat-panel-font";
     public static final String DEFAULT_CHAT_PANEL_FONT = "terminal";
@@ -1003,6 +1011,7 @@ public final class TermuxPropertyConstants {
         KEY_CHAT_TOKEN,
         KEY_CHAT_FONT,
         KEY_CHAT_FONT_SIZE,
+        KEY_CHAT_PANEL_LAYOUT,
         KEY_CHAT_PANEL_FONT,
         KEY_CHAT_PANEL_FONT_SIZE,
         KEY_BACKGROUND_PAUSE_OUTPUT_AFTER,

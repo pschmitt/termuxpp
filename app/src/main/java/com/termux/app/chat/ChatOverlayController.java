@@ -103,6 +103,8 @@ public final class ChatOverlayController {
     /** Running background tasks of the active conversation, for the composer's run row. */
     private int backgroundTaskCount;
     @Nullable private ChatPanels panels;
+    @Nullable private ChatPanelPlace panelPlace;
+    @NonNull private ChatPanels.Layout panelLayout = ChatPanels.Layout.TABS;
     @Nullable private EditText composerInput;
     /** The @ file and / command suggestions above the field, and Codex's /skill to $skill translation. */
     @Nullable private ChatCompletionController completion;
@@ -283,6 +285,12 @@ public final class ChatOverlayController {
         }
         panelFontSizeSp = fontSizeSp;
         applyPanelFont();
+    }
+
+    /** Where the panels' drawer sits ({@code sessions.chat.panels.layout}). */
+    public void applyPanelLayout(@NonNull String layout) {
+        panelLayout = ChatPanels.Layout.of(layout);
+        if (panelPlace != null) panelPlace.setLayout(panelLayout);
     }
 
     private void applyPanelFont() {
@@ -2133,7 +2141,10 @@ public final class ChatOverlayController {
         @Override
         public void onOther(int question) {
             updateComposerMode();
-            if (question >= 0) focusComposer();
+            if (question >= 0) {
+                if (panelPlace != null) panelPlace.showInput();
+                focusComposer();
+            }
         }
 
         @Override
@@ -3210,6 +3221,7 @@ public final class ChatOverlayController {
         composerBar.setQuestionTarget(target);
         composerBar.setAgentLabel(session != null ? session.agentLabel() : null);
         Integer agent = session != null ? session.agentColor() : null;
+        if (panelPlace != null) panelPlace.setComposing(isComposing());
         composerBar.update(isComposing(), "working".equals(currentAgentState), agent != null ? agent : accentColor());
     }
 
@@ -3514,14 +3526,15 @@ public final class ChatOverlayController {
             }
         };
         composer.setGravity(Gravity.BOTTOM);
-        composer.setBackgroundColor(surface);
-        composer.setPadding(dp(12), dp(8), dp(12), dp(14));
 
         composerBar = new ChatComposerBar(activity, surface, fg, muted,
             configuredAccentColor != null ? configuredAccentColor : accent, new ChatComposerBar.Listener() {
             @Override public void onAttach() { openAttachmentSheet(); }
             @Override public void onVoice() { activity.launchChatVoiceInput(); }
-            @Override public void onSend() { sendComposer(); }
+            @Override public void onSend() {
+                sendComposer();
+                if (panelPlace != null) panelPlace.fold();
+            }
             @Override public void onStop() { stopActiveAgent(); }
         });
         composerInput = composerBar.input;
@@ -3546,12 +3559,11 @@ public final class ChatOverlayController {
         });
         composerBar.setTypography(configuredTypeface, configuredFontSizeSp);
         // Panels (logs the agent follows, diffs, images, files, progress): a chip row on top of the composer and
-        // the open panel's drawer under it. The drawer follows the overlay's height, which the keyboard shrinks
+        // the open panel's drawer, where the layout puts it. The drawer follows the overlay's height, which the keyboard shrinks
         panels = new ChatPanels(activity, surface, fg, muted,
             configuredAccentColor != null ? configuredAccentColor : accent, () -> client);
         panels.setTypography(configuredFontSizeSp);
         applyPanelFont();
-        composerBar.attachPanels(panels.chipRow(), panels.drawerView());
         panels.setChipRowListener(composerBar.runRow::refreshVisibility);
         panels.setStepListener(p -> composerBar.runRow.bindStep(p == null ? null : p.paneId,
             p == null ? null : p.progress, p != null && panels.isArmed(p.paneId)));
@@ -3586,6 +3598,8 @@ public final class ChatOverlayController {
 
         overlay.addView(composer, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        panelPlace = new ChatPanelPlace(overlay, header, listFrame, composer, composerBar, panels, surface);
+        panelPlace.setLayout(panelLayout);
 
         hostFrame.addView(overlay, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));

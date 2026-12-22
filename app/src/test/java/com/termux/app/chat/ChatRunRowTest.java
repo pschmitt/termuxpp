@@ -483,7 +483,7 @@ public class ChatRunRowTest {
             ContextCompat.getColor(c, R.color.ui_on_surface), ContextCompat.getColor(c, R.color.ui_on_surface_variant),
             ACCENT, () -> null);
         p.setCloseActionForTest(closed::add);
-        bar.attachPanels(p.chipRow(), p.drawerView());
+        bar.attachPanels(p.chipRow());
         p.setChipRowListener(bar.runRow::refreshVisibility);
         p.setStepListener(sp -> bar.runRow.bindStep(sp == null ? null : sp.paneId, sp == null ? null : sp.progress,
             sp != null && p.isArmed(sp.paneId)));
@@ -521,16 +521,30 @@ public class ChatRunRowTest {
     }
 
     @Test
-    public void pillOrderIsStatusRowThenDrawerThenUploadThenInput() {
+    public void pillOrderIsStatusRowThenUploadThenInput() {
         Context c = context();
         ChatComposerBar bar = bar(c);
         ChatPanels p = panels(c, bar);
         assertEquals(0, bar.pill.indexOfChild(bar.runRow));
-        assertEquals(1, bar.pill.indexOfChild(p.drawerView()));
-        assertEquals(2, bar.pill.indexOfChild(bar.uploadRow));
-        assertEquals(3, bar.pill.indexOfChild(bar.inputRow));
+        assertEquals(1, bar.pill.indexOfChild(bar.uploadRow));
+        assertEquals(2, bar.pill.indexOfChild(bar.inputRow));
         // The chips sit in the status row, before the pill
         assertSame(bar.runRow, ((View) p.chipRow().getParent().getParent()).getParent());
+    }
+
+    @Test
+    public void aSuppressedStatusRowStaysAwayWhateverRuns() {
+        Context c = context();
+        ChatComposerBar bar = bar(c);
+        ChatPanels p = panels(c, bar);
+        p.bind(Collections.singletonList(ChatPanelsTest.BUILD), "a@x");
+        bar.setDocked(true);
+        assertEquals(View.GONE, bar.runRow.getVisibility());
+        bar.setRunning("make", System.currentTimeMillis() - 1_000, true, 2);
+        assertEquals(View.GONE, bar.runRow.getVisibility());
+        bar.setDocked(false);
+        assertEquals(View.VISIBLE, bar.runRow.getVisibility());
+        assertEquals("make", bar.runRow.commandText());
     }
 
     @Test
@@ -547,7 +561,6 @@ public class ChatRunRowTest {
         assertEquals("%31", p.openPaneId());
         assertTrue(bar.runRow.findViewWithTag("%31").isSelected());
         layoutPill(bar, 1080);
-        assertTrue(p.drawerView().getTop() >= bar.runRow.getBottom());
         // Long press arms Close
         assertTrue(bar.runRow.findViewWithTag("%32").performLongClick());
         assertTrue(p.isStopArmed());

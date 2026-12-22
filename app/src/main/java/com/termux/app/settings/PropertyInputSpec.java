@@ -314,6 +314,10 @@ public final class PropertyInputSpec {
                     + TermuxPropertyConstants.DEFAULT_IVALUE_BACKGROUND_SUSPEND_TMUX_AFTER + ", 0 turns it off.";
             case TermuxPropertyConstants.KEY_CHAT_FONT_SIZE:
                 return "Base prose font size in sp for Chat View (11 to 28). Default: 16.";
+            case TermuxPropertyConstants.KEY_CHAT_PANEL_LAYOUT:
+                return "Where an open panel sits in Chat View: tabs (default, one row of tabs above the panel),"
+                    + " floating (only a small pill over it), reading (tabs at the bottom, the message field folds"
+                    + " away), or top (under the header, the chat stays below).";
             case TermuxPropertyConstants.KEY_CHAT_PANEL_FONT:
                 return "Font of the log, diff and file panels in Chat View: terminal (default, the font of the"
                     + " terminal), mono, sans, serif, or a path to any custom .ttf/.otf font file.";
@@ -639,6 +643,11 @@ public final class PropertyInputSpec {
                     if (place.equalsIgnoreCase(value)) return null;
                 }
                 return "Expected center, left, right or off";
+            case TermuxPropertyConstants.KEY_CHAT_PANEL_LAYOUT:
+                for (String layout : choices(key)) {
+                    if (layout.equalsIgnoreCase(value)) return null;
+                }
+                return "Expected tabs, floating, reading or top";
             case TermuxPropertyConstants.KEY_CHAT_LAST_PROMPT_BUTTON:
                 for (String place : choices(key)) {
                     if (place.equalsIgnoreCase(value)) return null;
@@ -924,6 +933,10 @@ public final class PropertyInputSpec {
             return new String[] {TermuxPropertyConstants.CHAT_SCROLL_TO_BOTTOM_CENTER,
                 TermuxPropertyConstants.CHAT_SCROLL_TO_BOTTOM_LEFT, TermuxPropertyConstants.CHAT_SCROLL_TO_BOTTOM_RIGHT,
                 TermuxPropertyConstants.CHAT_SCROLL_TO_BOTTOM_OFF};
+        if (TermuxPropertyConstants.KEY_CHAT_PANEL_LAYOUT.equals(key))
+            return new String[] {TermuxPropertyConstants.CHAT_PANEL_LAYOUT_TABS,
+                TermuxPropertyConstants.CHAT_PANEL_LAYOUT_FLOATING, TermuxPropertyConstants.CHAT_PANEL_LAYOUT_READING,
+                TermuxPropertyConstants.CHAT_PANEL_LAYOUT_TOP};
         if (TermuxPropertyConstants.KEY_CHAT_LAST_PROMPT_BUTTON.equals(key))
             return new String[] {TermuxPropertyConstants.CHAT_LAST_PROMPT_BUTTON_TOP,
                 TermuxPropertyConstants.CHAT_LAST_PROMPT_BUTTON_BOTTOM, TermuxPropertyConstants.CHAT_LAST_PROMPT_BUTTON_OFF};

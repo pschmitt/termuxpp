@@ -124,7 +124,7 @@ public class ChatPanelsTest {
         assertEquals("%31", chips().getChildAt(1).getTag());
         float d = c.getResources().getDisplayMetrics().density;
         assertTrue(chip("%31").getMeasuredHeight() >= Math.round(44 * d));
-        // Nothing is open yet: no drawer, no close chevron
+        // Nothing is open yet: no drawer
         assertNull(panels.openPaneId());
         assertEquals(View.GONE, panels.drawerView().getVisibility());
     }
@@ -272,11 +272,11 @@ public class ChatPanelsTest {
         assertEquals(View.VISIBLE, panels.drawerView().getVisibility());
         assertTrue(chip("%31").isSelected());
         assertFalse(chip("%32").isSelected());
-        assertNotNull(findByDescription(panels.chipRow(), "Close the panel"));
-        assertEquals(View.VISIBLE, findByDescription(panels.chipRow(), "Close the panel").getVisibility());
+        // Its tab in the drawer's row has the name, the other one is an icon
+        assertTrue(panels.tabForTest("%31").isSelected());
+        assertEquals("gradle tests+build", allText(panels.tabForTest("%31")).trim());
+        assertEquals("", allText(panels.tabForTest("%32")));
         assertTrue(panels.drawerHeightPx() > 0);
-        // The drawer sits under the chip row
-        assertTrue(panels.drawerView().getTop() >= panels.chipRow().getBottom());
     }
 
     @Test
@@ -290,15 +290,27 @@ public class ChatPanelsTest {
     }
 
     @Test
-    public void theChevronClosesTheDrawer() {
+    public void tappingTheOpenTabClosesTheDrawerAndAnotherTabSwitches() {
         panels.bind(Arrays.asList(DEPLOY, BUILD), "a@x");
         chip("%32").performClick();
-        View chevron = findByDescription(panels.chipRow(), "Close the panel");
-        assertEquals(View.VISIBLE, chevron.getVisibility());
-        chevron.performClick();
+        panels.tabForTest("%31").performClick();
+        assertEquals("%31", panels.openPaneId());
+        panels.tabForTest("%31").performClick();
         assertNull(panels.openPaneId());
         assertEquals(View.GONE, panels.drawerView().getVisibility());
-        assertEquals(View.GONE, findByDescription(panels.chipRow(), "Close the panel").getVisibility());
+    }
+
+    @Test
+    public void aTabIsClosedLikeAChip() {
+        panels.bind(Arrays.asList(DIFF, DEPLOY), "a@x");
+        panels.open("%41");
+        panels.tabForTest("%32").performLongClick();
+        assertEquals("Close panel deploy fnuc, tap again to confirm", panels.tabForTest("%32").getContentDescription());
+        panels.tabForTest("%32").performClick();
+        assertEquals(Collections.singletonList("%32"), stopped);
+        settle();
+        assertNull(panels.tabForTest("%32"));
+        assertEquals("the open one stays", "%41", panels.openPaneId());
     }
 
     @Test
@@ -511,11 +523,11 @@ public class ChatPanelsTest {
         // The keyboard halves the overlay: the drawer shrinks, the input row stays on screen
         panels.setOverlayHeightPx(Math.round(380 * d));
         int shrunk = panels.drawerHeightPx();
-        assertTrue(shrunk > 0 && shrunk <= Math.round(380 * d - 240 * d) && shrunk < Math.round(250 * d));
+        assertTrue(shrunk > 0 && shrunk <= Math.round(380 * d - 180 * d) && shrunk < Math.round(250 * d));
         assertTrue(shrunk >= Math.round(72 * d));
         assertEquals(View.VISIBLE, panels.drawerView().getVisibility());
         // The keyboard leaves hardly any room: hidden, but the panel stays open and selected
-        panels.setOverlayHeightPx(Math.round(290 * d));
+        panels.setOverlayHeightPx(Math.round(240 * d));
         assertEquals(View.GONE, panels.drawerView().getVisibility());
         assertEquals("%31", panels.openPaneId());
         assertTrue(chip("%31").isSelected());
@@ -532,17 +544,15 @@ public class ChatPanelsTest {
         panels.setOverlayHeightPx(Math.round(780 * d));
         panels.open("%31");
         layout();
-        View handle = findByDescription(panels.drawerView(), "Resize the panel");
-        assertNotNull(handle);
-        // The top edge follows the finger: down is smaller, up is taller
-        drag(handle, 2000f);
+        View bar = panels.barForTest();
+        // The row is at the top edge, which follows the finger: down is smaller, up is taller
+        assertTrue(topIn(bar, panels.drawerView()) < Math.round(4 * d));
+        drag(bar, 150 * d);
+        assertEquals("%31", panels.openPaneId());
         assertEquals(Math.round(120 * d), panels.drawerHeightPx());
         layout();
-        drag(handle, -4000f);
-        assertEquals(Math.round(540 * d), panels.drawerHeightPx());
-        layout();
-        // The handle is at the top edge
-        assertTrue(topIn(handle, panels.drawerView()) < Math.round(4 * d));
+        drag(bar, -4000f);
+        assertEquals(Math.round(600 * d), panels.drawerHeightPx());
     }
 
     private static int topIn(View v, View ancestor) {
@@ -561,14 +571,14 @@ public class ChatPanelsTest {
         View button = findByDescription(panels.drawerView(), "Maximize the panel");
         assertTrue(button.getWidth() >= Math.round(44 * d) && button.getHeight() >= Math.round(44 * d));
         button.performClick();
-        assertEquals(Math.round(580 * d), panels.drawerHeightPx());
+        assertEquals(Math.round(640 * d), panels.drawerHeightPx());
         assertEquals("Restore the panel's size", button.getContentDescription());
         // The keyboard still shrinks it, and another panel keeps it maximized
         panels.setOverlayHeightPx(Math.round(400 * d));
-        assertEquals(Math.round(200 * d), panels.drawerHeightPx());
+        assertEquals(Math.round(260 * d), panels.drawerHeightPx());
         panels.setOverlayHeightPx(Math.round(780 * d));
         panels.open("%32");
-        assertEquals(Math.round(580 * d), panels.drawerHeightPx());
+        assertEquals(Math.round(640 * d), panels.drawerHeightPx());
         button.performClick();
         assertEquals(Math.round(250 * d), panels.drawerHeightPx());
         // Closing forgets it
@@ -579,22 +589,244 @@ public class ChatPanelsTest {
         // Dragging a maximized drawer sets its height
         button.performClick();
         layout();
-        drag(findByDescription(panels.drawerView(), "Resize the panel"), 180 * d);
-        assertEquals(Math.round(400 * d), panels.drawerHeightPx(), 2);
+        drag(panels.barForTest(), 180 * d);
+        assertEquals(Math.round(460 * d), panels.drawerHeightPx(), 2);
         assertEquals("Maximize the panel", button.getContentDescription());
     }
 
+    /** A slow drag by {@code dy} px that stands still before the finger lifts. */
     private void drag(View handle, float dy) {
+        send(handle, 0, dy, 600);
+    }
+
+    /** A quick swipe by ({@code dx}, {@code dy}) px. */
+    private void swipe(View handle, float dx, float dy) {
+        send(handle, dx, dy, 0);
+    }
+
+    private void send(View handle, float dx, float dy, long rest) {
         long t = android.os.SystemClock.uptimeMillis();
-        handle.dispatchTouchEvent(android.view.MotionEvent.obtain(t, t, android.view.MotionEvent.ACTION_DOWN, 10f, 10f, 0));
-        handle.dispatchTouchEvent(android.view.MotionEvent.obtain(t, t + 10, android.view.MotionEvent.ACTION_MOVE, 10f,
-            10f + dy, 0));
-        handle.dispatchTouchEvent(android.view.MotionEvent.obtain(t, t + 20, android.view.MotionEvent.ACTION_UP, 10f,
-            10f + dy, 0));
+        float x = 60f;
+        float y = 30f;
+        at(handle, t, 0, MotionEvent.ACTION_DOWN, x, y);
+        for (int i = 1; i <= 5; i++) at(handle, t, i * 16L, MotionEvent.ACTION_MOVE, x + dx * i / 5, y + dy * i / 5);
+        if (rest > 0) {
+            at(handle, t, 80 + rest, MotionEvent.ACTION_MOVE, x + dx, y + dy);
+            at(handle, t, 100 + rest, MotionEvent.ACTION_MOVE, x + dx, y + dy);
+        }
+        at(handle, t, 101 + rest, MotionEvent.ACTION_UP, x + dx, y + dy);
+    }
+
+    private static void at(View v, long down, long after, int action, float x, float y) {
+        MotionEvent e = MotionEvent.obtain(down, down + after, action, x, y, 0);
+        v.dispatchTouchEvent(e);
+        e.recycle();
+    }
+
+    // ---- The layouts, in the chat
+
+    private ChatHeader header;
+    private ChatComposerBar composerBar;
+    private LinearLayout composer;
+    private LinearLayout chat;
+    private FrameLayout messages;
+    private ChatPanelPlace place;
+
+    /** The chat around {@link #panels}: header, messages, composer. */
+    private void chat(ChatPanels.Layout layout) {
+        host.removeAllViews();
+        int surface = ContextCompat.getColor(c, R.color.ui_surface);
+        chat = new LinearLayout(c);
+        chat.setOrientation(LinearLayout.VERTICAL);
+        header = new ChatHeader(c, surface, 0xFF5E81AC, new ChatHeader.Listener() {
+            @Override public void onMenu() { }
+            @Override public void onDetails() { }
+            @Override public void onTerminal() { }
+        });
+        chat.addView(header.view(), new LinearLayout.LayoutParams(-1, -2));
+        messages = new FrameLayout(c);
+        chat.addView(messages, new LinearLayout.LayoutParams(-1, 0, 1f));
+        composerBar = new ChatComposerBar(c, surface, ContextCompat.getColor(c, R.color.ui_on_surface),
+            ContextCompat.getColor(c, R.color.ui_on_surface_variant), new ChatComposerBar.Listener() {
+                @Override public void onAttach() { }
+                @Override public void onVoice() { }
+                @Override public void onSend() { }
+                @Override public void onStop() { }
+            });
+        composer = new LinearLayout(c);
+        composer.addView(composerBar.pill, new LinearLayout.LayoutParams(-1, -2));
+        chat.addView(composer, new LinearLayout.LayoutParams(-1, -2));
+        panels.setChipRowListener(composerBar.runRow::refreshVisibility);
+        place = new ChatPanelPlace(chat, header, messages, composer, composerBar, panels, surface);
+        place.setLayout(layout);
+        panels.bind(Arrays.asList(DEPLOY, BUILD), "a@x");
+        layoutChat();
+    }
+
+    private void layoutChat() {
+        float d = c.getResources().getDisplayMetrics().density;
+        int h = Math.round(780 * d);
+        panels.setOverlayHeightPx(h);
+        for (int i = 0; i < 2; i++) {
+            chat.measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
+            chat.layout(0, 0, 1080, h);
+        }
     }
 
     @Test
-    public void theComposerPutsTheChipsInTheStatusRowAndTheDrawerUnderIt() {
+    public void inEveryLayoutTheDrawerRunsEdgeToEdgeAndASwipeToItsEdgeClosesIt() throws Exception {
+        for (ChatPanels.Layout l : ChatPanels.Layout.values()) {
+            setUp();
+            chat(l);
+            assertEquals(l.name(), View.VISIBLE, composerBar.runRow.getVisibility());
+            panels.open("%31");
+            panels.onStreamMessage(snapshot(80, true, null));
+            layoutChat();
+            View drawer = panels.drawerView();
+            assertEquals(l.name(), 1080, drawer.getWidth());
+            boolean top = l == ChatPanels.Layout.TOP;
+            assertEquals(l.name(), top ? header.view().getBottom() : messages.getBottom(), drawer.getTop());
+            if (!top) {
+                int bottom = l == ChatPanels.Layout.READING ? chat.getHeight() : composer.getTop();
+                assertEquals(l.name(), bottom, drawer.getBottom());
+            }
+            // Nothing runs over the edge of the screen, also maximized
+            panels.maximizeForTest();
+            layoutChat();
+            assertTrue(l.name(), messages.getHeight() >= 0 && composer.getBottom() <= chat.getHeight());
+            assertEquals(l.name(), top ? View.VISIBLE : View.GONE, composerBar.runRow.getVisibility());
+
+            float d = c.getResources().getDisplayMetrics().density;
+            View handle = top ? findByDescription(drawer, "Resize the panel") : panels.barForTest();
+            swipe(handle, 0, (top ? -90 : 90) * d);
+            settle();
+            assertNull(l.name(), panels.openPaneId());
+            assertEquals(l.name(), View.GONE, drawer.getVisibility());
+            assertEquals(l.name(), View.VISIBLE, composerBar.runRow.getVisibility());
+            assertEquals(l.name(), View.VISIBLE, composer.getVisibility());
+            // The swipe is no resize: the next one opens at the height it had
+            panels.open("%31");
+            assertEquals(l.name(), Math.round(250 * d), panels.drawerHeightPx());
+        }
+    }
+
+    @Test
+    public void aSwipeAwayFromTheEdgeOrATapWithAWobbleDoesNotClose() throws Exception {
+        chat(ChatPanels.Layout.TABS);
+        panels.open("%31");
+        layoutChat();
+        swipe(panels.barForTest(), 0, -200f);
+        settle();
+        assertEquals("%31", panels.openPaneId());
+        swipe(panels.barForTest(), 0, 6f);
+        settle();
+        // Where the finger was is the first tab, of the other panel
+        assertNotNull(panels.openPaneId());
+    }
+
+    @Test
+    public void theOpenPanelsTabIsScrolledIntoView() {
+        chat(ChatPanels.Layout.READING);
+        List<ChatModels.Panel> many = new ArrayList<>();
+        for (int i = 0; i < 9; i++) many.add(new ChatModels.Panel("%5" + i, "panel " + i, true, null));
+        panels.bind(many, "a@x");
+        panels.open("%58");
+        layoutChat();
+        settle();
+        View tab = panels.tabForTest("%58");
+        View scroller = (View) tab.getParent().getParent();
+        assertTrue(scroller.getScrollX() > 0);
+        assertTrue(tab.getRight() <= scroller.getScrollX() + scroller.getWidth());
+    }
+
+    @Test
+    public void theFloatingPillSwitchesPanelsWithASidewaysSwipe() {
+        chat(ChatPanels.Layout.FLOATING);
+        panels.open("%32");
+        layoutChat();
+        assertTrue(allText(panels.barForTest()).contains("deploy fnuc"));
+        swipe(panels.barForTest(), -300f, 0);
+        assertEquals("%31", panels.openPaneId());
+        assertTrue(allText(panels.barForTest()).contains("gradle tests+build"));
+        swipe(panels.barForTest(), 300f, 0);
+        assertEquals("%32", panels.openPaneId());
+    }
+
+    @Test
+    public void whileReadingTheInputIsFoldedAwayUntilItIsNeeded() {
+        chat(ChatPanels.Layout.READING);
+        assertEquals(View.VISIBLE, composer.getVisibility());
+        panels.open("%31");
+        assertEquals(View.GONE, composer.getVisibility());
+        View write = findByDescription(panels.drawerView(), "Write a message");
+        write.performClick();
+        assertEquals(View.VISIBLE, composer.getVisibility());
+        assertEquals("%31", panels.openPaneId());
+        write.performClick();
+        assertEquals(View.GONE, composer.getVisibility());
+        // A draft brings it back and keeps it
+        place.setComposing(true);
+        assertEquals(View.VISIBLE, composer.getVisibility());
+        write.performClick();
+        assertEquals(View.VISIBLE, composer.getVisibility());
+        // Sent: folded again
+        place.setComposing(false);
+        place.fold();
+        assertEquals(View.GONE, composer.getVisibility());
+        panels.close();
+        assertEquals(View.VISIBLE, composer.getVisibility());
+    }
+
+    @Test
+    public void whileReadingADrawerWithoutRoomGivesTheInputBack() {
+        chat(ChatPanels.Layout.READING);
+        panels.open("%31");
+        assertEquals(View.GONE, composer.getVisibility());
+        float d = c.getResources().getDisplayMetrics().density;
+        panels.setOverlayHeightPx(Math.round(130 * d));
+        assertEquals(View.GONE, panels.drawerView().getVisibility());
+        assertEquals(View.VISIBLE, composer.getVisibility());
+        assertEquals(View.VISIBLE, composerBar.runRow.getVisibility());
+        panels.setOverlayHeightPx(Math.round(780 * d));
+        assertEquals(View.VISIBLE, panels.drawerView().getVisibility());
+        assertEquals(View.GONE, composer.getVisibility());
+    }
+
+    @Test
+    public void atTheTopTheChatsHeaderNamesThePanelAndHasItsMaximizeButton() {
+        chat(ChatPanels.Layout.TOP);
+        panels.open("%32");
+        assertTrue(allText(header.view()), allText(header.view()).contains("deploy fnuc  exit 0"));
+        View maximize = findByDescription(header.view(), "Maximize the panel");
+        assertNotNull(maximize);
+        int before = panels.drawerHeightPx();
+        maximize.performClick();
+        assertTrue(panels.drawerHeightPx() > before);
+        panels.close();
+        assertFalse(allText(header.view()).contains("deploy fnuc"));
+        assertNull(findByDescription(header.view(), "Restore the panel's size"));
+        assertNull(findByDescription(header.view(), "Maximize the panel"));
+    }
+
+    @Test
+    public void anotherLayoutKeepsThePanelOpen() throws Exception {
+        chat(ChatPanels.Layout.TOP);
+        panels.open("%31");
+        panels.onStreamMessage(snapshot(80, true, null));
+        for (ChatPanels.Layout l : new ChatPanels.Layout[] {ChatPanels.Layout.READING, ChatPanels.Layout.FLOATING,
+            ChatPanels.Layout.TOP, ChatPanels.Layout.TABS}) {
+            place.setLayout(l);
+            layoutChat();
+            assertEquals(l.name(), "%31", panels.openPaneId());
+            assertEquals(l.name(), 80, panels.shownLines());
+            assertTrue(l.name(), allText(chat).contains("gradle tests+build"));
+            assertNotNull(l.name(), findByDescription(chat, "Maximize the panel"));
+        }
+    }
+
+    @Test
+    public void theComposerPutsTheChipsInTheStatusRow() {
         ChatComposerBar bar = new ChatComposerBar(c, ContextCompat.getColor(c, R.color.ui_surface),
             ContextCompat.getColor(c, R.color.ui_on_surface), ContextCompat.getColor(c, R.color.ui_on_surface_variant),
             new ChatComposerBar.Listener() {
@@ -604,11 +836,10 @@ public class ChatPanelsTest {
                 @Override public void onStop() { }
             });
         ChatPanels p = newPanels(() -> null);
-        bar.attachPanels(p.chipRow(), p.drawerView());
+        bar.attachPanels(p.chipRow());
         assertSame(bar.runRow, bar.pill.getChildAt(0));
-        assertSame(p.drawerView(), bar.pill.getChildAt(1));
-        assertSame(bar.uploadRow, bar.pill.getChildAt(2));
-        assertSame(bar.inputRow, bar.pill.getChildAt(3));
+        assertSame(bar.uploadRow, bar.pill.getChildAt(1));
+        assertSame(bar.inputRow, bar.pill.getChildAt(2));
         assertSame(bar.runRow, ((View) p.chipRow().getParent().getParent()).getParent());
     }
 

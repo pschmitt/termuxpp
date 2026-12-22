@@ -96,6 +96,7 @@ the section named in the first column.
 | `sessions.chat.connect-command` | `ssh {host}` | What a new session runs to connect a host that is not connected. |
 | `sessions.chat.font` | `sans` | Font of the prose: `sans`, `serif`, `mono`, `terminal` (the terminal font) or the path of a `.ttf` or `.otf` file. |
 | `sessions.chat.font-size` | `16` | Prose size in sp, 11 to 28. Code, tables and the composer follow it. |
+| `sessions.chat.panels.layout` | `tabs` | Where an open [panel](#panels) sits: `tabs`, `floating`, `reading` or `top`. See [Layouts](#panel-layouts). |
 | `sessions.chat.panels.font` | `terminal` | Font of the log, diff and file [panels](#panels): `terminal` (the font the terminal uses), `mono`, `sans`, `serif` or the path of a `.ttf` or `.otf` file. |
 | `sessions.chat.panels.font-size` | `12` | Text size of those panels in sp, 6 to 28. |
 | `sessions.background.pause-output-after`, `sessions.background.suspend-tmux-after` | `30`, `120` | Seconds in the background before the `ssh::tmux` sessions stop reading output and before the phone's tmux clients are suspended on the hosts; 0 is off. See [Battery](#battery). |
@@ -272,7 +273,7 @@ The composer sits at the bottom. Its hint names the agent
   Screenshots and other small images are sent as they are (a small photo
   that carries location data is saved again without it).
   While attachments of 512 KB or more in all go to the host, a row above
-  the input (under the status row and an open panel drawer) shows the upload ("Uploading 2 images · 4.1 MB of 12 MB")
+  the input (under the status row) shows the upload ("Uploading 2 images · 4.1 MB of 12 MB")
   with a progress bar; it goes once they are sent.
   A sent prompt shows its images at once from the phone's own copies;
   a prompt of only images shows them large instead of as chips.
@@ -289,7 +290,7 @@ the agent supports it.
 The composer has at most two rows: one **status row** at the top and the input
 row. The status row (the "run row") holds what runs and the panels' chips (see
 "Panels"); it is 44 dp high and sits in the same rounded surface. Only the upload
-row and an open panel's drawer may add a transient row between the two.
+row may add a transient row between the two.
 
 ### Run row
 
@@ -342,8 +343,8 @@ a 32 dp rounded pill (its touch area is 44 dp square or more) with only the kind
 icon and, for a log, a status dot: amber and pulsing while the command runs, green
 after exit 0, red after any other exit status. A progress chip shows `3/4`. Chips
 carry no names; screen readers hear them (see Chips below). The chips scroll
-sideways when they do not fit. Tapping a chip opens that panel as a drawer in the
-composer, under the status row and above the upload row and the input.
+sideways when they do not fit. Tapping a chip opens that panel as a drawer, by default edge to edge between the
+messages and the input (see [Layouts](#panel-layouts)).
 
 | Kind | Chip | Drawer |
 | --- | --- | --- |
@@ -394,16 +395,30 @@ runs; that timer stops when the row is hidden or detached.
   of 4`. The "3/4" text and the drawer's bar follow the chat font size; the
   text of a log, diff or file has its own font and size (`sessions.chat.panels.font`,
   `sessions.chat.panels.font-size`).
-* **Drawer.** The body sits on the code background, 250 dp high by default. Drag its title row,
-  the edge with the grip, up or down to resize it (120 dp up to what the header, the input and
-  a few lines of the chat leave); the app remembers the height. The button at the end of the title row maximizes the
-  drawer over the messages, and restores it; dragging or closing it ends that, too. A log is shown in the terminal font (or the one you set) with its colours (16, 256 and truecolor
+* <a id="panel-layouts"></a>**Layouts.** `sessions.chat.panels.layout` says where the open panel sits. A change
+  applies at once, also to an open panel.
+
+  | Layout | Where | Its controls |
+  | --- | --- | --- |
+  | `tabs` (default) | edge to edge above the input | one row above the content: a tab per panel (the open one with its name), the exit status or counts, maximize |
+  | `floating` | edge to edge above the input | a small pill over the content's top right corner; it fades while you scroll. Swipe it sideways for the next or previous panel |
+  | `reading` | edge to edge down to the bottom | the row of tabs is below the content and the input is folded away. The message button in the row shows it and folds it again; a draft or a staged file keeps it shown, sending folds it. A grip at the top edge resizes |
+  | `top` | under the chat's header, the messages and the composer stay below | the header shows the panel's name and status in place of its meta line, and maximize; a grip at the panel's bottom edge resizes; the chips stay in the status row |
+
+  With all but `top` the status row (the running command, `Send to background`, the background
+  tasks, the current step) is away while a panel is open and comes back when it closes.
+* **Drawer.** The body sits on the code background, 250 dp high by default. **Swipe** its row, pill or grip
+  quickly towards the edge it hangs from (down; up for `top`) to close it, or tap the open panel's tab
+  or chip. Drag the row, pill or grip slowly to resize it (120 dp up to what the header, the input and
+  a few lines of the chat leave; dragged well below the smallest height it closes, too); the app remembers the
+  height. Swipes on the content itself only scroll it. Maximize puts the drawer over the messages and
+  restores it; dragging or closing it ends that, too. Screen readers have `Hide the panel` and `Next panel`
+  actions. A log is shown in the terminal font (or the one you set) with its colours (16, 256 and truecolor
   foregrounds and bold; nothing else); it follows the newest line until you scroll up.
   Long lines do not wrap: drag a log, diff or file sideways to read on, all lines move
   together. A drag keeps to the direction it starts in, and new output does not move the
-  view back to the left. Only one panel is open at a time: another chip swaps
-  the body. Tapping the open chip again, or the chevron after the chips (shown
-  while a drawer is open), closes the drawer.
+  view back to the left. Only one panel is open at a time: another tab or chip swaps
+  the body.
 * **Keyboard.** The soft keyboard shrinks the chat, and the drawer shrinks with it so that
   the input stays on screen: it is capped at what is left once the header, the status row and
   the input have their space. When the keyboard leaves it less than 72 dp it is hidden

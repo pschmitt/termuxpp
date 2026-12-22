@@ -131,6 +131,7 @@ public final class TermuxConfigSchema {
         add("sessions.chat.token", "chat-token");
         add("sessions.chat.font", "chat-font");
         add("sessions.chat.font-size", "chat-font-size");
+        add("sessions.chat.panels.layout", "chat-panel-layout");
         add("sessions.chat.panels.font", "chat-panel-font");
         add("sessions.chat.panels.font-size", "chat-panel-font-size");
         add("sessions.background.pause-output-after", "background-pause-output-after");

@@ -370,7 +370,7 @@ final class ChatRunRow extends LinearLayout {
     /** The row is shown while a command or a background task runs or a panel chip is shown. */
     void refreshVisibility() {
         boolean chips = chipsShown();
-        boolean shown = hasRun || chips || stepBox.getVisibility() == VISIBLE;
+        boolean shown = !suppressed && (hasRun || chips || stepBox.getVisibility() == VISIBLE);
         if (!shown) {
             if (getVisibility() != GONE) setVisibility(GONE);
             stopTicking();
@@ -379,6 +379,15 @@ final class ChatRunRow extends LinearLayout {
         if (getVisibility() != VISIBLE) setVisibility(VISIBLE);
         if (command.getVisibility() == VISIBLE) startTicking();
         if (stepBox.getVisibility() == VISIBLE) startStepTicking();
+    }
+
+    /** The open drawer has the panels' tabs in place of this row: it is away until the drawer closes. */
+    private boolean suppressed;
+
+    void setSuppressed(boolean suppressed) {
+        if (this.suppressed == suppressed) return;
+        this.suppressed = suppressed;
+        refreshVisibility();
     }
 
     private boolean chipsShown() {
@@ -480,7 +489,7 @@ final class ChatRunRow extends LinearLayout {
         }
         showFlags(foreground, foreground && canBackground, background);
         refreshStep();
-        if (getVisibility() != VISIBLE) setVisibility(VISIBLE);
+        if (!suppressed && getVisibility() != VISIBLE) setVisibility(VISIBLE);
         if (foreground) {
             refreshTime();
             startTicking();

@@ -73,6 +73,7 @@ public final class SettingTitles {
         title("sessions.chat.agents", "Chat View agents");
         title("sessions.chat.font", "Chat View font");
         title("sessions.chat.font-size", "Chat View font size");
+        title("sessions.chat.panels.layout", "Chat View panel layout");
         title("sessions.chat.panels.font", "Chat View panel font");
         title("sessions.chat.panels.font-size", "Chat View panel font size");
         title("sessions.background.pause-output-after", "Pause tmux over ssh in the background (seconds)");
