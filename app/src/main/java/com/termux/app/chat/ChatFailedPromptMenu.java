@@ -49,13 +49,13 @@ final class ChatFailedPromptMenu {
 
         TextView title = new TextView(context);
         title.setText(failure.label());
-        title.setTextColor(failure.unsure ? ChatAdapter.UNSURE_COLOR : ChatAdapter.FAILED_COLOR);
+        title.setTextColor(failure.unsure || failure.waiting ? ChatAdapter.UNSURE_COLOR : ChatAdapter.FAILED_COLOR);
         title.setTextSize(15);
         title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         title.setPadding(ChatAttachMenu.dp(context, 18), 0, ChatAttachMenu.dp(context, 18), 0);
         card.addView(title);
         TextView why = new TextView(context);
-        why.setText(failure.reason);
+        why.setText(failure.waiting ? failure.reason + ". It is sent when the connection is back." : failure.reason);
         why.setTextColor(muted);
         why.setTextSize(13.5f);
         why.setLineSpacing(0f, 1.2f);
@@ -63,7 +63,7 @@ final class ChatFailedPromptMenu {
             ChatAttachMenu.dp(context, 18), ChatAttachMenu.dp(context, 8));
         card.addView(why);
 
-        card.addView(ChatAttachMenu.row(context, R.drawable.ui_ic_refresh, "Send again", fg, muted, () -> {
+        card.addView(ChatAttachMenu.row(context, R.drawable.ui_ic_refresh, failure.waiting ? "Send now" : "Send again", fg, muted, () -> {
             dismiss.run();
             listener.onRetry();
         }));

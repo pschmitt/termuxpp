@@ -631,19 +631,25 @@ whether the agent took the prompt (its transcript, a hook or its API shows it,
 or it queued the prompt while working). The app says so only when it did not,
 in a small line under the prompt's bubble:
 
-- **Could not be sent** (red "!"): the daemon refused the send or the upload
-  failed.
+- **Could not be sent** (red "!"): the daemon refused the send, or the
+  connection was away for too long.
+- **Waiting for the connection** (amber "…"): the prompt never left the phone.
+  It goes out by itself, in the order written, when the connection is back
+  within 10 minutes and the conversation is open; after that it could not be
+  sent. **Send now** tries at once.
 - **May not have arrived** (amber "?"): nothing confirmed the prompt, 15
   seconds after a send the composer took, or 30 seconds after sending when the
   daemon sends no report (never while the agent is working). It may still
   arrive; the line then goes away.
 
-A tap on the line shows why, and offers **Send again** (with its
-attachments), **Edit** (the text and attachments back in the composer),
-**Delete** and **Open terminal**. Sending again replaces text that meanwhile
-stands in the terminal's composer; that text stays in the Chat View's composer.
-The images of a prompt that is not delivered open from the phone's own copies. A menu open in the terminal still gets a
-card, which offers to close it.
+**Send again** stands next to "Could not be sent". A tap on the line shows why
+(for example that there is no connection to the host), and offers **Send
+again** (with its attachments), **Edit** (the text and attachments back in the
+composer), **Delete** and **Open terminal**. Sending again replaces text that
+meanwhile stands in the terminal's composer; that text stays in the Chat View's
+composer. The images of a prompt that is not delivered open from the phone's
+own copies. A menu open in the terminal still gets a card, which offers to
+close it.
 
 **A host is missing in the new conversation sheet.** It is not connected and
 not listed. Add it to `sessions.chat.hosts` or connect it first.

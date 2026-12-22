@@ -28,6 +28,7 @@ import java.util.List;
 
 /** A prompt the agent has not recorded: its images open, and what is said of the usage limit is said once. */
 @RunWith(RobolectricTestRunner.class)
+@org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
 public class ChatUnsentPromptTest {
 
     private final Context context = new ContextThemeWrapper(RuntimeEnvironment.getApplication(),
@@ -109,5 +110,99 @@ public class ChatUnsentPromptTest {
         assertEquals("q", plan.replaces);
         // The first try got as far as the composer: it only needs its Enter
         assertFalse(ChatOverlayController.planSend("Resume", "Resume", false).clearFirst);
+    }
+
+    private static View withText(View v, String text) {
+        if (v instanceof android.widget.TextView && text.contentEquals(((android.widget.TextView) v).getText())) return v;
+        if (!(v instanceof ViewGroup)) return null;
+        for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) {
+            View found = withText(((ViewGroup) v).getChildAt(i), text);
+            if (found != null) return found;
+        }
+        return null;
+    }
+
+    private View bindFirst() {
+        ChatAdapter.Holder holder = adapter.onCreateViewHolder(new FrameLayout(context), adapter.getItemViewType(0));
+        adapter.onBindViewHolder(holder, 0);
+        return holder.itemView;
+    }
+
+    @Test
+    public void aFailedPromptHasItsRetryInPlainSight() throws Exception {
+        List<String> retried = new ArrayList<>();
+        adapter.setFailedPromptListener(new ChatAdapter.FailedPromptListener() {
+            @Override
+            public void onFailedPrompt(View anchor, String itemId, String text, ChatAdapter.SendFailure failure) { }
+
+            @Override
+            public void onRetryPrompt(String itemId, String text) {
+                retried.add(itemId + ":" + text);
+            }
+        });
+        String id = adapter.addOptimisticUser("Resume", Collections.emptyList());
+        adapter.markLastOptimisticFailed("Resume", "no", true);
+        // It may still arrive: no button that could send it twice
+        assertEquals(null, withText(bindFirst(), "Send again"));
+        adapter.markLastOptimisticFailed("Resume", "no", false);
+        View root = bindFirst();
+        View button = withText(root, "Send again");
+        assertNotNull(button);
+        assertTrue(button.performClick());
+        assertEquals(Collections.singletonList(id + ":Resume"), retried);
+
+        String dir = System.getenv("TPP_SCREENSHOTS");
+        if (dir == null || dir.isEmpty()) return;
+        root.setBackgroundColor(androidx.core.content.ContextCompat.getColor(context, R.color.ui_surface));
+        root.measure(View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        root.layout(0, 0, 720, root.getMeasuredHeight());
+        Bitmap bmp = Bitmap.createBitmap(720, root.getMeasuredHeight(), Bitmap.Config.ARGB_8888);
+        root.draw(new android.graphics.Canvas(bmp));
+        new java.io.File(dir).mkdirs();
+        try (java.io.FileOutputStream out = new java.io.FileOutputStream(new java.io.File(dir, "failed-prompt.png"))) {
+            bmp.compress(Bitmap.CompressFormat.PNG, 100, out);
+        }
+    }
+
+    @Test
+    public void aLostConnectionIsSaidInWords() {
+        assertEquals("File upload failed: the connection to the host timed out",
+            ChatSendTracking.reasonOf("File upload failed: Try again"));
+        assertEquals("there is no connection to the host", ChatSendTracking.reasonOf("Connection refused"));
+        assertEquals("empty message", ChatSendTracking.reasonOf("empty message"));
+        // Only a prompt that went out without an answer may have arrived; an upload comes before it
+        assertTrue(ChatSendTracking.mayHaveArrived("Try again"));
+        assertFalse(ChatSendTracking.mayHaveArrived("File upload failed: Try again"));
+        assertFalse(ChatSendTracking.mayHaveArrived("Connection refused"));
+    }
+
+    @Test
+    public void onlyAPromptThatNeverLeftThePhoneGoesOutByItself() {
+        assertTrue(ChatSendTracking.neverLeft("File upload failed: Try again"));
+        assertTrue(ChatSendTracking.neverLeft("File upload failed: Broken pipe"));
+        assertTrue(ChatSendTracking.neverLeft("Connection refused"));
+        // The daemon may have these: sent again they could arrive twice
+        assertFalse(ChatSendTracking.neverLeft("Try again"));
+        assertFalse(ChatSendTracking.neverLeft("Broken pipe"));
+        assertTrue(ChatSendTracking.mayHaveArrived("Broken pipe"));
+        // And these are refusals
+        assertFalse(ChatSendTracking.neverLeft("File upload failed: upload exceeds the 250 MiB limit"));
+        assertFalse(ChatSendTracking.neverLeft("empty message"));
+        assertEquals(3_000L, ChatSendTracking.waitDelayMs(0));
+        assertEquals(30_000L, ChatSendTracking.waitDelayMs(50));
+    }
+
+    @Test
+    public void aWaitingPictureSaysSoAndIsClearedWhenItGoes() {
+        adapter.setClient(new ChatClient("http://127.0.0.1:1", null));
+        String id = adapter.addOptimisticUser("", Collections.singletonList(
+            Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)));
+        adapter.setFailure(id, new ChatAdapter.SendFailure("x", false, true));
+        View root = bindFirst();
+        assertNotNull(withText(root, "Waiting for the connection"));
+        assertNotNull(withText(root, "Send now"));
+        adapter.setFailure(id, null);
+        assertEquals(null, withText(bindFirst(), "Waiting for the connection"));
     }
 }

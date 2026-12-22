@@ -58,4 +58,64 @@ final class ChatSendTracking {
         }
         return null;
     }
+
+    /** What a failed upload's message starts with. The prompt itself was not sent then. */
+    static final String UPLOAD_FAILED = "File upload failed: ";
+
+    /** The socket's read or write timeout: Android words it as the bare errno (EAGAIN). */
+    private static boolean timedOut(@NonNull String message) {
+        String m = message.toLowerCase(java.util.Locale.ROOT);
+        return m.equals("try again") || m.contains("timed out") || m.equals("timeout");
+    }
+
+    /** A lost connection in words; the socket's own ("Try again", "Connection refused") say nothing to a person. */
+    @NonNull
+    static String reasonOf(@NonNull String message) {
+        boolean upload = message.startsWith(UPLOAD_FAILED);
+        String m = upload ? message.substring(UPLOAD_FAILED.length()) : message;
+        String what;
+        if (timedOut(m)) {
+            what = "the connection to the host timed out";
+        } else if (noConnection(m)) {
+            what = "there is no connection to the host";
+        } else if (brokeOff(m)) {
+            what = "the connection to the host broke off";
+        } else {
+            return message;
+        }
+        return upload ? UPLOAD_FAILED + what : what;
+    }
+
+    private static boolean noConnection(@NonNull String message) {
+        String m = message.toLowerCase(java.util.Locale.ROOT);
+        return m.contains("connection refused") || m.contains("no such file or directory");
+    }
+
+    private static boolean brokeOff(@NonNull String message) {
+        String m = message.toLowerCase(java.util.Locale.ROOT);
+        return m.contains("broken pipe") || m.contains("connection reset") || m.contains("invalid http response");
+    }
+
+    /** Whether the prompt may be with the agent all the same: it went out, and no answer came. */
+    static boolean mayHaveArrived(@NonNull String message) {
+        return !message.startsWith(UPLOAD_FAILED) && (timedOut(message) || brokeOff(message));
+    }
+
+    /**
+     * Whether only the connection was missing and the prompt certainly never left the phone: it goes out by itself
+     * when the connection is back. An upload comes before its prompt, so any loss of the connection there counts.
+     */
+    static boolean neverLeft(@NonNull String message) {
+        if (!message.startsWith(UPLOAD_FAILED)) return noConnection(message);
+        String m = message.substring(UPLOAD_FAILED.length());
+        return noConnection(m) || timedOut(m) || brokeOff(m);
+    }
+
+    /** How long a prompt waits for the connection; later the conversation may be about something else. */
+    static final long WAIT_MAX_MS = 10 * 60_000L;
+
+    /** When to look for the connection again after {@code tries} tries without one. */
+    static long waitDelayMs(int tries) {
+        return Math.min(30_000L, 3_000L << Math.min(Math.max(0, tries), 4));
+    }
 }

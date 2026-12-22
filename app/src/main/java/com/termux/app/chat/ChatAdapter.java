@@ -73,6 +73,9 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
     interface FailedPromptListener {
         void onFailedPrompt(@NonNull View anchor, @NonNull String itemId, @NonNull String text,
                             @NonNull SendFailure failure);
+
+        /** Its "Send again" button. */
+        default void onRetryPrompt(@NonNull String itemId, @NonNull String text) { }
     }
 
     /** Why a prompt sent from here did not reach the agent. */
@@ -80,15 +83,22 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         @NonNull final String reason;
         /** No answer came, which is not a refusal: the prompt may still arrive. */
         final boolean unsure;
+        /** It never left the phone and goes out by itself when the connection is back. */
+        final boolean waiting;
 
         SendFailure(@NonNull String reason, boolean unsure) {
+            this(reason, unsure, false);
+        }
+
+        SendFailure(@NonNull String reason, boolean unsure, boolean waiting) {
             this.reason = reason;
             this.unsure = unsure;
+            this.waiting = waiting;
         }
 
         @NonNull
         String label() {
-            return unsure ? "May not have arrived" : "Could not be sent";
+            return waiting ? "Waiting for the connection" : unsure ? "May not have arrived" : "Could not be sent";
         }
     }
 
@@ -212,6 +222,12 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
             }
         }
         return null;
+    }
+
+    /** Sets what the line under the optimistic bubble {@code id} says; null takes it away. */
+    void setFailure(@NonNull String id, @Nullable SendFailure failure) {
+        if (failure == null) failures.remove(id); else failures.put(id, failure);
+        notifyRow(id);
     }
 
     /** Removes the optimistic bubble {@code id} (a failed prompt deleted, edited or sent again). */
@@ -1202,7 +1218,7 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
      */
     @NonNull
     private View sendFailureLine(@NonNull ChatModels.Item item, @NonNull SendFailure failure) {
-        int color = failure.unsure ? UNSURE_COLOR : FAILED_COLOR;
+        int color = failure.unsure || failure.waiting ? UNSURE_COLOR : FAILED_COLOR;
         LinearLayout line = new LinearLayout(context);
         line.setOrientation(LinearLayout.HORIZONTAL);
         line.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
@@ -1212,8 +1228,35 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         label.setTextColor(color);
         label.setTextSize(Math.max(12.5f, fontSizeSp * 0.8f));
         line.addView(label);
+        if (!failure.unsure) {
+            // In plain sight, not only in the menu. A prompt that may still arrive has it in the menu alone: sent
+            // again it could arrive twice
+            TextView retry = new TextView(context);
+            retry.setText(failure.waiting ? "Send now" : "Send again");
+            retry.setTextColor(ContextCompat.getColor(context, R.color.ui_on_surface));
+            retry.setTextSize(Math.max(12.5f, fontSizeSp * 0.8f));
+            retry.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            retry.setGravity(Gravity.CENTER);
+            retry.setMinHeight(dp(36));
+            retry.setPadding(dp(14), dp(4), dp(14), dp(4));
+            GradientDrawable pill = new GradientDrawable();
+            pill.setCornerRadius(dp(18));
+            pill.setColor(ColorUtils.setAlphaComponent(color, 50));
+            GradientDrawable pillMask = new GradientDrawable();
+            pillMask.setCornerRadius(dp(18));
+            pillMask.setColor(0xFF000000);
+            retry.setBackground(new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(ColorUtils.setAlphaComponent(color, 90)), pill, pillMask));
+            retry.setOnClickListener(v -> {
+                if (failedPromptListener != null) failedPromptListener.onRetryPrompt(item.id, item.text);
+            });
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rlp.setMarginStart(dp(10));
+            line.addView(retry, rlp);
+        }
         TextView badge = new TextView(context);
-        badge.setText(failure.unsure ? "?" : "!");
+        badge.setText(failure.waiting ? "\u2026" : failure.unsure ? "?" : "!");
         badge.setTextColor(0xFF1E1E22);
         badge.setTextSize(12f);
         badge.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
