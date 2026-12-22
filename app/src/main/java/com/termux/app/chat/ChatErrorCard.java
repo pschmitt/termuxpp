@@ -80,6 +80,10 @@ final class ChatErrorCard {
                 text = text.substring(lead.end());
             }
         }
+        if (isUsageLimit(code, text)) {
+            // A used-up plan, not a burst of requests: the status says nothing the user can act on
+            return new Text("Usage limit reached", code != null && text.trim().equalsIgnoreCase(code) ? "" : text.trim());
+        }
         String base = baseTitle(code);
         if (base == null) base = apiError || code != null ? "API error" : "Error";
         String title = status >= 400 ? base + " · " + status : base;
@@ -87,6 +91,25 @@ final class ChatErrorCard {
         String body = text.trim();
         if (code != null && body.equalsIgnoreCase(code)) body = "";
         return new Text(title, body);
+    }
+
+    /** "You've hit your 5-hour limit", as opposed to a rate limit that is over in seconds. */
+    private static final Pattern LIMIT_HIT =
+        Pattern.compile("\\b(hit|reached)\\s+your\\b[^.\\n]*\\blimit\\b", Pattern.CASE_INSENSITIVE);
+
+    /** Whether the error says that the agent's usage limit is reached. Claude reports that as a rate limit. */
+    static boolean isUsageLimit(@Nullable String code, @NonNull String text) {
+        if (code == null) return false;
+        switch (code) {
+            case "usage_limit_exceeded":
+            case "session_budget_exceeded":
+                return true;
+            case "rate_limit":
+            case "rate_limit_exceeded":
+                return LIMIT_HIT.matcher(text).find();
+            default:
+                return false;
+        }
     }
 
     /** What the code stands for, or null when it says nothing ("unknown", "other", none). */

@@ -30,11 +30,16 @@ final class ChatLimit {
         return "Usage limit reached · resets " + fmt.format(reset.getTime());
     }
 
+    /** Whether the agent waits for the user after the limit, which only the card above the composer says. */
+    static boolean needsUser(@NonNull ChatModels.LimitHit limit) {
+        return "stale".equals(limit.autoResume) || "disabled".equals(limit.autoResume);
+    }
+
     /** The details: the agent's own words, or that it will not resume by itself; null when it said nothing more. */
     @Nullable
     static String body(@NonNull ChatModels.LimitHit limit) {
         if (limit.detail != null && !limit.detail.isEmpty()) return limit.detail;
-        if ("stale".equals(limit.autoResume) || "disabled".equals(limit.autoResume)) {
+        if (needsUser(limit)) {
             return "The agent will not resume by itself.";
         }
         return null;

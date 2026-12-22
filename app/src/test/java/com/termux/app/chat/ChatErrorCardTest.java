@@ -45,7 +45,10 @@ public class ChatErrorCardTest {
 
     @Test
     public void titlesFollowTheCode() {
-        assertEquals("Rate limit", ChatErrorCard.textOf("rate_limit", 0, "You've hit your limit", false).title);
+        assertEquals("Rate limit", ChatErrorCard.textOf("rate_limit", 0, "Too many requests", false).title);
+        // A used-up plan comes as a rate limit from Claude
+        assertEquals("Usage limit reached", ChatErrorCard.textOf("rate_limit", 429,
+            "You've hit your 5-hour limit · resets 7:40pm", false).title);
         assertEquals("Usage limit reached",
             ChatErrorCard.textOf("usage_limit_exceeded", 0, "You've hit your usage limit.", false).title);
         assertEquals("Free limit reached · 429",

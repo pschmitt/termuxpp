@@ -1084,6 +1084,8 @@ public final class ChatOverlayController {
         final List<StagedAttachment> attachments;
         final boolean clearFirst;
         @Nullable final String replaces;
+        /** Its bubble, null when it shows none. */
+        @Nullable String bubbleId;
 
         SendAttempt(String sessionId, String shown, String planText, List<StagedAttachment> attachments,
                     boolean clearFirst, @Nullable String replaces) {
@@ -1106,6 +1108,7 @@ public final class ChatOverlayController {
         if (adapter == null) return;
         // The adapter keeps this conversation's own unconfirmed bubbles (with their images) across the reload
         adapter.submitList(items);
+        if (currentLimit != null) updateModalBanner();
         List<String> pending = unconfirmedPrompts.get(sessionId);
         if (pending == null) return;
         for (String text : new ArrayList<>(pending)) {
@@ -1134,6 +1137,7 @@ public final class ChatOverlayController {
         saveCurrentDraft();
         boolean sameConversation = isSameConversation(activeSession, session);
         if (!sameConversation) {
+            keptDraft = null;
             // Nothing of the conversation left behind may reach this one: its stream, its delivery check
             stopStream();
             clearPendingDelivery();
@@ -1349,6 +1353,8 @@ public final class ChatOverlayController {
                 if (adapter == null) return;
                 boolean atBottom = isAtBottom();
                 adapter.upsert(item);
+                // The conversation may tell of the limit now, or have moved on from it
+                if (currentLimit != null) updateModalBanner();
                 if (atBottom && recyclerView != null) {
                     recyclerView.scrollToPosition(Math.max(0, adapter.getItemCount() - 1));
                 }
@@ -1397,7 +1403,9 @@ public final class ChatOverlayController {
 
             @Override
             public void onError(@Nullable String code, @NonNull String message) {
-                handleSendFailure(message, "modal_open".equals(code));
+                handleSendFailure("foreign_draft".equals(code)
+                    ? "the terminal's composer holds other text, so nothing was sent" : message,
+                    "modal_open".equals(code));
             }
 
             @Override
@@ -1424,6 +1432,11 @@ public final class ChatOverlayController {
                 if (SystemClock.uptimeMillis() - lastLocalEditAtMs < 1500) return;
                 String current = composerInput.getText().toString();
                 String shown = fromAgentSyntax(text);
+                if (keptDraft != null && text.isEmpty()) {
+                    boolean kept = keptDraft.equals(current);
+                    keptDraft = null;
+                    if (kept) return;
+                }
                 if (shown.equals(current)) return;
                 setComposerTextProgrammatically(shown);
                 updateComposerMode();
@@ -1574,7 +1587,8 @@ public final class ChatOverlayController {
                 null,
                 true
             );
-        } else if (currentLimit != null && !currentLimit.equals(dismissedLimit) && noticeCard != null) {
+        } else if (currentLimit != null && !currentLimit.equals(dismissedLimit) && noticeCard != null
+            && (ChatLimit.needsUser(currentLimit) || adapter == null || !adapter.endsWithUsageLimit())) {
             ChatModels.LimitHit limit = currentLimit;
             noticeCard.setFontSize(configuredFontSizeSp);
             noticeCard.show(ChatNoticeCard.Kind.WARNING, ChatLimit.title(limit, System.currentTimeMillis(),
@@ -2680,9 +2694,11 @@ public final class ChatOverlayController {
             ownImages.add(a.thumb);
             ownBytes.add(a.bytes);
         }
+        String bubbleId = null;
         if (adapter != null && (!text.isEmpty() || !ownImages.isEmpty())) {
             if (!text.isEmpty()) unconfirmedPrompts.computeIfAbsent(sid, k -> new ArrayList<>()).add(text.trim());
             String ownId = adapter.addOptimisticUser(text, ownImages);
+            bubbleId = ownId;
             if (ownId != null && !ownBytes.isEmpty()) {
                 ChatAdapter target = adapter;
                 new Thread(() -> {
@@ -2697,6 +2713,7 @@ public final class ChatOverlayController {
             }
         }
         lastSend = new SendAttempt(sid, text, plan.text, toUpload, clearFirst, plan.replaces);
+        lastSend.bubbleId = bubbleId;
         schedulePendingDelivery(text);
         uploadAndSend(sid, plan.text, toUpload, 0, new ArrayList<>(), clearFirst, plan.replaces, true);
     }
@@ -2752,7 +2769,16 @@ public final class ChatOverlayController {
         adapter.removeOptimistic(itemId);
         forgetUnconfirmed(text);
         if (!a.shown.isEmpty()) unconfirmedPrompts.computeIfAbsent(a.sessionId, k -> new ArrayList<>()).add(a.shown.trim());
-        adapter.addOptimisticUser(a.shown, own);
+        // The terminal's composer as it is now, not as it was at the first try: text in it that this send does not
+        // name is somebody's draft to the daemon, which then refuses every retry
+        String fromTerm = terminalDrafts.remove(a.sessionId);
+        SendPlan plan = planSend(a.planText, fromTerm, !a.attachments.isEmpty());
+        if (plan.replaces != null && composerInput != null) {
+            // Cleared in the terminal, but still here to be sent next
+            keptDraft = composerInput.getText().toString();
+        }
+        a = new SendAttempt(a.sessionId, a.shown, plan.text, a.attachments, plan.clearFirst, plan.replaces);
+        a.bubbleId = adapter.addOptimisticUser(a.shown, own);
         if (recyclerView != null && adapter.getItemCount() > 0) {
             recyclerView.scrollToPosition(adapter.getItemCount() - 1);
         }
@@ -2760,6 +2786,34 @@ public final class ChatOverlayController {
         schedulePendingDelivery(a.shown);
         uploadAndSend(a.sessionId, a.planText, new ArrayList<>(a.attachments), 0, new ArrayList<>(), a.clearFirst,
             a.replaces, true);
+    }
+
+    /** What the composer held when a retry had the same text cleared in the terminal; it stays in the composer. */
+    @Nullable private String keptDraft;
+
+    /** Opens the images of a prompt the agent has not recorded: the files it was sent with, else what the bubble shows. */
+    private void openOwnImages(@NonNull String itemId, int index) {
+        SendAttempt a = failedSends.get(itemId);
+        if (a == null && lastSend != null && itemId.equals(lastSend.bubbleId)) a = lastSend;
+        List<byte[]> files = new ArrayList<>();
+        if (a != null) {
+            for (StagedAttachment file : a.attachments) {
+                // The same ones the bubble shows, so the index fits
+                if (file.mimeType != null && file.mimeType.startsWith("image/") && file.thumb != null) {
+                    files.add(file.bytes);
+                }
+            }
+        }
+        if (index >= files.size()) {
+            files.clear();
+            List<Bitmap> shown = adapter != null ? adapter.ownImagesOf(itemId) : new ArrayList<>();
+            for (Bitmap b : shown) {
+                java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+                b.compress(Bitmap.CompressFormat.JPEG, 92, out);
+                files.add(out.toByteArray());
+            }
+        }
+        if (index < files.size()) ChatImageViewerDialog.showLocal(activity, files, index);
     }
 
     private void forgetUnconfirmed(@NonNull String text) {
@@ -3327,6 +3381,7 @@ public final class ChatOverlayController {
                     ChatFilePreviewDialog.show(activity, client, activeSession.id, pathOrUrl);
                 }
             });
+        adapter.setOwnImageClickListener(this::openOwnImages);
         adapter.setTypography(configuredTypeface, configuredFontSizeSp);
         adapter.setQuestionCardListener(questionCardListener);
         adapter.setRunListener(this::updateRunRow);

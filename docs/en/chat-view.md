@@ -519,8 +519,11 @@ runs; that timer stops when the row is hidden or detached.
   so none of them depends on the screen; agy shows the mark only.
 - **Usage limit.** While an agent's usage limit holds, an amber card above the
   composer says `Usage limit reached · resets 14:30` (with the weekday when the
-  reset is not today). It goes away by itself when the limit ends, and the close
-  button hides it for that limit only. Claude reports it from its hooks and
+  reset is not today). While the conversation ends with the agent's own notice of
+  the limit (a red card, also titled `Usage limit reached`), that one is enough
+  and the amber card stays away, unless the agent will not resume by itself. It
+  goes away when the limit ends, and the close button hides it for that limit
+  only. Claude reports it from its hooks and
   status line; Codex when a rate-limit window reaches 100 %; OpenCode and agy
   have no live channel for it (the usage bars still show the meters).
 - **Usage and pace.** Usage bars and the weekly pace per agent account.
@@ -637,7 +640,9 @@ in a small line under the prompt's bubble:
 
 A tap on the line shows why, and offers **Send again** (with its
 attachments), **Edit** (the text and attachments back in the composer),
-**Delete** and **Open terminal**. A menu open in the terminal still gets a
+**Delete** and **Open terminal**. Sending again replaces text that meanwhile
+stands in the terminal's composer; that text stays in the Chat View's composer.
+The images of a prompt that is not delivered open from the phone's own copies. A menu open in the terminal still gets a
 card, which offers to close it.
 
 **A host is missing in the new conversation sheet.** It is not connected and

@@ -60,6 +60,11 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         void onImageClick(@NonNull List<String> allImageUrls, int index);
     }
 
+    /** A tap on an image of a prompt the agent has not recorded yet: only the phone has it. */
+    interface OwnImageClickListener {
+        void onOwnImageClick(@NonNull String itemId, int index);
+    }
+
     interface FileClickListener {
         void onFileClick(@NonNull String pathOrUrl);
     }
@@ -163,6 +168,25 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
     /** Prompts sent from here that did not reach the agent, by their bubble's id. */
     private final Map<String, SendFailure> failures = new java.util.HashMap<>();
     @Nullable private FailedPromptListener failedPromptListener;
+    @Nullable private OwnImageClickListener ownImageClickListener;
+
+    void setOwnImageClickListener(@Nullable OwnImageClickListener listener) {
+        ownImageClickListener = listener;
+    }
+
+    /**
+     * Whether the conversation ends with the agent's own word that its usage limit is reached (nothing the agent
+     * recorded from the user after it): the card above the composer would only repeat it.
+     */
+    boolean endsWithUsageLimit() {
+        for (int i = rawItems.size() - 1; i >= 0; i--) {
+            ChatModels.Item item = rawItems.get(i);
+            if (item.id.startsWith("optimistic-")) continue;
+            if (item.kind == ChatModels.Kind.USER) return false;
+            if (item.isAgentError() && ChatErrorCard.isUsageLimit(item.errorCode, item.text)) return true;
+        }
+        return false;
+    }
 
     void setFailedPromptListener(@Nullable FailedPromptListener listener) {
         failedPromptListener = listener;
@@ -1912,6 +1936,7 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         row.setOrientation(LinearLayout.HORIZONTAL);
         for (ChatModels.ImageRef img : images) {
             ImageView iv = new ImageView(context);
+            iv.setContentDescription("Image");
             iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
             iv.setClipToOutline(true);
             GradientDrawable frame = new GradientDrawable();
@@ -1926,6 +1951,14 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
             if (img.url.startsWith(LOCAL_IMAGE)) {
                 Bitmap local = localImage(img.url);
                 if (local != null) iv.setImageBitmap(local);
+                String ref = img.url.substring(LOCAL_IMAGE.length());
+                int colon = ref.lastIndexOf(':');
+                iv.setOnClickListener(v -> {
+                    if (ownImageClickListener != null) {
+                        ownImageClickListener.onOwnImageClick(ref.substring(0, colon),
+                            Integer.parseInt(ref.substring(colon + 1)));
+                    }
+                });
                 continue;
             }
             iv.setOnClickListener(v -> {
