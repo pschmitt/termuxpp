@@ -156,6 +156,8 @@ android {
     testOptions {
         unitTests {
             includeAndroidResources = true
+            // Robolectric with all the app's tests in one process outgrows Gradle's default of 512 MB
+            all { maxHeapSize = "2g" }
         }
     }
 
