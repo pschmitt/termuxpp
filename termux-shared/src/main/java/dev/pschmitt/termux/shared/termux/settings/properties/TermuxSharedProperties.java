@@ -1079,6 +1079,10 @@ public abstract class TermuxSharedProperties {
         return (boolean) getInternalPropertyValue(TermuxPropertyConstants.KEY_CHAT_UPLOADS_STRIP_LOCATION, true);
     }
 
+    public boolean isChatLongAnswersFromStart() {
+        return (boolean) getInternalPropertyValue(TermuxPropertyConstants.KEY_CHAT_LONG_ANSWERS_FROM_START, true);
+    }
+
     public boolean isChatMergeSessionsEnabled() {
         return (boolean) getInternalPropertyValue(TermuxPropertyConstants.KEY_CHAT_MERGE_SESSIONS, true);
     }

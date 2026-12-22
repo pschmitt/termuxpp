@@ -703,6 +703,39 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         }
     }
 
+    /** The id of the row at {@code position}; null for the card and the working row. */
+    @Nullable
+    String rowId(int position) {
+        return position >= 0 && position < rows.size() ? rows.get(position).id : null;
+    }
+
+    int positionOfRow(@NonNull String rowId) {
+        for (int i = rows.size() - 1; i >= 0; i--) {
+            if (rows.get(i).id.equals(rowId)) return i;
+        }
+        return -1;
+    }
+
+    @Nullable
+    String lastRowId() {
+        return rowId(rows.size() - 1);
+    }
+
+    /**
+     * The first row of the answer the conversation ends with: the agent's messages with nothing in between, those
+     * after {@code read} only. Null when it does not end with one.
+     */
+    @Nullable
+    String answerStart(@Nullable String read) {
+        String start = null;
+        for (int i = rows.size() - 1; i >= 0; i--) {
+            DisplayRow row = rows.get(i);
+            if (row.single == null || row.single.kind != ChatModels.Kind.ASSISTANT || row.id.equals(read)) break;
+            start = row.id;
+        }
+        return start;
+    }
+
     /** The position of the last message you sent, or -1 when there is none. */
     int lastUserPosition() {
         for (int i = rows.size() - 1; i >= 0; i--) {

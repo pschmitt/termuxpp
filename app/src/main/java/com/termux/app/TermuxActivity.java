@@ -2326,6 +2326,10 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         return mProperties == null || mProperties.isChatUploadsStripLocation();
     }
 
+    public boolean isChatLongAnswersFromStart() {
+        return mProperties == null || mProperties.isChatLongAnswersFromStart();
+    }
+
     public boolean isChatMergeSessionsEnabled() {
         return mProperties == null || mProperties.isChatMergeSessionsEnabled();
     }

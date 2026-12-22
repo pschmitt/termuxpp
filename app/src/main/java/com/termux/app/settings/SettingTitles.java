@@ -67,6 +67,7 @@ public final class SettingTitles {
         title("sessions.chat.token", "Chat View bearer token");
         title("sessions.chat.merge-sessions", "Show TermuxPP sessions in Conversations");
         title("sessions.chat.uploads.strip-location", "Remove location from uploaded photos");
+        title("sessions.chat.long-answers-from-start", "Show long answers from their start");
         title("sessions.chat.colors.accent", "Chat View accent color");
         title("sessions.chat.colors.user-bubble", "Chat View user bubble color");
         title("sessions.chat.colors.user-text", "Chat View user text color");

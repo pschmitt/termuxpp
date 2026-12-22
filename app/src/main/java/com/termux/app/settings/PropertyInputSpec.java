@@ -333,6 +333,9 @@ public final class PropertyInputSpec {
             case TermuxPropertyConstants.KEY_CHAT_UPLOADS_STRIP_LOCATION:
                 return bool(key, "Remove the location and other EXIF data from photos sent from Chat View. Large"
                     + " photos are always shrunk before upload; with this off they keep their EXIF data.");
+            case TermuxPropertyConstants.KEY_CHAT_LONG_ANSWERS_FROM_START:
+                return bool(key, "Show an answer that does not fit on the screen from its first line and stay there"
+                    + " while you read. With this off the Chat View always follows the end of the conversation.");
             case TermuxPropertyConstants.KEY_CHAT_ACCENT_COLOR:
                 return "Accent color for Chat View (send button, active conversation highlight, and default user"
                     + " bubble). Use a hex color like #6E48AA, or leave empty for the theme accent.";

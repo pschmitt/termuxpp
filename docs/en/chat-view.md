@@ -106,6 +106,7 @@ the section named in the first column.
 | `sessions.chat.conversations-style` | `bottom-sheet` | How the conversation list opens: `bottom-sheet`, `dialog`, `sidebar`, `sidebar-left` or `sidebar-right`. |
 | `sidebar.chat.left`, `sidebar.chat.right` | `list`, `off` | The [sidebar](terminal-settings.md#sidebars) at each edge while the Chat View is shown: `list`, `rail`, `classic`, `conversations` (the conversation list) or `off`. |
 | `sessions.chat.merge-sessions` | `true` | List the terminal sessions in the conversation list instead of a separate Sessions button. |
+| `sessions.chat.long-answers-from-start` | `true` | Show an answer that does not fit on the screen from its first line instead of its last. See [Long answers](#long-answers). |
 | `sessions.chat.uploads.strip-location` | `true` | Remove the location and other EXIF data from photos you send. Large photos are shrunk either way (see [Composer](#composer)); with this off they keep their EXIF data. |
 | `sessions.chat.last-prompt-button` | `top` | Place of the "Your prompt" pill (and its rail) while scrolled up: `top`, `bottom` (stacked above the "Latest" pill) or `off`. |
 | `sessions.chat.scroll-to-bottom-button` | `center` | Place of the "Latest" pill along the bottom edge: `center`, `left` (right of the activity button), `right` or `off`. |
@@ -243,6 +244,18 @@ example `Conversation compacted · auto · 168k tokens`, marks the break in the
 conversation (the trigger and the token count before the compaction are there
 where the agent records them). Claude's live state comes from its `PreCompact`
 hook; a session without hooks falls back to the spinner line on the screen.
+
+#### Long answers
+
+The conversation follows its end. An answer that does not fit on the screen is shown
+from its first line instead, when it arrives and when you open the conversation. It
+stays there while you read, also when the agent writes more or goes on working: the
+**Latest** pill counts what came after, and names a question that waits for you
+(`Latest · question`). The conversation follows its end again once you are there: by
+scrolling, with "Latest", or by sending a message. An answer you have read to its end
+is not shown from its start again. Scrolling up in an answer holds your place in the
+same way. This is the same for every agent; `sessions.chat.long-answers-from-start:
+false` turns it off, and the conversation then always follows its end.
 
 Two pills help you move in a long conversation while you are scrolled up. They fade
 in and out (without animation when the system's animations are off) and are 44dp

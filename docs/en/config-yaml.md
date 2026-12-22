@@ -146,6 +146,7 @@ its path and by its key in the former `termux.properties` format.
 | `chat.hosts` | JSON list | | Host names (or `{name, url}` objects) the new conversation sheet offers although they are not connected. |
 | `chat.conversations-style` | enum: `bottom-sheet`, `dialog`, `sidebar`, `sidebar-left`, `sidebar-right` | `bottom-sheet` | How the conversation list opens. |
 | `chat.merge-sessions` | bool | `true` | List the terminal sessions in the conversation list. |
+| `chat.long-answers-from-start` | bool | `true` | Show an answer that does not fit on the screen from its first line instead of following its end. |
 | `chat.uploads.strip-location` | bool | `true` | Remove the location and other EXIF data from photos sent from the Chat View. |
 | `create-on-single-session-switch` | bool | `false` | With only one session open, next/previous session creates a new one. |
 | `command-context` | enum: `session`, `nix`, `outer` | `session` | Where commands run: every `run-command` gesture and every extra key with a `command`. `session` follows `nix.enabled`, `nix` always uses the guest, and `outer` uses the native prefix. |

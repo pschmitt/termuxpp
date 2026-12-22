@@ -594,6 +594,9 @@ public final class TermuxPropertyConstants {
     /** Strip the location (and other EXIF data) from photos uploaded from Chat View. Default: true. */
     public static final String KEY_CHAT_UPLOADS_STRIP_LOCATION = "chat-uploads-strip-location";
 
+    /** Show an answer taller than the Chat View from its start instead of following its end. Default: true. */
+    public static final String KEY_CHAT_LONG_ANSWERS_FROM_START = "chat-long-answers-from-start";
+
     /** Optional hex accent color for Chat View (FAB, active conversation highlight, default user bubble). */
     public static final String KEY_CHAT_ACCENT_COLOR = "chat-accent-color";
 
@@ -1037,6 +1040,7 @@ public final class TermuxPropertyConstants {
         KEY_BACKGROUND_SUSPEND_TMUX_AFTER,
         KEY_CHAT_MERGE_SESSIONS,
         KEY_CHAT_UPLOADS_STRIP_LOCATION,
+        KEY_CHAT_LONG_ANSWERS_FROM_START,
         KEY_CHAT_ACCENT_COLOR,
         KEY_CHAT_USER_BUBBLE_COLOR,
         KEY_CHAT_USER_TEXT_COLOR,
@@ -1184,7 +1188,8 @@ public final class TermuxPropertyConstants {
         KEY_AGENT_LIVE_NOTIFICATIONS,
         KEY_TERMINAL_DESKTOP_NOTIFICATIONS,
         KEY_CHAT_MERGE_SESSIONS,
-        KEY_CHAT_UPLOADS_STRIP_LOCATION
+        KEY_CHAT_UPLOADS_STRIP_LOCATION,
+        KEY_CHAT_LONG_ANSWERS_FROM_START
     ));
 
     /** Defines the set for keys loaded by termux that have default inverted boolean behaviour with false as default.

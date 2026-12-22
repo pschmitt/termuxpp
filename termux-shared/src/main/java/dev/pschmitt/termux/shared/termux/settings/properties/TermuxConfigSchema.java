@@ -138,6 +138,7 @@ public final class TermuxConfigSchema {
         add("sessions.background.suspend-tmux-after", "background-suspend-tmux-after");
         add("sessions.chat.merge-sessions", "chat-merge-sessions");
         add("sessions.chat.uploads.strip-location", "chat-uploads-strip-location");
+        add("sessions.chat.long-answers-from-start", "chat-long-answers-from-start");
         add("sessions.chat.colors.accent", "chat-accent-color");
         add("sessions.chat.colors.user-bubble", "chat-user-bubble-color");
         add("sessions.chat.colors.user-text", "chat-user-text-color");

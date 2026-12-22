@@ -15,6 +15,7 @@ import android.widget.TextView;
 
 import androidx.annotation.DrawableRes;
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.core.graphics.ColorUtils;
 
 /**
@@ -29,6 +30,8 @@ final class ChatNavPill extends FrameLayout {
     private final TextView badge;
     private final String baseDescription;
     private final int badgeText;
+    private String shownCounter = "";
+    private int shownBadge;
 
     ChatNavPill(@NonNull Context context, @DrawableRes int icon, @NonNull String labelText,
                 @NonNull String description, float chatFontSp, int fill, int outline, int fg, int muted,
@@ -116,27 +119,31 @@ final class ChatNavPill extends FrameLayout {
     }
 
     /** The muted " . 5 of 7" after the label; null removes it. */
-    void setCounter(String text) {
-        if (text == null || text.isEmpty()) {
-            counter.setVisibility(View.GONE);
-            setContentDescription(baseDescription);
-            return;
-        }
-        counter.setText(" · " + text);
-        counter.setVisibility(View.VISIBLE);
-        setContentDescription(baseDescription + ", " + text);
+    void setCounter(@Nullable String text) {
+        String next = text == null ? "" : text;
+        // Called for every step of a scroll: the same text again would lay the pill out again
+        if (next.equals(shownCounter)) return;
+        shownCounter = next;
+        counter.setText(next.isEmpty() ? "" : " · " + next);
+        counter.setVisibility(next.isEmpty() ? View.GONE : View.VISIBLE);
+        describe();
     }
 
     /** The accent badge with the number of new items; hidden at 0. */
     void setBadge(int count) {
-        if (count <= 0) {
-            badge.setVisibility(View.GONE);
-            setContentDescription(baseDescription);
-            return;
-        }
-        badge.setText(count > 99 ? "99+" : String.valueOf(count));
-        badge.setVisibility(View.VISIBLE);
-        setContentDescription(baseDescription + ", " + (count > 99 ? "more than 99" : count) + " new");
+        int next = Math.max(0, count);
+        if (next == shownBadge) return;
+        shownBadge = next;
+        badge.setText(next > 99 ? "99+" : String.valueOf(next));
+        badge.setVisibility(next == 0 ? View.GONE : View.VISIBLE);
+        describe();
+    }
+
+    private void describe() {
+        String text = baseDescription;
+        if (!shownCounter.isEmpty()) text += ", " + shownCounter;
+        if (shownBadge > 0) text += ", " + (shownBadge > 99 ? "more than 99" : shownBadge) + " new";
+        setContentDescription(text);
     }
 
     String counterText() {

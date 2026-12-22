@@ -113,6 +113,8 @@ public final class ChatOverlayController {
     @Nullable private ChatChips.Composer composerChips;
     @Nullable private ChatChips chips;
     @Nullable private ChatNavPill scrollToBottomBtn;
+    /** Whether the list follows its end or keeps the place that is being read. */
+    @Nullable private ChatReadingPlace reading;
     /** Shown while scrolled away from the bottom: jumps to the last message you sent. */
     @Nullable private ChatNavPill lastPromptBtn;
     @Nullable private ChatNav.Fader latestFader;
@@ -1151,7 +1153,8 @@ public final class ChatOverlayController {
     private void showItems(@NonNull String sessionId, @NonNull List<ChatModels.Item> items) {
         if (adapter == null) return;
         // The adapter keeps this conversation's own unconfirmed bubbles (with their images) across the reload
-        adapter.submitList(items);
+        if (reading != null) reading.onReload(sessionId, () -> adapter.submitList(items));
+        else adapter.submitList(items);
         if (currentLimit != null) updateModalBanner();
         List<String> pending = unconfirmedPrompts.get(sessionId);
         if (pending == null) return;
@@ -1205,8 +1208,6 @@ public final class ChatOverlayController {
         if (adapter != null && (cached != null || !sameConversation)) {
             // Shown at once (or emptied, never the previous conversation's messages); the fresh page replaces it.
             showItems(session.id, cached != null ? cached.items : new ArrayList<>());
-            if (recyclerView != null && adapter.getItemCount() > 0)
-                recyclerView.scrollToPosition(adapter.getItemCount() - 1);
         }
         targetClient.fetchMessages(session.id, 60, null, new ChatClient.Callback<ChatModels.MessagesPage>() {
             @Override
@@ -1223,7 +1224,6 @@ public final class ChatOverlayController {
                 if (adapter != null) {
                     showItems(session.id, page.items);
                     if (recyclerView != null && adapter.getItemCount() > 0) {
-                        recyclerView.scrollToPosition(adapter.getItemCount() - 1);
                         recyclerView.post(ChatOverlayController.this::updateScrollToBottomButton);
                     }
                 }
@@ -1396,13 +1396,10 @@ public final class ChatOverlayController {
                     }
                 }
                 if (adapter == null) return;
-                boolean atBottom = isAtBottom();
-                adapter.upsert(item);
+                if (reading != null) reading.onItem(item, () -> adapter.upsert(item));
+                else adapter.upsert(item);
                 // The conversation may tell of the limit now, or have moved on from it
                 if (currentLimit != null) updateModalBanner();
-                if (atBottom && recyclerView != null) {
-                    recyclerView.scrollToPosition(Math.max(0, adapter.getItemCount() - 1));
-                }
                 if (recyclerView != null) {
                     recyclerView.post(ChatOverlayController.this::updateScrollToBottomButton);
                 }
@@ -1730,13 +1727,14 @@ public final class ChatOverlayController {
         }
     }
 
-    private boolean isAtBottom() {
-        if (layoutManager == null || adapter == null || adapter.getItemCount() == 0) return true;
-        return layoutManager.findLastVisibleItemPosition() >= adapter.getItemCount() - 2;
+    /** Whether the list goes on to what arrives at its end. */
+    private boolean followsEnd() {
+        return reading == null || reading.follows();
     }
 
     private void updateScrollToBottomButton() {
         if (recyclerView == null || adapter == null || layoutManager == null) return;
+        if (reading != null) reading.update();
         boolean canScrollDown = recyclerView.canScrollVertically(1);
         navAtBottom = !canScrollDown;
         int count = adapter.messageCount();
@@ -1747,6 +1745,8 @@ public final class ChatOverlayController {
             if (promptRail != null) promptRail.setPrompts(promptPositions, adapter.getItemCount());
         }
         if (scrollToBottomBtn != null && latestFader != null) {
+            // A question that came while something else is being read must not go unnoticed
+            scrollToBottomBtn.setCounter(adapter.questionCard() != null ? "question" : null);
             scrollToBottomBtn.setBadge(canScrollDown ? ChatNav.newItems(count, messageBaseline) : 0);
             latestFader.set(canScrollDown);
         }
@@ -1763,7 +1763,8 @@ public final class ChatOverlayController {
                 pillTotal = total;
                 if (target >= 0) lastPromptBtn.setCounter(ChatNav.counter(target, total));
             }
-            promptFader.set(canScrollDown && target >= 0);
+            // Not over the first line of an answer the list went to by itself
+            promptFader.set(canScrollDown && target >= 0 && (reading == null || !reading.showsStart()));
         }
         if (promptRail != null && railFader != null) {
             if (!canScrollDown) railArmed = false;
@@ -1826,6 +1827,7 @@ public final class ChatOverlayController {
             return;
         }
         recyclerView.stopScroll();
+        if (reading != null) reading.hold();
         layoutManager.scrollToPositionWithOffset(position, dp(8));
     }
 
@@ -1834,6 +1836,7 @@ public final class ChatOverlayController {
         if (layoutManager == null || recyclerView == null || index < 0 || index >= promptPositions.length) return;
         final int position = promptPositions[index];
         recyclerView.stopScroll();
+        if (reading != null) reading.hold();
         layoutManager.scrollToPositionWithOffset(position, dp(8));
         promptJumpPending = true;
         stickyPromptPos = position;
@@ -1849,6 +1852,7 @@ public final class ChatOverlayController {
 
     private void scrollToLatest() {
         disarmRail();
+        if (reading != null) reading.release();
         if (recyclerView != null && adapter != null && adapter.getItemCount() > 0) {
             recyclerView.smoothScrollToPosition(adapter.getItemCount() - 1);
         }
@@ -1857,7 +1861,7 @@ public final class ChatOverlayController {
     /** The "agent is working" row at the end of the list; keeps the list at the bottom when it was there. */
     private void updateWorkingRow(@Nullable String state) {
         if (adapter == null) return;
-        boolean atBottom = isAtBottom();
+        boolean atBottom = followsEnd();
         boolean shown = adapter.showsWorkingRow();
         ChatModels.Session current = activeSession;
         // Only a state the daemon told us counts, and its own since-time only for the state it belongs to
@@ -2154,7 +2158,7 @@ public final class ChatOverlayController {
             answeredSignature = null;
             cancelAnswerGraceCheck();
         }
-        boolean atBottom = isAtBottom();
+        boolean atBottom = followsEnd();
         if (!adapter.setQuestionCard(next)) return;
         if (next != null && atBottom && recyclerView != null) {
             scrollToQuestionCard();
@@ -2191,7 +2195,7 @@ public final class ChatOverlayController {
         answeredSignature = shown.signature;
         adapter.setQuestionCard(null);
         adapter.addSummary(summary);
-        if (recyclerView != null && isAtBottom()) {
+        if (recyclerView != null && followsEnd()) {
             recyclerView.scrollToPosition(Math.max(0, adapter.getItemCount() - 1));
         }
         cancelAnswerGraceCheck();
@@ -2772,9 +2776,7 @@ public final class ChatOverlayController {
                 }, "chat-own-images").start();
             }
             disarmRail();
-            if (recyclerView != null && adapter.getItemCount() > 0) {
-                recyclerView.scrollToPosition(adapter.getItemCount() - 1);
-            }
+            if (reading != null) reading.toEnd();
         }
         lastSend = new SendAttempt(sid, text, plan.text, toUpload, clearFirst, plan.replaces);
         lastSend.bubbleId = bubbleId;
@@ -2844,9 +2846,7 @@ public final class ChatOverlayController {
         }
         a = new SendAttempt(a.sessionId, a.shown, plan.text, a.attachments, plan.clearFirst, plan.replaces);
         a.bubbleId = adapter.addOptimisticUser(a.shown, own);
-        if (recyclerView != null && adapter.getItemCount() > 0) {
-            recyclerView.scrollToPosition(adapter.getItemCount() - 1);
-        }
+        if (reading != null) reading.toEnd();
         a.client = client;
         lastSend = a;
         schedulePendingDelivery(a.shown);
@@ -3500,6 +3500,8 @@ public final class ChatOverlayController {
             }
         });
         recyclerView.setAdapter(adapter);
+        reading = new ChatReadingPlace(recyclerView, layoutManager, adapter, activity::isChatLongAnswersFromStart,
+            this::updateScrollToBottomButton);
         recyclerView.addOnItemTouchListener(new ConversationSwipeListener());
         recyclerView.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override
