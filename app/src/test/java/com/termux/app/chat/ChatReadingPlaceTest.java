@@ -123,6 +123,71 @@ public class ChatReadingPlaceTest {
         assertFalse(atEnd());
     }
 
+    private static List<ChatModels.Item> older() {
+        List<ChatModels.Item> items = new ArrayList<>();
+        for (int i = 0; i < 12; i++) {
+            items.add(item("ou" + i, ChatModels.Kind.USER, "Older question " + i));
+            items.add(item("oa" + i, ChatModels.Kind.ASSISTANT, "Older answer " + i));
+        }
+        return items;
+    }
+
+    private int loadsOlder(List<ChatModels.Item> items) {
+        int added = reading.onOlder(() -> adapter.prepend(items));
+        frame();
+        return added;
+    }
+
+    @Test
+    public void olderMessagesDoNotMoveWhatIsRead() {
+        while (list.canScrollVertically(-1)) list.scrollBy(0, -200);
+        list.scrollBy(0, 30);
+        int top = top("a0");
+        assertEquals(24, loadsOlder(older()));
+        assertEquals(Integer.valueOf(top), top("a0"));
+        assertTrue("the older messages are above", list.canScrollVertically(-1));
+    }
+
+    @Test
+    public void theNoteAboveTheFirstMessageDoesNotMoveItEither() {
+        ChatHistoryNote note = new ChatHistoryNote(0xff888888, 24, 10);
+        list.addItemDecoration(note);
+        note.set(list, ChatHistoryNote.LOADING);
+        frame();
+        while (list.canScrollVertically(-1)) list.scrollBy(0, -200);
+        int top = top("u0");
+        assertTrue("room for the note", top > 24);
+        shoot("chat-history-note-loading");
+        loadsOlder(older());
+        assertEquals(Integer.valueOf(top), top("u0"));
+        note.set(list, ChatHistoryNote.START);
+        while (list.canScrollVertically(-1)) list.scrollBy(0, -200);
+        frame();
+        shoot("chat-history-note-start");
+    }
+
+    @Test
+    public void olderToolCallsJoinTheFirstGroup() {
+        List<ChatModels.Item> items = new ArrayList<>(history());
+        items.add(0, item("t1", ChatModels.Kind.TOOL_CALL, ""));
+        open("s2", items);
+        while (list.canScrollVertically(-1)) list.scrollBy(0, -200);
+        int top = top("u0");
+        List<ChatModels.Item> before = older();
+        before.add(item("t0", ChatModels.Kind.TOOL_CALL, ""));
+        // The group is one row as before
+        assertEquals(24, loadsOlder(before));
+        assertEquals(Integer.valueOf(top), top("u0"));
+    }
+
+    @Test
+    public void atTheEndItStaysAtTheEnd() {
+        assertTrue(atEnd());
+        loadsOlder(older());
+        assertTrue(atEnd());
+        assertTrue(reading.follows());
+    }
+
     @Test
     public void aLongAnswerIsShownFromItsStart() {
         assertTrue(atEnd());
@@ -268,6 +333,21 @@ public class ChatReadingPlaceTest {
             try (FileOutputStream out = new FileOutputStream(new File(dir, "long-answer-" + (on ? "on" : "off") + ".png"))) {
                 bmp.compress(Bitmap.CompressFormat.PNG, 100, out);
             }
+        }
+    }
+
+    /** Draws the list for the documentation and for looking at it. */
+    private void shoot(String name) {
+        File dir = new File("build/screenshots");
+        dir.mkdirs();
+        Bitmap bmp = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(bmp);
+        canvas.drawColor(ContextCompat.getColor(list.getContext(), R.color.ui_surface));
+        list.draw(canvas);
+        try (FileOutputStream out = new FileOutputStream(new File(dir, name + ".png"))) {
+            bmp.compress(Bitmap.CompressFormat.PNG, 100, out);
+        } catch (java.io.IOException e) {
+            throw new AssertionError(e);
         }
     }
 

@@ -497,6 +497,19 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
     }
 
     void submitList(@NonNull List<ChatModels.Item> next) {
+        submitList(next, 0);
+    }
+
+    /** Older messages in front of the ones shown; the prompts not recorded yet are not among them. */
+    void prepend(@NonNull List<ChatModels.Item> older) {
+        if (older.isEmpty()) return;
+        rawItems.addAll(0, older);
+        rebuildRows();
+        notifyDataSetChanged();
+    }
+
+    /** {@code from}: a prompt sent from here is looked for from this item on, an old one may read the same. */
+    void submitList(@NonNull List<ChatModels.Item> next, int from) {
         rawItems.clear();
         rawItems.addAll(next);
         // Prompts sent from here that the list does not have yet stay, with their own images: a reload, a
@@ -504,7 +517,7 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         boolean[] used = new boolean[next.size()];
         for (ChatModels.Item mine : new ArrayList<>(pending)) {
             int match = -1;
-            for (int i = next.size() - 1; i >= 0; i--) {
+            for (int i = next.size() - 1; i >= from; i--) {
                 ChatModels.Item item = next.get(i);
                 if (used[i] || (item.kind != ChatModels.Kind.USER && item.kind != ChatModels.Kind.SHELL)) continue;
                 if (confirms(mine, item)) {

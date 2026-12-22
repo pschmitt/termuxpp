@@ -133,6 +133,20 @@ public final class ChatOverlayController {
     private boolean promptJumpPending;
     /** The prompt jumped to when it cannot be scrolled to the top (the list ends first), else -1. */
     private int stickyPromptPos = -1;
+    /** The first page of a conversation: this many items, more until it has this many of your prompts. */
+    private static final int PAGE_ITEMS = 60;
+    private static final int PAGE_PROMPTS = 3;
+    /** The page that fills the gap after a long absence: the most the daemon sends. */
+    private static final int GAP_ITEMS = 500;
+    /** What is kept of a conversation that is not shown. */
+    private static final int KEPT_ITEMS = 500;
+    /** Older messages are asked for this many rows before the first one is reached. */
+    private static final int OLDER_AHEAD_ROWS = 4;
+    /** The conversation whose older messages are being loaded, else null. */
+    @Nullable private String olderLoading;
+    /** Loading them failed; the next scroll by hand tries again. */
+    private boolean olderFailed;
+    @Nullable private ChatHistoryNote historyNote;
     private boolean railArmed;
     private int pillTarget = -1;
     private int pillTotal = -1;
@@ -151,11 +165,11 @@ public final class ChatOverlayController {
     private boolean fallbackPick;
     /** The conversations in the order the list shows them, from the last discovery: swipes switch from this. */
     @NonNull private List<ChatModels.Session> knownConversations = new ArrayList<>();
-    /** The last message page of recently shown and neighbouring conversations, so a switch shows them at once. */
-    private final java.util.LinkedHashMap<String, ChatModels.MessagesPage> pageCache =
-        new java.util.LinkedHashMap<String, ChatModels.MessagesPage>(16, 0.75f, true) {
+    /** What is loaded of recently shown and neighbouring conversations, so a switch shows them at once. */
+    private final java.util.LinkedHashMap<String, ChatHistory> histories =
+        new java.util.LinkedHashMap<String, ChatHistory>(16, 0.75f, true) {
             @Override
-            protected boolean removeEldestEntry(Map.Entry<String, ChatModels.MessagesPage> eldest) {
+            protected boolean removeEldestEntry(Map.Entry<String, ChatHistory> eldest) {
                 return size() > 8;
             }
         };
@@ -969,7 +983,7 @@ public final class ChatOverlayController {
 
     /** Per-id state of a replaced session: the cached page goes, drafts and list entries follow the new id. */
     private void moveSessionState(@NonNull String oldId, @NonNull String newId) {
-        pageCache.remove(oldId);
+        histories.remove(oldId);
         String draft = sessionDrafts.remove(oldId);
         if (draft != null && !sessionDrafts.containsKey(newId)) sessionDrafts.put(newId, draft);
         String terminal = terminalDrafts.remove(oldId);
@@ -1183,16 +1197,19 @@ public final class ChatOverlayController {
     }
 
     /** Shows {@code items} for {@code sessionId}, plus that conversation's prompts not in them yet. */
-    private void showItems(@NonNull String sessionId, @NonNull List<ChatModels.Item> items) {
+    private void showItems(@NonNull String sessionId, @NonNull ChatHistory history) {
         if (adapter == null) return;
+        List<ChatModels.Item> items = history.items();
+        int fresh = history.freshFrom();
         // The adapter keeps this conversation's own unconfirmed bubbles (with their images) across the reload
-        if (reading != null) reading.onReload(sessionId, () -> adapter.submitList(items));
-        else adapter.submitList(items);
+        if (reading != null) reading.onReload(sessionId, () -> adapter.submitList(items, fresh));
+        else adapter.submitList(items, fresh);
+        updateHistoryNote();
         if (currentLimit != null) updateModalBanner();
         List<String> pending = unconfirmedPrompts.get(sessionId);
         if (pending == null) return;
         for (String text : new ArrayList<>(pending)) {
-            if (ChatSendTracking.confirmedIn(items, text)) pending.remove(text);
+            if (ChatSendTracking.confirmedIn(history.freshItems(), text)) pending.remove(text);
         }
         if (pending.isEmpty()) unconfirmedPrompts.remove(sessionId);
     }
@@ -1217,6 +1234,10 @@ public final class ChatOverlayController {
         saveCurrentDraft();
         boolean sameConversation = isSameConversation(activeSession, session);
         if (!sameConversation) {
+            ChatHistory left = activeSession != null ? histories.get(activeSession.id) : null;
+            if (left != null) left.trim(KEPT_ITEMS);
+            olderLoading = null;
+            olderFailed = false;
             keptDraft = null;
             // Nothing of the conversation left behind may reach this one: its stream, its delivery check
             stopStream();
@@ -1237,15 +1258,14 @@ public final class ChatOverlayController {
             if (adapter != null) adapter.setCompacting(false);
         }
         updateHeader(session, session.state, session.prompt);
-        ChatModels.MessagesPage cached = pageCache.get(session.id);
+        ChatHistory cached = histories.get(session.id);
         if (adapter != null && (cached != null || !sameConversation)) {
             // Shown at once (or emptied, never the previous conversation's messages); the fresh page replaces it.
-            showItems(session.id, cached != null ? cached.items : new ArrayList<>());
+            showItems(session.id, cached != null ? cached : new ChatHistory());
         }
-        targetClient.fetchMessages(session.id, 60, null, new ChatClient.Callback<ChatModels.MessagesPage>() {
+        fetchNewest(targetClient, session.id, new ChatClient.Callback<ChatModels.MessagesPage>() {
             @Override
             public void onSuccess(ChatModels.MessagesPage page) {
-                pageCache.put(session.id, page);
                 // A faster switch moved on to another conversation meanwhile.
                 if (activeSession == null || !activeSession.id.equals(session.id)) return;
                 replacementDepth = 0;
@@ -1255,7 +1275,7 @@ public final class ChatOverlayController {
                 activeSession = resolved;
                 updateHeader(resolved, resolved.state, resolved.prompt);
                 if (adapter != null) {
-                    showItems(session.id, page.items);
+                    showItems(session.id, historyOf(session.id));
                     if (recyclerView != null && adapter.getItemCount() > 0) {
                         recyclerView.post(ChatOverlayController.this::updateScrollToBottomButton);
                     }
@@ -1309,7 +1329,7 @@ public final class ChatOverlayController {
      */
     private void handleSessionGone(@NonNull ChatModels.Session stale, @Nullable String replacedBy) {
         stopStream();
-        pageCache.remove(stale.id);
+        histories.remove(stale.id);
         stateFresh = false;
         updateWorkingRow(null);
         if (replacedBy != null && !replacedBy.equals(stale.id) && replacementDepth < 4) {
@@ -1373,6 +1393,132 @@ public final class ChatOverlayController {
         switchAwayFromClosed(remaining, index);
     }
 
+    @NonNull
+    private ChatHistory historyOf(@NonNull String sessionId) {
+        ChatHistory history = histories.get(sessionId);
+        if (history == null) {
+            history = new ChatHistory();
+            histories.put(sessionId, history);
+        }
+        return history;
+    }
+
+    /**
+     * The newest page of a conversation, merged into what is loaded of it. After a long absence the two may not
+     * meet: then one larger page fills the gap, and when that is not enough the older messages are let go (they
+     * load again on scrolling up).
+     */
+    private void fetchNewest(@NonNull ChatClient from, @NonNull String sessionId,
+                             @NonNull ChatClient.Callback<ChatModels.MessagesPage> then) {
+        from.fetchMessages(sessionId, PAGE_ITEMS, PAGE_PROMPTS, new ChatClient.Callback<ChatModels.MessagesPage>() {
+            @Override
+            public void onSuccess(ChatModels.MessagesPage page) {
+                ChatHistory history = historyOf(sessionId);
+                if (history.mergeNewest(page.items, page.nextCursor)) {
+                    then.onSuccess(page);
+                    return;
+                }
+                from.fetchMessages(sessionId, GAP_ITEMS, 0, page.nextCursor, page.items.get(0).id,
+                    new ChatClient.Callback<ChatModels.MessagesPage>() {
+                        @Override
+                        public void onSuccess(ChatModels.MessagesPage gap) {
+                            List<ChatModels.Item> joined = ChatHistory.joined(gap.items, page.items);
+                            if (!history.mergeNewest(joined, gap.nextCursor)) {
+                                history.startOver(joined, gap.nextCursor);
+                            }
+                            then.onSuccess(page);
+                        }
+
+                        @Override
+                        public void onError(@NonNull String message) {
+                            history.startOver(page.items, page.nextCursor);
+                            then.onSuccess(page);
+                        }
+                    });
+            }
+
+            @Override
+            public void onError(@NonNull String message) {
+                then.onError(message);
+            }
+
+            @Override
+            public void onNotFound(@NonNull String body, @NonNull String message) {
+                then.onNotFound(body, message);
+            }
+        });
+    }
+
+    /** Loads the page before the loaded messages when the list is close to its first one. */
+    private void maybeLoadOlder() {
+        ChatModels.Session session = activeSession;
+        if (session == null || client == null || adapter == null || layoutManager == null || recyclerView == null
+            || olderLoading != null || olderFailed || promptJumpPending || recyclerView.isLayoutRequested()) return;
+        ChatHistory history = histories.get(session.id);
+        String firstId = history != null ? history.firstId() : null;
+        if (firstId == null || !history.hasOlder()) return;
+        int first = layoutManager.findFirstVisibleItemPosition();
+        if (first < 0 || first > OLDER_AHEAD_ROWS) return;
+        olderLoading = session.id;
+        updateHistoryNote();
+        client.fetchMessages(session.id, PAGE_ITEMS, PAGE_PROMPTS, history.cursor(), firstId,
+            new ChatClient.Callback<ChatModels.MessagesPage>() {
+                /** Whether this is still what the shown conversation waits for. */
+                private boolean done() {
+                    if (activeSession == null || !session.id.equals(activeSession.id)
+                        || !session.id.equals(olderLoading)) return false;
+                    olderLoading = null;
+                    return true;
+                }
+
+                @Override
+                public void onSuccess(ChatModels.MessagesPage page) {
+                    if (!done()) return;
+                    if (histories.get(session.id) == history
+                        && history.addOlder(firstId, page.items, page.nextCursor)) showOlder(page.items);
+                    updateHistoryNote();
+                }
+
+                @Override
+                public void onGone(@NonNull String message) {
+                    if (!done()) return;
+                    // Another transcript by now: what is loaded does not belong to it
+                    histories.remove(session.id);
+                    loadSession(activeSession);
+                }
+
+                @Override
+                public void onError(@NonNull String message) {
+                    if (!done()) return;
+                    olderFailed = true;
+                    updateHistoryNote();
+                }
+            });
+    }
+
+    private void showOlder(@NonNull List<ChatModels.Item> older) {
+        if (adapter == null || older.isEmpty()) return;
+        int messages = adapter.messageCount();
+        int added = 0;
+        if (reading != null) added = reading.onOlder(() -> adapter.prepend(older));
+        else adapter.prepend(older);
+        // Positions and counts from before the change; older messages are not new ones
+        if (stickyPromptPos >= 0) stickyPromptPos += added;
+        if (!navAtBottom) messageBaseline += adapter.messageCount() - messages;
+        if (recyclerView != null) recyclerView.post(this::updateScrollToBottomButton);
+    }
+
+    private void updateHistoryNote() {
+        if (historyNote == null || recyclerView == null) return;
+        ChatHistory history = activeSession != null ? histories.get(activeSession.id) : null;
+        String text = null;
+        if (history != null && !history.isEmpty()) {
+            if (!history.hasOlder()) text = ChatHistoryNote.START;
+            else text = olderFailed ? ChatHistoryNote.FAILED : ChatHistoryNote.LOADING;
+        }
+        historyNote.set(recyclerView, text);
+    }
+
     /** Load the message pages of the conversations next to this one into the cache, for the next swipe. */
     private void prefetchNeighbours(@NonNull ChatModels.Session session) {
         List<ChatModels.Session> list = knownConversations;
@@ -1384,11 +1530,14 @@ public final class ChatOverlayController {
         for (int step : new int[] {1, count - 1}) {
             ChatModels.Session neighbour = list.get((index + step) % count);
             if (neighbour.id.equals(session.id)) continue;
-            getClientFor(neighbour.endpointUrl).fetchMessages(neighbour.id, 60, null,
+            getClientFor(neighbour.endpointUrl).fetchMessages(neighbour.id, PAGE_ITEMS, PAGE_PROMPTS,
                 new ChatClient.Callback<ChatModels.MessagesPage>() {
                     @Override
                     public void onSuccess(ChatModels.MessagesPage page) {
-                        pageCache.put(neighbour.id, page);
+                        ChatHistory history = historyOf(neighbour.id);
+                        if (!history.mergeNewest(page.items, page.nextCursor)) {
+                            history.startOver(page.items, page.nextCursor);
+                        }
                     }
 
                     @Override
@@ -1428,6 +1577,7 @@ public final class ChatOverlayController {
                         if (pending.isEmpty()) unconfirmedPrompts.remove(streamSession);
                     }
                 }
+                historyOf(streamSession).upsert(item);
                 if (adapter == null) return;
                 if (reading != null) reading.onItem(item, () -> adapter.upsert(item));
                 else adapter.upsert(item);
@@ -1784,6 +1934,7 @@ public final class ChatOverlayController {
             latestFader.set(canScrollDown);
         }
         if (promptJumpPending) return;
+        maybeLoadOlder();
         int first = layoutManager.findFirstVisibleItemPosition();
         boolean cutOff = first >= 0 && layoutManager.findFirstCompletelyVisibleItemPosition() != first;
         if (stickyPromptPos >= 0 && first >= stickyPromptPos) stickyPromptPos = -1;
@@ -3549,6 +3700,10 @@ public final class ChatOverlayController {
             }
         });
         recyclerView.setAdapter(adapter);
+        historyNote = new ChatHistoryNote(muted,
+            android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 12,
+                activity.getResources().getDisplayMetrics()), dp(10));
+        recyclerView.addItemDecoration(historyNote);
         reading = new ChatReadingPlace(recyclerView, layoutManager, adapter, activity::isChatLongAnswersFromStart,
             this::updateScrollToBottomButton);
         recyclerView.addOnItemTouchListener(new ConversationSwipeListener());
@@ -3556,7 +3711,10 @@ public final class ChatOverlayController {
             @Override
             public void onScrollStateChanged(@NonNull RecyclerView rv, int newState) {
                 // Your own scrolling replaces where the last prompt jump ended
-                if (newState == RecyclerView.SCROLL_STATE_DRAGGING) stickyPromptPos = -1;
+                if (newState == RecyclerView.SCROLL_STATE_DRAGGING) {
+                    stickyPromptPos = -1;
+                    olderFailed = false;
+                }
             }
 
             @Override

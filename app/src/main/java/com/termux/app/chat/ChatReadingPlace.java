@@ -144,6 +144,34 @@ final class ChatReadingPlace {
         lookAtAnswer();
     }
 
+    /**
+     * {@code change} puts older messages in front of the ones shown: what is on the screen stays there. Counted
+     * from the end, since the first row may become part of a longer one. Returns how many rows were added.
+     */
+    int onOlder(@NonNull Runnable change) {
+        int count = adapter.getItemCount();
+        int first = layout.findFirstVisibleItemPosition();
+        View row = first >= 0 ? layout.findViewByPosition(first) : null;
+        // Without the note above the first message, which is not above this one any more
+        int bottom = row != null ? row.getBottom() : 0;
+        int top = row != null
+            ? row.getTop() - ((ViewGroup.MarginLayoutParams) row.getLayoutParams()).topMargin - list.getPaddingTop()
+            : 0;
+        change.run();
+        int added = adapter.getItemCount() - count;
+        if (row == null) return added;
+        // The first row got the older tool calls too: keep the row below it, which did not change
+        View next = layout.findViewByPosition(first + 1);
+        if (first == 0 && next != null) {
+            layout.scrollToPositionWithOffset(1 + added,
+                bottom + (next.getTop() - bottom) - ((ViewGroup.MarginLayoutParams) next.getLayoutParams()).topMargin
+                    - list.getPaddingTop());
+        } else {
+            layout.scrollToPositionWithOffset(first + added, top);
+        }
+        return added;
+    }
+
     private void scrollToEnd() {
         if (adapter.getItemCount() > 0) list.scrollToPosition(adapter.getItemCount() - 1);
     }

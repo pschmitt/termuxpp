@@ -56,6 +56,11 @@ public class ChatClient {
         default void onNotFound(@NonNull String body, @NonNull String message) {
             onError(message);
         }
+
+        /** The daemon answered 410: what the request builds on is not there any more. */
+        default void onGone(@NonNull String message) {
+            onError(message);
+        }
     }
 
     public interface StreamListener {
@@ -533,14 +538,26 @@ public class ChatClient {
         });
     }
 
-    public void fetchMessages(@NonNull String sessionId, int limit, @Nullable Integer before,
+    /** The newest page: {@code limit} items, more until it holds {@code turns} prompts (0: not asked for). */
+    public void fetchMessages(@NonNull String sessionId, int limit, int turns,
                               @NonNull Callback<ChatModels.MessagesPage> callback) {
+        fetchMessages(sessionId, limit, turns, null, null, callback);
+    }
+
+    /**
+     * The page before the item {@code beforeId}, which is at the cursor {@code before}. The daemon answers 410
+     * ({@link Callback#onGone}) when the conversation does not have that item any more.
+     */
+    public void fetchMessages(@NonNull String sessionId, int limit, int turns, @Nullable Integer before,
+                              @Nullable String beforeId, @NonNull Callback<ChatModels.MessagesPage> callback) {
         pool.execute(() -> {
             try {
                 StringBuilder path = new StringBuilder("/v1/sessions/")
                     .append(URLEncoder.encode(sessionId, "UTF-8"))
                     .append("/messages?limit=").append(limit);
+                if (turns > 0) path.append("&turns=").append(turns);
                 if (before != null) path.append("&before=").append(before);
+                if (beforeId != null) path.append("&beforeId=").append(URLEncoder.encode(beforeId, "UTF-8"));
                 JSONObject obj = getJson(path.toString());
                 ChatModels.Session session = ChatModels.Session.fromJson(obj.getJSONObject("session"));
                 JSONArray arr = obj.optJSONArray("items");
@@ -1733,6 +1750,10 @@ public class ChatClient {
         if (e instanceof HttpError && ((HttpError) e).code == 404) {
             HttpError h = (HttpError) e;
             main.post(() -> callback.onNotFound(h.body, h.getMessage()));
+            return;
+        }
+        if (e instanceof HttpError && ((HttpError) e).code == 410) {
+            main.post(() -> callback.onGone(e.getMessage() != null ? e.getMessage() : "gone"));
             return;
         }
         String msg = e instanceof HttpError && (((HttpError) e).code == 409 || ((HttpError) e).code == 501

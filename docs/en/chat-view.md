@@ -258,13 +258,24 @@ is not shown from its start again. Scrolling up in an answer holds your place in
 same way. This is the same for every agent; `sessions.chat.long-answers-from-start:
 false` turns it off, and the conversation then always follows its end.
 
+#### Earlier messages
+
+A conversation opens with its newest messages: at least 60 entries (each tool call is
+one) and at least your last three prompts. Scroll up and the earlier ones load a page
+at a time, without moving what you are reading; "Start of the conversation" marks the
+first one. When loading fails the line at the top says so, and scrolling up again
+retries. What you loaded stays there after a reconnect and when you switch to another
+conversation and back (at most the newest 500 entries of a conversation you left).
+This is the same for every agent. A `tmux-harnessd` older than 2026-12-23 does not
+know about prompts and sends 60 entries.
+
 Two pills help you move in a long conversation while you are scrolled up. They fade
 in and out (without animation when the system's animations are off) and are 44dp
 buttons around a 36dp pill:
 
 * **Your prompt · 5 of 7** sits at the top. A tap scrolls to your previous
   message, so it lands near the top, and the counter names it among your messages
-  in the loaded conversation. Tap again to walk back one prompt at a time; the
+  in the loaded part of the conversation. Tap again to walk back one prompt at a time; the
   pill goes when the first prompt is at the top. Where the next tap goes comes from
   the scroll position, so scrolling by hand in between works: it is always the
   last prompt above the first visible message.
