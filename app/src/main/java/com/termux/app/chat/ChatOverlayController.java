@@ -2598,13 +2598,23 @@ public final class ChatOverlayController {
         String defaultCwd = activeSession != null && !activeSession.cwd.isEmpty() ? activeSession.cwd : "~";
         String activeHost = activeSession != null ? activeSession.host : null;
         String activeEndpoint = activeSession != null ? activeSession.endpointUrl : client.getBaseUrl();
-        ChatNewSessionSheet.show(activity, hostFrame, client, this::getClientFor,
+        ChatNewSessionSheet.show(activity, client, this::getClientFor,
             (host, done) -> activity.connectChatHost(host, done::onResult),
             activity.getChatAgentsJson(), activity.getChatHostsJson(),
             lastConnectedHosts,
             activeHost, activeEndpoint,
             defaultAgent, defaultCwd, existingSessions,
-            configuredAccentColor, (host, agent, cwd, model) -> {
+            configuredAccentColor, new ChatNewSessionSheet.Listener() {
+            @Override
+            public void onTerminal(@Nullable ChatNewSessionSheet.HostOption host, @NonNull String cwd) {
+                if (host == null) activity.openTerminalOnPhone();
+                else activity.openTerminalOn(host.name, getClientFor(host.endpointUrl), cwd);
+            }
+
+            @Override
+            public void onCreate(@NonNull ChatNewSessionSheet.HostOption host,
+                                 @NonNull ChatNewSessionSheet.AgentOption agent, @NonNull String cwd,
+                                 @Nullable String model) {
                 ChatClient targetClient = getClientFor(host.endpointUrl);
                 String targetTmux = (activeSession != null && host.name.equalsIgnoreCase(activeSession.host)
                     && !activeSession.tmuxSession.isEmpty()) ? activeSession.tmuxSession : null;
@@ -2623,6 +2633,7 @@ public final class ChatOverlayController {
                                 Toast.LENGTH_LONG).show();
                         }
                     });
+            }
             });
     }
 

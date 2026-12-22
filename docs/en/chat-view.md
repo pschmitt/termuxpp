@@ -142,13 +142,34 @@ sheet is open.
   closes in a row share one snackbar.
 - Press and hold a row, then drag it to reorder. The order is the order of the
   tmux windows on that host, so the real windows move.
-- A button opens the new conversation sheet with host, agent, model,
-  workspace (a folder picker on the host) and **Start conversation**.
+- A button opens the [new conversation sheet](#new-conversation-or-terminal).
 - With `sessions.chat.merge-sessions`, the terminal sessions are listed too,
   under their own heading, and the **Terminal** pill returns to the terminal.
 
 The protocol details of closing and reordering are in
 [Terminal settings](terminal-settings.md#closing-conversations).
+
+#### New conversation or terminal
+
+The sheet looks like the sidebars. The switch at its top chooses what to start:
+
+- **Conversation**: the host, the agent, its model and the folder. Every agent
+  is a row of the same height with its name, one line and a meter. The line
+  shows the usage of the 5 hour and the weekly window, and the
+  [pace](#header) when the host knows it; the meter follows the fuller window.
+  An agent without a quota lists its models there instead. **Default** starts
+  the agent without choosing a model. The models come from the agent's own CLI
+  or from the host's configuration.
+- **Terminal**: a shell in the folder. When a terminal of the app shows tmux on
+  that host, it gets a new tmux window; otherwise a new session connects with
+  `ssh`. That needs a current `tmux-harnessd`; with an older one it is always a
+  new session. **This phone** opens a session on the phone, in its configured
+  working directory.
+
+Below the folder are the folders of the open conversations. **Change** opens
+the folder list of the host over the sheet; the back button or gesture leaves
+it without a change. A host that is not connected is connected as soon as it is
+chosen, and the button waits for it.
 
 ### Info sheet
 

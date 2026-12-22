@@ -838,6 +838,72 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         });
     }
 
+    /** A new session on the phone, from the Chat View. */
+    public void openTerminalOnPhone() {
+        if (chatOverlay != null) chatOverlay.hideWithoutFocusing();
+        mTermuxTerminalSessionActivityClient.addNewSession(false, null);
+    }
+
+    /**
+     * A terminal in {@code cwd} on {@code host}, from the Chat View: a window in the tmux that a terminal here is
+     * attached to, else a session of its own over ssh (also when the host's daemon cannot open windows yet).
+     */
+    public void openTerminalOn(@NonNull String host, @NonNull ChatClient client, @NonNull String cwd) {
+        TerminalSession attached = null;
+        String pane = null;
+        for (int i = 0; mTermuxService != null && i < mTermuxService.getTermuxSessionsSize(); i++) {
+            TermuxSession termuxSession = mTermuxService.getTermuxSession(i);
+            TerminalSession session = termuxSession == null ? null : termuxSession.getTerminalSession();
+            String[] context = mTermuxService.getTmuxPaneContext(session);
+            if (context == null || !SidebarModel.sameHost(context[0], host)) continue;
+            // The shown terminal wins over others attached to the same host
+            if (attached != null && session != getCurrentSession()) continue;
+            attached = session;
+            pane = context[1];
+        }
+        if (attached == null) {
+            openSshTerminal(host, cwd);
+            return;
+        }
+        TerminalSession target = attached;
+        client.createWindow(cwd, pane, new ChatClient.Callback<String>() {
+            @Override
+            public void onSuccess(String windowId) {
+                if (isFinishing() || isDestroyed() || mTermuxService == null) return;
+                if (!target.isRunning()) {
+                    openSshTerminal(host, cwd);
+                    return;
+                }
+                // tmux already shows the window in every terminal attached to that session
+                if (chatOverlay != null) chatOverlay.hideWithoutFocusing();
+                mTermuxTerminalSessionActivityClient.setCurrentSession(target);
+            }
+
+            @Override
+            public void onNotFound(@NonNull String body, @NonNull String message) {
+                if (!isFinishing() && !isDestroyed()) openSshTerminal(host, cwd);
+            }
+
+            @Override
+            public void onError(@NonNull String message) {
+                if (!isFinishing() && !isDestroyed()) Toast.makeText(TermuxActivity.this,
+                    getString(R.string.ui_new_terminal_failed, host, message), Toast.LENGTH_LONG).show();
+            }
+        });
+    }
+
+    private void openSshTerminal(@NonNull String host, @NonNull String cwd) {
+        if (mTermuxService == null) return;
+        TermuxSession session = TermuxSharedProperties.isSafeSshHost(host) ? mTermuxService.createStartupSession(
+            SshTerminal.command(host, cwd), mProperties.getDefaultWorkingDirectory(), host) : null;
+        if (session == null) {
+            Toast.makeText(this, getString(R.string.ui_new_not_connected, host), Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (chatOverlay != null) chatOverlay.hideWithoutFocusing();
+        mTermuxTerminalSessionActivityClient.setCurrentSession(session.getTerminalSession());
+    }
+
     /** Whether an ssh session started for {@code host} is still running and within its connect time. */
     private boolean isChatHostConnecting(@NonNull String host) {
         return mTermuxService != null && mTermuxService.isChatHostConnecting(host, CHAT_HOST_CONNECT_MS);

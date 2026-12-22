@@ -41,7 +41,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 /** HTTP + WebSocket client for {@code tpp-chatd}, using built-in {@link HttpURLConnection} and an in-memory bitmap cache. */
-public final class ChatClient {
+public class ChatClient {
     private static final int CONNECT_TIMEOUT_MS = 6000;
     private static final int READ_TIMEOUT_MS = 15000;
 
@@ -1262,6 +1262,22 @@ public final class ChatClient {
         if (tmuxSession != null && !tmuxSession.trim().isEmpty()) body.put("tmuxSession", tmuxSession.trim());
         if (model != null && !model.trim().isEmpty()) body.put("model", model.trim());
         return body;
+    }
+
+    /**
+     * Opens a window with the user's shell in {@code cwd}, in the tmux session of {@code pane}, and makes it the
+     * current one there. Answers its window ID. A daemon without the endpoint answers {@link Callback#onNotFound}.
+     */
+    public void createWindow(@NonNull String cwd, @NonNull String pane, @NonNull Callback<String> callback) {
+        pool.execute(() -> {
+            try {
+                String window = postJsonForObject("/v1/windows/new",
+                    new JSONObject().put("cwd", cwd).put("pane", pane)).getString("windowId");
+                main.post(() -> callback.onSuccess(window));
+            } catch (Exception e) {
+                postError(callback, e);
+            }
+        });
     }
 
     /** What closing a conversation returns: the token that reopens it, when it can be reopened. */

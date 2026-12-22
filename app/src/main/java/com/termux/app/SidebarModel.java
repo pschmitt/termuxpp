@@ -289,7 +289,7 @@ final class SidebarModel {
         }
     }
 
-    private static boolean sameHost(@Nullable String a, @Nullable String b) {
+    static boolean sameHost(@Nullable String a, @Nullable String b) {
         String key = DaemonAgentNotifications.hostKey(a);
         return !key.isEmpty() && key.equals(DaemonAgentNotifications.hostKey(b));
     }

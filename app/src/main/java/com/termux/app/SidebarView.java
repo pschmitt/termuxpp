@@ -7,7 +7,6 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.RippleDrawable;
 import android.os.Build;
 import android.text.TextUtils;
 import android.view.Gravity;
@@ -26,11 +25,15 @@ import androidx.annotation.StringRes;
 import androidx.core.content.ContextCompat;
 import androidx.core.graphics.ColorUtils;
 
-import com.google.android.material.color.MaterialColors;
 import com.termux.R;
 import com.termux.app.chat.ChatModels;
 import com.termux.app.terminal.TmuxAgentStateIcon;
 import com.termux.app.terminal.TmuxProgramIcon;
+
+import static com.termux.app.PanelLook.medium;
+import static com.termux.app.PanelLook.setText;
+import static com.termux.app.PanelLook.shape;
+import static com.termux.app.PanelLook.show;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -106,7 +109,7 @@ final class SidebarView extends FrameLayout {
     private final boolean rail;
     private final boolean right;
     private final Listener listener;
-    private final float density;
+    private final PanelLook look;
 
     private final int fg;
     private final int muted;
@@ -117,7 +120,6 @@ final class SidebarView extends FrameLayout {
     private final int accent;
     private final int onAccent;
     private final int danger;
-    private final int ripple;
 
     private final LinearLayout list;
     private final ScrollView scroll;
@@ -143,19 +145,16 @@ final class SidebarView extends FrameLayout {
         this.rail = rail;
         this.right = right;
         this.listener = listener;
-        density = context.getResources().getDisplayMetrics().density;
-        int surface = ContextCompat.getColor(context, R.color.ui_surface);
-        fg = ContextCompat.getColor(context, R.color.ui_on_surface);
-        muted = ContextCompat.getColor(context, R.color.ui_on_surface_variant);
-        accent = MaterialColors.getColor(context, dev.pschmitt.termux.shared.R.attr.termuxUiPrimary, fg);
-        onAccent = MaterialColors.getColor(context, dev.pschmitt.termux.shared.R.attr.termuxUiOnPrimary, surface);
-        ripple = MaterialColors.getColor(context, dev.pschmitt.termux.shared.R.attr.termuxUiRipple,
-            ColorUtils.setAlphaComponent(fg, 40));
-        danger = ContextCompat.getColor(context, R.color.ui_danger);
-        dim = ColorUtils.blendARGB(muted, surface, 0.18f);
-        panel = ColorUtils.blendARGB(surface, fg, 0.035f);
-        raised = ColorUtils.blendARGB(surface, fg, 0.09f);
-        selected = ColorUtils.blendARGB(surface, accent, 0.18f);
+        look = new PanelLook(context, null);
+        fg = look.fg;
+        muted = look.muted;
+        accent = look.accent;
+        onAccent = look.onAccent;
+        danger = look.danger;
+        dim = look.dim;
+        panel = look.panel;
+        raised = look.raised;
+        selected = look.selected;
 
         // Opening the drawer must not take the focus from the terminal or the composer
         setDescendantFocusability(FOCUS_BLOCK_DESCENDANTS);
@@ -268,36 +267,13 @@ final class SidebarView extends FrameLayout {
     private View viewSwitch() {
         LinearLayout box = new LinearLayout(getContext());
         box.setBackground(shape(raised, dp(22)));
-        chatButton = segment(R.drawable.ui_ic_chat, R.string.ui_sidebar_chat);
-        terminalButton = segment(R.drawable.ui_ic_terminal, R.string.ui_sidebar_terminal);
+        chatButton = look.segment(R.drawable.ui_ic_chat, string(R.string.ui_sidebar_chat));
+        terminalButton = look.segment(R.drawable.ui_ic_terminal, string(R.string.ui_sidebar_terminal));
         chatButton.setOnClickListener(v -> listener.onShowChat(true));
         terminalButton.setOnClickListener(v -> listener.onShowChat(false));
         box.addView(chatButton, new LinearLayout.LayoutParams(-2, dp(44)));
         box.addView(terminalButton, new LinearLayout.LayoutParams(-2, dp(44)));
         return box;
-    }
-
-    private TextView segment(@DrawableRes int icon, @StringRes int label) {
-        TextView view = text(14, muted, true);
-        view.setText(label);
-        view.setGravity(Gravity.CENTER_VERTICAL);
-        view.setPadding(dp(14), 0, dp(14), 0);
-        Drawable drawable = ContextCompat.getDrawable(getContext(), icon);
-        if (drawable != null) {
-            drawable = drawable.mutate();
-            drawable.setBounds(0, 0, dp(17), dp(17));
-            view.setCompoundDrawablesRelative(drawable, null, null, null);
-            view.setCompoundDrawablePadding(dp(7));
-        }
-        return view;
-    }
-
-    private void bindSegment(TextView view, boolean on) {
-        if (view.isSelected() == on && view.getBackground() != null) return;
-        view.setSelected(on);
-        view.setTextColor(on ? fg : muted);
-        view.setCompoundDrawableTintList(ColorStateList.valueOf(on ? fg : muted));
-        view.setBackground(pressable(on ? selected : Color.TRANSPARENT, dp(22)));
     }
 
     private View settingsButton() {
@@ -319,8 +295,8 @@ final class SidebarView extends FrameLayout {
         }
         pending = null;
         model = next;
-        bindSegment(chatButton, next.chat);
-        bindSegment(terminalButton, !next.chat);
+        look.bindSegment(chatButton, next.chat);
+        look.bindSegment(terminalButton, !next.chat);
         if (addButton != null)
             addButton.setContentDescription(getContext().getString(next.chat
                 ? R.string.ui_sidebar_new_conversation : R.string.action_new_session));
@@ -669,25 +645,11 @@ final class SidebarView extends FrameLayout {
     // Building blocks
 
     private LinearLayout column() {
-        LinearLayout view = new LinearLayout(getContext());
-        view.setOrientation(LinearLayout.VERTICAL);
-        return view;
+        return look.column();
     }
 
     private TextView text(int sp, int color, boolean strong) {
-        TextView view = new TextView(getContext());
-        view.setTextSize(sp);
-        view.setTextColor(color);
-        view.setTypeface(strong ? medium() : Typeface.SANS_SERIF);
-        view.setSingleLine();
-        view.setEllipsize(TextUtils.TruncateAt.END);
-        // Lay the text out in the width it has: a centred one would otherwise be scrolled into place on each draw
-        view.setHorizontallyScrolling(false);
-        return view;
-    }
-
-    private static Typeface medium() {
-        return Typeface.create("sans-serif-medium", Typeface.NORMAL);
+        return look.text(sp, color, strong);
     }
 
     private TextView action(int background, int color) {
@@ -699,50 +661,15 @@ final class SidebarView extends FrameLayout {
     }
 
     private ImageView icon(int size) {
-        ImageView view = new ImageView(getContext());
-        view.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-        view.setLayoutParams(new LinearLayout.LayoutParams(dp(size), dp(size)));
-        return view;
+        return look.icon(size);
     }
 
     private View iconButton(@DrawableRes int icon, @StringRes int label, int color, int background) {
-        ImageView view = new ImageView(getContext());
-        view.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        view.setPadding(dp(12), dp(12), dp(12), dp(12));
-        view.setImageResource(icon);
-        view.setImageTintList(ColorStateList.valueOf(color));
-        view.setContentDescription(string(label));
-        view.setBackground(pressable(background, dp(24)));
-        return view;
+        return look.iconButton(icon, string(label), color, background);
     }
 
     private Drawable pressable(int color, float radius) {
-        return new RippleDrawable(ColorStateList.valueOf(ripple), shape(color, radius), shape(Color.WHITE, radius));
-    }
-
-    private static GradientDrawable shape(int color, float radius) {
-        GradientDrawable drawable = new GradientDrawable();
-        drawable.setColor(color);
-        drawable.setCornerRadius(radius);
-        return drawable;
-    }
-
-    /** {@code radii}: x and y are the same for each corner, given twice from the top left clockwise. */
-    private static GradientDrawable shape(int color, float[] radii) {
-        GradientDrawable drawable = new GradientDrawable();
-        drawable.setColor(color);
-        drawable.setCornerRadii(radii);
-        return drawable;
-    }
-
-    private static void show(View view, boolean shown) {
-        int visibility = shown ? VISIBLE : GONE;
-        if (view.getVisibility() != visibility) view.setVisibility(visibility);
-    }
-
-    private static void setText(TextView view, @Nullable String text) {
-        String next = text == null ? "" : text;
-        if (!next.contentEquals(view.getText())) view.setText(next);
+        return look.pressable(color, radius);
     }
 
     private static String sentence(String text) {
@@ -754,6 +681,6 @@ final class SidebarView extends FrameLayout {
     }
 
     private int dp(int value) {
-        return Math.round(value * density);
+        return look.dp(value);
     }
 }
