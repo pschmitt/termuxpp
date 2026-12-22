@@ -526,7 +526,8 @@ final class AgentLiveNotification {
             Intent optIntent = baseActionIntent(context, AgentNotificationActionReceiver.ACTION_OPTION,
                 snap, url, token)
                 .putExtra(AgentNotificationActionReceiver.EXTRA_OPTION_ACTION, opt.action)
-                .putExtra(AgentNotificationActionReceiver.EXTRA_OPTION_VALUE, opt.value);
+                .putExtra(AgentNotificationActionReceiver.EXTRA_OPTION_VALUE, opt.value)
+                .putExtra(AgentNotificationActionReceiver.EXTRA_OPTION_DIALOG, opt.dialogId);
             PendingIntent optPi = PendingIntent.getBroadcast(
                 context, NOTIFICATION_ID + 10 + addedOptions, optIntent, immutableFlags);
             builder.addAction(new Notification.Action.Builder(

@@ -114,6 +114,25 @@ public class AgentNotificationContentTest {
     }
 
     @Test
+    public void theButtonsNameTheDialogTheyAnswer() throws Exception {
+        ChatModels.ApprovalDialog approval = ChatModels.ApprovalDialog.fromJson(new org.json.JSONObject(
+            "{\"id\":\"d1\",\"question\":\"Proceed?\",\"options\":[{\"key\":\"1\",\"label\":\"Yes\"}]}"));
+        for (ChatModels.QuickOption option : AgentNotificationContent.of(
+            session("waiting", null, null, approval), "waiting", null).options)
+            assertEquals("d1", option.dialogId);
+        ChatModels.ApprovalDialog plain = ask(false, "A", "B");
+        ChatModels.ApprovalDialog question = new ChatModels.ApprovalDialog("d2", plain.title, plain.question,
+            plain.detail, plain.options, false, plain.questions);
+        AgentNotificationContent content = AgentNotificationContent.of(
+            session("waiting", null, null, question), "waiting", null);
+        assertEquals(2, content.options.size());
+        assertEquals("d2", content.options.get(1).dialogId);
+        // An older daemon names no dialog
+        assertNull(AgentNotificationContent.of(session("waiting", null, null, plain), "waiting", null)
+            .options.get(0).dialogId);
+    }
+
+    @Test
     public void theUsersOwnPromptIsNeverTheText() {
         // An error shows what went wrong
         assertEquals("API Error: 400 At most 4 image(s)", AgentNotificationContent.of(

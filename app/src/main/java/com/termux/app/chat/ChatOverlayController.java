@@ -3018,7 +3018,7 @@ public final class ChatOverlayController {
      */
     private void runInBackground() {
         if (client == null || activeSession == null) return;
-        client.sendResponse(activeSession.id, "background", null, new ChatClient.Callback<Void>() {
+        client.sendResponse(activeSession.id, "background", null, null, new ChatClient.Callback<Void>() {
             @Override
             public void onSuccess(Void result) { }
 
@@ -3033,15 +3033,21 @@ public final class ChatOverlayController {
         respond(action, null, () -> { });
     }
 
+    /** The dialog on screen, which an answer is for. */
+    @Nullable
+    private String currentDialogId() {
+        return currentDialog != null ? currentDialog.id : null;
+    }
+
     /** Answers the dialog the agent shows; {@code onFailure} runs when the daemon refused (not for a socket). */
     private void respond(@NonNull String action, @Nullable String text, @NonNull Runnable onFailure) {
         if (client == null || activeSession == null) return;
         if (sessionSocket != null && sessionSocket.isOpen()) {
-            sessionSocket.sendResponse(action, text);
+            sessionSocket.sendResponse(action, text, currentDialogId());
             if (approvalBar != null) approvalBar.setVisibility(View.GONE);
             return;
         }
-        client.sendResponse(activeSession.id, action, text, new ChatClient.Callback<Void>() {
+        client.sendResponse(activeSession.id, action, text, currentDialogId(), new ChatClient.Callback<Void>() {
             @Override
             public void onSuccess(Void result) {
                 if (approvalBar != null) approvalBar.setVisibility(View.GONE);
@@ -3059,11 +3065,11 @@ public final class ChatOverlayController {
     private void respondAnswers(@NonNull JSONArray answers, @NonNull Runnable onFailure) {
         if (client == null || activeSession == null) return;
         if (sessionSocket != null && sessionSocket.isOpen()) {
-            sessionSocket.sendAnswers(answers);
+            sessionSocket.sendAnswers(answers, currentDialogId());
             if (approvalBar != null) approvalBar.setVisibility(View.GONE);
             return;
         }
-        client.sendAnswers(activeSession.id, answers, new ChatClient.Callback<Void>() {
+        client.sendAnswers(activeSession.id, answers, currentDialogId(), new ChatClient.Callback<Void>() {
             @Override
             public void onSuccess(Void result) {
                 if (approvalBar != null) approvalBar.setVisibility(View.GONE);
@@ -3311,12 +3317,12 @@ public final class ChatOverlayController {
         if (activeSession == null) return;
         String sid = activeSession.id;
         if (sessionSocket != null && sessionSocket.isOpen()) {
-            sessionSocket.sendResponse("escape", null);
+            sessionSocket.sendResponse("escape", null, null);
             Toast.makeText(activity, "Stopping agent…", Toast.LENGTH_SHORT).show();
             return;
         }
         if (client != null) {
-            client.sendResponse(sid, "escape", null, new ChatClient.Callback<Void>() {
+            client.sendResponse(sid, "escape", null, null, new ChatClient.Callback<Void>() {
                 @Override
                 public void onSuccess(Void result) {
                     Toast.makeText(activity, "Stopping agent…", Toast.LENGTH_SHORT).show();

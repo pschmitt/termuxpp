@@ -97,7 +97,7 @@ final class AgentNotificationContent {
         }
         if (fits) {
             for (ChatModels.QuestionOption option : q.options) {
-                buttons.add(new ChatModels.QuickOption(option.label, ACTION_ANSWERS, answers(option.key)));
+                buttons.add(new ChatModels.QuickOption(option.label, ACTION_ANSWERS, answers(option.key), dialog.id));
             }
         }
         return new AgentNotificationContent(Kind.QUESTION, text.toString(), buttons, !fits);
@@ -129,7 +129,12 @@ final class AgentNotificationContent {
         if (tool != null && detail != null) text = tool.equals(detail) ? tool : tool + ": " + detail;
         else if (tool != null) text = tool.equalsIgnoreCase(dialog.question) ? tool : tool + ": " + dialog.question;
         else text = firstNonNull(detail, strip(dialog.question));
-        List<ChatModels.QuickOption> options = session.options.isEmpty() ? approveDeny() : session.options;
+        List<ChatModels.QuickOption> options = new ArrayList<>();
+        for (ChatModels.QuickOption o : session.options.isEmpty() ? approveDeny() : session.options) {
+            // A prompt ("send") answers no dialog
+            options.add("respond".equals(o.action)
+                ? new ChatModels.QuickOption(o.label, o.action, o.value, dialog.id) : o);
+        }
         return new AgentNotificationContent(Kind.APPROVAL, text, options, false);
     }
 

@@ -2819,7 +2819,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
                 : mProperties != null ? mProperties.getChatUrl() : TermuxPropertyConstants.DEFAULT_CHAT_URL;
             ChatClient client = sidebarClients.computeIfAbsent(url,
                 u -> new ChatClient(u, mProperties != null ? mProperties.getChatToken() : null));
-            AgentNotificationActionReceiver.send(client, session.id, option.action, option.value,
+            AgentNotificationActionReceiver.send(client, session.id, option.action, option.value, option.dialogId,
                 new ChatClient.Callback<Void>() {
                     @Override public void onSuccess(Void result) { }
 

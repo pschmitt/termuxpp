@@ -31,6 +31,7 @@ import java.util.concurrent.TimeUnit;
 public class ChatClientClientsTest {
     private ServerSocket server;
     private final List<String> requests = new ArrayList<>();
+    private final List<String> bodies = new ArrayList<>();
     private volatile int status = 200;
     private volatile String body = "{}";
 
@@ -44,8 +45,17 @@ public class ChatClientClientsTest {
                         new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8));
                     String line = in.readLine();
                     String header;
-                    while ((header = in.readLine()) != null && !header.isEmpty()) { /* skip */ }
+                    int length = 0;
+                    while ((header = in.readLine()) != null && !header.isEmpty()) {
+                        if (header.toLowerCase(java.util.Locale.ROOT).startsWith("content-length:"))
+                            length = Integer.parseInt(header.substring(15).trim());
+                    }
                     if (line == null) continue;
+                    char[] sent = new char[length];
+                    for (int n = 0, r; n < length && (r = in.read(sent, n, length - n)) > 0; ) n += r;
+                    synchronized (requests) {
+                        bodies.add(new String(sent));
+                    }
                     synchronized (requests) {
                         requests.add(line.split(" ")[0] + " " + line.split(" ")[1]);
                     }
@@ -94,6 +104,52 @@ public class ChatClientClientsTest {
             Thread.sleep(20);
         }
         assertTrue("no answer", r.done());
+    }
+
+    private static final class Sent implements ChatClient.Callback<Void> {
+        volatile boolean ok;
+        volatile String error;
+
+        @Override
+        public void onSuccess(Void result) {
+            ok = true;
+        }
+
+        @Override
+        public void onError(@NonNull String message) {
+            error = message;
+        }
+
+        void await() throws Exception {
+            for (int i = 0; i < 200 && !ok && error == null; i++) {
+                Thread.sleep(25);
+                shadowOf(Looper.getMainLooper()).idle();
+            }
+        }
+    }
+
+    @Test
+    public void anAnswerNamesItsDialog() throws Exception {
+        Sent named = new Sent();
+        client().sendResponse("claude:1", "option:1", null, "d1", named);
+        named.await();
+        assertTrue(named.ok);
+        Sent answers = new Sent();
+        client().sendAnswers("claude:1", new org.json.JSONArray(), "d2", answers);
+        answers.await();
+        Sent bare = new Sent();
+        client().sendResponse("claude:1", "escape", null, null, bare);
+        bare.await();
+        assertEquals("d1", new org.json.JSONObject(bodies.get(0)).getString("dialogId"));
+        assertEquals("d2", new org.json.JSONObject(bodies.get(1)).getString("dialogId"));
+        assertFalse(new org.json.JSONObject(bodies.get(2)).has("dialogId"));
+        // Another dialog is open by now
+        status = 409;
+        Sent late = new Sent();
+        client().sendResponse("claude:1", "option:1", null, "d1", late);
+        late.await();
+        assertFalse(late.ok);
+        assertTrue(late.error != null);
     }
 
     @Test

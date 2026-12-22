@@ -1744,6 +1744,7 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
                 .putExtra(AgentNotificationActionReceiver.EXTRA_CHAT_URL, endpoint)
                 .putExtra(AgentNotificationActionReceiver.EXTRA_OPTION_ACTION, option.action)
                 .putExtra(AgentNotificationActionReceiver.EXTRA_OPTION_VALUE, option.value)
+                .putExtra(AgentNotificationActionReceiver.EXTRA_OPTION_DIALOG, option.dialogId)
                 .putExtra(AgentNotificationActionReceiver.EXTRA_NOTIFICATION_TAG, tag);
             if (token != null) action.putExtra(AgentNotificationActionReceiver.EXTRA_CHAT_TOKEN, token);
             PendingIntent actionIntent = PendingIntent.getBroadcast(this, (tag + added).hashCode(), action,

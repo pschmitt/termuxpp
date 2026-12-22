@@ -22,11 +22,19 @@ public final class ChatModels {
         @NonNull public final String label;
         @NonNull public final String action;
         @NonNull public final String value;
+        /** The dialog it answers ({@link ApprovalDialog#id}); null when it answers none or the daemon names none. */
+        @Nullable public final String dialogId;
 
         public QuickOption(@NonNull String label, @NonNull String action, @NonNull String value) {
+            this(label, action, value, null);
+        }
+
+        public QuickOption(@NonNull String label, @NonNull String action, @NonNull String value,
+                           @Nullable String dialogId) {
             this.label = label;
             this.action = action;
             this.value = value;
+            this.dialogId = dialogId;
         }
 
         /** Whether it allows what the agent asks for, only this once. */
@@ -39,12 +47,13 @@ public final class ChatModels {
             if (this == o) return true;
             if (!(o instanceof QuickOption)) return false;
             QuickOption other = (QuickOption) o;
-            return label.equals(other.label) && action.equals(other.action) && value.equals(other.value);
+            return label.equals(other.label) && action.equals(other.action) && value.equals(other.value)
+                && Objects.equals(dialogId, other.dialogId);
         }
 
         @Override
         public int hashCode() {
-            return java.util.Objects.hash(label, action, value);
+            return java.util.Objects.hash(label, action, value, dialogId);
         }
 
         @NonNull
@@ -88,6 +97,11 @@ public final class ChatModels {
      * its question, the command or diff it is about and its numbered options.
      */
     public static final class ApprovalDialog {
+        /**
+         * Names this very request (newer daemons). Sent back as {@code dialogId} with the answer, which the daemon
+         * refuses when another dialog is open by then.
+         */
+        @Nullable public final String id;
         @Nullable public final String title;
         @NonNull public final String question;
         @NonNull public final List<String> detail;
@@ -110,6 +124,13 @@ public final class ChatModels {
         public ApprovalDialog(@Nullable String title, @NonNull String question, @NonNull List<String> detail,
                       @NonNull List<ApprovalOption> options, boolean multiSelect,
                       @NonNull List<DialogQuestion> questions) {
+            this(null, title, question, detail, options, multiSelect, questions);
+        }
+
+        public ApprovalDialog(@Nullable String id, @Nullable String title, @NonNull String question,
+                      @NonNull List<String> detail, @NonNull List<ApprovalOption> options, boolean multiSelect,
+                      @NonNull List<DialogQuestion> questions) {
+            this.id = id;
             this.questions = questions;
             this.multiSelect = multiSelect;
             this.title = title;
@@ -118,11 +139,14 @@ public final class ChatModels {
             this.options = options;
         }
 
-        /** What a change of the dialog shows in a notification: equal for dialogs that read the same. */
+        /**
+         * What a change of the dialog shows in a notification: equal for the same request that reads the same. A
+         * second request with the same text is another one: its buttons must carry its own {@link #id}.
+         */
         @NonNull
         public String signature() {
             StringBuilder sb = new StringBuilder();
-            sb.append(title).append('\n').append(question).append('\n').append(detail).append('\n');
+            sb.append(id).append('\n').append(title).append('\n').append(question).append('\n').append(detail).append('\n');
             for (ApprovalOption o : options) sb.append(o.key).append('=').append(o.label).append(';');
             for (DialogQuestion q : questions) {
                 sb.append('\n').append(q.header).append('|').append(q.question).append('|').append(q.multiSelect);
@@ -164,7 +188,7 @@ public final class ChatModels {
                 }
                 questions.add(q);
             }
-            return new ApprovalDialog(optNonEmpty(obj, "title"), question, detail, options,
+            return new ApprovalDialog(optNonEmpty(obj, "id"), optNonEmpty(obj, "title"), question, detail, options,
                 obj.optBoolean("multiSelect", false), questions);
         }
     }

@@ -41,6 +41,8 @@ public final class AgentNotificationActionReceiver extends BroadcastReceiver {
     public static final String EXTRA_CHAT_TOKEN = "chat_token";
     public static final String EXTRA_OPTION_ACTION = "option_action";
     public static final String EXTRA_OPTION_VALUE = "option_value";
+    /** The dialog the option answers ({@link ChatModels.QuickOption#dialogId}), if any. */
+    public static final String EXTRA_OPTION_DIALOG = "option_dialog";
     /** Set by the notification of a daemon event: the tag to withdraw, instead of flipping the Live Update. */
     public static final String EXTRA_NOTIFICATION_TAG = "notification_tag";
     private static final int AGENT_NOTIFICATION_ID = 1341;
@@ -74,7 +76,7 @@ public final class AgentNotificationActionReceiver extends BroadcastReceiver {
             if (manager != null) manager.cancel(notificationTag, AGENT_NOTIFICATION_ID);
             String url = (chatUrl == null || chatUrl.trim().isEmpty()) ? "http://127.0.0.1:7502" : chatUrl.trim();
             dispatchToSession(new ChatClient(url, chatToken), sessionId, optAction != null ? optAction : "send",
-                optValue, goAsync());
+                optValue, intent.getStringExtra(EXTRA_OPTION_DIALOG), goAsync());
             return;
         }
 
@@ -84,20 +86,21 @@ public final class AgentNotificationActionReceiver extends BroadcastReceiver {
             String text = raw != null ? raw.toString().trim() : "";
             if (text.isEmpty()) return;
             deliverAndUpdate(context, terminal, windowId, windowName, sessionId, agent, title,
-                chatUrl, chatToken, "send", text);
+                chatUrl, chatToken, "send", text, null);
         } else if (ACTION_OPTION.equals(action)) {
             String optAction = intent.getStringExtra(EXTRA_OPTION_ACTION);
             String optValue = intent.getStringExtra(EXTRA_OPTION_VALUE);
             if (optValue == null || optValue.isEmpty()) return;
             deliverAndUpdate(context, terminal, windowId, windowName, sessionId, agent, title,
-                chatUrl, chatToken, optAction != null ? optAction : "send", optValue);
+                chatUrl, chatToken, optAction != null ? optAction : "send", optValue,
+                intent.getStringExtra(EXTRA_OPTION_DIALOG));
         }
     }
 
     private void deliverAndUpdate(@NonNull Context context, @Nullable String terminal, @Nullable String windowId,
                                   @Nullable String windowName, @Nullable String sessionId, @Nullable String agent,
                                   @Nullable String title, @Nullable String chatUrl, @Nullable String chatToken,
-                                  @NonNull String kind, @NonNull String value) {
+                                  @NonNull String kind, @NonNull String value, @Nullable String dialogId) {
         // Optimistically flip the Live Update chip to Working immediately (also clears RemoteInput spinner).
         AgentLiveNotification.postOptimisticReply(
             context,
@@ -117,12 +120,12 @@ public final class AgentNotificationActionReceiver extends BroadcastReceiver {
         ChatClient client = new ChatClient(url, chatToken);
 
         if (sessionId != null && !sessionId.isEmpty()) {
-            dispatchToSession(client, sessionId, kind, value, pendingResult);
+            dispatchToSession(client, sessionId, kind, value, dialogId, pendingResult);
         } else if (windowId != null && !windowId.isEmpty()) {
             client.locateSession(windowId, new ChatClient.Callback<ChatModels.Session>() {
                 @Override
                 public void onSuccess(ChatModels.Session session) {
-                    dispatchToSession(client, session.id, kind, value, pendingResult);
+                    dispatchToSession(client, session.id, kind, value, dialogId, pendingResult);
                 }
 
                 @Override
@@ -136,9 +139,9 @@ public final class AgentNotificationActionReceiver extends BroadcastReceiver {
     }
 
     private static void dispatchToSession(@NonNull ChatClient client, @NonNull String sessionId,
-                                          @NonNull String kind, @NonNull String value,
+                                          @NonNull String kind, @NonNull String value, @Nullable String dialogId,
                                           @NonNull PendingResult pendingResult) {
-        send(client, sessionId, kind, value, new ChatClient.Callback<Void>() {
+        send(client, sessionId, kind, value, dialogId, new ChatClient.Callback<Void>() {
             @Override public void onSuccess(Void result) { pendingResult.finish(); }
             @Override public void onError(@NonNull String message) { pendingResult.finish(); }
         });
@@ -146,7 +149,7 @@ public final class AgentNotificationActionReceiver extends BroadcastReceiver {
 
     /** Send the answer of a quick option ({@link ChatModels.QuickOption}: its action and value) to an agent. */
     static void send(@NonNull ChatClient client, @NonNull String sessionId, @NonNull String kind,
-                     @NonNull String value, @NonNull ChatClient.Callback<Void> callback) {
+                     @NonNull String value, @Nullable String dialogId, @NonNull ChatClient.Callback<Void> callback) {
         if (AgentNotificationContent.ACTION_ANSWERS.equals(kind)) {
             JSONArray answers;
             try {
@@ -155,9 +158,9 @@ public final class AgentNotificationActionReceiver extends BroadcastReceiver {
                 callback.onError("Invalid answer");
                 return;
             }
-            client.sendAnswers(sessionId, answers, callback);
+            client.sendAnswers(sessionId, answers, dialogId, callback);
         } else if ("respond".equals(kind)) {
-            client.sendResponse(sessionId, value, null, callback);
+            client.sendResponse(sessionId, value, null, dialogId, callback);
         } else {
             client.sendMessage(sessionId, value, Collections.emptyList(), callback);
         }

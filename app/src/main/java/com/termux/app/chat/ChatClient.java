@@ -616,23 +616,26 @@ public class ChatClient {
             } catch (Exception ignored) { }
         }
 
-        /** Answers all questions of an {@code AskUserQuestion} at once. */
-        public void sendAnswers(@NonNull JSONArray answers) {
+        /** Answers all questions of an {@code AskUserQuestion} at once; {@code dialogId} as in {@link #sendResponse}. */
+        public void sendAnswers(@NonNull JSONArray answers, @Nullable String dialogId) {
             try {
                 JSONObject obj = new JSONObject();
                 obj.put("type", "respond");
                 obj.put("action", "answers");
                 obj.put("answers", answers);
+                if (dialogId != null) obj.put("dialogId", dialogId);
                 ws.sendText(obj.toString());
             } catch (Exception ignored) { }
         }
 
-        public void sendResponse(@NonNull String action, @Nullable String text) {
+        /** {@code dialogId}: the dialog the user saw ({@link ChatModels.ApprovalDialog#id}), or null. */
+        public void sendResponse(@NonNull String action, @Nullable String text, @Nullable String dialogId) {
             try {
                 JSONObject obj = new JSONObject();
                 obj.put("type", "respond");
                 obj.put("action", action);
                 if (text != null) obj.put("text", text);
+                if (dialogId != null) obj.put("dialogId", dialogId);
                 ws.sendText(obj.toString());
             } catch (Exception ignored) { }
         }
@@ -934,13 +937,18 @@ public class ChatClient {
         });
     }
 
+    /**
+     * {@code dialogId}: the dialog the user saw ({@link ChatModels.ApprovalDialog#id}), or null. The daemon answers
+     * 409 when it is not open any more, instead of answering the next one.
+     */
     public void sendResponse(@NonNull String sessionId, @NonNull String action, @Nullable String text,
-                             @NonNull Callback<Void> callback) {
+                             @Nullable String dialogId, @NonNull Callback<Void> callback) {
         pool.execute(() -> {
             try {
                 JSONObject body = new JSONObject();
                 body.put("action", action);
                 if (text != null) body.put("text", text);
+                if (dialogId != null) body.put("dialogId", dialogId);
                 postJson("/v1/sessions/" + URLEncoder.encode(sessionId, "UTF-8") + "/respond", body);
                 main.post(() -> callback.onSuccess(null));
             } catch (Exception e) {
@@ -950,13 +958,14 @@ public class ChatClient {
     }
 
     /** Answers all questions of an {@code AskUserQuestion} at once ({@code action: "answers"}). */
-    public void sendAnswers(@NonNull String sessionId, @NonNull JSONArray answers,
+    public void sendAnswers(@NonNull String sessionId, @NonNull JSONArray answers, @Nullable String dialogId,
                             @NonNull Callback<Void> callback) {
         pool.execute(() -> {
             try {
                 JSONObject body = new JSONObject();
                 body.put("action", "answers");
                 body.put("answers", answers);
+                if (dialogId != null) body.put("dialogId", dialogId);
                 postJson("/v1/sessions/" + URLEncoder.encode(sessionId, "UTF-8") + "/respond", body);
                 main.post(() -> callback.onSuccess(null));
             } catch (Exception e) {
