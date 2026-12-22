@@ -145,7 +145,6 @@ its path and by its key in the former `termux.properties` format.
 | `chat.colors.accent`, `chat.colors.user-bubble`, `chat.colors.user-text` | `#RRGGBB` | theme accent, the accent, automatic contrast | Accent colour and the colours of your message bubbles in the Chat View. |
 | `chat.hosts` | JSON list | | Host names (or `{name, url}` objects) the new conversation sheet offers although they are not connected. |
 | `chat.conversations-style` | enum: `bottom-sheet`, `dialog`, `sidebar`, `sidebar-left`, `sidebar-right` | `bottom-sheet` | How the conversation list opens. |
-| `chat.sidebar.left`, `chat.sidebar.right` | enum: `default`, `conversations`, `none` | `default` | What the edge swipe opens while the Chat View is shown. |
 | `chat.merge-sessions` | bool | `true` | List the terminal sessions in the conversation list. |
 | `chat.uploads.strip-location` | bool | `true` | Remove the location and other EXIF data from photos sent from the Chat View. |
 | `create-on-single-session-switch` | bool | `false` | With only one session open, next/previous session creates a new one. |
@@ -156,13 +155,24 @@ its path and by its key in the former `termux.properties` format.
 
 ## sidebar
 
+Which sidebar an edge of the screen opens, for the terminal and for the Chat
+View. See [Sidebars](terminal-settings.md#sidebars).
+
+| Path | Type | Default (left / right) | Description |
+| --- | --- | --- | --- |
+| `terminal.left`, `terminal.right` | enum: `list`, `rail`, `classic`, `off` | `list` / `off` | The sidebar at that edge while the terminal is shown. |
+| `chat.left`, `chat.right` | enum: `list`, `rail`, `classic`, `conversations`, `off` | `list` / `off` | The sidebar at that edge while the Chat View is shown. |
+
+The other settings describe the `classic` sidebar. `style` also applies to the
+pickers.
+
 | Path | Type | Default | Description |
 | --- | --- | --- | --- |
 | `layout` | enum: `nested`, `drill-down`, `modes` | `nested` | Layout of a sidebar that shows both sessions and tmux windows. See [tmux sidebar layout](terminal-settings.md#tmux-sidebar-layout). |
 | `style` | enum: `rounded`, `subtle` | `rounded` | How the current session and the active tmux window are marked in the sidebars and pickers. |
-| `right.enabled` | bool | `false` | Enable the right sidebar, opened by a swipe from the right edge. |
+| `right.enabled` | bool | `false` | The former switch of the right sidebar: `true` means `terminal.right: classic`, unless `terminal.right` is set. |
 
-Each sidebar has the same four switches, under `left` and `right`. A sidebar
+Each classic sidebar has the same switches, under `left` and `right`. A sidebar
 with tmux windows on and sessions off shows the windows of the current
 session.
 
@@ -331,6 +341,7 @@ current name. A message in the log lists the former names a file still uses.
 | `sessions.tmpdir-max-age-days` | `sessions.tmpdir-cleanup-days` |
 | `sessions.nix.session` | `sessions.nix.enabled` |
 | `gestures.command-context` | `sessions.command-context` |
+| `sessions.chat.sidebar.left`, `sessions.chat.sidebar.right` | `sidebar.chat.left`, `sidebar.chat.right` (`none` is now `off`) |
 | `tmux.sidebar.layout` | `sidebar.layout` |
 | `tmux.sidebar.style` | `sidebar.style` |
 | `tmux.sidebar.right` | `sidebar.right.enabled` |

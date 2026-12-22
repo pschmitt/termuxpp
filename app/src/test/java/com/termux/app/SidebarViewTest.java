@@ -1,0 +1,194 @@
+package com.termux.app;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertTrue;
+
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.TextView;
+
+import androidx.annotation.NonNull;
+import androidx.appcompat.view.ContextThemeWrapper;
+
+import com.termux.R;
+import com.termux.app.chat.ChatModels;
+
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
+import org.robolectric.annotation.Config;
+import org.robolectric.annotation.GraphicsMode;
+import org.robolectric.shadows.ShadowLooper;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.util.ArrayList;
+import java.util.List;
+
+/** The list and rail sidebars, with made-up data; {@code TPP_SCREENSHOTS} is where the pictures go. */
+@RunWith(RobolectricTestRunner.class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = "w390dp-h844dp-night-xhdpi")
+public class SidebarViewTest {
+    private final List<String> events = new ArrayList<>();
+    private Runnable failed;
+
+    private final SidebarView.Listener listener = new SidebarView.Listener() {
+        @Override public void onRow(@NonNull SidebarModel.Row row) { events.add("row " + row.name); }
+        @Override public void onAllow(@NonNull SidebarModel.Row row, @NonNull ChatModels.QuickOption option,
+                                      @NonNull Runnable onFailed) {
+            events.add("allow " + row.name + " " + option.value);
+            failed = onFailed;
+        }
+        @Override public void onTerminal(@NonNull String handle) { events.add("terminal " + handle); }
+        @Override public void onTerminalActions(@NonNull String handle) { events.add("actions " + handle); }
+        @Override public void onNewSession(boolean named) { events.add("session"); }
+        @Override public void onNewWindow(@NonNull String handle) { events.add("window " + handle); }
+        @Override public void onNewConversation() { events.add("conversation"); }
+        @Override public void onSettings() { events.add("settings"); }
+        @Override public void onShowChat(boolean chat) { events.add("chat " + chat); }
+    };
+
+    private static Context context() {
+        return new ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_TermuxApp_DayNight_NoActionBar);
+    }
+
+    private static SidebarModel model(boolean chat, List<ChatModels.Session> agents) throws Exception {
+        return SidebarModel.build(SidebarModelTest.terminals(), agents, chat, chat ? agents.get(0) : null, "Session %1$d");
+    }
+
+    private SidebarView view(boolean rail, boolean right, boolean chat) throws Exception {
+        SidebarView view = new SidebarView(context(), rail, right, listener);
+        view.bind(model(chat, SidebarModelTest.agents()));
+        lay(view, rail);
+        return view;
+    }
+
+    private static void lay(View view, boolean rail) {
+        float d = view.getResources().getDisplayMetrics().density;
+        view.measure(View.MeasureSpec.makeMeasureSpec(Math.round(SidebarView.widthDp(rail, 390) * d), View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(Math.round(844 * d), View.MeasureSpec.EXACTLY));
+        view.layout(0, 0, view.getMeasuredWidth(), view.getMeasuredHeight());
+    }
+
+    private static View find(View root, String text) {
+        if (root.getVisibility() != View.VISIBLE) return null;
+        if (root instanceof TextView && text.contentEquals(((TextView) root).getText())) return root;
+        if (root.getContentDescription() != null && root.getContentDescription().toString().startsWith(text)) return root;
+        if (root instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) root).getChildCount(); i++) {
+            View found = find(((ViewGroup) root).getChildAt(i), text);
+            if (found != null) return found;
+        }
+        return null;
+    }
+
+    @Test
+    public void anAnswerIsSentOnceAndCanBeRepeatedWhenItFailed() throws Exception {
+        SidebarView view = view(false, false, true);
+        View allow = find(view, "Approve");
+        assertNotNull(allow);
+        allow.performClick();
+        assertEquals(1, events.size());
+        assertTrue(events.get(0), events.get(0).startsWith("allow api-server"));
+        assertFalse(allow.isEnabled());
+        assertEquals("Sent", ((TextView) allow).getText().toString());
+        view.bind(model(true, SidebarModelTest.agents()));
+        assertFalse("Still the same question", allow.isEnabled());
+        failed.run();
+        assertTrue(allow.isEnabled());
+        find(view, "Open").performClick();
+        assertEquals("row api-server", events.get(1));
+    }
+
+    @Test
+    public void progressChangesTheRowInPlace() throws Exception {
+        SidebarView view = view(false, false, true);
+        View row = find(view, "chat-panels, ");
+        assertNotNull(row);
+        List<ChatModels.Session> agents = new ArrayList<>(SidebarModelTest.agents());
+        agents.set(0, SidebarModelTest.agent("devbox", "@1", "claude", "chat-panels", "working", "412 tests passed", null));
+        view.bind(model(true, agents));
+        assertSame(row, find(view, "chat-panels, "));
+        assertNotNull(find(view, "412 tests passed"));
+        row.performClick();
+        assertEquals("row chat-panels", events.get(0));
+        row.performLongClick();
+        assertEquals("actions t1", events.get(1));
+    }
+
+    @Test
+    public void rowsStayWhileAFingerIsDown() throws Exception {
+        SidebarView view = view(false, false, true);
+        view.dispatchTouchEvent(MotionEvent.obtain(0, 0, MotionEvent.ACTION_DOWN, 5, 5, 0));
+        view.bind(model(true, SidebarModelTest.agents().subList(0, 1)));
+        assertNotNull(find(view, "Finished, the links are fixed"));
+        view.dispatchTouchEvent(MotionEvent.obtain(0, 9, MotionEvent.ACTION_CANCEL, 5, 5, 0));
+        // Detached views keep posted work until they are attached
+        FrameLayout root = new FrameLayout(context());
+        org.robolectric.Robolectric.buildActivity(android.app.Activity.class).setup().get().setContentView(root);
+        root.addView(view);
+        ShadowLooper.idleMainLooper();
+        assertNull(find(view, "Finished, the links are fixed"));
+    }
+
+    @Test
+    public void theRailShowsTheChosenTerminal() throws Exception {
+        SidebarView view = view(true, false, false);
+        assertNotNull(find(view, "dotfiles"));
+        find(view, "pi").performClick();
+        assertNull(find(view, "dotfiles"));
+        assertNotNull(find(view, "backup-check"));
+        find(view, "New window").performClick();
+        assertEquals("window t2", events.get(0));
+        find(view, "~/projects").performClick();
+        assertEquals("A terminal without windows opens at once", "terminal t3", events.get(1));
+        view.reset();
+        view.bind(model(false, SidebarModelTest.agents()));
+        assertNotNull(find(view, "dotfiles"));
+    }
+
+    @Test
+    public void newMeansAConversationInChatAndASessionInTheTerminal() throws Exception {
+        find(view(false, false, true), "New conversation").performClick();
+        find(view(false, false, false), context().getString(R.string.action_new_session)).performClick();
+        find(view(false, false, true), "Terminal").performClick();
+        assertEquals(java.util.Arrays.asList("conversation", "session", "chat false"), events);
+    }
+
+    @Test public void screenshotsDark() throws Exception { screenshots("dark"); }
+
+    @Test
+    @Config(qualifiers = "w390dp-h844dp-notnight-xhdpi")
+    public void screenshotsLight() throws Exception { screenshots("light"); }
+
+    private void screenshots(String theme) throws Exception {
+        String dir = System.getenv("TPP_SCREENSHOTS");
+        if (dir == null || dir.isEmpty()) return;
+        new File(dir).mkdirs();
+        for (boolean rail : new boolean[] {false, true}) for (boolean chat : new boolean[] {false, true})
+            draw(view(rail, false, chat), false, dir, (rail ? "rail" : "list") + (chat ? "-chat-" : "-terminal-") + theme);
+        draw(view(true, true, true), true, dir, "rail-right-chat-" + theme);
+    }
+
+    private static void draw(View view, boolean right, String dir, String name) throws Exception {
+        float d = view.getResources().getDisplayMetrics().density;
+        Bitmap bitmap = Bitmap.createBitmap(Math.round(390 * d), Math.round(844 * d), Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(bitmap);
+        canvas.drawColor(name.endsWith("dark") ? 0xFF0A080C : 0xFF9C98A0);
+        if (right) canvas.translate(bitmap.getWidth() - view.getWidth(), 0);
+        view.draw(canvas);
+        try (FileOutputStream out = new FileOutputStream(new File(dir, "sidebar-" + name + ".png"))) {
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, out);
+        }
+    }
+}

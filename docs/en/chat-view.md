@@ -82,9 +82,9 @@ in a new session.
 
 ### In the app
 
-Open the Chat View with the `toggle-chat-view` action, with the **Chat** button
-of a sidebar (`sidebar.left.show-chat-button`,
-`sidebar.right.show-chat-button`), or start the app in it with
+Open the Chat View with the `toggle-chat-view` action, with the **Chat** and
+**Terminal** switch at the bottom of the sidebar (the classic sidebar has a
+**Chat** button instead, `sidebar.left.show-chat-button`), or start the app in it with
 `sessions.startup-view: chat`. The settings below are keys of
 [config.yaml](config-yaml.md) (or Settings in the app). Paths are relative to
 the section named in the first column.
@@ -104,7 +104,7 @@ the section named in the first column.
 | `sessions.chat.colors.user-bubble` | the accent | Background of your messages. |
 | `sessions.chat.colors.user-text` | automatic contrast | Text colour of your messages. |
 | `sessions.chat.conversations-style` | `bottom-sheet` | How the conversation list opens: `bottom-sheet`, `dialog`, `sidebar`, `sidebar-left` or `sidebar-right`. |
-| `sessions.chat.sidebar.left`, `sessions.chat.sidebar.right` | `default` | What the edge swipe opens while the Chat View is shown: `default` (the normal sidebar), `conversations` (the conversation list) or `none`. |
+| `sidebar.chat.left`, `sidebar.chat.right` | `list`, `off` | The [sidebar](terminal-settings.md#sidebars) at each edge while the Chat View is shown: `list`, `rail`, `classic`, `conversations` (the conversation list) or `off`. |
 | `sessions.chat.merge-sessions` | `true` | List the terminal sessions in the conversation list instead of a separate Sessions button. |
 | `sessions.chat.uploads.strip-location` | `true` | Remove the location and other EXIF data from photos you send. Large photos are shrunk either way (see [Composer](#composer)); with this off they keep their EXIF data. |
 | `sessions.chat.last-prompt-button` | `top` | Place of the "Your prompt" pill (and its rail) while scrolled up: `top`, `bottom` (stacked above the "Latest" pill) or `off`. |
@@ -483,7 +483,9 @@ runs; that timer stops when the row is hidden or detached.
 - **Artifacts.** The Claude artifacts a conversation created or updated are
   listed in the info sheet, newest first; a tap opens one.
 - **Conversation switching.** Swipe over the messages, use the list, or use the
-  edge sidebar (`sessions.chat.sidebar.left`) that shows the conversations.
+  [sidebar](terminal-settings.md#sidebars) (`sidebar.chat.left`): it lists the
+  agents of all connected hosts, the ones that wait for you first, and a plain
+  approval can be allowed there without opening the conversation.
 - **Notifications.** One notification per conversation; see below.
 - **Resume after close.** Undoing a close reopens the agent in a new window with
   the same conversation and model.

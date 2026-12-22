@@ -82,8 +82,6 @@ public final class SettingTitles {
         title("sessions.chat.conversations-style", "Chat View conversations picker");
         title("sessions.chat.last-prompt-button", "Chat View last prompt button");
         title("sessions.chat.scroll-to-bottom-button", "Chat View scroll-to-bottom arrow");
-        title("sessions.chat.sidebar.left", "Chat View left sidebar");
-        title("sessions.chat.sidebar.right", "Chat View right sidebar");
         title("gestures.feedback.pills", "Pill names and icons");
         title("gestures.extra-keys.long-swipe.distance", "Long swipe distance");
         title("gestures.extra-keys.key-weight", "Key weight in a fling");
@@ -94,11 +92,15 @@ public final class SettingTitles {
         title("sessions.nix.enabled", "Start sessions in the Nix guest");
         title("sessions.nix.user", "Nix guest user name");
 
-        title("sidebar.layout", "tmux window layout");
+        title("sidebar.terminal.left", "Terminal: left sidebar");
+        title("sidebar.terminal.right", "Terminal: right sidebar");
+        title("sidebar.chat.left", "Chat View: left sidebar");
+        title("sidebar.chat.right", "Chat View: right sidebar");
+        title("sidebar.layout", "Classic: tmux window layout");
         title("sidebar.style", "Highlight style");
-        title("sidebar.right.enabled", "Right sidebar");
+        title("sidebar.right.enabled", "Classic: right sidebar (former switch)");
         for (String side : new String[] {"left", "right"}) {
-            String name = side.equals("left") ? "Left sidebar" : "Right sidebar";
+            String name = side.equals("left") ? "Classic, left" : "Classic, right";
             title("sidebar." + side + ".show-sessions", name + ": sessions");
             title("sidebar." + side + ".show-tmux-windows", name + ": tmux windows");
             title("sidebar." + side + ".show-new-session", name + ": New session button");

@@ -502,7 +502,27 @@ public final class TermuxPropertyConstants {
     public static final String KEY_SIDEBAR_RIGHT_KEYBOARD = "sidebar-right-show-keyboard-button";
     public static final String KEY_SIDEBAR_RIGHT_CHAT = "sidebar-right-show-chat-button";
 
+    /**
+     * The former switch of the right sidebar. It only counts while {@link #KEY_SIDEBAR_TERMINAL_RIGHT} is not set,
+     * and then means the classic sidebar.
+     */
     public static final String KEY_TMUX_RIGHT_SIDEBAR = "tmux-right-sidebar";
+
+    /** The sidebar at the left and right edge while the terminal is shown: one of the {@code SIDEBAR_} values. */
+    public static final String KEY_SIDEBAR_TERMINAL_LEFT = "sidebar-terminal-left";
+    public static final String KEY_SIDEBAR_TERMINAL_RIGHT = "sidebar-terminal-right";
+    /** All terminals and their windows in one list. */
+    public static final String SIDEBAR_LIST = "list";
+    /** The terminals on a rail, the windows of the chosen one beside it. */
+    public static final String SIDEBAR_RAIL = "rail";
+    /** The sidebar that the other {@code sidebar.*} settings describe. */
+    public static final String SIDEBAR_CLASSIC = "classic";
+    /** The conversations list; Chat View only. */
+    public static final String SIDEBAR_CONVERSATIONS = "conversations";
+    /** No sidebar at that edge. */
+    public static final String SIDEBAR_OFF = "off";
+    public static final String DEFAULT_SIDEBAR_LEFT = SIDEBAR_LIST;
+    public static final String DEFAULT_SIDEBAR_RIGHT = SIDEBAR_OFF;
 
     public static final String KEY_TERMINAL_TMUX_SIDEBAR_STYLE = "terminal-tmux-sidebar-style";
     public static final String TMUX_SIDEBAR_SUBTLE = "subtle";
@@ -593,11 +613,10 @@ public final class TermuxPropertyConstants {
     public static final String KEY_CHAT_CONVERSATIONS_STYLE = "chat-conversations-style";
     public static final String DEFAULT_CHAT_CONVERSATIONS_STYLE = "bottom-sheet";
 
-    /** Left sidebar behavior while Chat View is visible: default, conversations, or none. */
+    /** The sidebar at the left edge while the Chat View is shown, like {@link #KEY_SIDEBAR_TERMINAL_LEFT}, or conversations. */
     public static final String KEY_CHAT_SIDEBAR_LEFT = "chat-sidebar-left";
-    /** Right sidebar behavior while Chat View is visible: default, conversations, or none. */
+    /** The sidebar at the right edge while the Chat View is shown. */
     public static final String KEY_CHAT_SIDEBAR_RIGHT = "chat-sidebar-right";
-    public static final String DEFAULT_CHAT_SIDEBAR_MODE = "default";
 
     /** Where the Chat View shows its "Last prompt" button while scrolled up: top, bottom or off. */
     public static final String KEY_CHAT_LAST_PROMPT_BUTTON = "chat-last-prompt-button";
@@ -1028,6 +1047,8 @@ public final class TermuxPropertyConstants {
         KEY_CHAT_SCROLL_TO_BOTTOM_BUTTON,
         KEY_CHAT_SIDEBAR_LEFT,
         KEY_CHAT_SIDEBAR_RIGHT,
+        KEY_SIDEBAR_TERMINAL_LEFT,
+        KEY_SIDEBAR_TERMINAL_RIGHT,
         KEY_TMUX_RIGHT_SIDEBAR,
         KEY_SIDEBAR_LEFT_SESSIONS,
         KEY_SIDEBAR_LEFT_TMUX_WINDOWS,

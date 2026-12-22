@@ -251,6 +251,14 @@ public class PropertiesPreferencesFragment extends GroupedPreferencesFragment {
         if (TermuxPropertyConstants.KEY_TERMINAL_TMUX_SIDEBAR_STYLE.equals(key))
             return getString(TermuxPropertyConstants.TMUX_SIDEBAR_ROUNDED.equals(value)
                 ? R.string.ui_tmux_style_rounded : R.string.ui_tmux_style_subtle);
+        if (TermuxPropertyConstants.KEY_SIDEBAR_TERMINAL_LEFT.equals(key) || TermuxPropertyConstants.KEY_SIDEBAR_TERMINAL_RIGHT.equals(key)
+            || TermuxPropertyConstants.KEY_CHAT_SIDEBAR_LEFT.equals(key) || TermuxPropertyConstants.KEY_CHAT_SIDEBAR_RIGHT.equals(key)) {
+            if (TermuxPropertyConstants.SIDEBAR_LIST.equals(value)) return getString(R.string.ui_sidebar_list);
+            if (TermuxPropertyConstants.SIDEBAR_RAIL.equals(value)) return getString(R.string.ui_sidebar_rail);
+            if (TermuxPropertyConstants.SIDEBAR_CLASSIC.equals(value)) return getString(R.string.ui_sidebar_classic);
+            if (TermuxPropertyConstants.SIDEBAR_CONVERSATIONS.equals(value)) return getString(R.string.ui_sidebar_conversations);
+            return getString(R.string.ui_sidebar_off);
+        }
         if (TermuxPropertyConstants.KEY_TERMINAL_TMUX_SIDEBAR_LAYOUT.equals(key)) {
             if (TermuxPropertyConstants.TMUX_SIDEBAR_DRILL_DOWN.equals(value))
                 return getString(R.string.ui_tmux_layout_drill_down);

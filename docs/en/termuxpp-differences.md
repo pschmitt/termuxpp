@@ -126,9 +126,12 @@ installed Home Manager CLI. [Guest command reference](../../pkgs/nixpp/source/RE
 
 ## Session sidebar
 
-Both apps use an edge drawer for switching sessions. TermuxPP presents it as a
-rounded session shelf with a highlighted current row and a lighter scrim over
-the terminal. The session list settles into place as the drawer opens. The
+Both apps use an edge drawer for switching sessions. TermuxPP's lists the
+terminals together with their tmux windows and the agents in them, as one list
+or with the terminals on a rail; each edge has its own setting, for the
+terminal and for the Chat View ([Sidebars](terminal-settings.md#sidebars)). The
+`classic` value keeps the former session shelf, which the following
+paragraphs on layout, style and buttons describe. The
 optional `open-session-switcher` gesture action opens a compact session picker.
 The session picker and the tmux window picker reuse the sidebar rows: numbered
 badges, the filled current session, and tmux windows in the configured sidebar
@@ -724,11 +727,11 @@ The `sidebar.layout` setting selects nested windows, a
 second sidebar level, or separate session and tmux views.
 [Sidebar settings](terminal-settings.md#tmux-sidebar-layout).
 
-Each sidebar independently controls whether it shows terminal sessions,
+Each classic sidebar independently controls whether it shows terminal sessions,
 tmux windows, the New session button, and the Keyboard button. A sidebar
 that shows tmux windows alone lists them for the current terminal session.
-Enable the optional right sidebar with `sidebar.right.enabled` and swipe inward
-from the right edge. [Sidebar settings](terminal-settings.md#tmux-sidebar-layout).
+The right edge has no sidebar unless `sidebar.terminal.right` or
+`sidebar.chat.right` names one. [Sidebars](terminal-settings.md#sidebars).
 Gesture bindings can open either drawer with `open-left-sidebar` and
 `open-right-sidebar`. Existing `open-sidebar` bindings open the left drawer.
 

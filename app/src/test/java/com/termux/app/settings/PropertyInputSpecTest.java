@@ -427,6 +427,15 @@ public class PropertyInputSpecTest {
         assertArrayEquals(new String[]{"tabs", "floating", "reading", "top"}, PropertyInputSpec.choices(panelLayoutKey));
         valid(panelLayoutKey, "tabs", "FLOATING", "reading", "top");
         invalid(panelLayoutKey, "bottom", "none");
+        java.util.List<String> sidebarKeys = java.util.Arrays.asList(
+            TermuxPropertyConstants.KEY_SIDEBAR_TERMINAL_LEFT, TermuxPropertyConstants.KEY_SIDEBAR_TERMINAL_RIGHT,
+            TermuxPropertyConstants.KEY_CHAT_SIDEBAR_LEFT, TermuxPropertyConstants.KEY_CHAT_SIDEBAR_RIGHT);
+        for (String key : sidebarKeys) {
+            valid(key, "list", "RAIL", "classic", "off");
+            invalid(key, "both", "drawer");
+        }
+        invalid(sidebarKeys.get(0), "conversations");
+        valid(sidebarKeys.get(2), "conversations");
         String startupViewKey = TermuxPropertyConstants.KEY_STARTUP_VIEW;
         assertArrayEquals(new String[]{"terminal", "chat"}, PropertyInputSpec.choices(startupViewKey));
         valid(startupViewKey, "terminal", "CHAT");
@@ -438,7 +447,7 @@ public class PropertyInputSpecTest {
                 || key.equals(gesturePositionKey) || key.equals(tmuxKey) || key.equals(tmuxStyle)
                 || key.equals(pickerKey) || key.equals(fontKey) || key.equals(animationKey) || key.equals(themeKey)
                 || key.equals(TermuxPropertyConstants.KEY_EXTRA_KEYS_COMPACT)
-                || key.equals(startupViewKey) || key.equals(lastPromptKey) || key.equals(panelLayoutKey) || key.equals(scrollKey)
+                || key.equals(startupViewKey) || key.equals(lastPromptKey) || key.equals(panelLayoutKey) || sidebarKeys.contains(key) || key.equals(scrollKey)
                 || TermuxPropertyConstants.PICKER_FULLSCREEN_OVERRIDES.contains(key)) continue;
             assertEquals(key, 0, PropertyInputSpec.choices(key).length);
         }

@@ -38,6 +38,10 @@ import java.util.regex.PatternSyntaxException;
  * default".
  */
 public final class PropertyInputSpec {
+    private static final String SIDEBAR_DESIGNS = " List: every terminal and its windows in one list. Rail: the"
+        + " terminals on a rail, the windows of one beside it. Classic: the sidebar the other sidebar settings"
+        + " describe. Off: none.";
+
 
     /** The names that {@link TermuxPropertyConstants#KEY_EXTRA_KEYS_STYLE} understands, see {@link ExtraKeysInfo#getCharDisplayMapForStyle(String)}. */
     private static final String[] EXTRA_KEYS_STYLES = {"default", "arrows-only", "arrows-all", "all", "none"};
@@ -159,8 +163,8 @@ public final class PropertyInputSpec {
             case TermuxPropertyConstants.KEY_SIDEBAR_RIGHT_CHAT:
                 return bool(key, "Show the Chat button in the right sidebar to toggle Chat View.");
             case TermuxPropertyConstants.KEY_TMUX_RIGHT_SIDEBAR:
-                return bool(key, "Enable the right sidebar, which opens with a swipe from the right edge of the"
-                    + " screen. The other sidebar.right settings choose what it shows.");
+                return bool(key, "The former switch of the right sidebar. It opens the classic sidebar at the right"
+                    + " edge of the terminal, unless sidebar.terminal.right is set.");
             case TermuxPropertyConstants.KEY_HIDE_SOFT_KEYBOARD_ON_SIDEBAR:
                 return bool(key, "Hide the soft keyboard when the session sidebar opens and restore it when the"
                     + " sidebar closes if it was visible before.");
@@ -349,12 +353,16 @@ public final class PropertyInputSpec {
             case TermuxPropertyConstants.KEY_CHAT_CONVERSATIONS_STYLE:
                 return "How the Chat View conversations picker opens: bottom-sheet (default), dialog,"
                     + " sidebar (right-docked), sidebar-left, or sidebar-right.";
+            case TermuxPropertyConstants.KEY_SIDEBAR_TERMINAL_LEFT:
+                return "The sidebar at the left edge while the terminal is shown." + SIDEBAR_DESIGNS + " Default: list.";
+            case TermuxPropertyConstants.KEY_SIDEBAR_TERMINAL_RIGHT:
+                return "The sidebar at the right edge while the terminal is shown." + SIDEBAR_DESIGNS + " Default: off.";
             case TermuxPropertyConstants.KEY_CHAT_SIDEBAR_LEFT:
-                return "Left edge sidebar behavior while Chat View is open: default (normal TermuxPP sidebar),"
-                    + " conversations (open AI conversations sidebar), or none (disable swipe). Default: default.";
+                return "The sidebar at the left edge while the Chat View is shown." + SIDEBAR_DESIGNS
+                    + " Conversations: the conversations list. Default: list.";
             case TermuxPropertyConstants.KEY_CHAT_SIDEBAR_RIGHT:
-                return "Right edge sidebar behavior while Chat View is open: default (normal TermuxPP sidebar),"
-                    + " conversations (open AI conversations sidebar), or none (disable swipe). Default: default.";
+                return "The sidebar at the right edge while the Chat View is shown." + SIDEBAR_DESIGNS
+                    + " Conversations: the conversations list. Default: off.";
             case TermuxPropertyConstants.KEY_TERMINAL_TMUX_SIDEBAR_STYLE:
                 return "How the current session and the active tmux window are marked in the sidebars and pickers."
                     + " Subtle uses an outlined row with an accent dot. "
@@ -375,7 +383,7 @@ public final class PropertyInputSpec {
                     + "Center: in the middle of the screen. Terminal: in the middle of the terminal, above the "
                     + "keyboard when it is shown. Default: top.";
             case TermuxPropertyConstants.KEY_TERMINAL_TMUX_SIDEBAR_LAYOUT:
-                return "How the sidebar organizes tmux windows. Nested shows them under their terminal session. "
+                return "How the classic sidebar organizes tmux windows. Nested shows them under their terminal session. "
                     + "Drill-down opens a window list for one terminal. Modes adds a switch between sessions "
                     + "and tmux windows. Default: nested.";
             case TermuxPropertyConstants.KEY_TERMINAL_TOAST_POSITION:
@@ -628,6 +636,14 @@ public final class PropertyInputSpec {
                     if (style.equalsIgnoreCase(value)) return null;
                 }
                 return "Choose one of the available feedback styles";
+            case TermuxPropertyConstants.KEY_SIDEBAR_TERMINAL_LEFT:
+            case TermuxPropertyConstants.KEY_SIDEBAR_TERMINAL_RIGHT:
+            case TermuxPropertyConstants.KEY_CHAT_SIDEBAR_LEFT:
+            case TermuxPropertyConstants.KEY_CHAT_SIDEBAR_RIGHT:
+                for (String sidebar : choices(key)) {
+                    if (sidebar.equalsIgnoreCase(value)) return null;
+                }
+                return "Expected " + String.join(", ", choices(key));
             case TermuxPropertyConstants.KEY_TERMINAL_TMUX_SIDEBAR_STYLE:
                 for (String style : choices(key)) {
                     if (style.equalsIgnoreCase(value)) return null;
@@ -946,6 +962,13 @@ public final class PropertyInputSpec {
         if (TermuxPropertyConstants.KEY_AGENT_NOTIFICATIONS.equals(key))
             return new String[] {TermuxPropertyConstants.AGENT_NOTIFICATIONS_OFF,
                 TermuxPropertyConstants.AGENT_NOTIFICATIONS_ATTENTION, TermuxPropertyConstants.AGENT_NOTIFICATIONS_ALL};
+        if (TermuxPropertyConstants.KEY_SIDEBAR_TERMINAL_LEFT.equals(key) || TermuxPropertyConstants.KEY_SIDEBAR_TERMINAL_RIGHT.equals(key))
+            return new String[] {TermuxPropertyConstants.SIDEBAR_LIST, TermuxPropertyConstants.SIDEBAR_RAIL,
+                TermuxPropertyConstants.SIDEBAR_CLASSIC, TermuxPropertyConstants.SIDEBAR_OFF};
+        if (TermuxPropertyConstants.KEY_CHAT_SIDEBAR_LEFT.equals(key) || TermuxPropertyConstants.KEY_CHAT_SIDEBAR_RIGHT.equals(key))
+            return new String[] {TermuxPropertyConstants.SIDEBAR_LIST, TermuxPropertyConstants.SIDEBAR_RAIL,
+                TermuxPropertyConstants.SIDEBAR_CLASSIC, TermuxPropertyConstants.SIDEBAR_CONVERSATIONS,
+                TermuxPropertyConstants.SIDEBAR_OFF};
         if (TermuxPropertyConstants.KEY_TERMINAL_TMUX_SIDEBAR_STYLE.equals(key))
             return new String[] {TermuxPropertyConstants.TMUX_SIDEBAR_SUBTLE,
                 TermuxPropertyConstants.TMUX_SIDEBAR_ROUNDED};

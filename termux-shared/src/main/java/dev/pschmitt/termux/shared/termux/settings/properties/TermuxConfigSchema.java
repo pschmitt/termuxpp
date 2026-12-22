@@ -146,13 +146,15 @@ public final class TermuxConfigSchema {
         add("sessions.chat.conversations-style", "chat-conversations-style");
         add("sessions.chat.last-prompt-button", "chat-last-prompt-button");
         add("sessions.chat.scroll-to-bottom-button", "chat-scroll-to-bottom-button");
-        add("sessions.chat.sidebar.left", "chat-sidebar-left");
-        add("sessions.chat.sidebar.right", "chat-sidebar-right");
         add("sessions.command-context", "gesture-command-context");
         add("sessions.tmpdir-cleanup-days", "delete-tmpdir-files-older-than-x-days-on-exit");
         add("sessions.nix.enabled", "nix-session");
         add("sessions.nix.user", "nix-user");
 
+        add("sidebar.terminal.left", "sidebar-terminal-left");
+        add("sidebar.terminal.right", "sidebar-terminal-right");
+        add("sidebar.chat.left", "chat-sidebar-left");
+        add("sidebar.chat.right", "chat-sidebar-right");
         add("sidebar.layout", "terminal-tmux-sidebar-layout");
         add("sidebar.style", "terminal-tmux-sidebar-style");
         for (String side : new String[] {"left", "right"}) {
@@ -241,6 +243,8 @@ public final class TermuxConfigSchema {
         alias("terminal.toolbar-height", "terminal-toolbar-height");
         alias("sessions.tmpdir-max-age-days", "delete-tmpdir-files-older-than-x-days-on-exit");
         alias("sessions.nix.session", "nix-session");
+        alias("sessions.chat.sidebar.left", "chat-sidebar-left");
+        alias("sessions.chat.sidebar.right", "chat-sidebar-right");
         alias("tmux.sidebar.layout", "terminal-tmux-sidebar-layout");
         alias("tmux.sidebar.style", "terminal-tmux-sidebar-style");
         alias("tmux.sidebar.right", "tmux-right-sidebar");

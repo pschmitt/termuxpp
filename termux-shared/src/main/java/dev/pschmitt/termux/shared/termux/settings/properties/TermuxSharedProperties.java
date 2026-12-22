@@ -360,6 +360,11 @@ public abstract class TermuxSharedProperties {
                     if (mode.equalsIgnoreCase(value == null ? null : value.trim())) return mode;
                 }
                 return TermuxPropertyConstants.DEFAULT_AGENT_NOTIFICATIONS;
+            case TermuxPropertyConstants.KEY_SIDEBAR_TERMINAL_LEFT:
+            case TermuxPropertyConstants.KEY_SIDEBAR_TERMINAL_RIGHT:
+            case TermuxPropertyConstants.KEY_CHAT_SIDEBAR_LEFT:
+            case TermuxPropertyConstants.KEY_CHAT_SIDEBAR_RIGHT:
+                return parseSidebar(value);
             case TermuxPropertyConstants.KEY_TERMINAL_TMUX_SIDEBAR_STYLE:
                 return TermuxPropertyConstants.TMUX_SIDEBAR_SUBTLE.equalsIgnoreCase(value)
                     ? TermuxPropertyConstants.TMUX_SIDEBAR_SUBTLE : TermuxPropertyConstants.DEFAULT_TMUX_SIDEBAR_STYLE;
@@ -1126,27 +1131,48 @@ public abstract class TermuxSharedProperties {
         return TermuxPropertyConstants.DEFAULT_CHAT_CONVERSATIONS_STYLE;
     }
 
-    /** Left sidebar behavior while Chat View is open: default, conversations, or none. */
+    /**
+     * The sidebar at an edge of the screen: {@code list}, {@code rail}, {@code classic}, {@code off}, or, while the
+     * Chat View is shown ({@code chat}), {@code conversations}. The left edge has the list by default, the right
+     * edge none; the former switch of the right sidebar still opens the classic one in the terminal.
+     */
     @NonNull
-    public String getChatSidebarLeft() {
-        return parseChatSidebarMode(getInternalPropertyValue(TermuxPropertyConstants.KEY_CHAT_SIDEBAR_LEFT, true));
+    public String getSidebar(boolean chat, boolean right) {
+        String value = (String) getInternalPropertyValue(chat
+            ? right ? TermuxPropertyConstants.KEY_CHAT_SIDEBAR_RIGHT : TermuxPropertyConstants.KEY_CHAT_SIDEBAR_LEFT
+            : right ? TermuxPropertyConstants.KEY_SIDEBAR_TERMINAL_RIGHT
+                : TermuxPropertyConstants.KEY_SIDEBAR_TERMINAL_LEFT, true);
+        return resolveSidebar(value, chat, right,
+            (boolean) getInternalPropertyValue(TermuxPropertyConstants.KEY_TMUX_RIGHT_SIDEBAR, true));
     }
 
-    /** Right sidebar behavior while Chat View is open: default, conversations, or none. */
+    /** {@link #getSidebar} for a parsed value, which is null when it is not set. */
     @NonNull
-    public String getChatSidebarRight() {
-        return parseChatSidebarMode(getInternalPropertyValue(TermuxPropertyConstants.KEY_CHAT_SIDEBAR_RIGHT, true));
+    static String resolveSidebar(@Nullable String value, boolean chat, boolean right, boolean formerRight) {
+        if (value != null && (chat || !TermuxPropertyConstants.SIDEBAR_CONVERSATIONS.equals(value))) return value;
+        if (!right) return TermuxPropertyConstants.DEFAULT_SIDEBAR_LEFT;
+        return formerRight && !chat ? TermuxPropertyConstants.SIDEBAR_CLASSIC
+            : TermuxPropertyConstants.DEFAULT_SIDEBAR_RIGHT;
     }
 
-    @NonNull
-    private static String parseChatSidebarMode(@Nullable Object value) {
-        if (value instanceof String && !((String) value).trim().isEmpty()) {
-            String v = ((String) value).trim().toLowerCase();
-            if ("default".equals(v) || "conversations".equals(v) || "none".equals(v)) {
+    /** A sidebar value, or null for one that is not set or unknown. {@code none} is the former name of off. */
+    @Nullable
+    private static String parseSidebar(@Nullable String value) {
+        if (value == null) return null;
+        String v = value.trim().toLowerCase(java.util.Locale.ROOT);
+        switch (v) {
+            case TermuxPropertyConstants.SIDEBAR_LIST:
+            case TermuxPropertyConstants.SIDEBAR_RAIL:
+            case TermuxPropertyConstants.SIDEBAR_CLASSIC:
+            case TermuxPropertyConstants.SIDEBAR_CONVERSATIONS:
+            case TermuxPropertyConstants.SIDEBAR_OFF:
                 return v;
-            }
+            case "none":
+            case "false": // a bare off, written by a tool that reads YAML 1.1
+                return TermuxPropertyConstants.SIDEBAR_OFF;
+            default:
+                return null;
         }
-        return TermuxPropertyConstants.DEFAULT_CHAT_SIDEBAR_MODE;
     }
 
     /** Font choice for Chat View prose: sans, serif, mono, terminal, or path to a custom .ttf/.otf file. */

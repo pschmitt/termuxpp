@@ -351,6 +351,11 @@ final class ChatQuestionModel {
         return isAllow(d.options.get(0).label) || isAlways(d.options.get(0).label);
     }
 
+    /** A plain yes: neither a refusal nor a permission for later requests too. */
+    static boolean isOneTimeAllow(@NonNull String label) {
+        return isAllow(label) && !isAlways(label);
+    }
+
     private static boolean isAllow(@NonNull String label) {
         String l = label.toLowerCase(Locale.ROOT);
         return l.startsWith("yes") || l.startsWith("allow") || l.startsWith("approve") || l.startsWith("accept");

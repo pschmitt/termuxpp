@@ -29,6 +29,11 @@ public final class ChatModels {
             this.value = value;
         }
 
+        /** Whether it allows what the agent asks for, only this once. */
+        public boolean isOneTimeAllow() {
+            return ChatQuestionModel.isOneTimeAllow(label);
+        }
+
         @Override
         public boolean equals(@Nullable Object o) {
             if (this == o) return true;

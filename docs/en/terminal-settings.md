@@ -422,11 +422,53 @@ taps, swipes, and volume buttons show a miniature terminal that previews the
 selected action. Tap the preview to replay it. The bell setting has a **Try bell**
 button. Changes take effect after you save.
 
+## Sidebars
+
+A swipe from an edge of the screen opens a sidebar. **Settings → Properties →
+Sidebar** has a setting for each edge, once for the terminal and once for the
+Chat View:
+
+```yaml
+sidebar:
+  terminal:
+    left: list
+    right: off
+  chat:
+    left: list
+    right: off
+```
+
+These are the defaults. The values are:
+
+- `list`: every terminal and its tmux windows (or Zellij tabs) in one list,
+  grouped by terminal. Agents that wait for you are on top, with what they ask.
+  A plain approval can be allowed right there; **Open** and **Answer** go to the
+  agent.
+- `rail`: the terminals on a rail at the edge, the windows of the chosen one
+  beside it. A red dot marks a terminal with an agent that waits.
+- `classic`: the sidebar that the other `sidebar` settings describe, see
+  [below](#tmux-sidebar-layout).
+- `conversations`: the Chat View's conversations list. Chat View only.
+- `off`: none.
+
+In `list` and `rail`, agents show what they are doing under the name when the
+host runs tmux-harness. The switch at the bottom goes between the Chat View and
+the terminal. In the Chat View the rows are conversations, including those on
+hosts without a terminal here, and windows without an agent come last; choosing
+one of those goes to the terminal. Hold a row, a terminal's name or its button
+on the rail for the terminal's actions (rename, move, end). **+** starts a
+session (hold it to name the session) or, in the Chat View, a conversation;
+**+** beside the title of the rail opens a tmux window.
+
+`sidebar.right.enabled: true` from before still opens the classic sidebar at the
+right edge of the terminal, unless `sidebar.terminal.right` is set.
+
 ## tmux sidebar layout
 
-Open **Settings → Properties → Sidebar → tmux window layout**
-or set `sidebar.layout` in `config.yaml`. The layout applies when a sidebar
-shows both terminal sessions and tmux windows.
+This section is about the `classic` sidebar. Open **Settings → Properties →
+Sidebar → Classic: tmux window layout** or set `sidebar.layout` in
+`config.yaml`. The layout applies when a sidebar shows both terminal sessions
+and tmux windows.
 
 - `nested` (default) shows tmux windows below their terminal. Hold the terminal
   row to collapse or expand the windows, or to open the window picker.
@@ -443,14 +485,12 @@ current terminal session with either a subtle outline (plus an accent dot
 or number badge) or a filled rounded accent pill. Set
 `sidebar.style: rounded` (default) or `subtle`.
 
-Under **Sidebars**, choose whether each drawer shows terminal sessions,
+Choose whether each classic sidebar shows terminal sessions,
 tmux windows, the **New session** button, and the **Keyboard** button.
-A drawer with tmux windows on and terminal sessions off shows windows
+A sidebar with tmux windows on and terminal sessions off shows windows
 for the current terminal session.
 
-The left drawer defaults to all four items on. The right drawer defaults
-to tmux windows only and opens with a right-edge swipe after you enable
-**Right sidebar** (`sidebar.right.enabled` in YAML).
+The left one defaults to all four items on, the right one to tmux windows only.
 
 Both the layout and style dialogs show a preview before you save.
 
@@ -560,7 +600,7 @@ The gesture keys are independent and active at the same time. Valid values, case
 | `hide-extra-keys` | Hide the extra keys toolbar. If it is already hidden nothing changes. |
 | `toggle-extra-keys` | Hide the extra keys toolbar if it is visible, otherwise show it. The choice is remembered like the Keyboard button's long press. |
 | `open-left-sidebar` | Open the left sidebar. The existing `open-sidebar` binding also opens this side. |
-| `open-right-sidebar` | Open the right sidebar when it is enabled. |
+| `open-right-sidebar` | Open the right sidebar when there is one. |
 | `open-session-switcher` | Open a compact picker with the current session selected, plus New session, Keyboard and Settings actions. |
 | `open-tmux-switcher` | Open the TermuxPP window picker for the current terminal’s local or remote tmux attachment. |
 | `next-tmux-window` | Switch the current terminal’s tmux attachment to the next window, wrapping around. Needs the [tmux plugin](tmux-plugin.md) or `tpp tmux attach`; without tmux windows it runs `sessions.tmux-window-fallback.next.action` (default `none`), for example `next-session`. With a single window it creates a new one if `sessions.create-tmux-window-on-single-window-switch: true`. |

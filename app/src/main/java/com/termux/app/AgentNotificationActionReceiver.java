@@ -138,28 +138,28 @@ public final class AgentNotificationActionReceiver extends BroadcastReceiver {
     private static void dispatchToSession(@NonNull ChatClient client, @NonNull String sessionId,
                                           @NonNull String kind, @NonNull String value,
                                           @NonNull PendingResult pendingResult) {
+        send(client, sessionId, kind, value, new ChatClient.Callback<Void>() {
+            @Override public void onSuccess(Void result) { pendingResult.finish(); }
+            @Override public void onError(@NonNull String message) { pendingResult.finish(); }
+        });
+    }
+
+    /** Send the answer of a quick option ({@link ChatModels.QuickOption}: its action and value) to an agent. */
+    static void send(@NonNull ChatClient client, @NonNull String sessionId, @NonNull String kind,
+                     @NonNull String value, @NonNull ChatClient.Callback<Void> callback) {
         if (AgentNotificationContent.ACTION_ANSWERS.equals(kind)) {
             JSONArray answers;
             try {
                 answers = new JSONArray(value);
             } catch (JSONException e) {
-                pendingResult.finish();
+                callback.onError("Invalid answer");
                 return;
             }
-            client.sendAnswers(sessionId, answers, new ChatClient.Callback<Void>() {
-                @Override public void onSuccess(Void result) { pendingResult.finish(); }
-                @Override public void onError(@NonNull String message) { pendingResult.finish(); }
-            });
+            client.sendAnswers(sessionId, answers, callback);
         } else if ("respond".equals(kind)) {
-            client.sendResponse(sessionId, value, null, new ChatClient.Callback<Void>() {
-                @Override public void onSuccess(Void result) { pendingResult.finish(); }
-                @Override public void onError(@NonNull String message) { pendingResult.finish(); }
-            });
+            client.sendResponse(sessionId, value, null, callback);
         } else {
-            client.sendMessage(sessionId, value, Collections.emptyList(), new ChatClient.Callback<Void>() {
-                @Override public void onSuccess(Void result) { pendingResult.finish(); }
-                @Override public void onError(@NonNull String message) { pendingResult.finish(); }
-            });
+            client.sendMessage(sessionId, value, Collections.emptyList(), callback);
         }
     }
 }

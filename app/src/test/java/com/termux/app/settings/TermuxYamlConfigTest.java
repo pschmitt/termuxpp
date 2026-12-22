@@ -227,4 +227,16 @@ public class TermuxYamlConfigTest {
         assertNull(TermuxConfigMigration.migrate(yaml, legacy));
         assertTrue(second.exists());
     }
+
+    @Test
+    public void sidebarsPerViewAndTheirFormerPaths() {
+        java.util.List<String> former = new java.util.ArrayList<>();
+        java.util.Properties properties = TermuxYamlConfig.read("sidebar:\n  terminal:\n    left: rail\n    right: off\n"
+            + "  chat:\n    right: list\nsessions:\n  chat:\n    sidebar:\n      left: conversations\n", null, former);
+        assertEquals("rail", properties.getProperty("sidebar-terminal-left"));
+        assertEquals("off", properties.getProperty("sidebar-terminal-right"));
+        assertEquals("list", properties.getProperty("chat-sidebar-right"));
+        assertEquals("conversations", properties.getProperty("chat-sidebar-left"));
+        assertTrue(former.toString(), former.contains("sessions.chat.sidebar.left"));
+    }
 }

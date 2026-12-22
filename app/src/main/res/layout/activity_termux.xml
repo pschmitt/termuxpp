@@ -40,19 +40,27 @@
 
             </FrameLayout>
 
-            <include
+            <!-- The classic sidebar, or the SidebarView that TermuxActivity adds -->
+            <FrameLayout
                 android:id="@+id/left_drawer"
-                layout="@layout/terminal_sidebar"
                 android:layout_width="@dimen/ui_drawer_width"
                 android:layout_height="match_parent"
-                android:layout_gravity="start" />
+                android:layout_gravity="start"
+                android:visibility="invisible">
 
-            <include
+                <include layout="@layout/terminal_sidebar" />
+            </FrameLayout>
+
+            <!-- The classic sidebar, or the SidebarView that TermuxActivity adds -->
+            <FrameLayout
                 android:id="@+id/right_tmux_drawer"
-                layout="@layout/terminal_sidebar"
                 android:layout_width="@dimen/ui_drawer_width"
                 android:layout_height="match_parent"
-                android:layout_gravity="end" />
+                android:layout_gravity="end"
+                android:visibility="invisible">
+
+                <include layout="@layout/terminal_sidebar" />
+            </FrameLayout>
 
         </androidx.drawerlayout.widget.DrawerLayout>
 

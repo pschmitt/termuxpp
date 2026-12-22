@@ -515,7 +515,7 @@ public final class ChatOverlayController {
 
     private void updateMenuButtonVisibility() {
         if (header == null) return;
-        boolean hasLeftSidebar = !"none".equals(activity.getChatSidebarLeft());
+        boolean hasLeftSidebar = !TermuxPropertyConstants.SIDEBAR_OFF.equals(activity.getSidebarMode(false));
         header.setMenuVisible(hasLeftSidebar);
     }
 
@@ -711,6 +711,23 @@ public final class ChatOverlayController {
                 public void onError(@NonNull String message) {
                 }
             });
+    }
+
+    /** The conversation the view is on, also while it is hidden. */
+    @Nullable
+    public ChatModels.Session shownSession() {
+        return activeSession;
+    }
+
+    /** Show a conversation picked in a sidebar. */
+    public void openConversation(@NonNull ChatModels.Session session) {
+        if (!visible) return;
+        loadSession(session);
+    }
+
+    /** The sheet that starts a conversation. */
+    public void newConversation() {
+        if (visible) openNewSessionSheet(knownConversations);
     }
 
     public void onWindowChanged(@Nullable String activeWindowId) {
@@ -3274,12 +3291,7 @@ public final class ChatOverlayController {
 
         header = new ChatHeader(activity, surface, accent, new ChatHeader.Listener() {
                 @Override public void onMenu() {
-                    String leftMode = activity.getChatSidebarLeft();
-                    if ("conversations".equals(leftMode)) {
-                        openConversationsSheet("sidebar-left");
-                    } else if (!"none".equals(leftMode)) {
-                        activity.openLeftSidebar();
-                    }
+                    activity.openSidebar(false);
                 }
                 @Override public void onDetails() { openConversationSheet(); }
                 @Override public void onTerminal() { hide(); }

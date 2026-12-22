@@ -53,6 +53,7 @@ import com.termux.app.terminal.TermuxContextMenuSheet;
 import com.termux.app.terminal.TermuxTerminalSessionActivityClient;
 import com.termux.app.chat.ChatClient;
 import com.termux.app.chat.ChatHostProbe;
+import com.termux.app.chat.ChatModels;
 import com.termux.app.chat.ChatOverlayController;
 import com.termux.app.chat.ChatSessionHub;
 import com.termux.app.terminal.TmuxAgentStateIcon;
@@ -448,6 +449,8 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
 
     @Override
     public void onDestroy() {
+        ChatSessionHub.get().removeListener(sidebarHubListener);
+        getWindow().getDecorView().removeCallbacks(refreshSidebars);
         if (tmuxSwitcher != null) tmuxSwitcher.dismiss();
         if (chatOverlay != null) chatOverlay.destroy();
         if (mContextSheetDialog != null) mContextSheetDialog.dismiss();
@@ -1214,7 +1217,8 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
 
     @Override
     public void onBackPressed() {
-        if (isChatViewVisible()) {
+        boolean sidebar = getDrawer().isDrawerVisible(Gravity.END) || getDrawer().isDrawerVisible(Gravity.START);
+        if (isChatViewVisible() && !sidebar) {
             // Back closes an open completion list first
             if (!chatOverlay.dismissCompletion()) chatOverlay.hide();
             return;
@@ -1556,6 +1560,10 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         DrawerLayout drawer = getDrawer();
         int side = right ? Gravity.END : Gravity.START;
         if (drawer.getDrawerLockMode(side) == DrawerLayout.LOCK_MODE_LOCKED_CLOSED) return false;
+        if (TermuxPropertyConstants.SIDEBAR_CONVERSATIONS.equals(getSidebarMode(right))) {
+            chatOverlay.openConversationsSheet(right ? "sidebar-right" : "sidebar-left");
+            return true;
+        }
         drawer.openDrawer(side);
         return true;
     }
@@ -1959,7 +1967,8 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
 
     public int tmuxWindowVisibilityAction(TerminalSession session, boolean right) {
         Sidebar sidebar = right ? rightSidebar : leftSidebar;
-        if (!sidebar.showTmuxWindows() || mTermuxService == null || mTermuxService.getTmuxWindows(session).length() == 0
+        if (sidebar.modern != null || !sidebar.showTmuxWindows() || mTermuxService == null
+            || mTermuxService.getTmuxWindows(session).length() == 0
             || !TermuxPropertyConstants.TMUX_SIDEBAR_NESTED.equals(tmuxSidebarLayout())) return 0;
         return collapsedTmuxSessions.contains(session.mHandle)
             ? R.string.ui_tmux_sidebar_expand : R.string.ui_tmux_sidebar_collapse;
@@ -2283,25 +2292,11 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
             : TermuxPropertyConstants.DEFAULT_CHAT_CONVERSATIONS_STYLE;
     }
 
+    /** The sidebar at an edge of what is shown now, the terminal or the Chat View; see {@link TermuxSharedProperties#getSidebar}. */
     @NonNull
-    public String getChatSidebarLeft() {
-        return mProperties != null
-            ? mProperties.getChatSidebarLeft()
-            : TermuxPropertyConstants.DEFAULT_CHAT_SIDEBAR_MODE;
-    }
-
-    @NonNull
-    public String getChatSidebarRight() {
-        return mProperties != null
-            ? mProperties.getChatSidebarRight()
-            : TermuxPropertyConstants.DEFAULT_CHAT_SIDEBAR_MODE;
-    }
-
-    public void openLeftSidebar() {
-        DrawerLayout drawer = getDrawer();
-        if (drawer != null) {
-            drawer.openDrawer(Gravity.START);
-        }
+    public String getSidebarMode(boolean right) {
+        if (mProperties != null) return mProperties.getSidebar(isChatViewVisible(), right);
+        return right ? TermuxPropertyConstants.DEFAULT_SIDEBAR_RIGHT : TermuxPropertyConstants.DEFAULT_SIDEBAR_LEFT;
     }
 
     @NonNull
@@ -2408,22 +2403,8 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
                 mTerminalView.requestFocus();
             }
         }
-        DrawerLayout drawer = getDrawer();
-        if (drawer != null) {
-            if (visible) {
-                String leftMode = getChatSidebarLeft();
-                String rightMode = getChatSidebarRight();
-                drawer.setDrawerLockMode(
-                    "none".equals(leftMode) ? DrawerLayout.LOCK_MODE_LOCKED_CLOSED : DrawerLayout.LOCK_MODE_UNLOCKED,
-                    Gravity.START);
-                drawer.setDrawerLockMode(
-                    "none".equals(rightMode) ? DrawerLayout.LOCK_MODE_LOCKED_CLOSED : DrawerLayout.LOCK_MODE_UNLOCKED,
-                    Gravity.END);
-            } else {
-                drawer.setDrawerLockMode(DrawerLayout.LOCK_MODE_UNLOCKED, Gravity.START);
-                updateRightSidebarLock();
-            }
-        }
+        updateSidebarLocks();
+        updateSidebars();
     }
 
     public void launchChatCameraCapture() {
@@ -2492,22 +2473,28 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         @Nullable TerminalSession drilledSession;
         boolean tmuxMode;
         String lastLayout;
+        /** The classic content of the drawer. */
+        final View classic;
+        /** The list or rail, instead of the classic content. */
+        @Nullable SidebarView modern;
+        /** The content is behind what it shows; it is brought up to date when the drawer opens. */
+        boolean stale = true;
+        /** A choice in the sidebar closes it: what it shows stays as it is while it slides away. */
+        boolean leaving;
 
         Sidebar(View panel, boolean right) {
             this.panel = panel;
             this.right = right;
+            classic = panel.findViewById(R.id.classic_sidebar);
             sessions = panel.findViewById(R.id.terminal_sessions_list);
-            panel.setBackgroundResource(right ? R.drawable.ui_tmux_right_shelf : R.drawable.ui_session_shelf);
+            classic.setBackgroundResource(right ? R.drawable.ui_tmux_right_shelf : R.drawable.ui_session_shelf);
             panel.findViewById(R.id.settings_button).setOnClickListener(v ->
                 ActivityUtils.startActivity(TermuxActivity.this, new Intent(TermuxActivity.this, SettingsActivity.class)));
 
             View create = panel.findViewById(R.id.new_session_button);
             create.setOnClickListener(v -> mTermuxTerminalSessionActivityClient.addNewSession(false, null));
             create.setOnLongClickListener(v -> {
-                TextInputDialogUtils.textInput(TermuxActivity.this, R.string.title_create_named_session, null,
-                    R.string.action_create_named_session_confirm, text -> mTermuxTerminalSessionActivityClient.addNewSession(false, text),
-                    R.string.action_new_session_failsafe, text -> mTermuxTerminalSessionActivityClient.addNewSession(true, text),
-                    -1, null, null);
+                askNewSessionName();
                 return true;
             });
             View keyboard = panel.findViewById(R.id.toggle_keyboard_button);
@@ -2552,7 +2539,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         }
 
         void back() {
-            if (drilledSession != null || tmuxMode) {
+            if (modern == null && (drilledSession != null || tmuxMode)) {
                 drilledSession = null;
                 tmuxMode = false;
                 update();
@@ -2574,10 +2561,63 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         void updateSessionTitle() {
             // A tmux-only drawer displays window labels from tmux. Rebuilding its rows for an
             // unrelated terminal title can detach the row that Android is dispatching a tap to.
-            if (!showTmuxWindows() || showSessions()) update();
+            if (modern != null || !showTmuxWindows() || showSessions()) update();
+        }
+
+        /** Put the content of the chosen design into the drawer. */
+        private void applyDesign() {
+            String mode = getSidebarMode(right);
+            boolean rail = TermuxPropertyConstants.SIDEBAR_RAIL.equals(mode);
+            boolean list = TermuxPropertyConstants.SIDEBAR_LIST.equals(mode);
+            if (modern != null && ((!rail && !list) || modern.isRail() != rail)) {
+                ((ViewGroup) panel).removeView(modern);
+                modern = null;
+            }
+            if ((rail || list) && modern == null) {
+                modern = new SidebarView(TermuxActivity.this, rail, right, sidebarListener);
+                ((ViewGroup) panel).addView(modern, new android.widget.FrameLayout.LayoutParams(-1, -1));
+                stale = true;
+            }
+            classic.setVisibility(modern == null ? View.VISIBLE : View.GONE);
+            int width = modern == null ? getResources().getDimensionPixelSize(R.dimen.ui_drawer_width)
+                : sidebarDp(SidebarView.widthDp(rail, getResources().getConfiguration().screenWidthDp));
+            ViewGroup.LayoutParams params = panel.getLayoutParams();
+            if (params.width == width) return;
+            params.width = width;
+            panel.setLayoutParams(params);
+        }
+
+        boolean isShown() {
+            return getDrawer().isDrawerVisible(panel);
+        }
+
+        /** Bring the list or rail up to date if it is open; otherwise that waits until it opens. */
+        void refresh() {
+            if (modern == null) return;
+            stale = true;
+            if (isShown() && !leaving) bindModern();
+        }
+
+        void bindModern() {
+            if (modern == null || !stale) return;
+            stale = false;
+            modern.bind(buildSidebarModel());
+        }
+
+        void onClosed() {
+            leaving = false;
+            applyDesign();
+            if (modern != null) modern.reset();
         }
 
         void update() {
+            // The design may change with the view that a tap in the sidebar opens: not while it slides away
+            if (!isShown()) applyDesign();
+            if (modern != null) {
+                getDrawer().setDrawerTitle(right ? Gravity.END : Gravity.START, getString(R.string.ui_sidebar_title));
+                refresh();
+                return;
+            }
             boolean showSessions = showSessions();
             boolean showTmux = showTmuxWindows();
             boolean showCreate = sidebarSetting(right ? TermuxPropertyConstants.KEY_SIDEBAR_RIGHT_NEW_SESSION
@@ -2678,23 +2718,191 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         }
     }
 
+    private final SidebarView.Listener sidebarListener = new SidebarView.Listener() {
+        @Override
+        public void onRow(@NonNull SidebarModel.Row row) {
+            TerminalSession terminal = row.terminal == null || mTermuxService == null ? null
+                : mTermuxService.getTerminalSessionForHandle(row.terminal);
+            boolean chat = isChatViewVisible();
+            if (row.chat != null && (chat || terminal == null)) {
+                closeSidebars();
+                if (chat) chatOverlay.openConversation(row.chat);
+                else openChatViewForSession(row.chat.id, row.windowId);
+                return;
+            }
+            if (terminal == null) return;
+            // A window without an agent has nothing to show in the Chat View
+            if (chat && !row.agent) {
+                closeSidebars();
+                chatOverlay.hideWithoutFocusing();
+            }
+            if (row.windowId != null) selectTmuxWindow(terminal, row.windowId);
+            else onTerminal(row.terminal);
+        }
+
+        @Override
+        public void onAllow(@NonNull SidebarModel.Row row, @NonNull ChatModels.QuickOption option,
+                            @NonNull Runnable failed) {
+            ChatModels.Session session = row.chat;
+            if (session == null || !isStillAsking(session)) {
+                Toast.makeText(TermuxActivity.this, R.string.ui_sidebar_answer_changed, Toast.LENGTH_SHORT).show();
+                failed.run();
+                return;
+            }
+            String url = session.endpointUrl != null ? session.endpointUrl
+                : mProperties != null ? mProperties.getChatUrl() : TermuxPropertyConstants.DEFAULT_CHAT_URL;
+            ChatClient client = sidebarClients.computeIfAbsent(url,
+                u -> new ChatClient(u, mProperties != null ? mProperties.getChatToken() : null));
+            AgentNotificationActionReceiver.send(client, session.id, option.action, option.value,
+                new ChatClient.Callback<Void>() {
+                    @Override public void onSuccess(Void result) { }
+
+                    @Override
+                    public void onError(@NonNull String message) {
+                        if (isFinishing() || isDestroyed()) return;
+                        Toast.makeText(TermuxActivity.this, getString(R.string.ui_sidebar_answer_failed, message),
+                            Toast.LENGTH_LONG).show();
+                        failed.run();
+                    }
+                });
+        }
+
+        /** Whether the agent still asks what the sidebar shows: its daemon may have reported the next question already. */
+        private boolean isStillAsking(@NonNull ChatModels.Session session) {
+            for (ChatModels.Session now : liveAgents())
+                if (now.id.equals(session.id) && java.util.Objects.equals(now.endpointUrl, session.endpointUrl))
+                    return SidebarModel.questionOf(now).equals(SidebarModel.questionOf(session));
+            return false;
+        }
+
+        @Override
+        public void onTerminal(@NonNull String handle) {
+            closeSidebars();
+            switchToTermuxSessionByHandle(handle);
+        }
+
+        @Override
+        public void onTerminalActions(@NonNull String handle) {
+            TerminalSession session = mTermuxService == null ? null : mTermuxService.getTerminalSessionForHandle(handle);
+            if (session != null && leftSidebar.adapter != null)
+                leftSidebar.adapter.showActions(mTermuxService.getIndexOfSession(session));
+        }
+
+        @Override
+        public void onNewSession(boolean named) {
+            closeSidebars();
+            if (isChatViewVisible()) chatOverlay.hideWithoutFocusing();
+            if (named) askNewSessionName();
+            else mTermuxTerminalSessionActivityClient.addNewSession(false, null);
+        }
+
+        @Override
+        public void onNewWindow(@NonNull String handle) {
+            TerminalSession session = mTermuxService == null ? null : mTermuxService.getTerminalSessionForHandle(handle);
+            if (session == null) return;
+            closeSidebars();
+            if (session != getCurrentSession()) mTermuxTerminalSessionActivityClient.setCurrentSession(session);
+            mTermuxService.createTmuxWindow(session);
+        }
+
+        @Override
+        public void onNewConversation() {
+            closeSidebars();
+            if (isChatViewVisible()) chatOverlay.newConversation();
+        }
+
+        @Override
+        public void onSettings() {
+            ActivityUtils.startActivity(TermuxActivity.this, new Intent(TermuxActivity.this, SettingsActivity.class));
+        }
+
+        @Override
+        public void onShowChat(boolean chat) {
+            closeSidebars();
+            if (chat != isChatViewVisible()) toggleChatView();
+        }
+    };
+
+    private void closeSidebars() {
+        for (Sidebar sidebar : new Sidebar[] {leftSidebar, rightSidebar}) sidebar.leaving = sidebar.isShown();
+        getDrawer().closeDrawers();
+    }
+
+    private final java.util.Map<String, ChatClient> sidebarClients = new java.util.HashMap<>();
+    private boolean sidebarRefreshPending;
+    private final Runnable refreshSidebars = () -> {
+        sidebarRefreshPending = false;
+        leftSidebar.refresh();
+        rightSidebar.refresh();
+    };
+    /** An agent's progress reaches an open sidebar, a few times a second at most; a closed one is only marked. */
+    private final ChatSessionHub.Listener sidebarHubListener = () -> {
+        if (!leftSidebar.isShown() && !rightSidebar.isShown()) {
+            refreshSidebars.run();
+        } else if (!sidebarRefreshPending) {
+            sidebarRefreshPending = true;
+            getWindow().getDecorView().postDelayed(refreshSidebars, 150);
+        }
+    };
+
+    @NonNull
+    private static List<ChatModels.Session> liveAgents() {
+        List<ChatModels.Session> agents = new ArrayList<>();
+        ChatSessionHub hub = ChatSessionHub.get();
+        for (String endpoint : hub.endpoints()) {
+            List<ChatModels.Session> live = hub.liveSessions(endpoint);
+            if (live != null) agents.addAll(live);
+        }
+        return agents;
+    }
+
+    @NonNull
+    private SidebarModel buildSidebarModel() {
+        List<SidebarModel.Terminal> terminals = new ArrayList<>();
+        TerminalSession current = getCurrentSession();
+        for (int i = 0; mTermuxService != null && i < mTermuxService.getTermuxSessionsSize(); i++) {
+            TermuxSession termuxSession = mTermuxService.getTermuxSession(i);
+            TerminalSession session = termuxSession == null ? null : termuxSession.getTerminalSession();
+            if (session == null) continue;
+            String[] context = mTermuxService.getTmuxPaneContext(session);
+            terminals.add(new SidebarModel.Terminal(session.mHandle, i + 1, session.mSessionName, session.getTitle(),
+                session == current, context == null ? null : context[0], mTermuxService.getTmuxWindows(session),
+                getSessionBookmarkColor(session.mSessionName)));
+        }
+        boolean chat = isChatViewVisible();
+        return SidebarModel.build(terminals, liveAgents(), chat, chat ? chatOverlay.shownSession() : null,
+            getString(R.string.ui_session_unnamed));
+    }
+
+    private void askNewSessionName() {
+        TextInputDialogUtils.textInput(this, R.string.title_create_named_session, null,
+            R.string.action_create_named_session_confirm, text -> mTermuxTerminalSessionActivityClient.addNewSession(false, text),
+            R.string.action_new_session_failsafe, text -> mTermuxTerminalSessionActivityClient.addNewSession(true, text),
+            -1, null, null);
+    }
+
     private boolean sidebarSetting(String key) {
         return (boolean) mProperties.getInternalPropertyValue(key, true);
     }
 
+    /** The terminal selects text: a swipe from the edge must not open a sidebar. */
+    private boolean mSidebarCopyMode;
+
     public void setSidebarCopyMode(boolean copyMode) {
-        DrawerLayout drawer = getDrawer();
-        int lockMode = copyMode ? DrawerLayout.LOCK_MODE_LOCKED_CLOSED : DrawerLayout.LOCK_MODE_UNLOCKED;
-        drawer.setDrawerLockMode(lockMode, Gravity.START);
-        updateRightSidebarLock();
+        mSidebarCopyMode = copyMode;
+        updateSidebarLocks();
     }
 
-    private void updateRightSidebarLock() {
+    private void updateSidebarLocks() {
         DrawerLayout drawer = getDrawer();
-        boolean copyMode = drawer.getDrawerLockMode(Gravity.START) == DrawerLayout.LOCK_MODE_LOCKED_CLOSED;
-        boolean enabled = sidebarSetting(TermuxPropertyConstants.KEY_TMUX_RIGHT_SIDEBAR);
-        int lockMode = enabled && !copyMode ? DrawerLayout.LOCK_MODE_UNLOCKED : DrawerLayout.LOCK_MODE_LOCKED_CLOSED;
-        if (drawer.getDrawerLockMode(Gravity.END) != lockMode) drawer.setDrawerLockMode(lockMode, Gravity.END);
+        if (drawer == null) return;
+        boolean copyMode = mSidebarCopyMode && !isChatViewVisible();
+        for (boolean right : new boolean[] {false, true}) {
+            int side = right ? Gravity.END : Gravity.START;
+            int lockMode = copyMode || TermuxPropertyConstants.SIDEBAR_OFF.equals(getSidebarMode(right))
+                ? DrawerLayout.LOCK_MODE_LOCKED_CLOSED : DrawerLayout.LOCK_MODE_UNLOCKED;
+            if (drawer.getDrawerLockMode(side) != lockMode) drawer.setDrawerLockMode(lockMode, side);
+        }
     }
 
     private void configureSessionShelf() {
@@ -2702,13 +2910,18 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         drawer.setScrimColor(ContextCompat.getColor(this, R.color.ui_session_shelf_scrim));
         leftSidebar = new Sidebar(findViewById(R.id.left_drawer), false);
         rightSidebar = new Sidebar(findViewById(R.id.right_tmux_drawer), true);
-        updateRightSidebarLock();
+        ChatSessionHub.get().addListener(sidebarHubListener);
+        updateSidebarLocks();
         updateSidebars();
         float revealOffset = 12f * getResources().getDisplayMetrics().density;
         drawer.addDrawerListener(new DrawerLayout.SimpleDrawerListener() {
             @Override
             public void onDrawerSlide(@NonNull View panel, float offset) {
                 Sidebar sidebar = panel == rightSidebar.panel ? rightSidebar : leftSidebar;
+                if (sidebar.modern != null) {
+                    if (offset > 0 && !sidebar.leaving) sidebar.bindModern();
+                    return;
+                }
                 boolean animated = Build.VERSION.SDK_INT < Build.VERSION_CODES.O
                     || ValueAnimator.areAnimatorsEnabled();
                 float direction = panel.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL ? 1f : -1f;
@@ -2724,10 +2937,15 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
 
             @Override
             public void onDrawerOpened(@NonNull View panel) {
+                Sidebar opened = panel == rightSidebar.panel ? rightSidebar : leftSidebar;
+                if (opened.leaving) {
+                    // Caught while it slid away and pulled open again
+                    opened.leaving = false;
+                    opened.refresh();
+                }
                 if (isChatViewVisible() && chatOverlay != null) {
                     boolean isRight = panel == rightSidebar.panel;
-                    String mode = isRight ? getChatSidebarRight() : getChatSidebarLeft();
-                    if ("conversations".equals(mode)) {
+                    if (TermuxPropertyConstants.SIDEBAR_CONVERSATIONS.equals(getSidebarMode(isRight))) {
                         drawer.closeDrawer(panel);
                         chatOverlay.openConversationsSheet(isRight ? "sidebar-right" : "sidebar-left");
                         return;
@@ -2745,6 +2963,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
 
             @Override
             public void onDrawerClosed(@NonNull View panel) {
+                (panel == rightSidebar.panel ? rightSidebar : leftSidebar).onClosed();
                 if (!restoreKeyboardAfterSidebar || drawer.isDrawerVisible(Gravity.START)
                     || drawer.isDrawerVisible(Gravity.END)) return;
                 restoreKeyboardAfterSidebar = false;
@@ -2794,7 +3013,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
 
 
     public void termuxSessionListNotifyUpdated() {
-        updateRightSidebarLock();
+        updateSidebarLocks();
         updateSidebars();
         notifySessionAdapters();
     }

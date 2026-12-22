@@ -2,6 +2,7 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/classic_sidebar"
     android:layout_width="@dimen/ui_drawer_width"
     android:layout_height="match_parent"
     android:choiceMode="singleChoice"
@@ -9,8 +10,7 @@
     android:dividerHeight="0dp"
     android:descendantFocusability="blocksDescendants"
     android:orientation="vertical"
-    android:clipToOutline="true"
-    android:visibility="invisible">
+    android:clipToOutline="true">
 
     <LinearLayout
         android:layout_width="match_parent"
