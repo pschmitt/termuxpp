@@ -1223,38 +1223,6 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         line.setOrientation(LinearLayout.HORIZONTAL);
         line.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
         line.setPadding(dp(8), dp(5), dp(2), dp(5));
-        TextView label = new TextView(context);
-        label.setText(failure.label());
-        label.setTextColor(color);
-        label.setTextSize(Math.max(12.5f, fontSizeSp * 0.8f));
-        line.addView(label);
-        if (!failure.unsure) {
-            // In plain sight, not only in the menu. A prompt that may still arrive has it in the menu alone: sent
-            // again it could arrive twice
-            TextView retry = new TextView(context);
-            retry.setText(failure.waiting ? "Send now" : "Send again");
-            retry.setTextColor(ContextCompat.getColor(context, R.color.ui_on_surface));
-            retry.setTextSize(Math.max(12.5f, fontSizeSp * 0.8f));
-            retry.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-            retry.setGravity(Gravity.CENTER);
-            retry.setMinHeight(dp(36));
-            retry.setPadding(dp(14), dp(4), dp(14), dp(4));
-            GradientDrawable pill = new GradientDrawable();
-            pill.setCornerRadius(dp(18));
-            pill.setColor(ColorUtils.setAlphaComponent(color, 50));
-            GradientDrawable pillMask = new GradientDrawable();
-            pillMask.setCornerRadius(dp(18));
-            pillMask.setColor(0xFF000000);
-            retry.setBackground(new android.graphics.drawable.RippleDrawable(
-                android.content.res.ColorStateList.valueOf(ColorUtils.setAlphaComponent(color, 90)), pill, pillMask));
-            retry.setOnClickListener(v -> {
-                if (failedPromptListener != null) failedPromptListener.onRetryPrompt(item.id, item.text);
-            });
-            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            rlp.setMarginStart(dp(10));
-            line.addView(retry, rlp);
-        }
         TextView badge = new TextView(context);
         badge.setText(failure.waiting ? "\u2026" : failure.unsure ? "?" : "!");
         badge.setTextColor(0xFF1E1E22);
@@ -1267,8 +1235,49 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         dot.setColor(color);
         badge.setBackground(dot);
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(18), dp(18));
-        blp.setMarginStart(dp(7));
+        blp.setMarginEnd(dp(7));
         line.addView(badge, blp);
+        TextView label = new TextView(context);
+        label.setText(failure.label());
+        label.setTextColor(color);
+        label.setTextSize(Math.max(12.5f, fontSizeSp * 0.8f));
+        line.addView(label);
+        if (!failure.unsure) {
+            // In plain sight, not only in the menu. A prompt that may still arrive has it in the menu alone: sent
+            // again it could arrive twice. An icon and words, no shape around them: under a bubble that looks
+            // like another one
+            int fg = ContextCompat.getColor(context, R.color.ui_on_surface);
+            float sp = Math.max(12.5f, fontSizeSp * 0.8f);
+            TextView retry = new TextView(context);
+            retry.setText(failure.waiting ? "Send now" : "Send again");
+            retry.setTextColor(fg);
+            retry.setTextSize(sp);
+            retry.setGravity(Gravity.CENTER_VERTICAL);
+            retry.setMinHeight(dp(36));
+            retry.setPadding(dp(10), 0, dp(6), 0);
+            android.graphics.drawable.Drawable icon = ContextCompat.getDrawable(context, R.drawable.ui_ic_refresh);
+            if (icon != null) {
+                icon = icon.mutate();
+                icon.setTint(fg);
+                int size = Math.round(android.util.TypedValue.applyDimension(
+                    android.util.TypedValue.COMPLEX_UNIT_SP, sp * 1.2f, context.getResources().getDisplayMetrics()));
+                icon.setBounds(0, 0, size, size);
+                retry.setCompoundDrawablesRelative(icon, null, null, null);
+                retry.setCompoundDrawablePadding(dp(5));
+            }
+            GradientDrawable retryMask = new GradientDrawable();
+            retryMask.setCornerRadius(dp(12));
+            retryMask.setColor(0xFF000000);
+            retry.setBackground(new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(ColorUtils.setAlphaComponent(fg, 50)), null, retryMask));
+            retry.setOnClickListener(v -> {
+                if (failedPromptListener != null) failedPromptListener.onRetryPrompt(item.id, item.text);
+            });
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rlp.setMarginStart(dp(6));
+            line.addView(retry, rlp);
+        }
         GradientDrawable mask = new GradientDrawable();
         mask.setCornerRadius(dp(12));
         mask.setColor(0xFF000000);

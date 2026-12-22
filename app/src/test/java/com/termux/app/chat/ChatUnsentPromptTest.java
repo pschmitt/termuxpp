@@ -153,15 +153,35 @@ public class ChatUnsentPromptTest {
 
         String dir = System.getenv("TPP_SCREENSHOTS");
         if (dir == null || dir.isEmpty()) return;
-        root.setBackgroundColor(androidx.core.content.ContextCompat.getColor(context, R.color.ui_surface));
-        root.measure(View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
-        root.layout(0, 0, 720, root.getMeasuredHeight());
-        Bitmap bmp = Bitmap.createBitmap(720, root.getMeasuredHeight(), Bitmap.Config.ARGB_8888);
-        root.draw(new android.graphics.Canvas(bmp));
-        new java.io.File(dir).mkdirs();
-        try (java.io.FileOutputStream out = new java.io.FileOutputStream(new java.io.File(dir, "failed-prompt.png"))) {
-            bmp.compress(Bitmap.CompressFormat.PNG, 100, out);
+        for (String mode : new String[] {"notnight", "night"}) {
+            org.robolectric.RuntimeEnvironment.setQualifiers("+" + mode + "-xhdpi");
+            Context c = new ContextThemeWrapper(RuntimeEnvironment.getApplication(),
+                R.style.Theme_TermuxApp_DayNight_NoActionBar);
+            ChatAdapter shown = new ChatAdapter(c, (urls, i) -> { }, p -> { });
+            android.widget.LinearLayout col = new android.widget.LinearLayout(c);
+            col.setOrientation(android.widget.LinearLayout.VERTICAL);
+            col.setBackgroundColor(androidx.core.content.ContextCompat.getColor(c, R.color.ui_surface));
+            shown.setFailure(shown.addOptimisticUser("Please run the tests again", Collections.emptyList()),
+                new ChatAdapter.SendFailure("no", false));
+            shown.setFailure(shown.addOptimisticUser("And show me the log", Collections.emptyList()),
+                new ChatAdapter.SendFailure("no", false, true));
+            shown.setFailure(shown.addOptimisticUser("Thanks", Collections.emptyList()),
+                new ChatAdapter.SendFailure("no", true));
+            for (int i = 0; i < 3; i++) {
+                ChatAdapter.Holder h = shown.onCreateViewHolder(col, shown.getItemViewType(i));
+                shown.onBindViewHolder(h, i);
+                col.addView(h.itemView);
+            }
+            col.measure(View.MeasureSpec.makeMeasureSpec(780, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            col.layout(0, 0, 780, col.getMeasuredHeight());
+            Bitmap bmp = Bitmap.createBitmap(780, col.getMeasuredHeight(), Bitmap.Config.ARGB_8888);
+            col.draw(new android.graphics.Canvas(bmp));
+            new java.io.File(dir).mkdirs();
+            try (java.io.FileOutputStream out = new java.io.FileOutputStream(
+                new java.io.File(dir, "failed-prompt-" + mode + ".png"))) {
+                bmp.compress(Bitmap.CompressFormat.PNG, 100, out);
+            }
         }
     }
 
