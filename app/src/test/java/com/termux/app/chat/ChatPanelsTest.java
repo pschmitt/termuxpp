@@ -534,10 +534,54 @@ public class ChatPanelsTest {
         layout();
         View handle = findByDescription(panels.drawerView(), "Resize the panel");
         assertNotNull(handle);
-        drag(handle, -2000f);
+        // The top edge follows the finger: down is smaller, up is taller
+        drag(handle, 2000f);
         assertEquals(Math.round(120 * d), panels.drawerHeightPx());
-        drag(handle, 4000f);
-        assertEquals(Math.round(780 * d * 0.6f), panels.drawerHeightPx());
+        layout();
+        drag(handle, -4000f);
+        assertEquals(Math.round(540 * d), panels.drawerHeightPx());
+        layout();
+        // The handle is at the top edge
+        assertTrue(topIn(handle, panels.drawerView()) < Math.round(4 * d));
+    }
+
+    private static int topIn(View v, View ancestor) {
+        int y = 0;
+        for (View x = v; x != ancestor; x = (View) x.getParent()) y += x.getTop();
+        return y;
+    }
+
+    @Test
+    public void maximizeFillsTheChatAndRestoreGoesBack() {
+        panels.bind(Arrays.asList(BUILD, DEPLOY), "a@x");
+        float d = c.getResources().getDisplayMetrics().density;
+        panels.setOverlayHeightPx(Math.round(780 * d));
+        panels.open("%31");
+        layout();
+        View button = findByDescription(panels.drawerView(), "Maximize the panel");
+        assertTrue(button.getWidth() >= Math.round(44 * d) && button.getHeight() >= Math.round(44 * d));
+        button.performClick();
+        assertEquals(Math.round(580 * d), panels.drawerHeightPx());
+        assertEquals("Restore the panel's size", button.getContentDescription());
+        // The keyboard still shrinks it, and another panel keeps it maximized
+        panels.setOverlayHeightPx(Math.round(400 * d));
+        assertEquals(Math.round(200 * d), panels.drawerHeightPx());
+        panels.setOverlayHeightPx(Math.round(780 * d));
+        panels.open("%32");
+        assertEquals(Math.round(580 * d), panels.drawerHeightPx());
+        button.performClick();
+        assertEquals(Math.round(250 * d), panels.drawerHeightPx());
+        // Closing forgets it
+        button.performClick();
+        panels.close();
+        panels.open("%31");
+        assertEquals(Math.round(250 * d), panels.drawerHeightPx());
+        // Dragging a maximized drawer sets its height
+        button.performClick();
+        layout();
+        drag(findByDescription(panels.drawerView(), "Resize the panel"), 180 * d);
+        assertEquals(Math.round(400 * d), panels.drawerHeightPx(), 2);
+        assertEquals("Maximize the panel", button.getContentDescription());
     }
 
     private void drag(View handle, float dy) {
@@ -704,5 +748,127 @@ public class ChatPanelsTest {
             if ("Close panel".contentEquals(a.getLabel())) has = true;
         }
         assertTrue(has);
+    }
+
+    /** Drags a finger over the drawer's body by ({@code dx}, {@code dy}) px. */
+    private void drag(float dx, float dy) {
+        View body = panels.revealHostForTest();
+        float x0 = dx < 0 ? body.getWidth() * 0.9f : body.getWidth() * 0.1f;
+        float y0 = body.getHeight() * 0.6f;
+        for (int i = 0; i <= 6; i++) {
+            int action = i == 0 ? MotionEvent.ACTION_DOWN : i == 6 ? MotionEvent.ACTION_UP : MotionEvent.ACTION_MOVE;
+            float part = Math.min(i, 5) / 5f;
+            // Slowly, so that no fling follows
+            MotionEvent e = MotionEvent.obtain(0, i * 400L, action, x0 + dx * part, y0 + dy * part, 0);
+            body.dispatchTouchEvent(e);
+            e.recycle();
+        }
+    }
+
+    private static String wideSnapshot(int n, int chars) throws Exception {
+        JSONArray lines = new JSONArray();
+        for (int i = 0; i < n; i++) lines.put(i % 2 == 0 ? "short" : String.join("", Collections.nCopies(chars, "x")));
+        return new JSONObject().put("type", "snapshot").put("lines", lines).put("running", true).toString();
+    }
+
+    private void openWideLog() throws Exception {
+        panels.bind(Collections.singletonList(BUILD), "a@x");
+        panels.open("%31");
+        panels.onStreamMessage(wideSnapshot(80, 200));
+        layout();
+    }
+
+    private void assertRowsAt(int offset) {
+        SidewaysList list = panels.linesForTest();
+        assertTrue(list.getChildCount() > 3);
+        for (int i = 0; i < list.getChildCount(); i++) assertEquals(offset, list.getChildAt(i).getScrollX());
+    }
+
+    @Test
+    public void aLogWithLongLinesScrollsSidewaysAllRowsTogether() throws Exception {
+        openWideLog();
+        SidewaysList list = panels.linesForTest();
+        assertTrue(list.canScrollHorizontally(1));
+        assertFalse(list.canScrollHorizontally(-1));
+        int top = list.computeVerticalScrollOffset();
+        // Drifting up on the way neither scrolls the log nor reveals Close panel
+        drag(-500, -150);
+        int at = list.sidewaysOffset();
+        assertTrue("moved " + at, at > 300);
+        assertRowsAt(at);
+        assertEquals(top, list.computeVerticalScrollOffset());
+        assertFalse(panels.revealShownForTest());
+
+        // New output keeps the place, and the log still follows its end
+        panels.onStreamMessage("{\"type\":\"update\",\"count\":82,\"changes\":[[80,\"a\"],[81,\"b\"]]}");
+        layout();
+        assertRowsAt(at);
+        assertFalse(list.canScrollVertically(1));
+
+        // Rows that come into view are at the same place, and the end of the longest line can be reached
+        list.scrollToPosition(0);
+        layout();
+        assertRowsAt(at);
+        list.scrollBy(100000, 0);
+        assertFalse(list.canScrollHorizontally(1));
+        TextView wide = (TextView) list.getChildAt(1);
+        float textEnd = wide.getPaddingLeft() + wide.getPaint().measureText(wide.getText().toString());
+        assertTrue(textEnd - list.sidewaysOffset() <= list.getWidth() - wide.getPaddingRight() + 1);
+
+        // Another opening starts at the left
+        panels.close();
+        openWideLog();
+        assertRowsAt(0);
+    }
+
+    @Test
+    public void aVerticalDragDoesNotDriftSideways() throws Exception {
+        openWideLog();
+        drag(150, 400);
+        assertEquals(0, panels.linesForTest().sidewaysOffset());
+        assertTrue(panels.linesForTest().canScrollVertically(1));
+        drag(-150, -300);
+        assertEquals(0, panels.linesForTest().sidewaysOffset());
+    }
+
+    @Test
+    public void aLogThatFitsDoesNotScrollSideways() throws Exception {
+        openLogAtItsEnd();
+        assertFalse(panels.linesForTest().canScrollHorizontally(1));
+        drag(-500, 0);
+        assertEquals(0, panels.linesForTest().sidewaysOffset());
+    }
+
+    @Test
+    public void theLogUsesThePanelFontAndSize() throws Exception {
+        openWideLog();
+        SidewaysList list = panels.linesForTest();
+        TextView row = (TextView) list.getChildAt(0);
+        assertEquals(android.graphics.Typeface.MONOSPACE, row.getTypeface());
+        int height = row.getHeight();
+        panels.setCodeFont(android.graphics.Typeface.SERIF, 18f);
+        layout();
+        row = (TextView) list.getChildAt(0);
+        assertEquals(android.graphics.Typeface.SERIF, row.getTypeface());
+        assertEquals(18f * c.getResources().getDisplayMetrics().scaledDensity, row.getTextSize(), 0.5f);
+        assertTrue(row.getHeight() > height);
+        assertFalse("still at the end of the log", list.canScrollVertically(1));
+        // The same again changes nothing: the rows stay
+        panels.setCodeFont(android.graphics.Typeface.SERIF, 18f);
+        layout();
+        assertSame(row, list.getChildAt(0));
+    }
+
+    @Test
+    public void aDiffScrollsSidewaysToo() {
+        ChatPanelBodies.DiffView diff = new ChatPanelBodies.DiffView(c, true, 0xFF101010, 0xFFFFFFFF, 0xFF888888);
+        diff.setDiff(ChatDiff.parse("diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -1 +1 @@\n-x\n+"
+            + String.join("", Collections.nCopies(300, "y")) + "\n"));
+        diff.measure(View.MeasureSpec.makeMeasureSpec(1000, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY));
+        diff.layout(0, 0, 1000, 800);
+        assertTrue(diff.canScrollHorizontally(1));
+        diff.scrollBy(200, 0);
+        for (int i = 0; i < diff.getChildCount(); i++) assertEquals(200, diff.getChildAt(i).getScrollX());
     }
 }

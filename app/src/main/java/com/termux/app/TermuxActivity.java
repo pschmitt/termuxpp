@@ -896,11 +896,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         }
         String url = mProperties != null ? mProperties.getChatUrl() : TermuxPropertyConstants.DEFAULT_CHAT_URL;
         String token = mProperties != null ? mProperties.getChatToken() : null;
-        if (mProperties != null) {
-            chatOverlay.applyTypography(mProperties.getChatFont(), mProperties.getChatFontSize());
-            chatOverlay.applyColors(mProperties.getChatAccentColor(),
-                mProperties.getChatUserBubbleColor(), mProperties.getChatUserTextColor());
-        }
+        applyChatAppearance();
         chatOverlay.showForSession(url, token, chatSessionId, windowId);
     }
 
@@ -2224,6 +2220,15 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         return activeWindowId;
     }
 
+    /** Gives the Chat View the fonts and colors of the settings. */
+    private void applyChatAppearance() {
+        if (chatOverlay == null || mProperties == null) return;
+        chatOverlay.applyTypography(mProperties.getChatFont(), mProperties.getChatFontSize());
+        chatOverlay.applyPanelTypography(mProperties.getChatPanelFont(), mProperties.getChatPanelFontSize());
+        chatOverlay.applyColors(mProperties.getChatAccentColor(),
+            mProperties.getChatUserBubbleColor(), mProperties.getChatUserTextColor());
+    }
+
     /** The Chat View with the typography and colors of the settings, or null if it cannot be shown now. */
     @Nullable
     private ChatOverlayController prepareChatOverlay() {
@@ -2233,11 +2238,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
             if (frame == null) return null;
             chatOverlay = new ChatOverlayController(this, frame);
         }
-        if (mProperties != null) {
-            chatOverlay.applyTypography(mProperties.getChatFont(), mProperties.getChatFontSize());
-            chatOverlay.applyColors(mProperties.getChatAccentColor(),
-                mProperties.getChatUserBubbleColor(), mProperties.getChatUserTextColor());
-        }
+        applyChatAppearance();
         return chatOverlay;
     }
 
@@ -2963,6 +2964,8 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
 
         if (mTermuxTerminalSessionActivityClient != null)
             mTermuxTerminalSessionActivityClient.onReloadActivityStyling();
+        // After the terminal has its font: the panels use it too
+        applyChatAppearance();
 
         if (mTermuxTerminalViewClient != null)
             mTermuxTerminalViewClient.onReloadActivityStyling();

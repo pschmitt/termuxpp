@@ -536,6 +536,14 @@ public final class TermuxPropertyConstants {
     public static final String KEY_CHAT_FONT_SIZE = "chat-font-size";
     public static final int DEFAULT_CHAT_FONT_SIZE = 16;
 
+    /** Font of the Chat View's log, diff and file panels: like {@link #KEY_CHAT_FONT}, default terminal. */
+    public static final String KEY_CHAT_PANEL_FONT = "chat-panel-font";
+    public static final String DEFAULT_CHAT_PANEL_FONT = "terminal";
+
+    /** Font size in sp of the Chat View's log, diff and file panels (6..28, default 12). */
+    public static final String KEY_CHAT_PANEL_FONT_SIZE = "chat-panel-font-size";
+    public static final int DEFAULT_CHAT_PANEL_FONT_SIZE = 12;
+
     /**
      * Seconds after the app was last visible at which the output of its ssh::tmux terminal sessions stops being
      * read, so ssh stops receiving tmux redraws (0: never).
@@ -995,6 +1003,8 @@ public final class TermuxPropertyConstants {
         KEY_CHAT_TOKEN,
         KEY_CHAT_FONT,
         KEY_CHAT_FONT_SIZE,
+        KEY_CHAT_PANEL_FONT,
+        KEY_CHAT_PANEL_FONT_SIZE,
         KEY_BACKGROUND_PAUSE_OUTPUT_AFTER,
         KEY_BACKGROUND_SUSPEND_TMUX_AFTER,
         KEY_CHAT_MERGE_SESSIONS,

@@ -35,7 +35,6 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.graphics.ColorUtils;
 import androidx.core.view.ViewCompat;
-import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.termux.R;
@@ -70,6 +69,8 @@ final class ChatPanels {
     private static final int HIDE_BELOW_DP = 72;
     /** What the overlay needs besides the drawer: header, chip row, input row, a few lines of the chat. */
     private static final int RESERVED_DP = 240;
+    /** The same for a maximized drawer, which covers the messages: header, status row and input only. */
+    private static final int RESERVED_MAXIMIZED_DP = 200;
     private static final int AMBER = 0xFFE0A43A;
     private static final int RED = 0xFFE5534B;
 
@@ -101,6 +102,9 @@ final class ChatPanels {
     @Nullable private String armedPaneId;
     private boolean hostVisible = true;
     private float chipSp = 13f;
+    /** The font and size of the log, diff and file drawers ({@code sessions.chat.panels.*}). */
+    @NonNull private Typeface codeFace = Typeface.MONOSPACE;
+    private float codeSp = ChatPanelBodies.CODE_SP;
     private int overlayHeightPx;
 
     @Nullable private ChatPanelContent content;
@@ -205,9 +209,24 @@ final class ChatPanels {
         rebuildChips();
     }
 
+    /** The font and size (sp) of the log, diff and file drawers; an open one is redrawn when they changed. */
+    void setCodeFont(@NonNull Typeface face, float sizeSp) {
+        if (face.equals(codeFace) && sizeSp == codeSp) return;
+        codeFace = face;
+        codeSp = sizeSp;
+        dock.codeFontChanged();
+        if (diffView != null) diffView.setCodeFont(face, sizeSp);
+        ChatModels.Panel p = dockedId == null ? null : find(dockedId);
+        if (p != null && ChatModels.Panel.FILE.equals(p.kind)) {
+            // A file is laid out with its font when it is loaded
+            loadedSrc = null;
+            refreshDock();
+        }
+    }
+
     /**
      * The height of the overlay the composer sits in. The keyboard shrinks it, and the drawer shrinks with it so
-     * that the input row stays visible: it is capped at 60% of the overlay and at what is left after
+     * that the input row stays visible: it is capped at what is left after
      * {@link #RESERVED_DP}; with less than {@link #HIDE_BELOW_DP} left it is hidden (the panel stays open).
      */
     void setOverlayHeightPx(int px) {
@@ -526,6 +545,7 @@ final class ChatPanels {
         dockedId = null;
         content = null;
         shownCount = 0;
+        dock.setMaximized(false);
         dock.setVisibility(View.GONE);
         dock.reset();
         dock.showLog();
@@ -768,6 +788,7 @@ final class ChatPanels {
         ChatDiff d = ChatDiff.parse(preview.content == null ? "" : preview.content);
         if (diffView == null) {
             diffView = new ChatPanelBodies.DiffView(context, dark, dock.codeBackground(), fg, muted);
+            diffView.setCodeFont(codeFace, codeSp);
         }
         diffView.setDiff(d);
         dock.setBody(diffView);
@@ -828,6 +849,7 @@ final class ChatPanels {
         int codeFg = hl != null ? hl.foreground : fg;
         int codeBg = hl != null ? hl.background : surface;
         ChatCodeView codeView = new ChatCodeView(context);
+        codeView.setCodeFont(codeFace, codeSp);
         androidx.core.text.PrecomputedTextCompat.Params params = codeView.textParams();
         BUILDER.execute(() -> {
             ChatCode.Built built = ChatCode.build(preview.content, hl);
@@ -844,18 +866,19 @@ final class ChatPanels {
 
     private static final int TARGET_TINT = 0x557AA2F7;
 
-    /** The drawer: a slim title row (name, counts or exit status), the body, a drag handle at the bottom edge. */
+    /** The drawer: a slim title row (name, counts or exit status), the body. The title row is
+     * also the handle: the drawer stands on the input row, so its top edge is the one that moves. */
     private final class Dock extends LinearLayout {
         private final StatusDot dot;
         private final TextView title;
         private final TextView exit;
-        private final RecyclerView list;
+        private final ImageView maximize;
+        private final SidewaysList list;
         private final RevealHost bodyHost;
         private final FrameLayout bodyContent;
         private final int codeBg;
         @Nullable private View body;
         private final LineAdapter adapter = new LineAdapter();
-        private final LinearLayoutManager lm;
 
         Dock(Context c) {
             super(c);
@@ -868,10 +891,28 @@ final class ChatPanels {
             setClipToOutline(true);
             setClickable(true);
 
+            setPadding(0, 0, 0, dp(8));
+
+            FrameLayout header = new FrameLayout(c);
+            FrameLayout handle = new FrameLayout(c);
+            handle.setContentDescription("Resize the panel");
+            View grip = new View(c);
+            GradientDrawable gb = new GradientDrawable();
+            gb.setCornerRadius(dp(2));
+            gb.setColor(ColorUtils.blendARGB(codeBg, fg, 0.35f));
+            grip.setBackground(gb);
+            FrameLayout.LayoutParams glp = new FrameLayout.LayoutParams(dp(40), dp(4), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+            glp.topMargin = dp(4);
+            handle.addView(grip, glp);
+            header.addView(handle, new FrameLayout.LayoutParams(-1, dp(14), Gravity.TOP));
+            OnTouchListener resize = new ResizeListener();
+            handle.setOnTouchListener(resize);
+            header.setOnTouchListener(resize);
+
             LinearLayout bar = new LinearLayout(c);
             bar.setOrientation(HORIZONTAL);
             bar.setGravity(Gravity.CENTER_VERTICAL);
-            bar.setPadding(dp(14), dp(2), dp(10), dp(2));
+            bar.setPadding(dp(14), 0, 0, 0);
             dot = new StatusDot(c, codeBg, 0);
             bar.addView(dot, new LayoutParams(dp(9), dp(9)));
             title = new TextView(c);
@@ -882,71 +923,42 @@ final class ChatPanels {
             title.setEllipsize(android.text.TextUtils.TruncateAt.END);
             LayoutParams tlp = new LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
             tlp.setMarginStart(dp(8));
+            // Clear of the grip above it, also with a large font
+            title.setPadding(0, dp(9), 0, dp(9));
             bar.addView(title, tlp);
             exit = new TextView(c);
             exit.setTextSize(TypedValue.COMPLEX_UNIT_SP, chipSp);
             exit.setTypeface(Typeface.DEFAULT_BOLD);
             exit.setVisibility(GONE);
             LayoutParams elp = new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            elp.setMarginEnd(dp(2));
             bar.addView(exit, elp);
-            addView(bar, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            maximize = new ImageView(c);
+            maximize.setImageTintList(ColorStateList.valueOf(muted));
+            maximize.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+            maximize.setPadding(dp(13), dp(13), dp(13), dp(13));
+            maximize.setClickable(true);
+            maximize.setFocusable(true);
+            maximize.setBackground(new RippleDrawable(ColorStateList.valueOf(ColorUtils.setAlphaComponent(muted, 60)),
+                null, new GradientDrawable()));
+            maximize.setOnClickListener(v -> setMaximized(!maximized));
+            bar.addView(maximize, new LayoutParams(dp(44), dp(44)));
+            header.addView(bar, new FrameLayout.LayoutParams(-1, -2));
+            addView(header, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             addView(rule(), new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
 
-            list = new RecyclerView(c);
-            lm = new LinearLayoutManager(c);
-            list.setLayoutManager(lm);
+            list = new SidewaysList(c);
             list.setAdapter(adapter);
-            list.setItemAnimator(null);
             list.setHasFixedSize(false);
-            list.setOverScrollMode(OVER_SCROLL_NEVER);
             list.addOnScrollListener(new RecyclerView.OnScrollListener() {
                 @Override public void onScrolled(@NonNull RecyclerView rv, int dx, int dy) {
                     // Only the user's own scrolling changes whether new lines pull the view down
-                    if (rv.getScrollState() != RecyclerView.SCROLL_STATE_IDLE) following = !rv.canScrollVertically(1);
+                    if (dy != 0 && rv.getScrollState() != RecyclerView.SCROLL_STATE_IDLE) following = !rv.canScrollVertically(1);
                 }
             });
             bodyHost = new RevealHost(c);
             bodyContent = bodyHost.content();
             bodyContent.addView(list, new FrameLayout.LayoutParams(-1, -1));
             addView(bodyHost, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-            addView(rule(), new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
-
-            FrameLayout handle = new FrameLayout(c);
-            handle.setContentDescription("Resize the panel");
-            View grip = new View(c);
-            GradientDrawable gb = new GradientDrawable();
-            gb.setCornerRadius(dp(2));
-            gb.setColor(ColorUtils.blendARGB(codeBg, fg, 0.35f));
-            grip.setBackground(gb);
-            handle.addView(grip, new FrameLayout.LayoutParams(dp(40), dp(4), Gravity.CENTER));
-            handle.setOnTouchListener(new OnTouchListener() {
-                private float startY;
-                private int startH;
-
-                @Override public boolean onTouch(View v, MotionEvent e) {
-                    switch (e.getActionMasked()) {
-                        case MotionEvent.ACTION_DOWN:
-                            startY = e.getRawY();
-                            startH = Dock.this.getHeight();
-                            userDp = Math.round(startH / density);
-                            v.getParent().requestDisallowInterceptTouchEvent(true);
-                            return true;
-                        case MotionEvent.ACTION_MOVE:
-                            userDp = Math.round((startH + (e.getRawY() - startY)) / density);
-                            applyHeight();
-                            return true;
-                        case MotionEvent.ACTION_UP:
-                        case MotionEvent.ACTION_CANCEL:
-                            userDp = Math.max(MIN_DRAWER_DP, userDp);
-                            prefs.edit().putInt("drawer_dp", userDp).apply();
-                            return true;
-                        default:
-                            return false;
-                    }
-                }
-            });
-            addView(handle, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(24)));
             // The hidden Close panel is also an action for screen readers: the drag alone is not accessible
             ViewCompat.addAccessibilityAction(this, "Close panel", (v, args) -> {
                 if (dockedId == null) return false;
@@ -956,6 +968,52 @@ final class ChatPanels {
             LayoutParams lp = new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(userDp));
             lp.setMargins(dp(8), dp(2), dp(8), dp(4));
             setLayoutParams(lp);
+            setMaximized(false);
+        }
+
+        /** Dragging the title row up makes the drawer taller, its top edge following the finger. */
+        private final class ResizeListener implements OnTouchListener {
+            private float startY;
+            private int startH;
+
+            @Override public boolean onTouch(View v, MotionEvent e) {
+                switch (e.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        startY = e.getRawY();
+                        startH = Dock.this.getHeight();
+                        v.getParent().requestDisallowInterceptTouchEvent(true);
+                        return true;
+                    case MotionEvent.ACTION_MOVE: {
+                        float up = startY - e.getRawY();
+                        // A tap that wobbles does not leave the maximized size
+                        if (maximized && Math.abs(up) <= dp(8)) return true;
+                        int px = Math.min(maxHeightPx(), Math.round(startH + up));
+                        userDp = Math.max(MIN_DRAWER_DP, Math.round(px / density));
+                        dragged = true;
+                        if (maximized) setMaximized(false);
+                        applyHeight();
+                        return true;
+                    }
+                    case MotionEvent.ACTION_UP:
+                    case MotionEvent.ACTION_CANCEL:
+                        if (dragged) prefs.edit().putInt("drawer_dp", userDp).apply();
+                        dragged = false;
+                        return true;
+                    default:
+                        return false;
+                }
+            }
+        }
+
+        private boolean dragged;
+        /** As tall as the chat allows; until restored, dragged or the drawer closes. The set height is kept. */
+        private boolean maximized;
+
+        void setMaximized(boolean on) {
+            maximized = on;
+            maximize.setImageResource(on ? R.drawable.ui_ic_restore_size : R.drawable.ui_ic_maximize);
+            maximize.setContentDescription(on ? "Restore the panel's size" : "Maximize the panel");
+            applyHeight();
         }
 
         private int userDp = Math.max(MIN_DRAWER_DP, prefs.getInt("drawer_dp", DEFAULT_DRAWER_DP));
@@ -965,10 +1023,10 @@ final class ChatPanels {
             exit.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
         }
 
-        /** The most the drawer may be: 60% of the overlay, and what the input row and header leave. */
+        /** The most the drawer may be: what the header, the status row, the input and a bit of the chat leave. */
         int maxHeightPx() {
             int h = overlayHeightPx > 0 ? overlayHeightPx : getResources().getDisplayMetrics().heightPixels;
-            return Math.min(Math.round(h * 0.6f), h - dp(RESERVED_DP));
+            return h - dp(maximized ? RESERVED_MAXIMIZED_DP : RESERVED_DP);
         }
 
         /** The height the drawer has now; 0 while it is hidden for lack of room (it stays open). */
@@ -986,7 +1044,7 @@ final class ChatPanels {
                 return;
             }
             if (getVisibility() != VISIBLE) setVisibility(VISIBLE);
-            int h = Math.max(Math.min(dp(MIN_DRAWER_DP), max), Math.min(max, dp(userDp)));
+            int h = Math.max(Math.min(dp(MIN_DRAWER_DP), max), Math.min(max, maximized ? max : dp(userDp)));
             if (lp.height != h) {
                 lp.height = h;
                 setLayoutParams(lp);
@@ -1002,7 +1060,15 @@ final class ChatPanels {
         void reset() {
             bodyHost.resetReveal();
             shownCount = 0;
+            list.resetSideways();
             adapter.notifyDataSetChanged();
+        }
+
+        void codeFontChanged() {
+            list.resetSideways();
+            // The rows are made with the font: drop them all
+            list.setAdapter(adapter);
+            if (following && shownCount > 0) list.scrollToPosition(shownCount - 1);
         }
 
         int codeBackground() {
@@ -1064,11 +1130,12 @@ final class ChatPanels {
             } else {
                 for (int idx : change.lines) if (idx < now) adapter.notifyItemChanged(idx);
             }
-            if (follow && now > 0) list.scrollToPosition(now - 1);
+            // Through the layout manager: the list's own scrollToPosition would stop a sideways drag or fling
+            if (follow && now > 0) list.getLayoutManager().scrollToPosition(now - 1);
         }
 
         @NonNull
-        RecyclerView list() {
+        SidewaysList list() {
             return list;
         }
 
@@ -1080,14 +1147,15 @@ final class ChatPanels {
         private final class LineAdapter extends RecyclerView.Adapter<LineHolder> {
             @NonNull @Override public LineHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
                 TextView t = new TextView(parent.getContext());
-                t.setTypeface(Typeface.MONOSPACE);
-                t.setTextSize(12f);
+                t.setTypeface(codeFace);
+                t.setTextSize(codeSp);
                 t.setTextColor(fg);
                 t.setSingleLine(true);
                 t.setEllipsize(null);
                 t.setIncludeFontPadding(false);
                 t.setPadding(dp(14), 0, dp(14), 0);
-                t.setLayoutParams(new RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(19)));
+                t.setLayoutParams(new RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ChatPanelBodies.rowHeight(t)));
                 t.setGravity(Gravity.CENTER_VERTICAL);
                 return new LineHolder(t);
             }
@@ -1099,6 +1167,7 @@ final class ChatPanels {
                     return;
                 }
                 h.text.setText(ChatAnsi.render(c.line(position), dark, fg));
+                list.fit(h.text);
             }
 
             @Override public int getItemCount() {
@@ -1132,6 +1201,10 @@ final class ChatPanels {
         private final int buttonH;
         private final int slop;
         private float baseY;
+        private float downX;
+        private float downY;
+        /** The finger moved sideways first: the content scrolls that way and the button stays away. */
+        private boolean sideways;
         private float startY;
         private float startReveal;
         private boolean taking;
@@ -1205,12 +1278,18 @@ final class ChatPanels {
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     taking = false;
+                    sideways = false;
+                    downX = e.getX();
+                    downY = e.getY();
                     baseY = e.getY();
                     cancelSettle();
                     handler.removeCallbacks(hide);
                     return super.dispatchTouchEvent(e);
                 case MotionEvent.ACTION_MOVE:
                     if (!taking) {
+                        float dx = Math.abs(e.getX() - downX);
+                        if (dx > slop && dx > Math.abs(e.getY() - downY)) sideways = true;
+                        if (sideways) return super.dispatchTouchEvent(e);
                         if (canScrollDown(inner)) {
                             baseY = e.getY();
                             return super.dispatchTouchEvent(e);
@@ -1414,8 +1493,12 @@ final class ChatPanels {
     // ------------------------------------------------------------------ for tests
 
     @NonNull
-    RecyclerView linesForTest() {
+    SidewaysList linesForTest() {
         return dock.list();
+    }
+
+    void maximizeForTest() {
+        dock.setMaximized(true);
     }
 
     /** The drawer's height in px now (0 while hidden for lack of room). */

@@ -1152,18 +1152,33 @@ public abstract class TermuxSharedProperties {
 
     /** Base prose font size in sp for Chat View (clamped to 11..28, default 16). */
     public float getChatFontSize() {
-        Object value = getInternalPropertyValue(TermuxPropertyConstants.KEY_CHAT_FONT_SIZE, true);
-        if (value instanceof Number) {
-            float v = ((Number) value).floatValue();
-            return Math.max(11f, Math.min(28f, v));
-        }
+        return fontSize(TermuxPropertyConstants.KEY_CHAT_FONT_SIZE, 11f, TermuxPropertyConstants.DEFAULT_CHAT_FONT_SIZE);
+    }
+
+    /** Font choice for the Chat View's log, diff and file panels, like {@link #getChatFont()}; default terminal. */
+    @NonNull
+    public String getChatPanelFont() {
+        Object value = getInternalPropertyValue(TermuxPropertyConstants.KEY_CHAT_PANEL_FONT, true);
+        if (value instanceof String && !((String) value).trim().isEmpty()) return ((String) value).trim();
+        return TermuxPropertyConstants.DEFAULT_CHAT_PANEL_FONT;
+    }
+
+    /** Font size in sp of the Chat View's log, diff and file panels (clamped to 6..28, default 12). */
+    public float getChatPanelFontSize() {
+        return fontSize(TermuxPropertyConstants.KEY_CHAT_PANEL_FONT_SIZE, 6f,
+            TermuxPropertyConstants.DEFAULT_CHAT_PANEL_FONT_SIZE);
+    }
+
+    /** A font size property in sp, clamped to {@code min}..28; {@code def} when unset or not a number. */
+    private float fontSize(String key, float min, float def) {
+        Object value = getInternalPropertyValue(key, true);
+        if (value instanceof Number) return Math.max(min, Math.min(28f, ((Number) value).floatValue()));
         if (value instanceof String) {
             try {
-                float v = Float.parseFloat(((String) value).trim());
-                return Math.max(11f, Math.min(28f, v));
+                return Math.max(min, Math.min(28f, Float.parseFloat(((String) value).trim())));
             } catch (NumberFormatException ignored) { }
         }
-        return TermuxPropertyConstants.DEFAULT_CHAT_FONT_SIZE;
+        return def;
     }
 
     /** Seconds hidden before the output of ssh::tmux sessions stops being read; 0 for never. */

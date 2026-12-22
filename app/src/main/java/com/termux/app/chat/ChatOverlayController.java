@@ -167,6 +167,10 @@ public final class ChatOverlayController {
     private int reconnectAttempt;
     @Nullable private Typeface configuredTypeface;
     private float configuredFontSizeSp = 16f;
+    @Nullable private String panelFontSpec;
+    /** The font of {@link #panelFontSpec}; null for the terminal's, which is asked for each time. */
+    @Nullable private Typeface panelTypeface;
+    private float panelFontSizeSp = ChatPanelBodies.CODE_SP;
     @Nullable private Integer configuredAccentColor;
     @Nullable private Integer configuredUserBubbleColor;
     @Nullable private Integer configuredUserTextColor;
@@ -268,6 +272,32 @@ public final class ChatOverlayController {
         if (promptRail != null) promptRail.setFontSize(configuredFontSizeSp);
     }
 
+    /**
+     * The font and size of the panels' log, diff and file drawers ({@code sessions.chat.panels.*}): the terminal's
+     * font unless another one is set (or that one cannot be read).
+     */
+    public void applyPanelTypography(@NonNull String fontSpec, float fontSizeSp) {
+        if (!fontSpec.equals(panelFontSpec)) {
+            panelFontSpec = fontSpec;
+            panelTypeface = "terminal".equalsIgnoreCase(fontSpec) ? null : resolveFont(fontSpec);
+        }
+        panelFontSizeSp = fontSizeSp;
+        applyPanelFont();
+    }
+
+    private void applyPanelFont() {
+        if (panels != null) {
+            panels.setCodeFont(panelTypeface != null ? panelTypeface : terminalTypeface(), panelFontSizeSp);
+        }
+    }
+
+    /** The font the terminal draws with now: {@code appearance.font}, or the font.ttf of the configuration. */
+    @NonNull
+    private Typeface terminalTypeface() {
+        Typeface face = activity.getTerminalView() == null ? null : activity.getTerminalView().getTerminalTypeface();
+        return face != null ? face : Typeface.MONOSPACE;
+    }
+
     public void applyColors(@Nullable Integer accentColor,
                             @Nullable Integer userBubbleColor,
                             @Nullable Integer userTextColor) {
@@ -296,16 +326,7 @@ public final class ChatOverlayController {
         if ("serif".equals(lower)) return Typeface.SERIF;
         if ("mono".equals(lower) || "monospace".equals(lower)) return Typeface.MONOSPACE;
         if ("terminal".equals(lower)) {
-            File[] candidates = new File[] {
-                new File("/data/data/dev.pschmitt.termux/files/home/.config/termuxpp/font.ttf"),
-                new File("/data/data/dev.pschmitt.termux/files/home/.termux/font.ttf")
-            };
-            for (File f : candidates) {
-                if (f.isFile() && f.canRead()) {
-                    try { return Typeface.createFromFile(f); } catch (Exception ignored) { }
-                }
-            }
-            return Typeface.MONOSPACE;
+            return terminalTypeface();
         }
         String path = s.startsWith("~/")
             ? "/data/data/dev.pschmitt.termux/files/home/" + s.substring(2) : s;
@@ -3529,6 +3550,7 @@ public final class ChatOverlayController {
         panels = new ChatPanels(activity, surface, fg, muted,
             configuredAccentColor != null ? configuredAccentColor : accent, () -> client);
         panels.setTypography(configuredFontSizeSp);
+        applyPanelFont();
         composerBar.attachPanels(panels.chipRow(), panels.drawerView());
         panels.setChipRowListener(composerBar.runRow::refreshVisibility);
         panels.setStepListener(p -> composerBar.runRow.bindStep(p == null ? null : p.paneId,

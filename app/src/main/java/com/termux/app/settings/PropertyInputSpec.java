@@ -314,6 +314,11 @@ public final class PropertyInputSpec {
                     + TermuxPropertyConstants.DEFAULT_IVALUE_BACKGROUND_SUSPEND_TMUX_AFTER + ", 0 turns it off.";
             case TermuxPropertyConstants.KEY_CHAT_FONT_SIZE:
                 return "Base prose font size in sp for Chat View (11 to 28). Default: 16.";
+            case TermuxPropertyConstants.KEY_CHAT_PANEL_FONT:
+                return "Font of the log, diff and file panels in Chat View: terminal (default, the font of the"
+                    + " terminal), mono, sans, serif, or a path to any custom .ttf/.otf font file.";
+            case TermuxPropertyConstants.KEY_CHAT_PANEL_FONT_SIZE:
+                return "Font size in sp of the log, diff and file panels in Chat View (6 to 28). Default: 12.";
             case TermuxPropertyConstants.KEY_CHAT_MERGE_SESSIONS:
                 return bool(key, "Show TermuxPP terminal sessions directly inside the Chat View Conversations"
                     + " sheet instead of a separate Sessions button.");

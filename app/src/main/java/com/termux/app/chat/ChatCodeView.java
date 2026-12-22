@@ -78,6 +78,15 @@ final class ChatCodeView extends LinearLayout {
         addView(code, new LayoutParams(0, LayoutParams.MATCH_PARENT, 1f));
     }
 
+    /** Another font and size (sp) than the default monospace; call it before {@link #textParams}. */
+    void setCodeFont(@NonNull Typeface face, float sizeSp) {
+        code.setTypeface(face);
+        code.setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp);
+        numberPaint.setTypeface(face);
+        numberPaint.setTextSize(code.getTextSize());
+        gutter.requestLayout();
+    }
+
     /** The code text: exactly the file's text, without line numbers. */
     @NonNull
     CharSequence codeText() {

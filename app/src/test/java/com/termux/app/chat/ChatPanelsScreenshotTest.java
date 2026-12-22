@@ -72,6 +72,7 @@ public class ChatPanelsScreenshotTest {
         draw(dir, "panels-drawer-" + mode, 1);
         draw(dir, "panels-close-" + mode, 2);
         draw(dir, "panels-statusrow-idle-" + mode, 3);
+        draw(dir, "panels-maximized-" + mode, 4);
     }
 
     private void draw(String dir, String name, int scene) throws Exception {
@@ -121,13 +122,14 @@ public class ChatPanelsScreenshotTest {
         bar.update(false, false, 0xFFD97757);
         root.addView(bar.pill, new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        ChatModels.Panel build = new ChatModels.Panel("%31", "gradle tests+build", scene != 1, scene == 1 ? 0 : null);
+        ChatModels.Panel build = new ChatModels.Panel("%31", "gradle tests+build", scene != 1 && scene != 4, scene == 1 || scene == 4 ? 0 : null);
         ChatModels.Panel deploy = new ChatModels.Panel("%32", "deploy fnuc", false, 0);
         ChatModels.Panel failed = new ChatModels.Panel("%33", "nix flake check", false, 1);
-        if (scene == 1) {
+        if (scene == 1 || scene == 4) {
             panels.bind(Arrays.asList(failed, deploy, build), "a@x");
             panels.open("%31");
             panels.onStreamMessage(snapshot(false, 0));
+            if (scene == 4) panels.maximizeForTest();
         } else {
             panels.bind(Arrays.asList(failed, deploy, build), "a@x");
             if (scene == 2) panels.onChipLongPressed("%31");

@@ -20,7 +20,6 @@ import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.graphics.ColorUtils;
-import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import java.util.Locale;
@@ -38,6 +37,15 @@ final class ChatPanelBodies {
     static final int DEL_FG_LIGHT = 0xFFB3261E;
 
     private ChatPanelBodies() { }
+
+    /** The default text size of the log, diff and file drawers, in sp. */
+    static final float CODE_SP = 12f;
+
+    /** The height of a one-line row of code: 19/12 of the text size, or what a taller font needs. */
+    static int rowHeight(@NonNull TextView t) {
+        android.graphics.Paint.FontMetrics m = t.getPaint().getFontMetrics();
+        return (int) Math.ceil(Math.max(t.getTextSize() * 19f / 12f, m.descent - m.ascent));
+    }
 
     static int addColor(boolean dark) {
         return dark ? ADD_FG_DARK : ADD_FG_LIGHT;
@@ -72,12 +80,14 @@ final class ChatPanelBodies {
     // ------------------------------------------------------------------ diff
 
     /** The rows of a diff; only the visible ones are laid out. */
-    static final class DiffView extends RecyclerView {
+    static final class DiffView extends SidewaysList {
         private final boolean dark;
         private final int fg;
         private final int muted;
         private final int surface;
         private final float density;
+        @NonNull private Typeface face = Typeface.MONOSPACE;
+        private float sizeSp = CODE_SP;
         @NonNull private ChatDiff diff = ChatDiff.parse("");
 
         DiffView(@NonNull Context context, boolean dark, int surface, int fg, int muted) {
@@ -87,16 +97,23 @@ final class ChatPanelBodies {
             this.muted = muted;
             this.surface = surface;
             this.density = context.getResources().getDisplayMetrics().density;
-            setLayoutManager(new LinearLayoutManager(context));
-            setItemAnimator(null);
-            setOverScrollMode(OVER_SCROLL_NEVER);
             setAdapter(new Adapter());
         }
 
         void setDiff(@NonNull ChatDiff d) {
             diff = d;
+            resetSideways();
             getAdapter().notifyDataSetChanged();
             scrollToPosition(0);
+        }
+
+        void setCodeFont(@NonNull Typeface face, float sizeSp) {
+            if (face.equals(this.face) && sizeSp == this.sizeSp) return;
+            this.face = face;
+            this.sizeSp = sizeSp;
+            resetSideways();
+            // The rows are made with the font: drop them all
+            setAdapter(new Adapter());
         }
 
         int rowCount() {
@@ -110,13 +127,13 @@ final class ChatPanelBodies {
         private final class Adapter extends RecyclerView.Adapter<Holder> {
             @NonNull @Override public Holder onCreateViewHolder(@NonNull ViewGroup parent, int type) {
                 TextView t = new TextView(parent.getContext());
-                t.setTypeface(Typeface.MONOSPACE);
-                t.setTextSize(12f);
+                t.setTypeface(face);
+                t.setTextSize(sizeSp);
                 t.setSingleLine(true);
                 t.setIncludeFontPadding(false);
                 t.setGravity(Gravity.CENTER_VERTICAL);
                 t.setPadding(dp(14), 0, dp(14), 0);
-                int h = type == ChatDiff.FILE ? dp(28) : dp(19);
+                int h = type == ChatDiff.FILE ? rowHeight(t) + dp(9) : rowHeight(t);
                 t.setLayoutParams(new RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h));
                 return new Holder(t);
             }
@@ -130,41 +147,42 @@ final class ChatPanelBodies {
                         sb.append("   ").append(diffCounts(r.adds, r.dels, dark));
                         t.setText(sb);
                         t.setTextColor(fg);
-                        t.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+                        t.setTypeface(face, Typeface.BOLD);
                         t.setBackgroundColor(ColorUtils.blendARGB(surface, fg, dark ? 0.14f : 0.08f));
                         break;
                     }
                     case ChatDiff.HUNK:
                         t.setText(r.text);
                         t.setTextColor(muted);
-                        t.setTypeface(Typeface.MONOSPACE);
+                        t.setTypeface(face);
                         t.setBackgroundColor(ColorUtils.setAlphaComponent(muted, 30));
                         break;
                     case ChatDiff.ADD:
                         t.setText("+" + r.text);
                         t.setTextColor(addColor(dark));
-                        t.setTypeface(Typeface.MONOSPACE);
+                        t.setTypeface(face);
                         t.setBackgroundColor(ColorUtils.setAlphaComponent(addColor(dark), dark ? 40 : 34));
                         break;
                     case ChatDiff.DEL:
                         t.setText("\u2212" + r.text);
                         t.setTextColor(delColor(dark));
-                        t.setTypeface(Typeface.MONOSPACE);
+                        t.setTypeface(face);
                         t.setBackgroundColor(ColorUtils.setAlphaComponent(delColor(dark), dark ? 40 : 34));
                         break;
                     case ChatDiff.NOTE:
                         t.setText(r.text);
                         t.setTextColor(muted);
-                        t.setTypeface(Typeface.MONOSPACE, Typeface.ITALIC);
+                        t.setTypeface(face, Typeface.ITALIC);
                         t.setBackgroundColor(Color.TRANSPARENT);
                         break;
                     default:
                         t.setText(" " + r.text);
                         t.setTextColor(fg);
-                        t.setTypeface(Typeface.MONOSPACE);
+                        t.setTypeface(face);
                         t.setBackgroundColor(Color.TRANSPARENT);
                         break;
                 }
+                fit(t);
             }
 
             @Override public int getItemViewType(int position) {

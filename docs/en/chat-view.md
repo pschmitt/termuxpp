@@ -96,6 +96,8 @@ the section named in the first column.
 | `sessions.chat.connect-command` | `ssh {host}` | What a new session runs to connect a host that is not connected. |
 | `sessions.chat.font` | `sans` | Font of the prose: `sans`, `serif`, `mono`, `terminal` (the terminal font) or the path of a `.ttf` or `.otf` file. |
 | `sessions.chat.font-size` | `16` | Prose size in sp, 11 to 28. Code, tables and the composer follow it. |
+| `sessions.chat.panels.font` | `terminal` | Font of the log, diff and file [panels](#panels): `terminal` (the font the terminal uses), `mono`, `sans`, `serif` or the path of a `.ttf` or `.otf` file. |
+| `sessions.chat.panels.font-size` | `12` | Text size of those panels in sp, 6 to 28. |
 | `sessions.background.pause-output-after`, `sessions.background.suspend-tmux-after` | `30`, `120` | Seconds in the background before the `ssh::tmux` sessions stop reading output and before the phone's tmux clients are suspended on the hosts; 0 is off. See [Battery](#battery). |
 | `sessions.chat.colors.accent` | theme accent | Accent colour (`#RRGGBB`): send button, active conversation, default user bubble. |
 | `sessions.chat.colors.user-bubble` | the accent | Background of your messages. |
@@ -390,12 +392,16 @@ runs; that timer stops when the row is hidden or detached.
 * **Chips.** The open chip is shown selected (a tonal accent fill). Screen readers hear
   `Panel gradle tests, running`, `Panel deploy, exit 0` or, for progress, `Progress Deploy, step 3
   of 4`. The "3/4" text and the drawer's bar follow the chat font size; the
-  log lines stay at the terminal's code size.
-* **Drawer.** The body sits on the code background, 250 dp high by default. Drag the handle
-  at its bottom edge to resize it (120 dp up to 60% of the chat's height); the app remembers
-  the height. A log is shown in the terminal font with its colours (16, 256 and truecolor
-  foregrounds and bold; nothing else); it follows the newest line until you scroll up and
-  clips long lines instead of wrapping. Only one panel is open at a time: another chip swaps
+  text of a log, diff or file has its own font and size (`sessions.chat.panels.font`,
+  `sessions.chat.panels.font-size`).
+* **Drawer.** The body sits on the code background, 250 dp high by default. Drag its title row,
+  the edge with the grip, up or down to resize it (120 dp up to what the header, the input and
+  a few lines of the chat leave); the app remembers the height. The button at the end of the title row maximizes the
+  drawer over the messages, and restores it; dragging or closing it ends that, too. A log is shown in the terminal font (or the one you set) with its colours (16, 256 and truecolor
+  foregrounds and bold; nothing else); it follows the newest line until you scroll up.
+  Long lines do not wrap: drag a log, diff or file sideways to read on, all lines move
+  together. A drag keeps to the direction it starts in, and new output does not move the
+  view back to the left. Only one panel is open at a time: another chip swaps
   the body. Tapping the open chip again, or the chevron after the chips (shown
   while a drawer is open), closes the drawer.
 * **Keyboard.** The soft keyboard shrinks the chat, and the drawer shrinks with it so that
