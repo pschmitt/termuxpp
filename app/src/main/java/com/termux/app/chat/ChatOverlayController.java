@@ -554,11 +554,6 @@ public final class ChatOverlayController {
         return completion != null && completion.dismiss();
     }
 
-    /** How long the conversation list may take to open before Back counts as the first one again. */
-    private static final long BACK_LIST_MS = 3000;
-    /** When Back asked for the conversation list that is not open yet; 0 when none is awaited. */
-    private long backListAskedAt;
-
     /**
      * The Back button or gesture: closes an open completion list, else does what the setting says
      * (TermuxPropertyConstants.KEY_CHAT_BACK_BUTTON).
@@ -570,20 +565,12 @@ public final class ChatOverlayController {
         } else if (TermuxPropertyConstants.CHAT_BACK_TERMINAL.equals(action) || configuredUrl == null) {
             hide();
         } else {
-            long now = android.os.SystemClock.uptimeMillis();
-            // Again before the list is there (a slow or lost host): the user wants out
-            if (backListAskedAt != 0 && now - backListAskedAt < BACK_LIST_MS) {
-                leaveApp();
-            } else {
-                backListAskedAt = now;
-                openConversationsSheet(null, true);
-            }
+            openConversationsSheet(null, true);
         }
     }
 
     /** Leaves the app; the chat is still open when the user comes back. */
     private void leaveApp() {
-        backListAskedAt = 0;
         activity.moveTaskToBack(true);
     }
 
@@ -2619,105 +2606,112 @@ public final class ChatOverlayController {
         openConversationsSheet(styleOverride, false);
     }
 
-    /** @param byBack Back opened the list: Back in it leaves the app instead of returning to the chat. */
+    /** The open conversations sheet, so that asking again does not open a second one. */
+    @Nullable private androidx.appcompat.app.AppCompatDialog conversationsSheet;
+
+    /**
+     * Opens the list at once with the conversations known now; the hosts' answers update it in place.
+     *
+     * @param byBack Back opened the list: Back in it leaves the app instead of returning to the chat.
+     */
     private void openConversationsSheet(@Nullable String styleOverride, boolean byBack) {
         if (configuredUrl == null) return;
+        if (conversationsSheet != null && conversationsSheet.isShowing()) return;
         String style = (styleOverride != null && !styleOverride.trim().isEmpty())
             ? styleOverride.trim()
             : activity.getChatConversationsStyle();
+        ChatConversationsSource source = new ChatConversationsSource(hubLiveSource);
+        conversationsSheet = ChatConversationsSheet.show(
+            activity,
+            hostFrame,
+            ChatConversationsSource.initial(hubLiveSource, knownConversations),
+            activeSession != null ? activeSession.id : null,
+            activeSession != null ? activeSession.host : null,
+            activity.isChatMergeSessionsEnabled(),
+            activity.getChatTermuxSessions(),
+            configuredAccentColor,
+            style,
+            new ChatConversationsSheet.Listener() {
+                @Override
+                public void onSelect(@NonNull ChatModels.Session session) {
+                    loadSession(session);
+                }
+
+                @Override
+                public void onNewSession() {
+                    openNewSessionSheet(knownConversations);
+                }
+
+                @Override
+                public void onSelectTermuxSession(@NonNull String handle) {
+                    hideWithoutFocusing();
+                    activity.switchToTermuxSessionByHandle(handle);
+                }
+
+                @Override
+                public void onSwitchSession() {
+                    activity.showSessionSwitcher();
+                }
+
+                @Override
+                public void onReturnToTerminal() {
+                    hide();
+                }
+
+                @Override
+                public boolean onBack() {
+                    if (byBack) leaveApp();
+                    return byBack;
+                }
+
+                @Override
+                public void onCloseSession(@NonNull ChatModels.Session session,
+                                           @NonNull ChatConversationsSheet.CloseCallback callback) {
+                    closeConversation(session, callback);
+                }
+
+                @Override
+                public void onMoveSession(@NonNull ChatReorder.Result move,
+                                          @NonNull ChatConversationsSheet.MoveCallback callback) {
+                    moveConversation(move, callback);
+                }
+
+                @NonNull
+                @Override
+                public ChatUndoStack<ChatConversationsSheet.UndoItem> undoStack() {
+                    return undoStack;
+                }
+
+                @Override
+                public void onUndoAll(@NonNull List<ChatConversationsSheet.UndoItem> items) {
+                    undoAll(items);
+                }
+
+                @Override
+                public void onUndoHandoff() {
+                    showUndoOnOverlay();
+                }
+
+                @NonNull
+                @Override
+                public ChatConversationsSheet.LiveSource liveSource() {
+                    return source;
+                }
+            });
         ChatClient.discoverAllSessions(configuredUrl, configuredToken, false,
             new ChatClient.Callback<ChatClient.DiscoveryResult>() {
                 @Override
                 public void onSuccess(ChatClient.DiscoveryResult result) {
                     recordConnectedHosts(result);
-                    if (byBack) {
-                        // Left, or back in the terminal, before the list was there
-                        if (backListAskedAt == 0 || !visible) return;
-                        backListAskedAt = 0;
-                    }
-                    List<ChatModels.Session> sessions = result.sessions;
-                    ChatConversationsSheet.show(
-                        activity,
-                        hostFrame,
-                        sessions,
-                        activeSession != null ? activeSession.id : null,
-                        activeSession != null ? activeSession.host : null,
-                        activity.isChatMergeSessionsEnabled(),
-                        activity.getChatTermuxSessions(),
-                        configuredAccentColor,
-                        style,
-                        new ChatConversationsSheet.Listener() {
-                            @Override
-                            public void onSelect(@NonNull ChatModels.Session session) {
-                                loadSession(session);
-                            }
-
-                            @Override
-                            public void onNewSession() {
-                                openNewSessionSheet(sessions);
-                            }
-
-                            @Override
-                            public void onSelectTermuxSession(@NonNull String handle) {
-                                hideWithoutFocusing();
-                                activity.switchToTermuxSessionByHandle(handle);
-                            }
-
-                            @Override
-                            public void onSwitchSession() {
-                                activity.showSessionSwitcher();
-                            }
-
-                            @Override
-                            public void onReturnToTerminal() {
-                                hide();
-                            }
-
-                            @Override
-                            public boolean onBack() {
-                                if (byBack) leaveApp();
-                                return byBack;
-                            }
-
-                            @Override
-                            public void onCloseSession(@NonNull ChatModels.Session session,
-                                                       @NonNull ChatConversationsSheet.CloseCallback callback) {
-                                closeConversation(session, callback);
-                            }
-
-                            @Override
-                            public void onMoveSession(@NonNull ChatReorder.Result move,
-                                                      @NonNull ChatConversationsSheet.MoveCallback callback) {
-                                moveConversation(move, callback);
-                            }
-
-                            @NonNull
-                            @Override
-                            public ChatUndoStack<ChatConversationsSheet.UndoItem> undoStack() {
-                                return undoStack;
-                            }
-
-                            @Override
-                            public void onUndoAll(@NonNull List<ChatConversationsSheet.UndoItem> items) {
-                                undoAll(items);
-                            }
-
-                            @Override
-                            public void onUndoHandoff() {
-                                showUndoOnOverlay();
-                            }
-
-                            @NonNull
-                            @Override
-                            public ChatConversationsSheet.LiveSource liveSource() {
-                                return hubLiveSource;
-                            }
-                        });
+                    source.onAnswer(result);
                 }
 
                 @Override
                 public void onError(@NonNull String message) {
-                    Toast.makeText(activity, "Error: " + message, Toast.LENGTH_SHORT).show();
+                    source.onFailed();
+                    if (conversationsSheet != null && conversationsSheet.isShowing()) {
+                        Toast.makeText(activity, "Error: " + message, Toast.LENGTH_SHORT).show();
+                    }
                 }
             });
     }

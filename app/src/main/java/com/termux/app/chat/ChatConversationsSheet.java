@@ -113,6 +113,11 @@ public final class ChatConversationsSheet {
         /** Calls {@code onChanged} (main thread) whenever the lists changed; the result stops it. */
         @NonNull
         Runnable subscribe(@NonNull Runnable onChanged);
+
+        /** Hosts are still being asked: an empty list says so. {@code onChanged} runs when that ends. */
+        default boolean isLoading() {
+            return false;
+        }
     }
 
     /** A row of the list: its views and the session it shows. */
@@ -192,9 +197,14 @@ public final class ChatConversationsSheet {
         void onFailed(@NonNull String message);
     }
 
+    private static final String NONE = "No active AI conversations found";
+    private static final String LOADING = "Looking for conversations…";
+
     private ChatConversationsSheet() { }
 
-    static void show(@NonNull Context context,
+    /** @return the open sheet */
+    @NonNull
+    static AppCompatDialog show(@NonNull Context context,
                      @NonNull View themeAnchor,
                      @NonNull List<ChatModels.Session> rawSessions,
                      @Nullable String activeSessionId,
@@ -364,7 +374,8 @@ public final class ChatConversationsSheet {
         list.setOrientation(LinearLayout.VERTICAL);
 
         TextView empty = new TextView(context);
-        empty.setText("No active AI conversations found");
+        LiveSource source = listener.liveSource();
+        empty.setText(source != null && source.isLoading() ? LOADING : NONE);
         empty.setTextColor(muted);
         empty.setTextSize(13);
         empty.setGravity(Gravity.CENTER);
@@ -571,7 +582,6 @@ public final class ChatConversationsSheet {
 
         // Follow the live host lists while the sheet is open (see Listener#liveSource): no timer, one pass per
         // change, and it touches only the rows whose session changed.
-        LiveSource source = listener.liveSource();
         if (source != null) {
             Set<String> managed = new HashSet<>(source.snapshot().keySet());
             boolean[] dirty = {false};
@@ -581,6 +591,7 @@ public final class ChatConversationsSheet {
                 if (reorder.isBusy()) return;
                 for (Row row : rows) if (row.swipe.isBusy()) return;
                 dirty[0] = false;
+                empty.setText(source.isLoading() ? LOADING : NONE);
                 Map<String, List<ChatModels.Session>> snapshot = source.snapshot();
                 managed.addAll(snapshot.keySet());
                 Map<String, ChatModels.Session> now = new LinkedHashMap<>();
@@ -703,7 +714,7 @@ public final class ChatConversationsSheet {
         if (!isSidebar && !isDialog) {
             ChatSheets.show((BottomSheetDialog) dialog, sheet, 0.55f, ViewGroup.LayoutParams.WRAP_CONTENT, false);
             reorder.setSheetBehavior(((BottomSheetDialog) dialog).getBehavior());
-            return;
+            return dialog;
         }
         CoordinatorLayout coordinator = new CoordinatorLayout(context);
         coordinator.addView(sheet, new CoordinatorLayout.LayoutParams(
@@ -729,6 +740,7 @@ public final class ChatConversationsSheet {
             window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
         }
         dialog.show();
+        return dialog;
     }
 
     /**

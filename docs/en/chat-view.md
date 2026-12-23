@@ -133,6 +133,10 @@ on the avatar or the text opens the info sheet.
 
 ### Conversation list
 
+The list opens at once with the conversations the app knows, without waiting for the hosts. Hosts without a
+live connection are asked meanwhile and their answers change the open list; a host that does not answer keeps
+the rows known last. With nothing known yet it says `Looking for conversations…`.
+
 The list shows the agent conversations of all connected hosts with the agent,
 the project and the model. It follows the
 daemon's event stream, so rows change state, title and last line while the

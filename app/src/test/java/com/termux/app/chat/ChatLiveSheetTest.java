@@ -311,4 +311,45 @@ public class ChatLiveSheetTest {
         }
         return 0;
     }
+
+    /** A slow host: the sheet is open with what is known, says it still looks, and takes the answer in place. */
+    @Test
+    public void opensBeforeTheHostsAnswered() throws Exception {
+        Env hub = new Env();
+        ChatModels.Session known = session("a", 1, "idle");
+        ChatConversationsSource source = new ChatConversationsSource(hub);
+        assertEquals(Collections.singletonList(known),
+            ChatConversationsSource.initial(hub, Collections.singletonList(known)));
+        assertTrue(source.isLoading());
+        int[] changes = {0};
+        Runnable stop = source.subscribe(() -> changes[0]++);
+        assertTrue("A host that has not answered is not in the list", source.snapshot().isEmpty());
+
+        ChatModels.Session b = session("b", 2, "working");
+        source.onAnswer(new ChatClient.DiscoveryResult(Collections.singletonList(b),
+            Collections.singletonMap("h1", ENDPOINT)));
+        assertFalse(source.isLoading());
+        assertEquals(1, changes[0]);
+        assertEquals(Collections.singletonList(b), source.snapshot().get(ENDPOINT));
+
+        // The stream of the host came up: it wins over the answer
+        hub.live.put(ENDPOINT, Collections.singletonList(known));
+        assertEquals(Collections.singletonList(known), source.snapshot().get(ENDPOINT));
+        assertEquals(Collections.singletonList(known),
+            ChatConversationsSource.initial(hub, Collections.singletonList(b)));
+        stop.run();
+        source.onFailed();
+        assertEquals(1, changes[0]);
+    }
+
+    /** A host that answers without conversations clears its rows; one that does not answer keeps them. */
+    @Test
+    public void onlyAnAnswerRemovesRows() throws Exception {
+        ChatConversationsSource source = new ChatConversationsSource(new Env());
+        source.onFailed();
+        assertTrue(source.snapshot().isEmpty());
+        source.onAnswer(new ChatClient.DiscoveryResult(Collections.emptyList(),
+            Collections.singletonMap("h1", ENDPOINT)));
+        assertEquals(Collections.emptyList(), source.snapshot().get(ENDPOINT));
+    }
 }

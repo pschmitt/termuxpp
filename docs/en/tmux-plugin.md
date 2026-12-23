@@ -2,7 +2,7 @@
 
 The TermuxPP tmux plugin shows the windows of an attached tmux session in the app's session sidebar and
 window picker, and lets you switch windows from there. It works the same for a local tmux, tmux over SSH
-or mosh, and nested setups, because it only talks to the app through the terminal itself: tmux writes
+and nested setups, because it only talks to the app through the terminal itself: tmux writes
 the window list into the terminal's output, and the app types into the terminal to select a window.
 Nothing else is needed on the host: no `tpp`, no shell wrapper and no SSH options.
 
@@ -149,6 +149,8 @@ order. App side: [`TmuxWindows`](../../app/src/main/java/com/termux/app/TmuxWind
 
 ## Limits
 
+- Over mosh nothing is reported: mosh redraws the screen itself and drops escape sequences it does not know
+  (tested with mosh 1.4.0; titles and the clipboard, OSC 0 and 52, do pass).
 - The reports go to every client of the session, including terminals other than TermuxPP; they ignore
   an unknown OSC sequence. A report is written to the client's tty from a hook, outside tmux, so in rare
   cases it can land between two parts of tmux's own output; the app then ignores the garbled report and

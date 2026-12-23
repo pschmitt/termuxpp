@@ -665,7 +665,7 @@ In a terminal without tmux windows they run `sessions.tmux-window-fallback.next.
 if `sessions.create-tmux-window-on-single-window-switch: true`.
 
 The [TermuxPP tmux plugin](tmux-plugin.md) shows the windows of any attached tmux session, local or over
-SSH or mosh, in the sidebar and window picker, and switches windows from there. tmux reports the windows
+SSH (not mosh, which drops its reports), in the sidebar and window picker, and switches windows from there. tmux reports the windows
 to the terminal in a private OSC sequence that the app never draws, and the app selects a window by
 typing a key the plugin binds. Hosts need only the plugin; the `tpp tmux attach` helper below remains
 for hosts without it. When both report windows for the same terminal, the plugin handles switches until
