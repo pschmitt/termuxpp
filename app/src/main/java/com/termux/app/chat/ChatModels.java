@@ -1047,6 +1047,8 @@ public final class ChatModels {
         @Nullable public final String errorCode;
         /** Of an agent error: the HTTP status of the provider's answer, 0 when unknown. */
         public final int httpStatus;
+        /** The input, output or diff is only a preview; {@link ChatClient#fetchItem} has the whole. */
+        public final boolean shortened;
 
         public Item(@NonNull String id, @NonNull Kind kind, @Nullable String timestamp, @NonNull String text,
                     @Nullable String name, @Nullable String summary, @Nullable String input,
@@ -1066,6 +1068,15 @@ public final class ChatModels {
                     @Nullable String name, @Nullable String summary, @Nullable String input,
                     @Nullable String output, @Nullable String status, @NonNull List<ImageRef> images,
                     @NonNull List<ImageChip> chips, @Nullable String errorCode, int httpStatus) {
+            this(id, kind, timestamp, text, name, summary, input, output, status, images, chips, errorCode,
+                httpStatus, false);
+        }
+
+        private Item(@NonNull String id, @NonNull Kind kind, @Nullable String timestamp, @NonNull String text,
+                     @Nullable String name, @Nullable String summary, @Nullable String input,
+                     @Nullable String output, @Nullable String status, @NonNull List<ImageRef> images,
+                     @NonNull List<ImageChip> chips, @Nullable String errorCode, int httpStatus, boolean shortened) {
+            this.shortened = shortened;
             this.id = id;
             this.kind = kind;
             this.timestamp = timestamp;
@@ -1079,6 +1090,12 @@ public final class ChatModels {
             this.chips = chips;
             this.errorCode = errorCode;
             this.httpStatus = httpStatus;
+        }
+
+        @NonNull
+        private Item asShortened(boolean isShortened) {
+            return isShortened ? new Item(id, kind, timestamp, text, name, summary, input, output, status, images,
+                chips, errorCode, httpStatus, true) : this;
         }
 
         /** An agent error or retry notice: a system item with status {@code error} or {@code retrying}. */
@@ -1111,21 +1128,21 @@ public final class ChatModels {
                         optNonEmpty(obj, "input"),
                         optNonEmpty(obj, "output"),
                         obj.optString("status", "running"),
-                        images);
+                        images).asShortened(obj.optBoolean("inputTruncated") || obj.optBoolean("outputTruncated"));
                 case "diff":
                     return new Item(id, Kind.DIFF, ts, obj.optString("diff", ""),
                         obj.optString("path", "file"),
                         obj.optString("path", "file"),
                         null, null,
                         obj.optString("status", "ok"),
-                        Collections.emptyList());
+                        Collections.emptyList()).asShortened(obj.optBoolean("diffTruncated"));
                 case "shell":
                     // A `!` command the user ran: text is the command
                     return new Item(id, Kind.SHELL, ts, obj.optString("command", ""),
                         null, null, null,
                         optNonEmpty(obj, "output"),
                         obj.optString("status", "running"),
-                        Collections.emptyList());
+                        Collections.emptyList()).asShortened(obj.optBoolean("outputTruncated"));
                 case "system":
                     // A background task's notice carries ok / stopped / failed
                     // An agent's API error carries error / retrying, with its code and HTTP status
@@ -1155,6 +1172,7 @@ public final class ChatModels {
                 && text.equals(other.text)
                 && Objects.equals(summary, other.summary)
                 && Objects.equals(output, other.output)
+                && shortened == other.shortened
                 && Objects.equals(status, other.status)
                 && images.equals(other.images)
                 && chips.equals(other.chips)

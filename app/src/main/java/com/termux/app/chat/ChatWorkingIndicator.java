@@ -121,7 +121,10 @@ final class ChatWorkingIndicator {
     static String commandOf(@NonNull ChatModels.Item item) {
         if (item.input == null || item.input.isEmpty()) return null;
         try {
-            String cmd = new org.json.JSONObject(item.input).optString("command", "");
+            // A preview ends inside a string of the JSON, mostly the command itself
+            String input = item.shortened && !item.input.endsWith("}")
+                ? item.input.replaceFirst("\\\\(u[0-9a-fA-F]{0,3})?…$", "…") + "\"}" : item.input;
+            String cmd = new org.json.JSONObject(input).optString("command", "");
             cmd = cmd.replaceAll("\\s+", " ").trim();
             return cmd.isEmpty() ? null : cmd;
         } catch (org.json.JSONException e) {

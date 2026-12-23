@@ -3818,6 +3818,11 @@ public final class ChatOverlayController {
                 }
             });
         adapter.setOwnImageClickListener(this::openOwnImages);
+        adapter.setFullItemLoader((preview, callback) -> {
+            if (client != null && activeSession != null) client.fetchItem(activeSession.id, preview.id, callback);
+            // Not at once: rows ask for it while they are drawn
+            else mainHandler.post(() -> callback.onError("No conversation"));
+        });
         adapter.setTypography(configuredTypeface, configuredFontSizeSp);
         adapter.setQuestionCardListener(questionCardListener);
         adapter.setRunListener(this::updateRunRow);

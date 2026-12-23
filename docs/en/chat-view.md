@@ -674,6 +674,20 @@ window can have the phone's size for a moment, until the flag is set. An older
 daemon does not know the request, and a terminal over mosh is not found; there,
 the window can still change size.
 
+## Data use
+
+Made for a phone on a poor connection:
+
+- An answer the app already has is not sent again: the app names the version it holds (`If-None-Match`), and an
+  unchanged conversation, conversation list, agent list or file costs a few hundred bytes. The answers are kept in
+  memory only.
+- Long tool input and output, diffs and the output of `!` commands arrive as previews of 256 characters. Opening
+  one fetches the rest; until it is there the preview shows with "Loading the rest…", and "Could not load the rest.
+  Tap to try again" when that fails.
+
+Both need a `tmux-harnessd` with the `etag` and `compact-items` capabilities (`/v1/health`). An older one ignores the
+request and sends everything, as before. Compressing the SSH connection (`Compression yes`) helps with what is left.
+
 ## Battery
 
 While the app is not on screen, tmux over ssh would keep sending redraws (agent spinners) to the phone.

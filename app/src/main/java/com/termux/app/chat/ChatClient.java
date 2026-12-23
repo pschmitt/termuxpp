@@ -560,7 +560,8 @@ public class ChatClient {
             try {
                 StringBuilder path = new StringBuilder("/v1/sessions/")
                     .append(URLEncoder.encode(sessionId, "UTF-8"))
-                    .append("/messages?limit=").append(limit);
+                    // Long tool bodies as previews; an opened row fetches the rest (fetchItem)
+                    .append("/messages?compact=1&limit=").append(limit);
                 if (turns > 0) path.append("&turns=").append(turns);
                 if (before != null) path.append("&before=").append(before);
                 if (beforeId != null) path.append("&beforeId=").append(URLEncoder.encode(beforeId, "UTF-8"));
@@ -587,6 +588,21 @@ public class ChatClient {
                     session, items, nextCursor, byteOffset, pendingPrompt, pendingAttachments,
                     ChatModels.ImageChip.listFromJson(obj.optJSONArray("pendingChips")));
                 main.post(() -> callback.onSuccess(page));
+            } catch (Exception e) {
+                postError(callback, e);
+            }
+        });
+    }
+
+    /** One item in full, for a preview ({@link ChatModels.Item#shortened}) that is opened. */
+    void fetchItem(@NonNull String sessionId, @NonNull String itemId, @NonNull Callback<ChatModels.Item> callback) {
+        pool.execute(() -> {
+            try {
+                ChatModels.Item item = ChatModels.Item.fromJson(getJson("/v1/sessions/"
+                    + URLEncoder.encode(sessionId, "UTF-8") + "/items/"
+                    + URLEncoder.encode(itemId, "UTF-8").replace("+", "%20")));
+                if (item == null) throw new IOException("The host sent no such item");
+                main.post(() -> callback.onSuccess(item));
             } catch (Exception e) {
                 postError(callback, e);
             }
@@ -734,9 +750,9 @@ public class ChatClient {
                                               @NonNull StreamListener listener) {
         String path;
         try {
-            path = "/v1/sessions/" + URLEncoder.encode(sessionId, "UTF-8") + "/ws?offset=" + byteOffset;
+            path = "/v1/sessions/" + URLEncoder.encode(sessionId, "UTF-8") + "/ws?compact=1&offset=" + byteOffset;
         } catch (Exception e) {
-            path = "/v1/sessions/" + sessionId + "/ws?offset=" + byteOffset;
+            path = "/v1/sessions/" + sessionId + "/ws?compact=1&offset=" + byteOffset;
         }
         // What is on its way when the caller closes the socket belongs to a conversation no longer shown
         AtomicBoolean closed = new AtomicBoolean();
@@ -1769,8 +1785,29 @@ public class ChatClient {
     }
 
     private JSONObject getJson(String path) throws Exception {
-        byte[] bytes = requestBytes(path, "GET", null, null);
-        return new JSONObject(new String(bytes, StandardCharsets.UTF_8));
+        return new JSONObject(new String(getCached(path), StandardCharsets.UTF_8));
+    }
+
+    /** The tag a GET names and the one its answer carries. */
+    private static final class Tags {
+        @Nullable final String known;
+        @Nullable String answered;
+        boolean notModified;
+
+        Tags(@Nullable String known) {
+            this.known = known;
+        }
+    }
+
+    /** A GET that costs next to nothing when the answer is the one we have (see {@link ChatResponseCache}). */
+    private byte[] getCached(String path) throws IOException {
+        String key = (unixSocketPath != null ? unixSocketPath : baseUrl) + ' ' + path;
+        ChatResponseCache.Entry have = ChatResponseCache.SHARED.get(key);
+        Tags tags = new Tags(have != null ? have.etag : null);
+        byte[] bytes = requestBytes(path, "GET", null, null, null, null, tags);
+        if (tags.notModified && have != null) return have.body;
+        ChatResponseCache.SHARED.put(key, tags.answered, bytes);
+        return bytes;
     }
 
     private void postJson(String path, JSONObject body) throws Exception {
@@ -1815,13 +1852,20 @@ public class ChatClient {
     private byte[] requestBytes(String path, String method, @Nullable String contentType,
                                 @Nullable String filename, @Nullable byte[] body, @Nullable UploadProgress progress)
         throws IOException {
+        return requestBytes(path, method, contentType, filename, body, progress, null);
+    }
+
+    private byte[] requestBytes(String path, String method, @Nullable String contentType,
+                                @Nullable String filename, @Nullable byte[] body, @Nullable UploadProgress progress,
+                                @Nullable Tags tags) throws IOException {
         if (unixSocketPath != null) {
             try (LocalSocket sock = openUnixStream(path, method, null, contentType, filename, body, readTimeoutMs,
-                progress)) {
-                return readAll(sock.getInputStream());
+                progress, tags)) {
+                return tags != null && tags.notModified ? new byte[0] : readAll(sock.getInputStream());
             }
         }
         HttpURLConnection conn = open(path, method, readTimeoutMs);
+        if (tags != null && tags.known != null) conn.setRequestProperty("If-None-Match", tags.known);
         if (body != null) {
             conn.setDoOutput(true);
             // Streamed, not buffered whole first, so the progress follows the network
@@ -1833,15 +1877,20 @@ public class ChatClient {
             }
         }
         int code = conn.getResponseCode();
+        if (code == 304 && tags != null && tags.known != null) {
+            tags.notModified = true;
+            return new byte[0];
+        }
         if (code < 200 || code >= 300) throw new HttpError(code, errorText(conn.getErrorStream()));
+        if (tags != null) tags.answered = conn.getHeaderField("ETag");
         if (code == 204) return new byte[0];
         return readAll(conn.getInputStream());
     }
 
     private LocalSocket openUnixStream(String path, String method, @Nullable String accept,
                                        @Nullable String contentType, @Nullable String filename,
-                                       @Nullable byte[] body, int timeoutMs, @Nullable UploadProgress progress)
-        throws IOException {
+                                       @Nullable byte[] body, int timeoutMs, @Nullable UploadProgress progress,
+                                       @Nullable Tags tags) throws IOException {
         LocalSocket sock = new LocalSocket();
         sock.connect(new LocalSocketAddress(unixSocketPath, LocalSocketAddress.Namespace.FILESYSTEM));
         sock.setSoTimeout(timeoutMs);
@@ -1851,6 +1900,7 @@ public class ChatClient {
         req.append("Connection: close\r\n");
         if (token != null) req.append("Authorization: Bearer ").append(token).append("\r\n");
         if (accept != null) req.append("Accept: ").append(accept).append("\r\n");
+        if (tags != null && tags.known != null) req.append("If-None-Match: ").append(tags.known).append("\r\n");
         if (contentType != null) req.append("Content-Type: ").append(contentType).append("\r\n");
         if (filename != null && !filename.isEmpty()) req.append("X-Filename: ").append(filename).append("\r\n");
         if (body != null) req.append("Content-Length: ").append(body.length).append("\r\n");
@@ -1870,7 +1920,14 @@ public class ChatClient {
         int code = parts.length >= 2 ? Integer.parseInt(parts[1]) : 500;
         String headerLine;
         while ((headerLine = readAsciiLine(in)) != null && !headerLine.isEmpty()) {
-            // Skip response headers.
+            if (tags != null) {
+                String etag = headerValue(headerLine, "etag");
+                if (etag != null) tags.answered = etag;
+            }
+        }
+        if (code == 304 && tags != null && tags.known != null) {
+            tags.notModified = true;
+            return sock;
         }
         if (code < 200 || code >= 300) {
             String text = errorText(in);
@@ -1878,6 +1935,15 @@ public class ChatClient {
             throw new HttpError(code, text);
         }
         return sock;
+    }
+
+    /** The value of the header {@code name} (in lower case) when {@code line} is that header, else null. */
+    @Nullable
+    static String headerValue(@NonNull String line, @NonNull String name) {
+        int colon = line.indexOf(':');
+        if (colon < 0 || !line.substring(0, colon).trim().toLowerCase(java.util.Locale.ROOT).equals(name)) return null;
+        String value = line.substring(colon + 1).trim();
+        return value.isEmpty() ? null : value;
     }
 
     @Nullable

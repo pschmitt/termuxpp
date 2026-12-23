@@ -139,6 +139,7 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
     private final ImageClickListener imageClickListener;
     private final FileClickListener fileClickListener;
     @Nullable private ChatClient client;
+    @Nullable private ChatFullItems fullItems;
     @Nullable private Typeface proseTypeface;
     private float fontSizeSp = 16f;
     @Nullable private Integer customUserBubbleColor;
@@ -1390,7 +1391,9 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         head.addView(cmd, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         card.addView(head);
 
-        String out = item.output == null ? "" : stripAnsi(item.output).replaceAll("\\s+$", "");
+        // The preview until "Show all" is tapped
+        ChatModels.Item shown = expandedShells.contains(item.id) ? whole(item) : item;
+        String out = shown.output == null ? "" : stripAnsi(shown.output).replaceAll("\\s+$", "");
         if (running || !out.isEmpty()) {
             View rule = new View(context);
             rule.setBackgroundColor(0x22FFFFFF);
@@ -1412,9 +1415,9 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
             } else {
                 body.setTextColor(failed ? 0xFFFF9A9C : 0xFFC9CDD6);
                 String[] lines = out.split("\n", -1);
-                boolean foldable = lines.length > SHELL_FOLDED_LINES + 2;
+                boolean foldable = item.shortened || lines.length > SHELL_FOLDED_LINES + 2;
                 boolean expanded = expandedShells.contains(item.id);
-                if (foldable && !expanded) {
+                if (lines.length > SHELL_FOLDED_LINES && foldable && !expanded) {
                     StringBuilder head12 = new StringBuilder();
                     for (int i = 0; i < SHELL_FOLDED_LINES; i++) {
                         if (i > 0) head12.append('\n');
@@ -1429,10 +1432,11 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
                 hs.setHorizontalScrollBarEnabled(false);
                 hs.addView(body);
                 card.addView(hs);
+                if (expanded) addRestLine(card, shown, 0xFFC9CDD6, accent);
                 if (foldable) {
                     TextView more = new TextView(context);
                     more.setText(expanded ? "Show less"
-                        : "Show all " + lines.length + " lines");
+                        : item.shortened ? "Show all" : "Show all " + lines.length + " lines");
                     more.setTextSize(12f);
                     more.setTextColor(accent);
                     more.setPadding(0, dp(6), 0, 0);
@@ -1860,6 +1864,7 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         }
 
         if (expanded) {
+            ChatModels.Item shown = whole(item);
             LinearLayout detail = new LinearLayout(context);
             detail.setOrientation(LinearLayout.VERTICAL);
             detail.setPadding(dp(10), dp(6), dp(10), dp(6));
@@ -1878,22 +1883,23 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
             } else if (item.kind == ChatModels.Kind.DIFF) {
                 HorizontalScrollView hsv = new HorizontalScrollView(context);
                 TextView diffView = new TextView(context);
-                diffView.setText(styleDiff(item.text, fg));
+                diffView.setText(styleDiff(shown.text, fg));
                 diffView.setTextSize(12);
                 diffView.setTypeface(Typeface.MONOSPACE);
                 diffView.setTextIsSelectable(true);
                 hsv.addView(diffView);
                 detail.addView(hsv);
             } else {
-                if (item.input != null && !item.input.isEmpty()) {
-                    detail.addView(codeBlock(item.input, muted));
+                if (shown.input != null && !shown.input.isEmpty()) {
+                    detail.addView(codeBlock(shown.input, muted));
                 }
-                if (item.output != null && !item.output.isEmpty()) {
-                    TextView outView = codeBlock(item.output, fg);
-                    if (item.input != null && !item.input.isEmpty()) outView.setPadding(0, dp(6), 0, 0);
+                if (shown.output != null && !shown.output.isEmpty()) {
+                    TextView outView = codeBlock(shown.output, fg);
+                    if (shown.input != null && !shown.input.isEmpty()) outView.setPadding(0, dp(6), 0, 0);
                     detail.addView(outView);
                 }
             }
+            addRestLine(detail, shown, muted, ChatNoticeCard.ERROR_COLOR);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.topMargin = dp(2);
@@ -2150,6 +2156,46 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
 
     private static boolean isRunningTool(ChatModels.Item item) {
         return item.kind == ChatModels.Kind.TOOL_CALL && "running".equals(item.status);
+    }
+
+    /** Where opened previews get their whole text; without it they stay previews. */
+    void setFullItemLoader(@NonNull ChatFullItems.Loader loader) {
+        fullItems = new ChatFullItems(loader, this::itemChanged);
+    }
+
+    private void itemChanged(@NonNull String itemId) {
+        for (int i = 0; i < rows.size(); i++) {
+            DisplayRow row = rows.get(i);
+            boolean here = row.single != null && row.single.id.equals(itemId);
+            if (row.activity != null) for (ChatModels.Item item : row.activity) here |= item.id.equals(itemId);
+            if (here) notifyItemChanged(i);
+        }
+    }
+
+    /** The whole of an opened item when it is here, else its preview while the rest is fetched. */
+    @NonNull
+    private ChatModels.Item whole(@NonNull ChatModels.Item item) {
+        if (!item.shortened || fullItems == null) return item;
+        ChatModels.Item full = fullItems.get(item);
+        if (full != null) return full;
+        fullItems.want(item);
+        return item;
+    }
+
+    /** Under a preview: that the rest is on its way, or a way to ask for it again. */
+    private void addRestLine(@NonNull LinearLayout parent, @NonNull ChatModels.Item item, int color, int accent) {
+        if (!item.shortened || fullItems == null) return;
+        boolean failed = fullItems.hasFailed(item);
+        TextView rest = new TextView(context);
+        rest.setText(failed ? "Could not load the rest. Tap to try again" : "Loading the rest…");
+        rest.setTextSize(12f);
+        rest.setTextColor(failed ? accent : color);
+        rest.setPadding(0, dp(6), 0, 0);
+        if (failed) rest.setOnClickListener(v -> {
+            fullItems.retry(item);
+            itemChanged(item.id);
+        });
+        parent.addView(rest);
     }
 
     private void toggleExpand(String id, int position) {
