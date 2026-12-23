@@ -32,6 +32,7 @@ import com.termux.app.update.ShizukuState;
 import com.termux.app.update.UpdateChannel;
 import com.termux.app.update.UpdateController;
 import com.termux.app.update.UpdateFailure;
+import com.termux.app.update.UpdateNotice;
 import com.termux.app.update.UpdateState;
 import com.termux.app.update.UpdateTarget;
 import dev.pschmitt.termux.shared.interact.DialogUtils;
@@ -40,7 +41,8 @@ import dev.pschmitt.termux.shared.logger.Logger;
 import rikka.shizuku.Shizuku;
 
 /**
- * Updates the integrated TermuxPP APK. Opening this screen only reads local state.
+ * Updates the integrated TermuxPP APK. Opening this screen only reads local state, except after a notice about a
+ * newer build: then it checks again, because the result may be gone with the process.
  */
 @Keep
 public class UpdatesPreferencesFragment extends GroupedPreferencesFragment implements UpdateController.Listener {
@@ -129,6 +131,9 @@ public class UpdatesPreferencesFragment extends GroupedPreferencesFragment imple
         }
         controller.refreshInstalled();
         refreshShizuku();
+        Context context = getContext();
+        if (context != null && UpdateNotice.isPending(context)
+                && controller.getState(APP).phase == UpdateState.Phase.IDLE) checkForUpdates();
     }
 
     @Override
@@ -182,9 +187,14 @@ public class UpdatesPreferencesFragment extends GroupedPreferencesFragment imple
             return;
         }
         String name = getString(R.string.termux_update_app_core);
+        String size = Formatter.formatShortFileSize(context, state.offer.apk.size);
+        String message = getString(R.string.termux_update_confirm_message, name, state.offer.shortCommit(), size);
+        if (UpdateNotice.isMetered(context)) {
+            message = getString(R.string.termux_update_confirm_metered, size) + "\n\n" + message;
+        }
         DialogUtils.builder(context, R.drawable.ui_ic_system_update, false)
                 .setTitle(getString(R.string.termux_update_confirm_title, name))
-                .setMessage(getString(R.string.termux_update_confirm_message, name, state.offer.shortCommit()))
+                .setMessage(message)
                 .setPositiveButton(R.string.termux_update_confirm_positive,
                         (dialog, which) -> controller.startUpdate(APP))
                 .setNegativeButton(android.R.string.cancel, null)

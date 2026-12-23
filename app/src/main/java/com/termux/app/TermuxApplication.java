@@ -134,6 +134,7 @@ public class TermuxApplication extends Application {
         TermuxShellEnvironment.init(this);
         NixppRuntimeRecovery.schedule(this);
         com.termux.app.update.UpdateCommandReceiver.publishInstalled(this);
+        com.termux.app.update.UpdateNotice.onAppStart(this);
 
         if (isTermuxFilesDirectoryAccessible) {
             TermuxShellEnvironment.writeEnvironmentToFile(this);

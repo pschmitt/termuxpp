@@ -174,6 +174,7 @@ public final class SettingTitles {
         title("integrations.adb-shell.allowed-ssids", "ADB shell Wi-Fi networks");
         title("integrations.intents.allowed-packages", "Apps that may run intent scripts");
         title("integrations.sentry.enabled", "Send crash reports to Sentry");
+        title("integrations.update-notices", "Tell me about new TermuxPP versions");
 
         title("power.start-at-boot", "Start at boot and keep running");
         title("power.wake-lock.timeout", "Wake lock timeout (minutes)");

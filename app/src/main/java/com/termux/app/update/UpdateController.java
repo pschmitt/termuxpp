@@ -31,7 +31,8 @@ import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Runs checks and updates on explicit request from the Updates screen; nothing here is scheduled.
+ * Runs checks and updates on explicit request. The only scheduled caller is {@link UpdateNoticeJobService},
+ * which checks and never updates.
  *
  * <p>One check covers the integrated TermuxPP application. No unattended updates run. Only one
  * check or update runs at a time. Replacing the APK ends its processes, including terminal sessions

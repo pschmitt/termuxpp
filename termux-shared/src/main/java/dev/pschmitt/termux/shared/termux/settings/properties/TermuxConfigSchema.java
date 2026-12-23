@@ -235,6 +235,7 @@ public final class TermuxConfigSchema {
         add("integrations.adb-shell.allowed-ssids", "adb-shell-allowed-ssids");
         add("integrations.intents.allowed-packages", TermuxPropertyConstants.KEY_INTENTS_ALLOWED_PACKAGES);
         add("integrations.sentry.enabled", TermuxPropertyConstants.KEY_SENTRY_ENABLED);
+        add("integrations.update-notices", TermuxPropertyConstants.KEY_UPDATE_NOTICES);
 
         add("power.start-at-boot", "start-at-boot");
         add("power.wake-lock.timeout", "wake-lock-timeout");

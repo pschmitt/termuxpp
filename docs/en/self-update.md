@@ -5,8 +5,8 @@ page_ref: /docs/apps/termux/self-update.html
 # Self-update over Shizuku
 
 TermuxPP includes API, Tasker, Boot, Styling, and Widget in one APK.
-**Settings > Updates** checks and updates that APK as a whole. Nothing is checked or downloaded in
-the background. Every check starts with a tap, and every install asks for confirmation first.
+**Settings > Updates** checks and updates that APK as a whole. Nothing is downloaded or installed in
+the background: every update starts with a tap and asks for confirmation first.
 
 ## Using it
 
@@ -21,6 +21,14 @@ which, updates cannot be started and nothing is changed on the device.
 
 Updating the APK ends its processes. Open terminal sessions and running Tasker actions stop.
 See [Migrating from standalone companions](integrations.md#migrating-from-standalone-companions).
+
+## Notices
+
+About once a day TermuxPP asks GitHub whether a newer build exists, a request of a few kilobytes, and
+shows one notification per newer build. It opens the Updates screen; the download starts only after
+you confirm there. The confirmation names the size and says so when you are on mobile data or a
+metered Wi-Fi. Turn the notices off with `integrations.update-notices: false` in
+[`config.yaml`](config-yaml.md#integrations) or on the Properties screen.
 
 ## Channel and what "newer" means
 

@@ -1085,6 +1085,11 @@ public abstract class TermuxSharedProperties {
         return (boolean) getInternalPropertyValue(TermuxPropertyConstants.KEY_CHAT_UPLOADS_STRIP_LOCATION, true);
     }
 
+    /** Whether the app looks for a newer build about once a day and shows a notification. */
+    public boolean isUpdateNotices() {
+        return (boolean) getInternalPropertyValue(TermuxPropertyConstants.KEY_UPDATE_NOTICES, true);
+    }
+
     public boolean isChatLongAnswersFromStart() {
         return (boolean) getInternalPropertyValue(TermuxPropertyConstants.KEY_CHAT_LONG_ANSWERS_FROM_START, true);
     }

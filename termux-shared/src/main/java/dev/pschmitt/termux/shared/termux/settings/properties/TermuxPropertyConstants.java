@@ -197,6 +197,8 @@ public final class TermuxPropertyConstants {
     public static final String KEY_RUN_TERMUX_AM_SOCKET_SERVER =  "run-termux-am-socket-server"; // Default: "run-termux-am-socket-server"
     /** Defines whether opt-in sanitized Java crash reports may be sent to Sentry. */
     public static final String KEY_SENTRY_ENABLED = "sentry-enabled";
+    /** Look for a newer TermuxPP build about once a day and show a notification. Never downloads it. Default: true. */
+    public static final String KEY_UPDATE_NOTICES = "update-notices";
 
 
 
@@ -991,6 +993,7 @@ public final class TermuxPropertyConstants {
         KEY_NIX_SESSION,
         KEY_RUN_TERMUX_AM_SOCKET_SERVER,
         KEY_SENTRY_ENABLED,
+        KEY_UPDATE_NOTICES,
         KEY_TERMINAL_ONCLICK_URL_OPEN,
         KEY_TERMINAL_DESKTOP_NOTIFICATIONS,
         KEY_USE_CTRL_SPACE_WORKAROUND,
@@ -1200,7 +1203,8 @@ public final class TermuxPropertyConstants {
         KEY_TERMINAL_DESKTOP_NOTIFICATIONS,
         KEY_CHAT_MERGE_SESSIONS,
         KEY_CHAT_UPLOADS_STRIP_LOCATION,
-        KEY_CHAT_LONG_ANSWERS_FROM_START
+        KEY_CHAT_LONG_ANSWERS_FROM_START,
+        KEY_UPDATE_NOTICES
     ));
 
     /** Defines the set for keys loaded by termux that have default inverted boolean behaviour with false as default.

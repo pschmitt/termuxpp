@@ -67,7 +67,11 @@
     <string name="termux_update_cancel">Cancel</string>
     <string name="termux_update_install_confirm_title">Install %1$s?</string>
     <string name="termux_update_confirm_title">Update %1$s?</string>
-    <string name="termux_update_confirm_message">Build %2$s of %1$s will be downloaded, verified, and installed through Shizuku.\n\nAndroid will close TermuxPP, ending open terminal sessions and running tasks.</string>
+    <string name="termux_update_confirm_message">Build %2$s of %1$s (%3$s) will be downloaded, verified, and installed through Shizuku.\n\nAndroid will close TermuxPP, ending open terminal sessions and running tasks.</string>
+    <string name="termux_update_confirm_metered">You are on mobile data or a metered Wi-Fi. The download is about %1$s.</string>
+    <string name="termux_update_notice_channel">App updates</string>
+    <string name="termux_update_notice_title">TermuxPP update available</string>
+    <string name="termux_update_notice_text">Build %1$s, %2$s. Nothing is downloaded until you confirm.</string>
     <string name="termux_update_confirm_positive">Update</string>
     <string name="termux_update_install_confirm_positive">Install</string>
 
