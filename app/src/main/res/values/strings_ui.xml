@@ -67,6 +67,11 @@
         <item quantity="one">%1$d terminal window</item>
         <item quantity="other">%1$d terminal windows</item>
     </plurals>
+    <plurals name="ui_conversations_terminals">
+        <item quantity="one">%1$d terminal</item>
+        <item quantity="other">%1$d terminals</item>
+    </plurals>
+    <string name="ui_conversations_switch_terminal">Switch terminal</string>
     <string name="ui_sidebar_now">now</string>
     <string name="ui_sidebar_minutes">%1$d min</string>
     <string name="ui_sidebar_hours">%1$d h</string>

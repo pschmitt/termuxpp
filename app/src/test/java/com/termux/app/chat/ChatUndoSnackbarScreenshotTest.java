@@ -43,13 +43,12 @@ public class ChatUndoSnackbarScreenshotTest {
     public void sheetWithSnackbarAtTheBottom() throws Exception {
         Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
         activity.setTheme(R.style.Theme_TermuxApp_DayNight_NoActionBar);
-        View anchor = new View(activity);
         List<ChatModels.Session> sessions = new ArrayList<>();
         sessions.add(session("a", "api-server", 1));
         sessions.add(session("b", "docs", 2));
         sessions.add(session("c", "frontend", 3));
         ChatUndoStack<ChatConversationsSheet.UndoItem> stack = new ChatUndoStack<>();
-        ChatConversationsSheet.show(activity, anchor, sessions, "a", null, false, Collections.emptyList(), null,
+        ChatConversationsSheet.show(activity, sessions, "a", null, false, Collections.emptyList(), null,
             "bottom", new ChatConversationsSheet.Listener() {
                 @Override public void onSelect(@NonNull ChatModels.Session s) { }
                 @Override public void onNewSession() { }

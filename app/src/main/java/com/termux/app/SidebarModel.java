@@ -345,7 +345,7 @@ final class SidebarModel {
 
     /** The line below a conversation's name, which is the topic already. */
     @Nullable
-    private static String snippetOf(ChatModels.Session s) {
+    static String snippetOf(ChatModels.Session s) {
         if ("waiting".equals(s.state)) return AgentNotificationContent.of(s, "waiting", null).text;
         return AgentNotificationContent.strip(s.lastSnippet);
     }

@@ -62,12 +62,6 @@ public class ChatReorderSheetTest {
             for (ChatSwipeRow row : rows()) out.append(out.length() == 0 ? "" : ",").append(title(row));
             return out.toString();
         }
-
-        String tags() {
-            StringBuilder out = new StringBuilder();
-            for (ChatSwipeRow row : rows()) out.append(out.length() == 0 ? "" : ",").append(tag(row));
-            return out.toString();
-        }
     }
 
     private static void collect(View v, List<ChatSwipeRow> out) {
@@ -95,13 +89,6 @@ public class ChatReorderSheetTest {
         return t.get(0);
     }
 
-    private static String tag(ChatSwipeRow row) {
-        List<String> t = new ArrayList<>();
-        texts(row.contentView(), t);
-        for (String s : t) if (s.startsWith("#")) return s;
-        return "";
-    }
-
     private static Env open(int count) throws Exception {
         Context base = Robolectric.buildActivity(Activity.class).setup().get();
         Context activity = new ContextThemeWrapper(base, R.style.Theme_TermuxApp_DayNight_NoActionBar);
@@ -109,7 +96,7 @@ public class ChatReorderSheetTest {
         for (int i = 0; i < count; i++) sessions.add(session(String.valueOf((char) ('a' + i)), i + 1));
         Env env = new Env();
         ChatUndoStack<ChatConversationsSheet.UndoItem> stack = new ChatUndoStack<>();
-        ChatConversationsSheet.show(activity, new View(activity), sessions, "a", null, false,
+        ChatConversationsSheet.show(activity, sessions, "a", null, false,
             Collections.emptyList(), null, "bottom", new ChatConversationsSheet.Listener() {
                 @Override public void onSelect(@NonNull ChatModels.Session s) { }
                 @Override public void onNewSession() { }
@@ -163,7 +150,6 @@ public class ChatReorderSheetTest {
     public void accessibilityActionsMoveARowAndAFailureBringsItBack() throws Exception {
         Env env = open(3);
         assertEquals("a,b,c", env.order());
-        assertEquals("#1,#2,#3", env.tags());
         List<ChatSwipeRow> rows = env.rows();
         // The first row cannot go up, the last cannot go down.
         assertFalse(hasAction(rows.get(0), "Move up"));
@@ -173,7 +159,6 @@ public class ChatReorderSheetTest {
 
         assertTrue(rows.get(0).performAccessibilityAction(actionId(rows.get(0), "Move down"), null));
         assertEquals("b,a,c", env.order());
-        assertEquals("#1,#2,#3", env.tags());
         assertEquals(1, env.moves.size());
         ChatReorder.Result move = env.moves.get(0);
         assertEquals("a", move.move.sessionId);
@@ -185,10 +170,9 @@ public class ChatReorderSheetTest {
         assertTrue(hasAction(after.get(1), "Move up") && hasAction(after.get(1), "Move down"));
         assertFalse(hasAction(after.get(0), "Move up"));
 
-        // The host refused: the rows go back, with their old window indices.
+        // The host refused: the rows go back, in their old order.
         env.callbacks.get(0).onFailed("nope");
         assertEquals("a,b,c", env.order());
-        assertEquals("#1,#2,#3", env.tags());
         assertFalse(hasAction(env.rows().get(0), "Move up"));
     }
 
@@ -215,7 +199,6 @@ public class ChatReorderSheetTest {
         assertEquals("a", env.moves.get(0).move.sessionId);
         assertEquals("c", env.moves.get(0).move.anchorId);
         assertFalse(env.moves.get(0).move.before);
-        assertEquals("#1,#2,#3", env.tags());
         // Nothing is left of the drag: no offset, scale or elevation.
         for (ChatSwipeRow row : env.rows()) {
             assertEquals(0f, row.getTranslationY(), 0f);

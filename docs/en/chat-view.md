@@ -142,10 +142,11 @@ The list opens at once with the conversations the app knows, without waiting for
 live connection are asked meanwhile and their answers change the open list; a host that does not answer keeps
 the rows known last. With nothing known yet it says `Looking for conversations…`.
 
-The list shows the agent conversations of all connected hosts with the agent,
-the project and the model. It follows the
-daemon's event stream, so rows change state, title and last line while the
-sheet is open.
+The list shows the agent conversations of all connected hosts, by host and in
+the order of their tmux windows. The rows look like those of the sidebar: what
+the agent said last (or asks), and how long it has been in its state. The list
+follows the daemon's event stream, so rows change while it is open. The agent,
+project and model are in the conversation's details.
 
 - Tap a row to switch to the conversation.
 - Swipe a row sideways to close the conversation. A snackbar offers **Undo**
@@ -153,9 +154,10 @@ sheet is open.
   closes in a row share one snackbar.
 - Press and hold a row, then drag it to reorder. The order is the order of the
   tmux windows on that host, so the real windows move.
-- A button opens the [new conversation sheet](#new-conversation-or-terminal).
-- With `sessions.chat.merge-sessions`, the terminal sessions are listed too,
-  under their own heading, and the **Terminal** pill returns to the terminal.
+- **+** opens the [new conversation sheet](#new-conversation-or-terminal), and
+  **Terminal** beside it returns to the terminal.
+- With `sessions.chat.merge-sessions`, the terminal sessions are there too,
+  folded into one line at the end. Without it, a button switches the terminal.
 
 The protocol details of closing and reordering are in
 [Terminal settings](terminal-settings.md#closing-conversations).

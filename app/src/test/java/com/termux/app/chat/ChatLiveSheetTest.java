@@ -158,6 +158,7 @@ public class ChatLiveSheetTest {
         List<ImageView> images = new ArrayList<>();
         images(row.contentView(), images);
         ImageView badge = images.get(images.size() - 1);
+        if (badge.getVisibility() != View.VISIBLE) return "none";
         return ShadowDrawable.class.cast(Shadows.shadowOf(badge.getDrawable())).getCreatedFromResId() + "/"
             + badge.getImageTintList().getDefaultColor();
     }
@@ -172,7 +173,7 @@ public class ChatLiveSheetTest {
         Env env = new Env();
         env.live.put(ENDPOINT, new ArrayList<>(java.util.Arrays.asList(sessions)));
         ChatUndoStack<ChatConversationsSheet.UndoItem> stack = new ChatUndoStack<>();
-        ChatConversationsSheet.show(activity, new View(activity), java.util.Arrays.asList(sessions), "a", null, false,
+        ChatConversationsSheet.show(activity, java.util.Arrays.asList(sessions), "a", null, false,
             Collections.emptyList(), null, style, new ChatConversationsSheet.Listener() {
                 @Override public void onSelect(@NonNull ChatModels.Session s) { }
                 @Override public void onNewSession() { }

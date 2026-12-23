@@ -2623,7 +2623,6 @@ public final class ChatOverlayController {
         ChatConversationsSource source = new ChatConversationsSource(hubLiveSource);
         conversationsSheet = ChatConversationsSheet.show(
             activity,
-            hostFrame,
             ChatConversationsSource.initial(hubLiveSource, knownConversations),
             activeSession != null ? activeSession.id : null,
             activeSession != null ? activeSession.host : null,

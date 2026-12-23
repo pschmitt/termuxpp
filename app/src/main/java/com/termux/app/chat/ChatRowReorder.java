@@ -31,15 +31,12 @@ final class ChatRowReorder implements ChatSwipeRow.DragListener {
     static final class Entry {
         @NonNull final ChatSwipeRow row;
         @NonNull final ChatModels.Session[] current;
-        /** Called when {@link #current} changed, to show the new window index. */
-        @NonNull final Runnable onChanged;
         int upAction = -1;
         int downAction = -1;
 
-        Entry(@NonNull ChatSwipeRow row, @NonNull ChatModels.Session[] current, @NonNull Runnable onChanged) {
+        Entry(@NonNull ChatSwipeRow row, @NonNull ChatModels.Session[] current) {
             this.row = row;
             this.current = current;
-            this.onChanged = onChanged;
         }
 
         boolean isOpen() {
@@ -136,10 +133,7 @@ final class ChatRowReorder implements ChatSwipeRow.DragListener {
                 if (e.isOpen() && !chosen.contains(e) && e.current[0].id.equals(s.id)
                     && ChatReorder.sameHost(e.current[0], s)) {
                     chosen.add(e);
-                    if (e.current[0] != s) {
-                        e.current[0] = s;
-                        e.onChanged.run();
-                    }
+                    e.current[0] = s;
                     break;
                 }
             }

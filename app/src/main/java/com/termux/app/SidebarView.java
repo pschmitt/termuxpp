@@ -490,49 +490,10 @@ final class SidebarView extends FrameLayout {
         }
     }
 
-    /** A conversation: its agent, topic and age, and below them its host and what it said last. */
     private final class ChatHolder extends Holder {
-        final LinearLayout line = new LinearLayout(getContext());
-        final ImageView icon = icon(20);
-        final TextView name = text(16, fg, true);
-        final TextView age = text(12, dim, false);
-        final TextView host = text(13, muted, true);
-        final TextView sub = text(13, dim, false);
-        final ImageView state = icon(16);
-        @Nullable private Boolean current;
+        private final ConversationRow line = new ConversationRow(getContext(), look, Color.TRANSPARENT);
 
         ChatHolder() {
-            line.setGravity(Gravity.CENTER_VERTICAL);
-            line.setMinimumHeight(dp(64));
-            line.setPadding(dp(10), dp(8), dp(12), dp(8));
-            FrameLayout tile = new FrameLayout(getContext());
-            tile.setBackground(shape(raised, dp(20)));
-            tile.addView(icon, new LayoutParams(dp(20), dp(20), Gravity.CENTER));
-            line.addView(tile, new LinearLayout.LayoutParams(dp(40), dp(40)));
-            LinearLayout top = new LinearLayout(getContext());
-            top.setGravity(Gravity.CENTER_VERTICAL);
-            top.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
-            LinearLayout.LayoutParams end = new LinearLayout.LayoutParams(-2, -2);
-            end.setMarginStart(dp(8));
-            top.addView(age, end);
-            LinearLayout bottom = new LinearLayout(getContext());
-            bottom.setGravity(Gravity.CENTER_VERTICAL);
-            host.setMaxWidth(dp(96));
-            LinearLayout.LayoutParams before = new LinearLayout.LayoutParams(-2, -2);
-            before.setMarginEnd(dp(6));
-            bottom.addView(host, before);
-            bottom.addView(sub, new LinearLayout.LayoutParams(0, -2, 1));
-            LinearLayout.LayoutParams badge = new LinearLayout.LayoutParams(dp(16), dp(16));
-            badge.setMarginStart(dp(8));
-            bottom.addView(state, badge);
-            LinearLayout texts = column();
-            texts.addView(top);
-            LinearLayout.LayoutParams second = new LinearLayout.LayoutParams(-1, -2);
-            second.topMargin = dp(2);
-            texts.addView(bottom, second);
-            LinearLayout.LayoutParams middle = new LinearLayout.LayoutParams(0, -2, 1);
-            middle.setMarginStart(dp(12));
-            line.addView(texts, middle);
             view = line;
             line.setOnClickListener(v -> listener.onRow(item.row));
             longPress(line, this);
@@ -541,48 +502,9 @@ final class SidebarView extends FrameLayout {
         @Override
         void bind() {
             SidebarModel.Row row = item.row;
-            TmuxProgramIcon program = TmuxProgramIcon.forCommand(row.program != null ? row.program : "sh");
-            icon.setImageResource(program.drawable);
-            Integer agentColor = row.chat != null ? row.chat.agentColor() : null;
-            icon.setImageTintList(ColorStateList.valueOf(agentColor != null ? agentColor
-                : TmuxProgramIcon.tint(program, muted, raised)));
-            setText(name, row.name);
-            String when = age(since(row));
-            setText(age, when);
-            show(age, !when.isEmpty());
-            setText(host, item.text);
-            show(host, item.text != null);
-            boolean red = "waiting".equals(row.state) || "error".equals(row.state);
-            TmuxAgentStateIcon badge = TmuxAgentStateIcon.forState(row.state);
-            String text = row.line != null ? row.line : badge != null ? sentence(string(badge.label)) : "";
-            setText(sub, text);
-            sub.setTextColor(red ? danger : dim);
-            boolean showState = badge != null && !"idle".equals(row.state);
-            if (showState) {
-                state.setImageResource(badge.drawable);
-                state.setImageTintList(ColorStateList.valueOf(red ? danger : TmuxAgentStateIcon.tint(badge, muted, panel)));
-            }
-            show(state, showState);
-            if (current == null || current != row.current) {
-                current = row.current;
-                line.setSelected(row.current);
-                line.setBackground(look.choice(row.current, Color.TRANSPARENT, dp(18)));
-            }
-            String description = row.name + (item.text != null ? ", " + item.text : "")
-                + (text.isEmpty() ? "" : ", " + text) + (badge != null ? ", " + string(badge.label) : "")
-                + (when.isEmpty() ? "" : ", " + when);
-            if (!Objects.equals(line.getContentDescription(), description)) line.setContentDescription(description);
+            line.bind(row.name, row.program, row.chat != null ? row.chat.agentColor() : null, row.state, row.line,
+                since(row), item.text, row.current);
         }
-    }
-
-    /** How long ago, short; empty when unknown. */
-    private String age(long since) {
-        if (since <= 0) return "";
-        long minutes = Math.max(0, System.currentTimeMillis() - since) / 60_000;
-        if (minutes < 1) return string(R.string.ui_sidebar_now);
-        if (minutes < 60) return getContext().getString(R.string.ui_sidebar_minutes, minutes);
-        if (minutes < 24 * 60) return getContext().getString(R.string.ui_sidebar_hours, minutes / 60);
-        return getContext().getString(R.string.ui_sidebar_days, minutes / (24 * 60));
     }
 
     private class RowHolder extends Holder {
