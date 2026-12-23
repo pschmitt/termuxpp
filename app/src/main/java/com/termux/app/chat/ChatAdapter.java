@@ -637,6 +637,7 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
             for (int i = next.size() - 1; i >= first; i--) {
                 ChatModels.Item item = next.get(i);
                 if (used[i] || (item.kind != ChatModels.Kind.USER && item.kind != ChatModels.Kind.SHELL)) continue;
+                if (isOlder(item, mine)) continue;
                 if (confirms(mine, item)) {
                     match = i;
                     break;
@@ -646,7 +647,7 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
                 used[match] = true;
                 adoptImages(mine, next.get(match));
                 pending.remove(mine);
-                forget(mine.id);
+                recorded(mine.id);
             } else {
                 rawItems.add(mine);
             }
@@ -666,6 +667,17 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
      */
     @Nullable
     String addOptimisticUser(@NonNull String text, @NonNull List<Bitmap> images) {
+        return addOptimistic(text, images, 0);
+    }
+
+    /** A prompt written at {@code writtenAtMs}, before this conversation was loaded: older items are not it. */
+    @Nullable
+    String restoreOptimistic(@NonNull String text, @NonNull List<Bitmap> images, long writtenAtMs) {
+        return addOptimistic(text, images, writtenAtMs);
+    }
+
+    @Nullable
+    private String addOptimistic(@NonNull String text, @NonNull List<Bitmap> images, long writtenAtMs) {
         String trimmed = text.trim();
         if (trimmed.isEmpty() && images.isEmpty()) return null;
         String id = "optimistic-" + System.nanoTime();
@@ -686,7 +698,7 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
             null,
             refs
         );
-        noteLast(id);
+        if (writtenAtMs > 0) writtenAt.put(id, writtenAtMs); else noteLast(id);
         rawItems.add(item);
         pending.add(item);
         rows.add(DisplayRow.single(item));
@@ -714,6 +726,27 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         failures.remove(id);
         inQueue.remove(id);
         sentAfter.remove(id);
+        writtenAt.remove(id);
+    }
+
+    /** When a bubble that was restored was written; the agent's clock may be a little off. */
+    private final java.util.Map<String, Long> writtenAt = new java.util.HashMap<>();
+    private static final long CLOCKS_DIFFER_MS = 60_000L;
+    @Nullable private java.util.function.Consumer<String> recordedListener;
+
+    /** Hears the id of each bubble whose prompt the agent has recorded. */
+    void setRecordedListener(@Nullable java.util.function.Consumer<String> listener) {
+        recordedListener = listener;
+    }
+
+    private void recorded(@NonNull String id) {
+        forget(id);
+        if (recordedListener != null) recordedListener.accept(id);
+    }
+
+    /** Whether the bubble {@code id} is in the conversation shown. */
+    boolean holds(@NonNull String id) {
+        return hasItem(id);
     }
 
     /** Whether the bubble {@code item} waits in the agent's queue, as far as the daemon tells. */
@@ -866,6 +899,14 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         notifyDataSetChanged();
     }
 
+    /** Whether {@code item} was there before the restored prompt {@code mine} was written. */
+    private boolean isOlder(@NonNull ChatModels.Item item, @NonNull ChatModels.Item mine) {
+        Long written = writtenAt.get(mine.id);
+        if (written == null) return false;
+        long at = ChatWorkingIndicator.parseTimestamp(item.timestamp);
+        return at > 0 && at < written - CLOCKS_DIFFER_MS;
+    }
+
     /** Whether the agent's record {@code item} is the prompt {@code mine} sent from here. */
     private static boolean confirms(@NonNull ChatModels.Item mine, @NonNull ChatModels.Item item) {
         String trimmed = item.kind == ChatModels.Kind.SHELL ? "!" + item.text.trim() : item.text.trim();
@@ -935,7 +976,7 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
                     if (goes != null && goes == 0)
                         takenEarly.add(new android.util.Pair<>(android.os.SystemClock.uptimeMillis(), existing));
                     // It arrived after all
-                    forget(existing.id);
+                    recorded(existing.id);
                     rawItems.set(i, item);
                     // The agent may take a later one first
                     settleQueued();

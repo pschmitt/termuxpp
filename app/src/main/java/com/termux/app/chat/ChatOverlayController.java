@@ -263,6 +263,8 @@ public final class ChatOverlayController {
 
     public ChatOverlayController(@NonNull TermuxActivity activity, @NonNull FrameLayout hostFrame) {
         ChatSessionHub.get().addListener(hubListener);
+        outbox = ChatOutbox.get(activity);
+        outbox.addListener(outboxListener);
         this.activity = activity;
         this.hostFrame = hostFrame;
     }
@@ -580,6 +582,7 @@ public final class ChatOverlayController {
             });
         }
         visible = false;
+        leaveConversation();
         stopStream();
         if (panels != null) panels.setHostVisible(false);
         if (overlay != null) overlay.setVisibility(View.GONE);
@@ -1163,12 +1166,17 @@ public final class ChatOverlayController {
     public void destroy() {
         dropShare();
         ChatSessionHub.get().removeListener(hubListener);
+        outbox.removeListener(outboxListener);
+        destroyed = true;
+        mainHandler.removeCallbacks(waitingCheck);
         stopStream();
         for (ChatClient c : clientsByUrl.values()) {
             c.shutdown();
         }
         clientsByUrl.clear();
         client = null;
+        // What was on its way from here is taken over
+        outbox.releaseAll(this);
     }
 
     private void ensureClient(String url, @Nullable String token) {
@@ -1262,6 +1270,8 @@ public final class ChatOverlayController {
     /** Per-id state of a replaced session: the cached page goes, drafts and list entries follow the new id. */
     private void moveSessionState(@NonNull String oldId, @NonNull String newId) {
         histories.remove(oldId);
+        outbox.moveSession(oldId, newId);
+        unanswered.move(oldId, newId);
         String draft = sessionDrafts.remove(oldId);
         if (draft != null && !sessionDrafts.containsKey(newId)) sessionDrafts.put(newId, draft);
         String terminal = terminalDrafts.remove(oldId);
@@ -1409,36 +1419,141 @@ public final class ChatOverlayController {
     /** Prompts sent per conversation whose user message has not come back from the transcript yet. */
     private final Map<String, List<String>> unconfirmedPrompts = new HashMap<>();
 
-    /** A prompt as it was sent: enough to send it again or put it back into the composer. */
+    /** Keeps the prompts until they have arrived, and sends those of conversations that are not shown. */
+    private final ChatOutbox outbox;
+
+    /** A prompt sent from here, or left from before, and what this view knows of it. */
     private static final class SendAttempt {
-        final String sessionId;
-        /** The bubble's text (agent syntax), and what went to the daemon. */
-        final String shown;
-        final String planText;
-        final List<ChatPromptFile> attachments;
-        final boolean clearFirst;
-        @Nullable final String replaces;
+        final ChatOutbox.Prompt prompt;
         /** Its bubble, null when it shows none. */
         @Nullable String bubbleId;
         /** The daemon of its conversation: another may be shown by the time an upload is through. */
         @Nullable ChatClient client;
-        /** When it was sent first (elapsed time), and how often it was tried without a connection. */
-        final long sentAtMs = SystemClock.elapsedRealtime();
+        /** How often it was tried without a connection. */
         int tries;
         /** It waits for the connection and goes out by itself. */
         boolean waiting;
-        /** The same for every try of this prompt that the daemon may have got already: it types it only once. */
-        String operationId = java.util.UUID.randomUUID().toString();
+        /** Its answer comes over HTTP, also when another conversation is shown by then. */
+        boolean overHttp;
 
-        SendAttempt(String sessionId, String shown, String planText, List<ChatPromptFile> attachments,
-                    boolean clearFirst, @Nullable String replaces) {
-            this.sessionId = sessionId;
-            this.shown = shown;
-            this.planText = planText;
-            this.attachments = attachments;
-            this.clearFirst = clearFirst;
-            this.replaces = replaces;
+        SendAttempt(@NonNull ChatOutbox.Prompt prompt) {
+            this.prompt = prompt;
         }
+
+        @NonNull
+        List<ChatPromptFile> files() {
+            return prompt.files != null ? prompt.files : Collections.emptyList();
+        }
+    }
+
+    /** What is still answered to this view then is the outbox's business. */
+    private boolean destroyed;
+
+    /** The prompts in {@link #outbox} that this view knows, by their id. */
+    private final Map<String, SendAttempt> attempts = new HashMap<>();
+
+    private final ChatOutbox.Listener outboxListener = new ChatOutbox.Listener() {
+        @Override
+        public void onPromptChanged(@NonNull ChatOutbox.Prompt prompt) {
+            SendAttempt a = attempts.get(prompt.id);
+            if (a == null) {
+                restorePrompts();
+                return;
+            }
+            unanswered.remove(prompt.id);
+            showState(a);
+            sendWaiting();
+        }
+
+        @Override
+        public void onPromptSent(@NonNull ChatOutbox.Prompt prompt) {
+            SendAttempt a = attempts.remove(prompt.id);
+            if (a == null) return;
+            unanswered.remove(prompt.id);
+            a.waiting = false;
+            if (a.bubbleId == null) return;
+            failedSends.remove(a.bubbleId);
+            if (adapter != null) adapter.setFailure(a.bubbleId, null);
+        }
+    };
+
+    /** The line under the bubble of a prompt that has not arrived, as the outbox has it. */
+    private void showState(@NonNull SendAttempt a) {
+        ChatOutbox.Prompt p = a.prompt;
+        a.waiting = p.state == ChatOutbox.State.WAITING;
+        if (a.bubbleId == null || adapter == null) return;
+        failedSends.put(a.bubbleId, a);
+        boolean unsure = p.state == ChatOutbox.State.DISPATCHED || p.state == ChatOutbox.State.UNSURE;
+        String reason = !p.reason.isEmpty() ? p.reason
+            : unsure ? "The host has not answered yet" : "There is no connection to the host";
+        adapter.setFailure(a.bubbleId, new ChatAdapter.SendFailure(reason, unsure, a.waiting));
+    }
+
+    /** Shows the prompts of the open conversation that were left from before the app was closed. */
+    private void restorePrompts() {
+        ChatModels.Session session = activeSession;
+        if (session == null || adapter == null) return;
+        boolean restored = false;
+        for (ChatOutbox.Prompt p : outbox.of(getClientFor(session.endpointUrl).endpoint(), session.id)) {
+            SendAttempt a = attempts.get(p.id);
+            if (a != null && (a.bubbleId == null || adapter.holds(a.bubbleId))) continue;
+            if (p.files == null) {
+                outbox.withFiles(p, this::restorePrompts);
+                // The ones after it stay behind it
+                break;
+            }
+            if (a == null) {
+                a = new SendAttempt(p);
+                a.client = getClientFor(session.endpointUrl);
+                attempts.put(p.id, a);
+            }
+            List<Bitmap> images = new ArrayList<>();
+            for (ChatPromptFile f : p.files) if (f.isImage() && f.thumb != null) images.add(f.thumb);
+            a.bubbleId = adapter.restoreOptimistic(p.shown, images, p.writtenAtMs);
+            if (a.bubbleId == null) continue;
+            sharpenOwnImages(a.bubbleId, p.files);
+            showState(a);
+            restored = true;
+        }
+        if (restored) sendWaiting();
+    }
+
+    /** It arrived, or the user took it back. */
+    private void forgetAttempt(@Nullable SendAttempt a) {
+        if (a == null) return;
+        attempts.remove(a.prompt.id);
+        outbox.remove(a.prompt);
+        if (uploading == a) {
+            uploading = null;
+            if (composerBar != null) composerBar.setUpload(0, false, -1, 0);
+        }
+    }
+
+    /** What the daemon says about a prompt it typed: the agent has it, or only its composer does. */
+    private void onReported(@Nullable SendAttempt a, boolean taken) {
+        if (a == null) return;
+        if (taken) forgetAttempt(a);
+        else outbox.setFailed(a.prompt, ChatOutbox.NOT_RECORDED, true);
+    }
+
+    /** The transcript has the prompt of the bubble {@code bubbleId}. */
+    private void onRecorded(@NonNull String bubbleId) {
+        for (SendAttempt a : new ArrayList<>(attempts.values())) {
+            if (!bubbleId.equals(a.bubbleId)) continue;
+            unanswered.remove(a.prompt.id);
+            failedSends.remove(bubbleId);
+            forgetAttempt(a);
+        }
+    }
+
+    /**
+     * The shown conversation is left. Nobody hears the answers to what went out over its socket any more: the outbox
+     * asks for them, and sends what waits.
+     */
+    private void leaveConversation() {
+        if (activeSession == null) return;
+        for (SendAttempt a : unanswered.of(activeSession.id)) if (!a.overHttp) outbox.release(a.prompt);
+        outbox.setShown(this, null, null);
     }
 
     /** The prompt being sent now, until it is delivered or fails. */
@@ -1451,6 +1566,7 @@ public final class ChatOverlayController {
                 if (a == lastSend) {
                     onSendReport(outcome.delivered, outcome.queued, outcome.steered, outcome.verified);
                 }
+                onReported(a, outcome.delivered || outcome.queued || outcome.steered);
                 if ((outcome.delivered || outcome.queued || outcome.steered) && a.bubbleId != null) {
                     failedSends.remove(a.bubbleId);
                     if (adapter != null) adapter.setFailure(a.bubbleId, null);
@@ -1459,8 +1575,9 @@ public final class ChatOverlayController {
 
             @Override
             public void onRefused(@NonNull SendAttempt a, @NonNull ChatClient.SendOutcome outcome) {
-                handleSendFailure(sendErrorText(outcome.code, outcome.message), "modal_open".equals(outcome.code), a);
+                handleSendFailure(ChatSendTracking.errorText(outcome.code, outcome.message), "modal_open".equals(outcome.code), a);
                 if (outcome.mayHaveArrived && a.bubbleId != null && adapter != null) {
+                    outbox.setFailed(a.prompt, ChatNoticeCard.sentenceCase(outcome.message), true);
                     adapter.setFailure(a.bubbleId, new ChatAdapter.SendFailure(
                         ChatNoticeCard.sentenceCase(outcome.message), true));
                 }
@@ -1470,19 +1587,21 @@ public final class ChatOverlayController {
             public void onNeverCame(@NonNull SendAttempt a) {
                 if (a.bubbleId == null || adapter == null) return;
                 if (a == lastSend) clearPendingDelivery();
-                // Like one that never left the phone
-                a.waiting = true;
-                failedSends.put(a.bubbleId, a);
-                adapter.setFailure(a.bubbleId, new ChatAdapter.SendFailure("The connection broke off", false, true));
+                if (outbox.isRemembered(a.prompt)) {
+                    // Like one that never left the phone
+                    outbox.setWaiting(a.prompt);
+                } else {
+                    outbox.setFailed(a.prompt, "The host does not know what became of it", true);
+                }
+                showState(a);
                 sendWaiting();
             }
-        });
 
-    @NonNull
-    private static String sendErrorText(@Nullable String code, @NonNull String message) {
-        return "foreign_draft".equals(code)
-            ? "the terminal's composer holds other text, so nothing was sent" : message;
-    }
+            @Override
+            public void onUnknown(@NonNull SendAttempt a) {
+                outbox.setFailed(a.prompt, "The connection broke off", true);
+            }
+        });
 
     /** Prompts that did not reach the agent, by their bubble's id: the failure line's menu sends them again. */
     private final Map<String, SendAttempt> failedSends = new HashMap<>();
@@ -1498,26 +1617,27 @@ public final class ChatOverlayController {
         mainHandler.removeCallbacks(waitingCheck);
         if (!visible || client == null || activeSession == null || adapter == null || failedSends.isEmpty()) return;
         SendAttempt next = null;
-        long now = SystemClock.elapsedRealtime();
         for (SendAttempt a : failedSends.values()) {
-            if (!a.waiting || !a.sessionId.equals(activeSession.id)) continue;
-            if (a.bubbleId != null && now - a.sentAtMs > ChatSendTracking.WAIT_MAX_MS && a != uploading) {
+            if (!a.waiting || !a.prompt.sessionId.equals(activeSession.id)) continue;
+            if (a.bubbleId != null && outbox.ageMs(a.prompt) > ChatSendTracking.WAIT_MAX_MS && a != uploading) {
+                outbox.setFailed(a.prompt, ChatOutbox.AWAY_TOO_LONG, false);
                 a.waiting = false;
-                adapter.setFailure(a.bubbleId, new ChatAdapter.SendFailure("The connection was away for too long",
-                    false));
+                adapter.setFailure(a.bubbleId, new ChatAdapter.SendFailure(ChatOutbox.AWAY_TOO_LONG, false));
                 continue;
             }
-            if (next == null || a.sentAtMs < next.sentAtMs) next = a;
+            if (next == null || a.prompt.writtenAtMs < next.prompt.writtenAtMs) next = a;
         }
         // Without a stream there is no connection to try; its next onReady comes here again
         if (next == null || sessionSocket == null || !sessionSocket.isOpen()) return;
-        if (uploading != null || pendingDeliveryText != null) {
+        if (uploading != null || pendingDeliveryText != null || outbox.isBehindAnother(next.prompt)
+            || !outbox.take(next.prompt, this)) {
             // One after the other, in the order they were written
             mainHandler.postDelayed(waitingCheck, ChatSendTracking.waitDelayMs(0));
             return;
         }
         next.client = client;
-        uploadAndSend(next.sessionId, next.planText, next.attachments, next.clearFirst, next.replaces, next);
+        uploadAndSend(next.prompt.sessionId, next.prompt.text, next.files(), next.prompt.clearFirst,
+            next.prompt.replaces, next);
         // For the ones behind it; it does nothing when none waits
         mainHandler.removeCallbacks(waitingCheck);
         mainHandler.postDelayed(waitingCheck, ChatSendTracking.waitDelayMs(next.tries));
@@ -1567,10 +1687,12 @@ public final class ChatOverlayController {
             olderFailed = false;
             keptDraft = null;
             // Nothing of the conversation left behind may reach this one: its stream, its delivery check
+            leaveConversation();
             stopStream();
             clearPendingDelivery();
         }
         activeSession = session;
+        if (visible) outbox.setShown(this, targetClient.endpoint(), session.id);
         // The composer is this conversation's from here on: what is typed while its page loads stays
         if (!sameConversation) {
             showDraft(sessionDrafts.get(session.id));
@@ -1596,6 +1718,7 @@ public final class ChatOverlayController {
             // Shown at once (or emptied, never the previous conversation's messages); the fresh page replaces it.
             showItems(session.id, cached != null ? cached : new ChatHistory());
         }
+        restorePrompts();
         fetchNewest(targetClient, session.id, new ChatClient.Callback<ChatModels.MessagesPage>() {
             @Override
             public void onSuccess(ChatModels.MessagesPage page) {
@@ -1909,6 +2032,10 @@ public final class ChatOverlayController {
             @Override
             public void onReady(long offset) {
                 sendWaiting();
+                for (SendAttempt a : unanswered.of(streamSession)) {
+                    // The outbox asks already, and says what it hears
+                    if (!outbox.take(a.prompt, ChatOverlayController.this)) unanswered.remove(a.prompt.id);
+                }
                 if (client != null) unanswered.ask(client, streamSession);
                 if (offset >= 0) lastByteOffset = Math.max(lastByteOffset, offset);
             }
@@ -1994,7 +2121,7 @@ public final class ChatOverlayController {
             public void onError(@Nullable String code, @NonNull String message) {
                 SendAttempt a = answered;
                 answered = null;
-                handleSendFailure(sendErrorText(code, message), "modal_open".equals(code), a);
+                handleSendFailure(ChatSendTracking.errorText(code, message), "modal_open".equals(code), a);
             }
 
             @Override
@@ -2003,6 +2130,8 @@ public final class ChatOverlayController {
                 answered = null;
                 // Not the report on an earlier prompt for the one that is on its way now
                 if (a == null || a == lastSend) onSendReport(delivered, queued, steered, verified);
+                // Without an id it may be about a draft: the transcript settles the prompt then
+                onReported(a, delivered || queued || steered);
             }
 
             @Override
@@ -2143,7 +2272,7 @@ public final class ChatOverlayController {
         if (attempt != null && uploading == attempt) uploading = null;
         // It waited, and was edited, deleted or sent by hand during this try
         if (attempt != null && attempt.waiting && failedSends.get(attempt.bubbleId) != attempt) return;
-        String failedText = attempt != null ? attempt.shown : pendingDeliveryText;
+        String failedText = attempt != null ? attempt.prompt.shown : pendingDeliveryText;
         if (attempt == null || attempt == lastSend) clearPendingDelivery();
         if (failedText != null) {
             for (List<String> pending : unconfirmedPrompts.values()) pending.remove(failedText.trim());
@@ -2151,11 +2280,15 @@ public final class ChatOverlayController {
         // By its bubble: a prompt of images only has no text to find it by
         if (!isModal && attempt != null && attempt.bubbleId != null && adapter != null) {
             attempt.waiting = ChatSendTracking.neverLeft(message)
-                && SystemClock.elapsedRealtime() - attempt.sentAtMs <= ChatSendTracking.WAIT_MAX_MS;
+                && outbox.ageMs(attempt.prompt) <= ChatSendTracking.WAIT_MAX_MS;
+            String reason = ChatNoticeCard.sentenceCase(ChatSendTracking.reasonOf(message));
+            boolean unsure = ChatSendTracking.mayHaveArrived(message);
+            // One that may have arrived is still on its way, until the daemon is asked
+            if (attempt.waiting) outbox.setWaiting(attempt.prompt);
+            else if (!unsure) outbox.setFailed(attempt.prompt, reason, false);
+            else if (!isShown(attempt)) outbox.release(attempt.prompt);
             failedSends.put(attempt.bubbleId, attempt);
-            adapter.setFailure(attempt.bubbleId, new ChatAdapter.SendFailure(
-                ChatNoticeCard.sentenceCase(ChatSendTracking.reasonOf(message)),
-                ChatSendTracking.mayHaveArrived(message), attempt.waiting));
+            adapter.setFailure(attempt.bubbleId, new ChatAdapter.SendFailure(reason, unsure, attempt.waiting));
             if (attempt.waiting) {
                 mainHandler.removeCallbacks(waitingCheck);
                 mainHandler.postDelayed(waitingCheck, ChatSendTracking.waitDelayMs(attempt.tries++));
@@ -2168,6 +2301,27 @@ public final class ChatOverlayController {
             && markFailed(failedText, ChatNoticeCard.sentenceCase(ChatSendTracking.reasonOf(message)),
                 ChatSendTracking.mayHaveArrived(message))) {
             return;
+        }
+        if (isModal && attempt != null && attempt.bubbleId != null && adapter != null && composerInput != null
+            && !composerInput.getText().toString().trim().isEmpty()) {
+            // No room for it in the composer: it stays where it is
+            String reason = ChatNoticeCard.sentenceCase(message);
+            failedSends.put(attempt.bubbleId, attempt);
+            outbox.setFailed(attempt.prompt, reason, false);
+            adapter.setFailure(attempt.bubbleId, new ChatAdapter.SendFailure(reason, false));
+            showWarningBanner(message, true, null, false);
+            return;
+        }
+        SendAttempt back = attempt != null ? attempt : lastSend;
+        if (back != null && back.prompt.shown.equals(failedText)) {
+            // Its text goes back into the composer, and its files with it
+            unanswered.remove(back.prompt.id);
+            if (stagedAttachments.isEmpty() && outbox.holds(back.prompt)) {
+                stagedAttachments.addAll(back.files());
+                refreshStagedAttachments();
+            }
+            forgetAttempt(back);
+            if (adapter != null && back.bubbleId != null) adapter.removeOptimistic(back.bubbleId);
         }
         if (adapter != null && failedText != null && !failedText.isEmpty()) {
             adapter.removeLastOptimistic(failedText);
@@ -2183,6 +2337,10 @@ public final class ChatOverlayController {
             null,
             !isModal
         );
+    }
+
+    private boolean isShown(@NonNull SendAttempt a) {
+        return visible && activeSession != null && activeSession.id.equals(a.prompt.sessionId);
     }
 
     /** A daemon can be replaced while the app runs: asked again with every connection. */
@@ -3490,33 +3648,47 @@ public final class ChatOverlayController {
         // The prompt's images from the phone's own copies: the composer's previews at once, sharp copies decoded
         // off the UI thread right after; nothing waits for the host
         List<Bitmap> ownImages = new ArrayList<>();
-        List<byte[]> ownBytes = new ArrayList<>();
         for (ChatPromptFile a : toUpload) {
             if (!a.isImage() || a.thumb == null) continue;
             ownImages.add(a.thumb);
-            ownBytes.add(a.bytes);
         }
         String bubbleId = null;
         if (adapter != null && (!text.isEmpty() || !ownImages.isEmpty())) {
             if (!text.isEmpty()) unconfirmedPrompts.computeIfAbsent(sid, k -> new ArrayList<>()).add(text.trim());
             String ownId = adapter.addOptimisticUser(text, ownImages);
             bubbleId = ownId;
-            if (ownId != null && !ownBytes.isEmpty()) {
-                ChatAdapter target = adapter;
-                new Thread(() -> {
-                    List<Bitmap> sharp = new ArrayList<>();
-                    for (byte[] b : ownBytes) sharp.add(ChatClient.decodeDownsampled(b, ChatAdapter.THUMB_WIDTH));
-                    activity.runOnUiThread(() -> target.upgradeOwnImages(ownId, sharp));
-                }, "chat-own-images").start();
-            }
+            if (ownId != null) sharpenOwnImages(ownId, toUpload);
             disarmRail();
             if (reading != null) reading.toEnd();
         }
-        lastSend = new SendAttempt(sid, text, plan.text, toUpload, clearFirst, plan.replaces);
+        lastSend = newAttempt(null, sid, text, plan, toUpload);
         lastSend.bubbleId = bubbleId;
-        lastSend.client = client;
         schedulePendingDelivery(text);
         uploadAndSend(sid, plan.text, toUpload, clearFirst, plan.replaces, lastSend);
+    }
+
+    /** Writes the prompt down before anything is done for it; {@code operationId}: null for a new one. */
+    @NonNull
+    private SendAttempt newAttempt(@Nullable String operationId, @NonNull String sessionId, @NonNull String shown,
+                                   @NonNull SendPlan plan, @NonNull List<ChatPromptFile> files) {
+        SendAttempt a = new SendAttempt(outbox.add(operationId, client.endpoint(), sessionId, shown, plan.text, files,
+            plan.clearFirst, plan.replaces, this));
+        a.client = client;
+        attempts.put(a.prompt.id, a);
+        return a;
+    }
+
+    /** Decodes the images of a bubble that shows the composer's small previews so far. */
+    private void sharpenOwnImages(@NonNull String bubbleId, @NonNull List<ChatPromptFile> files) {
+        ChatAdapter target = adapter;
+        List<byte[]> images = new ArrayList<>();
+        for (ChatPromptFile f : files) if (f.isImage() && f.thumb != null) images.add(f.bytes);
+        if (target == null || images.isEmpty()) return;
+        new Thread(() -> {
+            List<Bitmap> sharp = new ArrayList<>();
+            for (byte[] b : images) sharp.add(ChatClient.decodeDownsampled(b, ChatAdapter.THUMB_WIDTH));
+            activity.runOnUiThread(() -> target.upgradeOwnImages(bubbleId, sharp));
+        }, "chat-own-images").start();
     }
 
     /** The menu behind a failed prompt's line. */
@@ -3531,13 +3703,14 @@ public final class ChatOverlayController {
             @Override
             public void onEdit() {
                 SendAttempt a = failedSends.remove(itemId);
-                if (a != null) unanswered.remove(a.operationId);
+                if (a != null) unanswered.remove(a.prompt.id);
+                forgetAttempt(a);
                 if (adapter != null) adapter.removeOptimistic(itemId);
                 forgetUnconfirmed(text);
                 if (composerInput == null) return;
                 setComposerTextProgrammatically(fromAgentSyntax(text));
-                if (a != null && !a.attachments.isEmpty()) {
-                    stagedAttachments.addAll(a.attachments);
+                if (a != null && !a.files().isEmpty()) {
+                    stagedAttachments.addAll(a.files());
                     refreshStagedAttachments();
                 }
                 updateComposerMode();
@@ -3548,7 +3721,8 @@ public final class ChatOverlayController {
             @Override
             public void onDelete() {
                 SendAttempt a = failedSends.remove(itemId);
-                if (a != null) unanswered.remove(a.operationId);
+                if (a != null) unanswered.remove(a.prompt.id);
+                forgetAttempt(a);
                 forgetUnconfirmed(text);
                 if (adapter != null) adapter.removeOptimistic(itemId);
             }
@@ -3563,34 +3737,36 @@ public final class ChatOverlayController {
     /** Sends a failed prompt again, with its attachments: the old bubble makes way for a new one. */
     private void retryFailedPrompt(@NonNull String itemId, @NonNull String text) {
         if (client == null || activeSession == null || adapter == null) return;
-        SendAttempt a = failedSends.remove(itemId);
-        if (a == null) {
-            a = new SendAttempt(activeSession.id, text, text, new ArrayList<>(), false, null);
-        }
-        if (!a.sessionId.equals(activeSession.id)) return;
+        SendAttempt old = failedSends.get(itemId);
+        if (old != null && !old.prompt.sessionId.equals(activeSession.id)) return;
+        failedSends.remove(itemId);
+        String shown = old != null ? old.prompt.shown : text;
+        String sent = old != null ? old.prompt.text : text;
+        List<ChatPromptFile> files = old != null ? old.files() : new ArrayList<>();
+        String sid = activeSession.id;
         List<Bitmap> own = adapter.ownImagesOf(itemId);
         adapter.removeOptimistic(itemId);
         forgetUnconfirmed(text);
-        if (!a.shown.isEmpty()) unconfirmedPrompts.computeIfAbsent(a.sessionId, k -> new ArrayList<>()).add(a.shown.trim());
+        if (!shown.isEmpty()) unconfirmedPrompts.computeIfAbsent(sid, k -> new ArrayList<>()).add(shown.trim());
         // The terminal's composer as it is now, not as it was at the first try: text in it that this send does not
         // name is somebody's draft to the daemon, which then refuses every retry
-        String fromTerm = terminalDrafts.remove(a.sessionId);
-        SendPlan plan = planSend(a.planText, fromTerm, !a.attachments.isEmpty());
+        String fromTerm = terminalDrafts.remove(sid);
+        SendPlan plan = planSend(sent, fromTerm, !files.isEmpty());
         if (plan.replaces != null && composerInput != null) {
             // Cleared in the terminal, but still here to be sent next
             keptDraft = composerInput.getText().toString();
         }
         // Without an answer to the first try the daemon may have typed it: the same id, and it is not typed again.
         // After an answer the user wants it typed again.
-        String sameId = unanswered.remove(a.operationId) != null ? a.operationId : null;
-        a = new SendAttempt(a.sessionId, a.shown, plan.text, a.attachments, plan.clearFirst, plan.replaces);
-        if (sameId != null) a.operationId = sameId;
-        a.bubbleId = adapter.addOptimisticUser(a.shown, own);
+        boolean noAnswer = old != null && (unanswered.remove(old.prompt.id) != null
+            || old.prompt.state == ChatOutbox.State.DISPATCHED || old.prompt.state == ChatOutbox.State.WAITING);
+        forgetAttempt(old);
+        SendAttempt a = newAttempt(noAnswer ? old.prompt.id : null, sid, shown, plan, files);
+        a.bubbleId = adapter.addOptimisticUser(shown, own);
         if (reading != null) reading.toEnd();
-        a.client = client;
         lastSend = a;
-        schedulePendingDelivery(a.shown);
-        uploadAndSend(a.sessionId, a.planText, a.attachments, a.clearFirst, a.replaces, a);
+        schedulePendingDelivery(shown);
+        uploadAndSend(sid, plan.text, files, plan.clearFirst, plan.replaces, a);
     }
 
     /** What the composer held when a retry had the same text cleared in the terminal; it stays in the composer. */
@@ -3602,7 +3778,7 @@ public final class ChatOverlayController {
         if (a == null && lastSend != null && itemId.equals(lastSend.bubbleId)) a = lastSend;
         List<byte[]> files = new ArrayList<>();
         if (a != null) {
-            for (ChatPromptFile file : a.attachments) {
+            for (ChatPromptFile file : a.files()) {
                 // The same ones the bubble shows, so the index fits
                 if (file.isImage() && file.thumb != null) {
                     files.add(file.bytes);
@@ -3634,7 +3810,14 @@ public final class ChatOverlayController {
         String id = adapter.markLastOptimisticFailed(text, reason, unsure);
         if (id == null) return false;
         SendAttempt a = lastSend;
-        if (a != null && a.shown.trim().equals(text.trim())) failedSends.put(id, a);
+        if (a != null && a.prompt.shown.trim().equals(text.trim())) {
+            failedSends.put(id, a);
+            // "Not yet" is no answer: it may still be uploading, or on its way
+            if (!unsure) {
+                unanswered.remove(a.prompt.id);
+                outbox.setFailed(a.prompt, reason, false);
+            }
+        }
         return true;
     }
 
@@ -3768,6 +3951,7 @@ public final class ChatOverlayController {
         ChatPromptUploads.run(client, sessionId, files, new ChatPromptUploads.Listener() {
             @Override
             public boolean goesOn() {
+                if (destroyed) return false;
                 if (attempt == null || !attempt.waiting || failedSends.get(attempt.bubbleId) == attempt) return true;
                 // Edited, deleted or sent by hand meanwhile
                 if (uploading == attempt) {
@@ -3803,49 +3987,70 @@ public final class ChatOverlayController {
     /** The second half of {@link #uploadAndSend}: the files are on the host, the prompt goes out. */
     private void sendUploaded(@NonNull ChatClient client, String sessionId, String text, List<String> uploadedIds,
                               boolean clearFirst, @Nullable String replaces, @Nullable SendAttempt attempt) {
-        final boolean submit = attempt != null;
-        if (attempt != null) {
-            uploading = null;
-            if (attempt.waiting) {
-                // The connection is back: from here on it is a prompt like any other
-                attempt.waiting = false;
-                failedSends.remove(attempt.bubbleId);
-                if (adapter != null && attempt.bubbleId != null) adapter.setFailure(attempt.bubbleId, null);
-                if (!attempt.shown.isEmpty()) {
-                    unconfirmedPrompts.computeIfAbsent(sessionId, k -> new ArrayList<>()).add(attempt.shown.trim());
-                }
-                lastSend = attempt;
-                schedulePendingDelivery(attempt.shown);
-            }
-        }
-        if (attempt != null) unanswered.add(attempt.operationId, sessionId, attempt);
-        final String operationId = attempt != null ? attempt.operationId : null;
-        // The socket is the shown conversation's: a prompt whose upload outlasted a switch must not go there
-        if (submit && sessionSocket != null && sessionSocket.isOpen()
-            && activeSession != null && activeSession.id.equals(sessionId)) {
-            sessionSocket.sendMessage(text, uploadedIds, clearFirst, replaces, operationId);
-        } else {
-            if (submit) client.sendReportListener = this::onSendReport;
-            client.sendMessage(sessionId, text, uploadedIds, submit, clearFirst, replaces, operationId,
+        if (attempt == null) {
+            client.sendMessage(sessionId, text, uploadedIds, false, clearFirst, replaces, null,
                 new ChatClient.Callback<Void>() {
                 @Override
-                public void onSuccess(Void result) {
-                    unanswered.remove(operationId);
-                }
+                public void onSuccess(Void result) { }
 
                 @Override
                 public void onError(@NonNull String message) {
-                    // Taken back by the user, or settled by a question for it
-                    if (submit && !unanswered.contains(operationId)) return;
-                    if (!ChatSendTracking.mayHaveArrived(message)) unanswered.remove(operationId);
-                    if (submit) {
-                        handleSendFailure(message, message.contains("Interactive menu"), attempt);
-                    } else {
-                        Toast.makeText(activity, "Send failed: " + message, Toast.LENGTH_SHORT).show();
-                    }
+                    Toast.makeText(activity, "Send failed: " + message, Toast.LENGTH_SHORT).show();
                 }
             });
+            return;
         }
+        if (attempt.waiting) {
+            // The connection is back: from here on it is a prompt like any other
+            attempt.waiting = false;
+            failedSends.remove(attempt.bubbleId);
+            if (adapter != null && attempt.bubbleId != null) adapter.setFailure(attempt.bubbleId, null);
+            if (!attempt.prompt.shown.isEmpty()) {
+                unconfirmedPrompts.computeIfAbsent(sessionId, k -> new ArrayList<>()).add(attempt.prompt.shown.trim());
+            }
+            lastSend = attempt;
+            schedulePendingDelivery(attempt.prompt.shown);
+        }
+        // The ones behind it wait until it has gone
+        outbox.dispatch(attempt.prompt, () -> {
+            if (uploading == attempt) uploading = null;
+            if (destroyed) return;
+            sendPrompt(client, attempt, uploadedIds);
+        });
+    }
+
+    private void sendPrompt(@NonNull ChatClient client, @NonNull SendAttempt attempt, @NonNull List<String> uploadedIds) {
+        final ChatOutbox.Prompt p = attempt.prompt;
+        unanswered.add(p.id, p.sessionId, attempt);
+        // The socket is the shown conversation's: a prompt whose upload outlasted a switch must not go there
+        if (sessionSocket != null && sessionSocket.isOpen() && isShown(attempt)) {
+            attempt.overHttp = false;
+            sessionSocket.sendMessage(p.text, uploadedIds, p.clearFirst, p.replaces, p.id);
+            return;
+        }
+        attempt.overHttp = true;
+        final boolean[] taken = new boolean[1];
+        client.sendReportListener = (delivered, queued, steered, verified) -> {
+            taken[0] = delivered || queued || steered;
+            if (attempt == lastSend) onSendReport(delivered, queued, steered, verified);
+        };
+        client.sendMessage(p.sessionId, p.text, uploadedIds, true, p.clearFirst, p.replaces, p.id,
+            new ChatClient.Callback<Void>() {
+            @Override
+            public void onSuccess(Void result) {
+                if (!destroyed && unanswered.remove(p.id) != null) onReported(attempt, taken[0]);
+            }
+
+            @Override
+            public void onError(@NonNull String message) {
+                if (destroyed) return;
+                attempt.overHttp = false;
+                // Taken back by the user, or settled by a question for it
+                if (!unanswered.contains(p.id)) return;
+                if (!ChatSendTracking.mayHaveArrived(message)) unanswered.remove(p.id);
+                handleSendFailure(message, message.contains("Interactive menu"), attempt);
+            }
+        });
     }
 
     /**
@@ -4234,6 +4439,7 @@ public final class ChatOverlayController {
                 }
             });
         adapter.setOwnImageClickListener(this::openOwnImages);
+        adapter.setRecordedListener(this::onRecorded);
         adapter.setFullItemLoader((preview, callback) -> {
             if (client != null && activeSession != null) client.fetchItem(activeSession.id, preview.id, callback);
             // Not at once: rows ask for it while they are drawn

@@ -76,6 +76,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import com.termux.app.chat.ChatModels;
+import com.termux.app.chat.ChatOutbox;
 import com.termux.app.chat.ChatSessionHub;
 
 import java.util.ArrayList;
@@ -245,6 +246,7 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
         permissionStatePublisher.start();
         NixppRuntimeRecovery.startWatchdog(this);
         ChatSessionHub.get().addListener(chatHubListener);
+        ChatOutbox.start(this);
         refreshDaemonNotifications();
 
         mBackgroundSaver = createBackgroundSaver();

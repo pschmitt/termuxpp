@@ -29,10 +29,13 @@ final class ChatUnansweredSends<T> {
 
         /** It never reached the daemon: sending it again, with the same id, is safe. */
         void onNeverCame(@NonNull T send);
+
+        /** A daemon that knows no ids: only the transcript can tell. */
+        default void onUnknown(@NonNull T send) { }
     }
 
     private static final class Entry<T> {
-        final String sessionId;
+        String sessionId;
         final T send;
 
         Entry(String sessionId, T send) {
@@ -58,6 +61,19 @@ final class ChatUnansweredSends<T> {
     T remove(@Nullable String operationId) {
         Entry<T> entry = operationId != null ? sends.remove(operationId) : null;
         return entry != null ? entry.send : null;
+    }
+
+    /** The prompts of {@code sessionId}. */
+    @NonNull
+    List<T> of(@NonNull String sessionId) {
+        List<T> found = new ArrayList<>();
+        for (Entry<T> e : sends.values()) if (e.sessionId.equals(sessionId)) found.add(e.send);
+        return found;
+    }
+
+    /** The daemon gave the conversation another id. */
+    void move(@NonNull String oldId, @NonNull String newId) {
+        for (Entry<T> e : sends.values()) if (e.sessionId.equals(oldId)) e.sessionId = newId;
     }
 
     boolean contains(@NonNull String operationId) {
@@ -92,7 +108,7 @@ final class ChatUnansweredSends<T> {
                     case SENT: host.onSent(asked.send, outcome); break;
                     case FAILED: host.onRefused(asked.send, outcome); break;
                     case NEVER_CAME: host.onNeverCame(asked.send); break;
-                    default: break; // A daemon that knows no ids: the transcript has to tell
+                    default: host.onUnknown(asked.send);
                 }
             }
 

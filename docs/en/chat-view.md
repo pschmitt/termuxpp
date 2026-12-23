@@ -897,8 +897,9 @@ in a small line under the prompt's bubble:
   connection was away for too long.
 - **Waiting for the connection** (amber "…"): the prompt never left the phone.
   It goes out by itself, in the order written, when the connection is back
-  within 10 minutes and the conversation is open; after that it could not be
-  sent. **Send now** tries at once.
+  within 10 minutes, also when another conversation, the terminal or another
+  app is on screen; after that it could not be sent. **Send now** tries at
+  once.
 - **May not have arrived** (amber "?"): nothing confirmed the prompt, 15
   seconds after a send the composer took, or 30 seconds after sending when the
   daemon sends no report (never while the agent is working). It may still
@@ -908,6 +909,16 @@ When the connection breaks off during a send, the app asks the daemon what becam
 of the prompt as soon as it is back. A prompt that never came is sent then, one that
 was typed is not typed again. A daemon from before this feature cannot tell; the
 line then stays until the conversation shows the prompt.
+
+Prompts that have not arrived are kept on the phone with their attachments, in
+the app's private storage and outside of backups. When the app was closed or
+stopped by Android in between, they are in their conversation again and follow
+the same rules: one that never left the phone goes out, for one that did the
+daemon is asked first. The daemon remembers a prompt for an hour; when it is
+asked later than 50 minutes after the send, the prompt is not sent again by
+itself but marked "May not have arrived". A prompt that could not be sent is
+kept for 30 days unless it is sent again or deleted. Text and attachments still
+in the composer are not kept.
 
 **Send again** stands next to "Could not be sent". A tap on the line shows why
 (for example that there is no connection to the host), and offers **Send

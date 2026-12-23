@@ -206,6 +206,10 @@ public class ChatUnsentPromptTest {
         assertFalse(ChatSendTracking.neverLeft("Try again"));
         assertFalse(ChatSendTracking.neverLeft("Broken pipe"));
         assertTrue(ChatSendTracking.mayHaveArrived("Broken pipe"));
+        // Closed without an answer: the host may have typed it before that
+        assertTrue(ChatSendTracking.mayHaveArrived("The host did not answer"));
+        assertTrue(ChatSendTracking.mayHaveArrived("Unexpected end of file from server"));
+        assertFalse(ChatSendTracking.neverLeft("The host did not answer"));
         // And these are refusals
         assertFalse(ChatSendTracking.neverLeft("File upload failed: upload exceeds the 250 MiB limit"));
         assertFalse(ChatSendTracking.neverLeft("empty message"));
@@ -224,5 +228,24 @@ public class ChatUnsentPromptTest {
         assertNotNull(withText(root, "Send now"));
         adapter.setFailure(id, null);
         assertEquals(null, withText(bindFirst(), "Waiting for the connection"));
+    }
+
+    private static ChatModels.Item user(String id, String text, String at) throws Exception {
+        return item(new JSONObject().put("id", id).put("kind", "user").put("text", text).put("timestamp", at).toString());
+    }
+
+    @Test
+    public void aRestoredPromptIsNotTakenForAnOlderOneWithTheSameWords() throws Exception {
+        long written = ChatWorkingIndicator.parseTimestamp("2026-12-01T12:00:00Z");
+        List<String> recorded = new ArrayList<>();
+        adapter.setRecordedListener(recorded::add);
+        String id = adapter.restoreOptimistic("continue", Collections.emptyList(), written);
+        adapter.submitList(Collections.singletonList(user("1", "continue", "2026-12-01T11:00:00Z")));
+        assertTrue(adapter.holds(id));
+        assertTrue(recorded.isEmpty());
+        adapter.submitList(Arrays.asList(user("1", "continue", "2026-12-01T11:00:00Z"),
+            user("2", "continue", "2026-12-01T12:00:05Z")));
+        assertFalse(adapter.holds(id));
+        assertEquals(Collections.singletonList(id), recorded);
     }
 }

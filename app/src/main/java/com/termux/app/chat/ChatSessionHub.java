@@ -118,6 +118,20 @@ public final class ChatSessionHub {
         startGateway();
     }
 
+    /**
+     * Keeps the streams up for {@code owner} with the settings of the last {@link #start}, until {@link #stop}.
+     * Without one in this process there is nothing to keep up. Call on the main thread.
+     */
+    void hold(@NonNull String owner) {
+        if (!defaultUrl.isEmpty()) start(owner, defaultUrl, token);
+    }
+
+    /** The token of the last {@link #start}. */
+    @Nullable
+    String token() {
+        return token;
+    }
+
     /** Drops an owner; closes every stream when it was the last. Call on the main thread. */
     public void stop(@NonNull String owner) {
         if (!owners.remove(owner)) return;

@@ -85,6 +85,13 @@ final class ChatSendTracking {
         return null;
     }
 
+    /** The daemon's refusal of a send in words. */
+    @NonNull
+    static String errorText(@Nullable String code, @NonNull String message) {
+        return "foreign_draft".equals(code)
+            ? "the terminal's composer holds other text, so nothing was sent" : message;
+    }
+
     /** What a failed upload's message starts with. The prompt itself was not sent then. */
     static final String UPLOAD_FAILED = "File upload failed: ";
 
@@ -119,7 +126,10 @@ final class ChatSendTracking {
 
     private static boolean brokeOff(@NonNull String message) {
         String m = message.toLowerCase(java.util.Locale.ROOT);
-        return m.contains("broken pipe") || m.contains("connection reset") || m.contains("invalid http response");
+        return m.contains("broken pipe") || m.contains("connection reset") || m.contains("invalid http response")
+            // Closed before the first line of an answer, by the unix socket's client and by the platform's
+            || m.contains("the host did not answer") || m.contains("unexpected end of") || m.contains("socket closed")
+            || m.contains("connection abort");
     }
 
     /** Whether the prompt may be with the agent all the same: it went out, and no answer came. */
