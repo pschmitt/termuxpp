@@ -34,6 +34,7 @@ public class ChatStreamTest {
     private final List<String> states = new ArrayList<>();
     private final List<String> ends = new ArrayList<>();
     private final List<String> answers = new ArrayList<>();
+    private final List<String> queues = new ArrayList<>();
     private ServerSocket server;
     private volatile Socket peer;
 
@@ -47,6 +48,7 @@ public class ChatStreamTest {
                             boolean queued, boolean canBackground) {
             states.add(state);
         }
+        @Override public void onQueue(@Nullable List<String> queue, boolean holds) { queues.add(queue + " " + holds); }
         @Override public void onAnswered(@NonNull String operationId) { answers.add(operationId); }
         @Override
         public void onSent(boolean delivered, boolean queued, boolean steered, boolean verified) {
@@ -119,6 +121,16 @@ public class ChatStreamTest {
         shadowOf(Looper.getMainLooper()).idle();
         assertEquals(1, states.size());
         assertTrue(ends.isEmpty());
+    }
+
+    @Test
+    public void theStateSaysWhatIsQueued() throws Exception {
+        connect();
+        send("{\"type\":\"state\",\"queueSize\":2,\"queue\":[\"a\",\"\"]}");
+        send("{\"type\":\"state\",\"queued\":true}");
+        send("{\"type\":\"state\"}");
+        until(() -> queues.size() == 3, true);
+        assertEquals(java.util.Arrays.asList("[a, ] true", "null true", "null false"), queues);
     }
 
     @Test

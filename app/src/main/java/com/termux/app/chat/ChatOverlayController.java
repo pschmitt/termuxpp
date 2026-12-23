@@ -1649,6 +1649,13 @@ public final class ChatOverlayController {
             }
 
             @Override
+            public void onQueue(@Nullable List<String> queue, boolean holds) {
+                if (adapter == null || activeSession == null || !streamSession.equals(activeSession.id)) return;
+                if (reading != null) reading.onQueue(() -> adapter.setQueue(queue, holds));
+                else adapter.setQueue(queue, holds);
+            }
+
+            @Override
             public void onCompacting(boolean isCompacting) {
                 compacting = isCompacting;
                 if (adapter != null) adapter.setCompacting(isCompacting);

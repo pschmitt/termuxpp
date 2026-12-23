@@ -133,6 +133,15 @@ final class ChatReadingPlace {
         else if (item.kind == ChatModels.Kind.USER || item.kind == ChatModels.Kind.SHELL) candidate = null;
     }
 
+    /** {@code change} updates the queued prompts at the end and says whether the list changed. */
+    void onQueue(@NonNull java.util.function.BooleanSupplier change) {
+        boolean follow = follows();
+        Place place = held && !follow ? place() : null;
+        if (!change.getAsBoolean()) return;
+        if (follow) scrollToEnd();
+        else restore(place);
+    }
+
     /** {@code change} replaces the adapter's items by those of {@code sessionId}: opened, or loaded again. */
     void onReload(@NonNull String sessionId, @NonNull Runnable change) {
         boolean same = sessionId.equals(session);

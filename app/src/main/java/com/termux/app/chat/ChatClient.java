@@ -85,6 +85,12 @@ public class ChatClient {
          * when none or from an older daemon: 0). Called right before {@link #onState} of the same frame.
          */
         default void onQueueSize(int queueSize) { }
+        /**
+         * What the prompts in the agent's queue say, oldest first (the state frame's {@code queue}); one that is
+         * only an image is empty. Null when the frame has none: nothing is queued, or, when the agent
+         * {@code holds} some, the daemon or the agent does not tell which. Called right before {@link #onState} of the same frame.
+         */
+        default void onQueue(@Nullable List<String> queue, boolean holds) { }
         default void onDraft(@NonNull String text, @NonNull List<ChatModels.PendingAttachment> attachments) { }
         /** The draft with the {@code [Image #N]} chips of its text (none from an older daemon). */
         default void onDraft(@NonNull String text, @NonNull List<ChatModels.PendingAttachment> attachments,
@@ -804,9 +810,13 @@ public class ChatClient {
                         boolean canBackground = obj.optBoolean("canBackground", false);
                         boolean compacting = obj.optBoolean("compacting", false);
                         int queueSize = Math.max(0, obj.optInt("queueSize", 0));
+                        org.json.JSONArray texts = obj.optJSONArray("queue");
+                        List<String> queue = texts != null ? new ArrayList<>() : null;
+                        for (int i = 0; texts != null && i < texts.length(); i++) queue.add(texts.optString(i, ""));
                         deliver.accept(() -> {
                             listener.onCompacting(compacting);
                             listener.onQueueSize(queueSize);
+                            listener.onQueue(queue, queued || queueSize > 0);
                             listener.onState(state, prompt, modal, paneError, dialog, queued, canBackground);
                         });
                     } else if ("draft".equals(type)) {

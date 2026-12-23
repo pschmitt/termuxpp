@@ -28,9 +28,35 @@ final class ChatSendTracking {
      * Claude records a pasted image as a marker and may join paragraphs.
      */
     static boolean sameText(@NonNull String sent, @NonNull String recorded) {
+        if (isCut(sent)) return norm(recorded).startsWith(norm(sent.substring(0, sent.length() - 1)));
         String a = norm(sent);
         String b = norm(recorded);
         return a.equals(b) || (!a.isEmpty() && b.endsWith(a));
+    }
+
+    /** The daemon cuts a queued prompt after this many characters and ends it with an ellipsis. */
+    private static final int QUEUE_TEXT_MAX = 4000;
+
+    private static boolean isCut(@NonNull String text) {
+        return text.length() > QUEUE_TEXT_MAX && text.endsWith("\u2026");
+    }
+
+    /** One or more paths of uploaded images and nothing else. */
+    private static final java.util.regex.Pattern IMAGE_PATHS =
+        java.util.regex.Pattern.compile("(?i)(\\S+\\.(png|jpe?g|webp|gif)\\s*)+");
+
+    /**
+     * Whether {@code queued}, a text of the agent's queue, is the prompt {@code sent} from here. {@code exactly}:
+     * the same words; otherwise it may have pasted paths before them, or lack the {@code !} of a shell command.
+     */
+    static boolean isQueued(@NonNull String sent, @NonNull String queued, boolean exactly) {
+        if (isCut(queued)) return norm(sent).startsWith(norm(queued.substring(0, queued.length() - 1)));
+        String a = norm(sent);
+        String b = norm(queued);
+        if (a.equals(b)) return true;
+        if (exactly) return false;
+        if (a.isEmpty()) return IMAGE_PATHS.matcher(b).matches();
+        return b.endsWith(a) || (a.startsWith("!") && b.equals(a.substring(1).trim()));
     }
 
     @NonNull

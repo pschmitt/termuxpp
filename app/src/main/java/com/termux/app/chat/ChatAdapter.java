@@ -178,6 +178,22 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
     private final Map<String, List<Bitmap>> localImages = new java.util.HashMap<>();
     /** Prompts sent from here that did not reach the agent, by their bubble's id. */
     private final Map<String, SendFailure> failures = new java.util.HashMap<>();
+    /** The id prefix of a queued prompt that has no bubble of its own here: sent elsewhere, or by an earlier app. */
+    private static final String FROM_QUEUE = "optimistic-queue-";
+    /** How long a prompt that left the queue is kept while the agent's record of it has not come. */
+    static final long QUEUE_GRACE_MS = 10_000L;
+    /**
+     * The bubbles of the prompts in the agent's queue: 0, or once one left the queue, when it goes if nothing
+     * records it (uptime). They stay at the end of the conversation.
+     */
+    private final Map<String, Long> inQueue = new java.util.HashMap<>();
+    /** The daemon tells what is queued. Otherwise {@link #queued} stands for every bubble not recorded yet. */
+    private boolean queueKnown;
+    /** The last item of the conversation when a prompt was sent: what records it comes later. */
+    private final Map<String, String> sentAfter = new java.util.HashMap<>();
+    /** The user's messages that came last, with their time: a queued prompt may be recorded before it is unlisted. */
+    private final java.util.ArrayDeque<android.util.Pair<Long, ChatModels.Item>> arrived = new java.util.ArrayDeque<>();
+    private final android.os.Handler queueHandler = new android.os.Handler(android.os.Looper.getMainLooper());
     @Nullable private FailedPromptListener failedPromptListener;
     @Nullable private OwnImageClickListener ownImageClickListener;
 
@@ -212,7 +228,7 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         String target = text != null ? text.trim() : null;
         for (int i = rawItems.size() - 1; i >= 0; i--) {
             ChatModels.Item item = rawItems.get(i);
-            if (!item.id.startsWith("optimistic-")) continue;
+            if (!item.id.startsWith("optimistic-") || item.id.startsWith(FROM_QUEUE)) continue;
             if (target == null || target.isEmpty() || item.text.trim().equals(target)) {
                 SendFailure old = failures.get(item.id);
                 // A refusal is not softened by a later "no answer yet"
@@ -239,7 +255,7 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
             rawItems.remove(i);
             pending.remove(item);
             localImages.remove(id);
-            failures.remove(id);
+            forget(id);
             rebuildRows();
             notifyDataSetChanged();
             refreshWorking();
@@ -518,7 +534,9 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         boolean[] used = new boolean[next.size()];
         for (ChatModels.Item mine : new ArrayList<>(pending)) {
             int match = -1;
-            for (int i = next.size() - 1; i >= from; i--) {
+            // Not by one from before it was sent, which may read the same
+            int first = Math.max(from, indexAfter(next, sentAfter.get(mine.id)));
+            for (int i = next.size() - 1; i >= first; i--) {
                 ChatModels.Item item = next.get(i);
                 if (used[i] || (item.kind != ChatModels.Kind.USER && item.kind != ChatModels.Kind.SHELL)) continue;
                 if (confirms(mine, item)) {
@@ -530,6 +548,7 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
                 used[match] = true;
                 adoptImages(mine, next.get(match));
                 pending.remove(mine);
+                forget(mine.id);
             } else {
                 rawItems.add(mine);
             }
@@ -569,11 +588,147 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
             null,
             refs
         );
+        noteLast(id);
         rawItems.add(item);
         pending.add(item);
         rows.add(DisplayRow.single(item));
         notifyItemInserted(rows.size() - 1);
         return id;
+    }
+
+    private void noteLast(@NonNull String id) {
+        for (int i = rawItems.size() - 1; i >= 0; i--) {
+            if (rawItems.get(i).id.startsWith("optimistic-")) continue;
+            sentAfter.put(id, rawItems.get(i).id);
+            return;
+        }
+    }
+
+    private static int indexAfter(@NonNull List<ChatModels.Item> items, @Nullable String id) {
+        if (id == null) return 0;
+        for (int i = items.size() - 1; i >= 0; i--) {
+            if (items.get(i).id.equals(id)) return i + 1;
+        }
+        return 0;
+    }
+
+    private void forget(@NonNull String id) {
+        failures.remove(id);
+        inQueue.remove(id);
+        sentAfter.remove(id);
+    }
+
+    /** Whether the bubble {@code item} waits in the agent's queue, as far as the daemon tells. */
+    private boolean isWaiting(@NonNull ChatModels.Item item) {
+        if (!item.id.startsWith("optimistic-")) return false;
+        if (!queueKnown) return queued;
+        Long goes = inQueue.get(item.id);
+        return goes != null && goes == 0;
+    }
+
+    /** Whether {@code item} stays behind what arrives: it waits, or was just taken up. */
+    private boolean staysLast(@NonNull ChatModels.Item item) {
+        SendFailure failure = failures.get(item.id);
+        if (failure != null && !failure.unsure) return false;
+        return queueKnown ? inQueue.containsKey(item.id) : isWaiting(item);
+    }
+
+    /** Puts the queued prompts behind everything else. Whether that moved anything. */
+    private boolean settleQueued() {
+        List<ChatModels.Item> last = new ArrayList<>();
+        for (ChatModels.Item mine : pending) {
+            if (staysLast(mine)) last.add(mine);
+        }
+        int start = rawItems.size() - last.size();
+        boolean settled = start >= 0;
+        for (int i = 0; settled && i < last.size(); i++) settled = rawItems.get(start + i) == last.get(i);
+        if (settled) return false;
+        rawItems.removeAll(last);
+        rawItems.addAll(last);
+        return true;
+    }
+
+    /**
+     * The prompts the agent holds in its queue, oldest first: each gets the bubble it was sent with, or one of
+     * its own. Null although it {@code holds} some: an older daemon, or an agent that does not tell (agy).
+     * Whether the list changed.
+     */
+    boolean setQueue(@Nullable List<String> queue, boolean holds) {
+        if (queue == null && holds) {
+            queueKnown = false;
+            return false;
+        }
+        // Their marks were by the other rule
+        boolean changed = !queueKnown && queued;
+        queueKnown = true;
+        List<String> texts = queue != null ? queue : java.util.Collections.emptyList();
+        List<ChatModels.Item> free = new ArrayList<>();
+        for (ChatModels.Item mine : pending) {
+            SendFailure failure = failures.get(mine.id);
+            if (failure == null || failure.unsure) free.add(mine);
+        }
+        ChatModels.Item[] bubbles = new ChatModels.Item[texts.size()];
+        for (int pass = 0; pass < 2; pass++) {
+            for (int i = 0; i < bubbles.length; i++) {
+                for (int k = 0; bubbles[i] == null && k < free.size(); k++) {
+                    if (ChatSendTracking.isQueued(free.get(k).text, texts.get(i), pass == 0)) bubbles[i] = free.remove(k);
+                }
+            }
+        }
+        for (int i = 0; i < bubbles.length; i++) {
+            if (bubbles[i] == null) {
+                String id = FROM_QUEUE + System.nanoTime() + "-" + i;
+                bubbles[i] = new ChatModels.Item(id, ChatModels.Kind.USER, null, texts.get(i).trim(), null, null,
+                    null, null, null, new ArrayList<>());
+                noteLast(id);
+                rawItems.add(bubbles[i]);
+            }
+            Long before = inQueue.put(bubbles[i].id, 0L);
+            // It arrived after all
+            changed |= failures.remove(bubbles[i].id) != null || before == null || before != 0;
+        }
+        long now = android.os.SystemClock.uptimeMillis();
+        for (ChatModels.Item gone : free) {
+            Long goes = inQueue.get(gone.id);
+            if (goes == null || goes != 0) continue;
+            changed = true;
+            if (gone.id.startsWith(FROM_QUEUE) && hasArrived(gone, now)) {
+                pending.remove(gone);
+                rawItems.remove(gone);
+                forget(gone.id);
+                continue;
+            }
+            inQueue.put(gone.id, now + QUEUE_GRACE_MS);
+            queueHandler.postDelayed(() -> dropUnrecorded(gone), QUEUE_GRACE_MS);
+        }
+        List<ChatModels.Item> waiting = java.util.Arrays.asList(bubbles);
+        pending.removeAll(waiting);
+        pending.addAll(waiting);
+        changed |= settleQueued();
+        if (changed) {
+            rebuildRows();
+            notifyDataSetChanged();
+            refreshWorking();
+        }
+        return changed;
+    }
+
+    private boolean hasArrived(@NonNull ChatModels.Item mine, long now) {
+        for (android.util.Pair<Long, ChatModels.Item> a : arrived) {
+            if (now - a.first < 15_000L && confirms(mine, a.second)) return true;
+        }
+        return false;
+    }
+
+    /** A command such as /compact is never recorded, and a prompt can be taken back out of the queue. */
+    private void dropUnrecorded(@NonNull ChatModels.Item mine) {
+        Long goes = inQueue.get(mine.id);
+        if (goes == null || goes == 0 || android.os.SystemClock.uptimeMillis() < goes) return;
+        removeOptimistic(mine.id);
+        // Of a conversation that is not shown
+        for (List<ChatModels.Item> others : pendingBySession.values()) others.remove(mine);
+        localImages.remove(mine.id);
+        forget(mine.id);
     }
 
     /**
@@ -627,12 +782,12 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         String target = text != null ? text.trim() : null;
         for (int i = rawItems.size() - 1; i >= 0; i--) {
             ChatModels.Item item = rawItems.get(i);
-            if (!item.id.startsWith("optimistic-")) continue;
+            if (!item.id.startsWith("optimistic-") || item.id.startsWith(FROM_QUEUE)) continue;
             if (target == null || target.isEmpty() || item.text.trim().equals(target)) {
                 rawItems.remove(i);
                 pending.remove(item);
                 localImages.remove(item.id);
-                failures.remove(item.id);
+                forget(item.id);
                 rebuildRows();
                 notifyDataSetChanged();
                 refreshWorking();
@@ -648,7 +803,9 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
 
     private void upsertRow(@NonNull ChatModels.Item item) {
         // 1. Reconcile matching optimistic local user message in-place (zero duplicate bubble!).
-        if (item.kind == ChatModels.Kind.USER || item.kind == ChatModels.Kind.SHELL) {
+        if ((item.kind == ChatModels.Kind.USER || item.kind == ChatModels.Kind.SHELL) && !hasItem(item.id)) {
+            arrived.addLast(new android.util.Pair<>(android.os.SystemClock.uptimeMillis(), item));
+            if (arrived.size() > 5) arrived.removeFirst();
             // A `!` prompt sent from here comes back as a shell item
             String trimmed = item.kind == ChatModels.Kind.SHELL
                 ? "!" + item.text.trim() : item.text.trim();
@@ -661,8 +818,10 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
                     adoptImages(existing, item);
                     pending.remove(existing);
                     // It arrived after all
-                    failures.remove(existing.id);
+                    forget(existing.id);
                     rawItems.set(i, item);
+                    // The agent may take a later one first
+                    settleQueued();
                     int oldRowCount = rows.size();
                     rebuildRows();
                     if (rows.size() == oldRowCount && !rows.isEmpty()) {
@@ -699,22 +858,41 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
 
         // 3. Fast-path append at tail (avoids rebinding the entire RecyclerView!).
         int prevRowCount = rows.size();
-        rawItems.add(item);
+        // Queued prompts stay last: what the agent does meanwhile goes in front of them
+        int waiting = 0;
+        while (waiting < rawItems.size() && staysLast(rawItems.get(rawItems.size() - 1 - waiting))) waiting++;
+        rawItems.add(rawItems.size() - waiting, item);
+        int at = rows.size() - waiting;
+        for (int i = 0; i < waiting; i++) {
+            if (at < 0 || rows.get(at + i).single != rawItems.get(rawItems.size() - waiting + i)) {
+                // An answer line sits between them
+                rebuildRows();
+                notifyDataSetChanged();
+                return;
+            }
+        }
         if (!isActivityKind(item.kind)) {
-            rows.add(DisplayRow.single(item));
-            notifyItemInserted(rows.size() - 1);
-        } else if (!rows.isEmpty() && rows.get(rows.size() - 1).activity != null) {
-            rows.get(rows.size() - 1).activity.add(item);
-            notifyItemChanged(rows.size() - 1);
+            rows.add(at, DisplayRow.single(item));
+            notifyItemInserted(at);
+        } else if (at > 0 && rows.get(at - 1).activity != null) {
+            rows.get(at - 1).activity.add(item);
+            notifyItemChanged(at - 1);
         } else {
             List<ChatModels.Item> run = new ArrayList<>();
             run.add(item);
-            rows.add(DisplayRow.activity(run));
-            notifyItemInserted(rows.size() - 1);
+            rows.add(at, DisplayRow.activity(run));
+            notifyItemInserted(at);
         }
         if (prevRowCount > rows.size()) {
             notifyDataSetChanged();
         }
+    }
+
+    private boolean hasItem(@NonNull String id) {
+        for (int i = rawItems.size() - 1; i >= 0; i--) {
+            if (rawItems.get(i).id.equals(id)) return true;
+        }
+        return false;
     }
 
     /** The id of the row at {@code position}; null for the card and the working row. */
@@ -896,6 +1074,11 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         if (nextPending == null) {
             nextPending = new ArrayList<>();
             pendingBySession.put(sessionId, nextPending);
+        }
+        if (pending != nextPending) {
+            // Until its first state frame
+            queueKnown = false;
+            queued = false;
         }
         pending = nextPending;
         List<Summary> next = summariesBySession.get(sessionId);
@@ -1199,6 +1382,13 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
     void setQueued(boolean queued) {
         if (this.queued == queued) return;
         this.queued = queued;
+        // With the texts known, setQueue did it
+        if (queueKnown) return;
+        if (settleQueued()) {
+            rebuildRows();
+            notifyDataSetChanged();
+            return;
+        }
         for (int i = 0; i < rows.size(); i++) {
             ChatModels.Item item = rows.get(i).single;
             if (item != null && item.id.startsWith("optimistic-")) notifyItemChanged(i);
@@ -1218,7 +1408,10 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         // A prompt of images only ("[Image #1]" and nothing else): the pictures, large, and no chip line
         boolean imagesOnly = !item.images.isEmpty()
             && item.text.replaceAll("\\[Image #\\d+\\]", "").trim().isEmpty();
-        if (!item.text.isEmpty() && !imagesOnly) {
+        // A queued one of images only, sent elsewhere: the pictures come with the agent's record
+        String text = item.text.isEmpty() && item.images.isEmpty() && item.id.startsWith(FROM_QUEUE)
+            ? "An image" : item.text;
+        if (!text.isEmpty() && !imagesOnly) {
             TextView tv = new TextView(context);
             tv.setTextColor(onAccent);
             tv.setTextSize(fontSizeSp);
@@ -1226,7 +1419,7 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
             tv.setLineSpacing(0f, 1.3f);
             tv.setTextIsSelectable(true);
             Map<String, String> inline = ChatModels.ImageChip.imagesByMarker(item.chips);
-            CharSequence shown = linkifyPrompt(chips.render(item.text, inline, tv));
+            CharSequence shown = linkifyPrompt(chips.render(text, inline, tv));
             tv.setText(shown);
             if (shown instanceof android.text.Spanned
                 && ((android.text.Spanned) shown).getSpans(0, shown.length(), android.text.style.ClickableSpan.class).length > 0) {
@@ -1252,7 +1445,7 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         if (failure != null) {
             root.addView(sendFailureLine(item, failure), new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        } else if (queued && item.id.startsWith("optimistic-")) {
+        } else if (isWaiting(item)) {
             // Sent, but the agent holds it until its turn ends
             TextView caption = new TextView(context);
             caption.setText("\u23F1 Queued");

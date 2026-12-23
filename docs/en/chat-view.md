@@ -565,8 +565,15 @@ runs; that timer stops when the row is hidden or detached.
 - **Notifications.** One notification per conversation; see below.
 - **Resume after close.** Undoing a close reopens the agent in a new window with
   the same conversation and model.
-- **Queued prompts.** A prompt sent while the agent works shows with a
-  `Queued` mark until the agent takes it up, and the working row says how many
+- **Queued prompts.** A prompt sent while the agent works stays at the end of
+  the conversation with a `Queued` mark until the agent takes it up; what the
+  agent does meanwhile goes above it. With a daemon that says what is queued
+  (the state frame's `queue`; Claude, Codex, OpenCode) that goes for every
+  queued prompt, also for one typed in the terminal, sent from another device
+  or before the app was restarted. One that leaves the queue and is not
+  recorded within 10 seconds (taken back, or a command such as `/compact`)
+  goes away. Without it (agy, an older daemon) only prompts sent from this
+  phone are marked. The working row says how many
   wait (`· 2 queued`, the daemon's `queueSize`). Claude's count comes from its
   transcript, Codex's from the app-server's queue and OpenCode's from its inbox,
   so none of them depends on the screen; agy shows the mark only.
@@ -650,7 +657,7 @@ The daemon declares what each agent supports. "Partial" says why.
 | Usage and pace | yes | yes, from the app-server | yes, with an OpenCode Go allowance | where the host config has numbers |
 | Activity (tasks) | yes | background terminals | background shells | no |
 | Panels (followed logs) | yes | yes | yes | yes |
-| Queue count (`N queued`) | yes, from the transcript | yes, from the app-server | yes, from the inbox | no: the mark only |
+| Queue count (`N queued`) and every queued prompt | yes, from the transcript | yes, from the app-server | yes, from the inbox | no: the mark only |
 | Usage limit card | yes | yes, a window at 100 % | no live channel | yes, from its log |
 | Effort and context share | yes, from the status line (needs `tmux-harness statusline`) | effort, and the context share from token usage | effort (model variant); cost, no context share | effort (model id suffix); tokens in context, no share, no cost |
 | Artifacts | yes | no | no | no |
