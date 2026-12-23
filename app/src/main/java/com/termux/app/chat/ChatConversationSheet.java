@@ -208,7 +208,7 @@ final class ChatConversationSheet {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         TextView title = new TextView(context);
-        title.setText(!session.windowName.isEmpty() ? session.windowName : session.agentLabel());
+        title.setText(session.displayName());
         title.setTextColor(fg);
         title.setTextSize(18);
         title.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
@@ -219,6 +219,9 @@ final class ChatConversationSheet {
         StringBuilder host = new StringBuilder();
         if (session.host != null && !session.host.isEmpty()) host.append(session.host).append(" · ");
         host.append(session.agentLabel());
+        if (!session.windowName.isEmpty() && !session.windowName.equals(session.displayName())) {
+            host.append(" · ").append(session.windowName);
+        }
         hostLine.setText(host);
         hostLine.setTextColor(muted);
         hostLine.setTextSize(13);

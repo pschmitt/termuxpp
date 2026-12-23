@@ -352,4 +352,16 @@ public class ChatLiveSheetTest {
             Collections.singletonMap("h1", ENDPOINT)));
         assertEquals(Collections.emptyList(), source.snapshot().get(ENDPOINT));
     }
+
+    /** Agents in the same tmux window are told apart by their topics. */
+    @Test
+    public void namesAConversationByItsTopic() throws Exception {
+        org.json.JSONObject json = new org.json.JSONObject().put("id", "a").put("agent", "codex");
+        assertEquals("codex", ChatModels.Session.fromJson(json).displayName());
+        ChatModels.Session window = ChatModels.Session.fromJson(json.put("windowName", "work"));
+        assertEquals("work", window.displayName());
+        ChatModels.Session topic = ChatModels.Session.fromJson(json.put("title", " Fix the\n login "));
+        assertEquals("Fix the login", topic.displayName());
+        assertFalse("A new topic redraws the row", ChatConversationsSheet.rowSame(window, topic));
+    }
 }

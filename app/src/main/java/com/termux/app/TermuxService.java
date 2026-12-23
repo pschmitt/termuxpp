@@ -1781,7 +1781,7 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
         NotificationUtils.setupNotificationChannel(this, AGENT_NOTIFICATION_CHANNEL_ID,
             getString(R.string.notification_channel_agents), NotificationManager.IMPORTANCE_HIGH);
         AgentNotificationContent content = AgentNotificationContent.of(session, state, null);
-        String name = !session.windowName.isEmpty() ? session.windowName : session.agent;
+        String name = session.displayName();
         String title;
         if (content.kind == AgentNotificationContent.Kind.QUESTION) {
             title = getString(R.string.notification_agent_asks, name);

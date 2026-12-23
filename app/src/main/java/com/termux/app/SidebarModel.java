@@ -221,7 +221,7 @@ final class SidebarModel {
     private static Row conversation(ChatModels.Session s, @Nullable String terminal, @Nullable ChatModels.Session shown) {
         boolean current = shown != null && shown.id.equals(s.id) && Objects.equals(shown.host, s.host);
         return new Row("c:" + s.host + ":" + s.id, terminal, s.windowId.isEmpty() ? null : s.windowId, s,
-            s.windowName.isEmpty() ? s.agentLabel() : s.windowName, s.agent, s.state, lineOf(s), true, current);
+            s.displayName(), s.agent, s.state, snippetOf(s), true, current);
     }
 
     private void separateBadges() {
@@ -271,11 +271,18 @@ final class SidebarModel {
             + (s.dialog == null ? "" : s.dialog.signature());
     }
 
+    /** The line below a tmux window's name: what its agent says, else the topic. */
     @Nullable
     private static String lineOf(ChatModels.Session s) {
-        if ("waiting".equals(s.state)) return AgentNotificationContent.of(s, "waiting", null).text;
-        String snippet = AgentNotificationContent.strip(s.lastSnippet);
+        String snippet = snippetOf(s);
         return snippet != null ? snippet : AgentNotificationContent.strip(s.title);
+    }
+
+    /** The line below a conversation's name, which is the topic already. */
+    @Nullable
+    private static String snippetOf(ChatModels.Session s) {
+        if ("waiting".equals(s.state)) return AgentNotificationContent.of(s, "waiting", null).text;
+        return AgentNotificationContent.strip(s.lastSnippet);
     }
 
     private static int urgency(@Nullable String state) {

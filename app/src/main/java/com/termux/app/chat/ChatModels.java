@@ -876,6 +876,17 @@ public final class ChatModels {
             return look != null && look.label != null ? look.label : agent;
         }
 
+        /**
+         * What the app calls the conversation: its topic when the daemon knows it, since several agents can share
+         * a tmux window, else the window's name, else the agent.
+         */
+        @NonNull
+        public String displayName() {
+            String topic = title == null ? "" : title.trim().replaceAll("\\s+", " ");
+            if (!topic.isEmpty()) return topic;
+            return !windowName.isEmpty() ? windowName : agentLabel();
+        }
+
         /** The configured agent's id ({@code claude-work}) when the daemon sent one, else the agent name. */
         @NonNull
         public String agentVariant() {

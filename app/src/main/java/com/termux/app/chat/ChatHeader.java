@@ -222,7 +222,7 @@ final class ChatHeader {
 
     /** Fills the title, avatar, state dot and meta line from {@code session}. */
     void bind(@NonNull ChatModels.Session session, @Nullable String state) {
-        String name = !session.windowName.isEmpty() ? session.windowName : session.agentLabel();
+        String name = session.displayName();
         if (!name.contentEquals(title.getText())) title.setText(name);
         String nextHost = session.host != null && !session.host.isEmpty() ? session.host : null;
         boolean hostChanged = !Objects.equals(nextHost, host);

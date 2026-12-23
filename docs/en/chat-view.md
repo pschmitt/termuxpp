@@ -133,6 +133,10 @@ on the avatar or the text opens the info sheet.
 
 ### Conversation list
 
+A conversation is called by its topic when the daemon sends one (`title`), since several agents can work in one
+tmux window; otherwise by the window's name. The header, the sidebar and the notifications use the same name, and
+the conversation's details also show the window's.
+
 The list opens at once with the conversations the app knows, without waiting for the hosts. Hosts without a
 live connection are asked meanwhile and their answers change the open list; a host that does not answer keeps
 the rows known last. With nothing known yet it says `Looking for conversations…`.

@@ -157,7 +157,7 @@ public final class ChatConversationsSheet {
 
     /** Whether two versions of a session look the same in a row. */
     static boolean rowSame(@NonNull ChatModels.Session a, @NonNull ChatModels.Session b) {
-        return a.agent.equals(b.agent) && a.windowName.equals(b.windowName) && a.windowIndex == b.windowIndex
+        return a.agent.equals(b.agent) && a.displayName().equals(b.displayName()) && a.windowIndex == b.windowIndex
             && a.paneId.equals(b.paneId) && a.cwd.equals(b.cwd) && Objects.equals(a.state, b.state)
             && Objects.equals(a.model, b.model) && Objects.equals(a.look, b.look)
             && Objects.equals("waiting".equals(a.state) ? a.prompt : null, "waiting".equals(b.state) ? b.prompt : null);
@@ -943,10 +943,10 @@ public final class ChatConversationsSheet {
             : "#" + s.windowIndex;
     }
 
-    /** What a row calls its conversation: the tmux window's name, else the agent. */
+    /** What a row calls its conversation. */
     @NonNull
     static String rowTitle(@NonNull ChatModels.Session s) {
-        return !s.windowName.isEmpty() ? s.windowName : s.agentLabel();
+        return s.displayName();
     }
 
     /**
