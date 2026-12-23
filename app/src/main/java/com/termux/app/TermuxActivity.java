@@ -2651,12 +2651,14 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
             String mode = getSidebarMode(right);
             boolean rail = TermuxPropertyConstants.SIDEBAR_RAIL.equals(mode);
             boolean list = TermuxPropertyConstants.SIDEBAR_LIST.equals(mode);
-            if (modern != null && ((!rail && !list) || modern.isRail() != rail)) {
+            // The Chat View has an accent of its own, for its sidebar too
+            Integer accent = isChatViewVisible() && mProperties != null ? mProperties.getChatAccentColor() : null;
+            if (modern != null && ((!rail && !list) || modern.isRail() != rail || !modern.hasAccent(accent))) {
                 ((ViewGroup) panel).removeView(modern);
                 modern = null;
             }
             if ((rail || list) && modern == null) {
-                modern = new SidebarView(TermuxActivity.this, rail, right, sidebarListener);
+                modern = new SidebarView(TermuxActivity.this, rail, right, accent, sidebarListener);
                 ((ViewGroup) panel).addView(modern, new android.widget.FrameLayout.LayoutParams(-1, -1));
                 stale = true;
             }

@@ -72,7 +72,11 @@ public class SidebarViewTest {
     }
 
     private SidebarView view(boolean rail, boolean right, boolean chat) throws Exception {
-        SidebarView view = new SidebarView(context(), rail, right, listener);
+        return view(rail, right, chat, null);
+    }
+
+    private SidebarView view(boolean rail, boolean right, boolean chat, Integer accent) throws Exception {
+        SidebarView view = new SidebarView(context(), rail, right, accent, listener);
         view.bind(model(chat, SidebarModelTest.agents()));
         lay(view, rail);
         return view;
@@ -185,6 +189,21 @@ public class SidebarViewTest {
         assertNull(find(view, "dotfiles"));
     }
 
+    @Test
+    public void aDarkAccentKeepsTheChosenButtonReadable() throws Exception {
+        int text = context().getColor(R.color.ui_on_surface);
+        SidebarView view = view(false, false, true, 0xFF6E48AA);
+        assertTrue(view.hasAccent(0xFF6E48AA));
+        assertFalse(view.hasAccent(null));
+        assertEquals(text, ((TextView) find(view, "Chat")).getCurrentTextColor());
+        assertEquals("A light accent is readable itself", 0xFFD8B4FE,
+            ((TextView) find(view(false, false, true, 0xFFD8B4FE), "Chat")).getCurrentTextColor());
+        // Not chosen, it is muted as usual
+        view.bind(model(false, SidebarModelTest.agents()));
+        assertEquals(context().getColor(R.color.ui_on_surface_variant),
+            ((TextView) find(view, "Chat")).getCurrentTextColor());
+    }
+
     @Test public void screenshotsDark() throws Exception { screenshots("dark"); }
 
     @Test
@@ -196,7 +215,7 @@ public class SidebarViewTest {
         if (dir == null || dir.isEmpty()) return;
         new File(dir).mkdirs();
         for (boolean rail : new boolean[] {false, true}) for (boolean chat : new boolean[] {false, true})
-            draw(view(rail, false, chat), false, dir, (rail ? "rail" : "list") + (chat ? "-chat-" : "-terminal-") + theme);
+            draw(view(rail, false, chat, chat ? 0xFF6E48AA : null), false, dir, (rail ? "rail" : "list") + (chat ? "-chat-" : "-terminal-") + theme);
         SidebarView open = view(false, false, true);
         find(open, "4 terminal windows").performClick();
         lay(open, false);

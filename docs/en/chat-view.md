@@ -101,7 +101,7 @@ the section named in the first column.
 | `sessions.chat.panels.font` | `terminal` | Font of the log, diff and file [panels](#panels): `terminal` (the font the terminal uses), `mono`, `sans`, `serif` or the path of a `.ttf` or `.otf` file. |
 | `sessions.chat.panels.font-size` | `12` | Text size of those panels in sp, 6 to 28. |
 | `sessions.background.pause-output-after`, `sessions.background.suspend-tmux-after` | `30`, `120` | Seconds in the background before the `ssh::tmux` sessions stop reading output and before the phone's tmux clients are suspended on the hosts; 0 is off. See [Battery](#battery). |
-| `sessions.chat.colors.accent` | theme accent | Accent colour (`#RRGGBB`): send button, active conversation, default user bubble. |
+| `sessions.chat.colors.accent` | theme accent | Accent colour (`#RRGGBB`): send button, active conversation, conversation list, the sidebar in the Chat View, default user bubble. |
 | `sessions.chat.colors.user-bubble` | the accent | Background of your messages. |
 | `sessions.chat.colors.user-text` | automatic contrast | Text colour of your messages. |
 | `sessions.chat.conversations-style` | `bottom-sheet` | How the conversation list opens: `bottom-sheet`, `dialog`, `sidebar`, `sidebar-left` or `sidebar-right`. |

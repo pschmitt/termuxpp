@@ -119,6 +119,9 @@ final class SidebarView extends FrameLayout {
     private final int selected;
     private final int accent;
     private final int onAccent;
+    /** The accent for text on a chosen button, or the text colour where a custom accent would be hard to read. */
+    private final int accentText;
+    @Nullable private final Integer customAccent;
     private final int danger;
 
     private final LinearLayout list;
@@ -142,12 +145,15 @@ final class SidebarView extends FrameLayout {
     /** Questions already answered from here, until the agent moves on. */
     private final Set<String> answered = new HashSet<>();
 
-    SidebarView(@NonNull Context context, boolean rail, boolean right, @NonNull Listener listener) {
+    /** {@code customAccent} replaces the theme's accent. */
+    SidebarView(@NonNull Context context, boolean rail, boolean right, @Nullable Integer customAccent,
+                @NonNull Listener listener) {
         super(context);
         this.rail = rail;
         this.right = right;
         this.listener = listener;
-        look = new PanelLook(context, null);
+        this.customAccent = customAccent;
+        look = new PanelLook(context, customAccent);
         fg = look.fg;
         muted = look.muted;
         accent = look.accent;
@@ -157,6 +163,7 @@ final class SidebarView extends FrameLayout {
         panel = look.panel;
         raised = look.raised;
         selected = look.selected;
+        accentText = customAccent == null || ColorUtils.calculateContrast(accent, selected) >= 4.5 ? accent : fg;
 
         // Opening the drawer must not take the focus from the terminal or the composer
         setDescendantFocusability(FOCUS_BLOCK_DESCENDANTS);
@@ -176,6 +183,17 @@ final class SidebarView extends FrameLayout {
     /** The width of the drawer for a design, on a screen of {@code screenDp}: some of the page stays visible. */
     static int widthDp(boolean rail, int screenDp) {
         return Math.min(rail ? 352 : 324, screenDp - 40);
+    }
+
+    boolean hasAccent(@Nullable Integer accent) {
+        return Objects.equals(customAccent, accent);
+    }
+
+    private void bindSegment(@NonNull TextView button, boolean on) {
+        look.bindSegment(button, on);
+        if (!on) return;
+        button.setTextColor(accentText);
+        button.setCompoundDrawableTintList(ColorStateList.valueOf(accentText));
     }
 
     boolean isRail() {
@@ -298,8 +316,8 @@ final class SidebarView extends FrameLayout {
         }
         pending = null;
         model = next;
-        look.bindSegment(chatButton, next.chat);
-        look.bindSegment(terminalButton, !next.chat);
+        bindSegment(chatButton, next.chat);
+        bindSegment(terminalButton, !next.chat);
         if (addButton != null)
             addButton.setContentDescription(getContext().getString(next.chat
                 ? R.string.ui_sidebar_new_conversation : R.string.action_new_session));
