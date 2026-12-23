@@ -221,4 +221,12 @@ public class AgentNotificationContentTest {
         assertEquals("netbird. would be nice…",
             AgentNotificationContent.ellipsize("netbird. would be nice if we could have it", 24));
     }
+
+    @Test
+    public void onlyARefusalWorksWithoutUnlocking() {
+        for (String label : new String[]{"Deny", "No", "No, and tell Claude what to do differently", "Reject"})
+            assertTrue(label, new ChatModels.QuickOption(label, "respond", "x").isDenial());
+        for (String label : new String[]{"Approve", "Yes", "Yes, and don't ask again", "Notes", "Not sure, allow"})
+            assertFalse(label, new ChatModels.QuickOption(label, "respond", "x").isDenial());
+    }
 }

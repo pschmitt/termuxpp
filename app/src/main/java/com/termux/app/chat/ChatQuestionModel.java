@@ -361,7 +361,13 @@ final class ChatQuestionModel {
         return l.startsWith("yes") || l.startsWith("allow") || l.startsWith("approve") || l.startsWith("accept");
     }
 
-    private static boolean isDeny(@NonNull String label) {
+    /** "No" on its own or before more words, not "Notes". */
+    static boolean isNo(@NonNull String label) {
+        return label.regionMatches(true, 0, "no", 0, 2)
+            && (label.length() == 2 || !Character.isLetterOrDigit(label.charAt(2)));
+    }
+
+    static boolean isDeny(@NonNull String label) {
         String l = label.toLowerCase(Locale.ROOT);
         return l.startsWith("deny") || l.startsWith("reject") || l.startsWith("decline");
     }

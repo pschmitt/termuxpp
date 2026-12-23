@@ -42,6 +42,11 @@ public final class ChatModels {
             return ChatQuestionModel.isOneTimeAllow(label);
         }
 
+        /** Whether it refuses what the agent asks for. */
+        public boolean isDenial() {
+            return ChatQuestionModel.isDeny(label) || ChatQuestionModel.isNo(label);
+        }
+
         @Override
         public boolean equals(@Nullable Object o) {
             if (this == o) return true;
@@ -87,8 +92,7 @@ public final class ChatModels {
 
         /** A "No, ..." option. */
         public boolean isNegative() {
-            return label.regionMatches(true, 0, "no", 0, 2)
-                && (label.length() == 2 || !Character.isLetterOrDigit(label.charAt(2)));
+            return ChatQuestionModel.isNo(label);
         }
     }
 

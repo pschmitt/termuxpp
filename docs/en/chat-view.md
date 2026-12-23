@@ -581,6 +581,8 @@ You can answer without opening the app:
   field: pick one of the offered answers, or type its number, its words or an
   answer of your own.
 - **An approval** has **Approve** and **Deny** (or the agent's own choices).
+  On the lock screen, everything but a refusal asks to unlock the phone first
+  (Android 12 and later).
 - **A finished or failed turn** has **Reply**, which sends a prompt.
 - **Several questions at once, or one with several answers to tick,** have an
   **Answer** button that opens the card in the Chat View.

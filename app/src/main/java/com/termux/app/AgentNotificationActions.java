@@ -46,8 +46,13 @@ final class AgentNotificationActions {
                 .putExtra(AgentNotificationActionReceiver.EXTRA_OPTION_ACTION, option.action)
                 .putExtra(AgentNotificationActionReceiver.EXTRA_OPTION_VALUE, option.value)
                 .putExtra(AgentNotificationActionReceiver.EXTRA_OPTION_DIALOG, option.dialogId);
-            builder.addAction(action(option.label, PendingIntent.getBroadcast(context, request + 1 + i, intent,
-                flags(false))).build());
+            Notification.Action.Builder button = action(option.label,
+                PendingIntent.getBroadcast(context, request + 1 + i, intent, flags(false)));
+            // On the lock screen anybody could let the agent go ahead; refusing is harmless
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                button.setAuthenticationRequired(!question && !option.isDenial());
+            }
+            builder.addAction(button.build());
             added++;
         }
         if (typed && question) {
