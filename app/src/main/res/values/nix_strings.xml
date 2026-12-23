@@ -74,6 +74,9 @@
     <string name="nix_services_settings_no_networks">List at least one Wi-Fi network to restrict the service.</string>
     <string name="nix_services_wifi_any">any network</string>
     <string name="nix_services_wifi_only">only on %1$s</string>
+    <string name="nix_services_wifi_forced">only on %1$s · started anyway, until you stop it</string>
+    <string name="nix_services_force_start">Force start</string>
+    <string name="nix_services_force_start_message">%1$s only runs on these Wi-Fi networks: %2$s. You are not on one of them.\n\nForce start runs it here anyway, until you stop it, you are back on one of these networks, or the phone restarts.</string>
     <string name="nix_services_wifi_waiting">only on %1$s · waiting for an allowed Wi-Fi network</string>
     <string name="nix_services_boot_on">starts on boot</string>
     <string name="nix_services_boot_off">does not start on boot</string>

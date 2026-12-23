@@ -73,6 +73,19 @@ public class ServicesPreferencesFragmentTest {
         assertFalse(other.hasSettings);
         assertNull(other.network);
     }
+
+    @Test
+    public void offersForceStartOnlyForABlockedServiceTheGuestCanForce() throws Exception {
+        List<ServicesPreferencesFragment.Service> s = ServicesPreferencesFragment.parseServices(
+            "[{\"name\":\"a\",\"status\":\"down\",\"network\":\"blocked\",\"forced\":false},"
+                + "{\"name\":\"b\",\"status\":\"down\",\"network\":\"allowed\",\"forced\":false},"
+                + "{\"name\":\"c\",\"status\":\"running\",\"network\":\"blocked\",\"forced\":true},"
+                + "{\"name\":\"old-guest\",\"status\":\"down\",\"network\":\"blocked\"},"
+                + "{\"name\":\"free\",\"status\":\"down\",\"forced\":false}]");
+        assertTrue(s.get(0).canForceStart());
+        for (int i = 1; i < s.size(); i++) assertFalse(s.get(i).name, s.get(i).canForceStart());
+    }
+
     @Test
     public void serviceStatusColorsDistinguishRunningFailurePendingAndInactive() {
         assertEquals(R.color.ui_service_running, serviceStatusColor("running"));

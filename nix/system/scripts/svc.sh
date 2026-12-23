@@ -6,7 +6,10 @@ Usage: $(basename "$0") [--json] COMMAND [SERVICE]
 
 Commands:
   list                 List declared services and status (plus the app-managed adb-shell)
-  start SERVICE        Start a service
+  start [--force] SERVICE
+                       Start a service; --force also outside its allowed Wi-Fi
+                       networks, until it is stopped, an allowed network is
+                       back or the phone restarts
   stop SERVICE         Stop a service
   restart SERVICE      Restart a service
   status SERVICE       Show a service and its last lines of output
@@ -236,8 +239,26 @@ main() {
     fi
   }
 
-  # Succeeds when SERVICE has no allow-list or the current Wi-Fi is on it.
+  # Identifies this start of the phone, so that a forced start ends with it.
+  boot_id() {
+    cat -- "${NIXPP_SVC_BOOT_ID:-/proc/sys/kernel/random/boot_id}" 2>/dev/null || printf 'unknown\n'
+  }
+
+  # Succeeds when `svc start --force` lifted the restriction of SERVICE.
+  network_forced() {
+    local forced
+    [[ -r $desired_dir/$1.forced ]] || return 1
+    IFS= read -r forced <"$desired_dir/$1.forced" || return 1
+    [[ $forced == "$(boot_id)" ]]
+  }
+
+  # Succeeds when SERVICE may run here: by its allow-list or by force.
   network_allows() {
+    network_forced "$1" || network_matches "$1"
+  }
+
+  # Succeeds when SERVICE has no allow-list or the current Wi-Fi is on it.
+  network_matches() {
     local name=$1
     local ssid
     local allowed
@@ -538,6 +559,12 @@ main() {
         flock 9
         for service in "${all_services[@]}"
         do
+          # A forced start ends where the service may run anyway.
+          if [[ -e "$desired_dir/$service.forced" ]] &&
+            { ! network_forced "$service" || network_matches "$service"; }
+          then
+            rm -f -- "${desired_dir:?}/${service:?}.forced"
+          fi
           if [[ -e "$desired_dir/$service.stopped" ]]
           then
             rm -f -- "${desired_dir:?}/${service:?}.network-down"
@@ -669,10 +696,11 @@ main() {
     if network_restricted "$name"
     then
       network='"blocked"'
-      network_allows "$name" && network='"allowed"'
+      network_matches "$name" && network='"allowed"'
     fi
     ssids=$(allowed_ssids "$name" | jq -R . | jq -sc .)
-    local enabled=false restricted=false waiting=false stopped=false own='{}'
+    local enabled=false restricted=false waiting=false stopped=false forced=false own='{}'
+    network_forced "$name" && forced=true
     service_enabled "$name" && enabled=true
     network_restricted "$name" && restricted=true
     [[ -e "$desired_dir/$name.network-down" ]] && waiting=true
@@ -687,9 +715,9 @@ main() {
       --argjson ssids "$ssids" --argjson network "$network" --argjson settings "$own" \
       --argjson configured "$(jq -c --arg name "$name" --argjson ssids "$(configured_ssids "$name" 2>/dev/null | jq -R . | jq -sc .)" \
         '.[$name] | {enabled, allowedSsids: $ssids}' "$manifest")" \
-      --argjson waiting "$waiting" --argjson stopped "$stopped" \
+      --argjson waiting "$waiting" --argjson stopped "$stopped" --argjson forced "$forced" \
       '{name: $name, status: $status, enabled: $enabled, wifiRestricted: $restricted,
-        allowedSsids: $ssids, waitingForNetwork: $waiting, stoppedByUser: $stopped,
+        allowedSsids: $ssids, waitingForNetwork: $waiting, stoppedByUser: $stopped, forced: $forced,
         settings: $settings, configured: $configured,
         ssidsOverridden: ($settings | has("allowedSsids"))}
        + (if $network == null then {} else {network: $network} end)
@@ -714,6 +742,7 @@ main() {
       "  status:        \(.status)"
         + (if .pid then " (pid \(.pid), up \(.uptimeSeconds | duration))" else "" end)
         + (if .stoppedByUser then ", stopped by hand"
+           elif .forced then ", started by force outside its Wi-Fi networks"
            elif .waitingForNetwork then ", waiting for an allowed Wi-Fi network" else "" end),
       "  start on boot: \(if .enabled then "yes" else "no" end)" + origin("enabled"),
       "  wifi:          " + (if .wifiRestricted
@@ -750,6 +779,9 @@ main() {
           if [[ -e "$desired_dir/$service_name.network-down" ]]
           then
             note=' (waiting for an allowed Wi-Fi network)'
+          elif network_forced "$service_name"
+          then
+            note=' (started by force outside its Wi-Fi networks)'
           elif network_restricted "$service_name" && ! network_allows "$service_name"
           then
             note=' (not on an allowed Wi-Fi network)'
@@ -760,6 +792,12 @@ main() {
       fi
       ;;
     start|stop|restart|logs|show|status)
+      local force=0
+      if [[ $command == start && ${1:-} == --force ]]
+      then
+        force=1
+        shift
+      fi
       if [[ $# -ne 1 ]]
       then
         usage >&2
@@ -796,7 +834,7 @@ main() {
         tail -c 65536 "$log_file" | tail -n 200
         return
       fi
-      if [[ $command == start || $command == restart ]] && ! network_allows "$service_name"
+      if ((!force)) && [[ $command == start || $command == restart ]] && ! network_allows "$service_name"
       then
         die "$service_name may only run on its allowed Wi-Fi networks (current: $(current_ssid || printf 'unknown'))"
         return 1
@@ -813,12 +851,21 @@ main() {
       fi
       case $command in
         start)
+          if ((force)) && ! network_matches "$service_name"
+          then
+            boot_id >"$desired_dir/$service_name.forced" || return 1
+          fi
           rm -f -- "$desired_dir/$service_name.stopped"
-          start_service "$service_name"
+          start_service "$service_name" || return 1
+          if ((force))
+          then
+            rm -f -- "${desired_dir:?}/${service_name:?}.network-down"
+          fi
           ;;
         stop)
           stop_service "$service_name" || return 1
           : >"$desired_dir/$service_name.stopped"
+          rm -f -- "${desired_dir:?}/${service_name:?}.forced"
           rm -f -- "${desired_dir:?}/${service_name:?}.network-down"
           ;;
         restart)

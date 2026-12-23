@@ -25,8 +25,12 @@ _svc() {
       status|show|start|stop|restart|logs)
         services=(${(f)"$(svc __names 2>/dev/null)"})
         _describe -t services 'service' services
+        [[ ${words[first]} == start ]] && compadd -- --force
         ;;
     esac
+  elif (( CURRENT == first + 2 )) && [[ ${words[first]} == start && ${words[first+1]} == --force ]]; then
+    services=(${(f)"$(svc __names 2>/dev/null)"})
+    _describe -t services 'service' services
   fi
 }
 

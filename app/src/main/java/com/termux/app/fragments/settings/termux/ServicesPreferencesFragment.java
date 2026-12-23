@@ -61,6 +61,7 @@ import dev.pschmitt.termux.shared.termux.shell.command.environment.TermuxShellEn
 public class ServicesPreferencesFragment extends GroupedPreferencesFragment {
 
     private static final int OUTPUT_LIMIT = 64 * 1024;
+    private static final String FORCE_START = "force-start";
     private static final String SERVICE_NAME_PATTERN = "[A-Za-z0-9_.@-]+";
 
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
@@ -411,6 +412,7 @@ public class ServicesPreferencesFragment extends GroupedPreferencesFragment {
             CommandResult result = adbShell
                 ? runCommand(new ProcessBuilder("/system/bin/logcat", "-b", "main", "-d", "-t", "200",
                     "-v", "time", Logger.getFullTag(AdbShellService.LOG_TAG) + ":I", "*:S"))
+                : FORCE_START.equals(action) ? runGuestCommand("svc", "start", "--force", service.name)
                 : runGuestCommand("svc", action, service.name);
             mainHandler.post(() -> {
                 if (!isAdded()) return;
@@ -421,7 +423,20 @@ public class ServicesPreferencesFragment extends GroupedPreferencesFragment {
         });
     }
 
-    private void showServiceActionResult(Service service, String action, CommandResult result) {
+    private void showServiceActionResult(Service service, String requested, CommandResult result) {
+        boolean forced = FORCE_START.equals(requested);
+        String action = forced ? "start" : requested;
+        if (result.exitCode != 0 && !forced && "start".equals(action) && service.canForceStart()) {
+            DialogUtils.builder(requireContext())
+                .setTitle(getString(R.string.nix_services_action_failed, action))
+                .setMessage(getString(R.string.nix_services_force_start_message, service.name,
+                    service.allowedSsids.isEmpty() ? "–" : TextUtils.join(", ", service.allowedSsids)))
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.nix_services_force_start,
+                    (dialog, which) -> runServiceAction(service, FORCE_START))
+                .show();
+            return;
+        }
         if (result.exitCode != 0) {
             showTextDialog(getString(R.string.nix_services_action_failed, action), concise(result.output));
         } else if ("logs".equals(action)) {
@@ -489,6 +504,7 @@ public class ServicesPreferencesFragment extends GroupedPreferencesFragment {
                 settings != null && settings.length() > 0,
                 item.optBoolean("waitingForNetwork", false),
                 item.has("network") ? item.optString("network") : null);
+            if (item.has("forced")) service.forced = item.optBoolean("forced");
             if (settings != null && settings.opt("notification") instanceof Boolean)
                 service.notificationOverride = settings.optBoolean("notification");
             services.add(service);
@@ -574,7 +590,9 @@ public class ServicesPreferencesFragment extends GroupedPreferencesFragment {
             text = getString(R.string.nix_services_wifi_any);
         } else {
             String names = TextUtils.join(", ", service.allowedSsids);
-            text = service.waitingForNetwork || "blocked".equals(service.network)
+            text = Boolean.TRUE.equals(service.forced)
+                ? getString(R.string.nix_services_wifi_forced, names)
+                : service.waitingForNetwork || "blocked".equals(service.network)
                 ? getString(R.string.nix_services_wifi_waiting, names)
                 : getString(R.string.nix_services_wifi_only, names);
         }
@@ -719,6 +737,13 @@ public class ServicesPreferencesFragment extends GroupedPreferencesFragment {
         /** "allowed", "blocked", or null for an unrestricted service. */
         @Nullable final String network;
         @Nullable Boolean notificationOverride;
+        /** Whether it was started outside its Wi-Fi networks by force; null when the guest cannot do that. */
+        @Nullable Boolean forced;
+
+        /** Whether only the Wi-Fi restriction keeps it from starting, and the guest can lift it. */
+        boolean canForceStart() {
+            return Boolean.FALSE.equals(forced) && "blocked".equals(network);
+        }
 
         Service(@NonNull String name, @NonNull String status, boolean enabled) {
             this(name, status, enabled, false, new ArrayList<>(), false, false, false, null);

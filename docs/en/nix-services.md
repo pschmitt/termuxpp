@@ -48,6 +48,11 @@ minutes it stays down, and `svc list` shows that it is waiting for an allowed
 network. `svc start` refuses to start it elsewhere; a manual `svc stop` is
 kept.
 
+`svc start --force SERVICE` starts it anyway, for example `sshd` on a phone's
+hotspot. The app offers the same as *Force start* when a start fails for this
+reason. It holds across other networks and ends when the service is stopped, an
+allowed network is back or the phone restarts; then the restriction applies again.
+
 TermuxPP's settings (Nix guest services) change a service at run time through
 `service-state/settings.json`, whose keys replace the configured values:
 `enabled` (start on boot), `wifiRestricted` (stop outside the allowed networks

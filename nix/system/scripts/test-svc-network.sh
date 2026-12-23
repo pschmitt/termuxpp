@@ -143,6 +143,34 @@ then
 fi
 grep -q 'may only run on its allowed Wi-Fi networks (current: other)' "$work/start.err" || fail "unclear start error"
 
+# A forced start holds until a stop by hand, the allowed Wi-Fi or a restart.
+forced_state() { svc --json show restricted | jq -c '[.forced, .network, .waitingForNetwork, .status]'; }
+svc start --force restricted || fail "forced start failed"
+expect restricted running "a forced start ignores the Wi-Fi"
+sleep 2
+[[ $(forced_state) == '[true,"blocked",false,"running"]' ]] || fail "forced start is not shown: $(forced_state)"
+network third
+sleep 2
+[[ $(status_of restricted) == running ]] || fail "another disallowed Wi-Fi ended the forced start"
+svc restart restricted || fail "a forced service does not restart"
+svc stop restricted
+expect restricted down "a stop ends the forced start"
+if svc start restricted 2>/dev/null
+then
+  fail "the force outlived the stop"
+fi
+svc start --force restricted
+expect restricted running "forced again"
+network home
+sleep 2
+[[ $(forced_state) == '[false,"allowed",false,"running"]' ]] || fail "the allowed Wi-Fi did not end the force: $(forced_state)"
+network other
+expect restricted down "the restriction applies again after the allowed Wi-Fi"
+svc start --force restricted
+expect restricted running "forced before a restart of the phone"
+printf 'another-boot\n' >"$work/state/desired-state/restricted.forced"
+expect restricted down "a force from before a restart of the phone is void"
+
 network ""
 expect restricted down "no Wi-Fi keeps it down"
 
