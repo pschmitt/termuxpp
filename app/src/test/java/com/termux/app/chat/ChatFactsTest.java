@@ -131,6 +131,27 @@ public class ChatFactsTest {
     }
 
     @Test
+    public void besideTheComposersRunRowTheRowOnlyShowsTheQueue() {
+        Context c = themed();
+        ChatAdapter adapter = new ChatAdapter(c, (urls, i) -> { }, p -> { });
+        adapter.submitList(new ArrayList<>(java.util.Arrays.asList(
+            new ChatModels.Item("u", ChatModels.Kind.USER, "2026-01-02T03:04:05Z", "Run the tests", null, null,
+                null, null, null, Collections.emptyList()),
+            new ChatModels.Item("t", ChatModels.Kind.TOOL_CALL, "2026-01-02T03:04:06Z", "", "Bash",
+                "Bash: cargo test", "{\"command\":\"cargo test\"}", null, "running", Collections.emptyList()))));
+        adapter.setAgentState("working", false, System.currentTimeMillis() - 5_000);
+        assertEquals(false, adapter.showsWorkingRow());
+        adapter.setQueueSize(2);
+        ViewGroup row = bindLast(adapter, c);
+        ChatWorkingIndicator.Row indicator = (ChatWorkingIndicator.Row) row.getChildAt(0);
+        assertEquals("2 queued", indicator.queuedNote());
+        assertEquals("2 queued", indicator.getContentDescription());
+        for (int i = 0; i < 2; i++)
+            assertEquals("the command is in the composer", android.view.View.GONE,
+                indicator.getChildAt(i).getVisibility());
+    }
+
+    @Test
     public void theWorkingRowShowsTheQueue() {
         Context c = themed();
         ChatAdapter adapter = new ChatAdapter(c, (urls, i) -> { }, p -> { });

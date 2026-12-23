@@ -310,6 +310,10 @@ final class ChatWorkingIndicator {
 
     static final class Row extends LinearLayout {
         private final TextView text;
+        private final Dots dots;
+        /** The composer's run row shows the command: this row only says what is queued. */
+        private boolean queueOnly;
+        private int queueSize;
         /** "· 2 queued", next to the status; gone while nothing is queued. */
         @Nullable private TextView queued;
         @Nullable private Model model;
@@ -328,7 +332,8 @@ final class ChatWorkingIndicator {
             setOrientation(HORIZONTAL);
             setGravity(Gravity.CENTER_VERTICAL);
             setBackground(null);
-            addView(new Dots(context, mutedColor));
+            dots = new Dots(context, mutedColor);
+            addView(dots);
             text = new TextView(context);
             text.setTextColor(mutedColor);
             text.setTextSize(13f);
@@ -344,12 +349,28 @@ final class ChatWorkingIndicator {
         /** {@code next.sinceMs} must be set: the adapter falls back to when the row appeared. */
         void bind(@NonNull Model next) {
             model = next;
-            setContentDescription("Agent is working. " + next.status);
+            refreshDescription();
             refreshText();
+        }
+
+        /** Whether the composer shows what runs, so that this row leaves it out and keeps only the queue note. */
+        void setQueueOnly(boolean only) {
+            if (queueOnly == only) return;
+            queueOnly = only;
+            dots.setVisibility(only ? GONE : VISIBLE);
+            text.setVisibility(only ? GONE : VISIBLE);
+            setQueueSize(queueSize);
+        }
+
+        private void refreshDescription() {
+            if (model == null) return;
+            setContentDescription(queueOnly ? queueSize + " queued" : "Agent is working. " + model.status);
         }
 
         /** The prompts the agent holds in its queue ({@code queueSize}); 0 hides the note. */
         void setQueueSize(int size) {
+            queueSize = size;
+            refreshDescription();
             if (queued == null) {
                 // Made on first use: a row that never has a queue stays two views
                 if (size <= 0) return;
@@ -363,7 +384,7 @@ final class ChatWorkingIndicator {
                 addView(queued, qlp);
             }
             queued.setVisibility(size > 0 ? VISIBLE : GONE);
-            queued.setText(size > 0 ? queuedLabel(size) : "");
+            queued.setText(size <= 0 ? "" : queueOnly ? size + " queued" : queuedLabel(size));
         }
 
         /** The queue note as shown ({@code · 2 queued}), empty while hidden. */

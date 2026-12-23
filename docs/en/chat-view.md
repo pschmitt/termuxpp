@@ -356,8 +356,8 @@ gone and takes no space. At the left it holds:
   line itself only when there is no title. Tapping it scrolls the
   conversation to that command's entry and opens it (and the group it sits
   in), so you see the full command and its output. While it shows, the list has no
-  separate "Running …" row; that row comes back for queued prompts. Thinking
-  and compaction show only in the list;
+  separate "Running …" row; with prompts queued it only says how many
+  (`2 queued`). Thinking and compaction show only in the list;
 At the right it holds the panels' compact chips (see "Panels"), which scroll
 sideways when they do not fit and never push the left text below 96 dp, then:
 

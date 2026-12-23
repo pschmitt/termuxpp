@@ -969,7 +969,7 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
 
     /**
      * The working row is in the list unless the composer's run row shows the same foreground command (it does
-     * while a command runs or can move to the background); with prompts queued it stays for its queue note.
+     * while a command runs or can move to the background); with prompts queued it stays, with the queue note only.
      */
     private boolean shouldShowWorking() {
         if (working == null) return false;
@@ -981,7 +981,9 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         boolean next = shouldShowWorking();
         boolean prev = workingShown;
         if (prev == next) {
-            if (!next || !rebind) return;
+            if (!next) return;
+            if (workingRow != null) workingRow.setQueueOnly(ChatWorkingIndicator.inComposer(working, canBackground));
+            if (!rebind) return;
             if (workingRow != null) workingRow.bind(working);
             else notifyItemChanged(workingPosition());
             return;
@@ -1172,6 +1174,7 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         int muted = ContextCompat.getColor(context, R.color.ui_on_surface_variant);
         ChatWorkingIndicator.Row indicator = new ChatWorkingIndicator.Row(context, muted);
         indicator.bind(working);
+        indicator.setQueueOnly(ChatWorkingIndicator.inComposer(working, canBackground));
         indicator.setQueueSize(queueSize);
         workingRow = indicator;
         root.addView(indicator, new LinearLayout.LayoutParams(
