@@ -460,7 +460,8 @@ Its hint names the agent
   that carries location data is saved again without it).
   While attachments of 512 KB or more in all go to the host, a row above
   the input (under the status row) shows the upload ("Uploading 2 images · 4.1 MB of 12 MB")
-  with a progress bar; it goes once they are sent.
+  with a progress bar; it goes once they are sent. When the connection breaks
+  off in between, the next try goes on with the file it stopped at.
   A sent prompt shows its images at once from the phone's own copies;
   a prompt of only images shows them large instead of as chips.
 - The microphone starts voice input and puts the text into the field.

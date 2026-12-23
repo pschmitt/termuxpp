@@ -974,6 +974,33 @@ public class ChatClient {
         });
     }
 
+    /** The daemon this client talks to. */
+    @NonNull
+    String endpoint() {
+        return baseUrl;
+    }
+
+    /** Whether the daemon still has the uploaded file {@code id}. Asks for it by its tag, so nothing is downloaded. */
+    void hasUpload(@NonNull String id, @NonNull Callback<Boolean> callback) {
+        pool.execute(() -> {
+            try {
+                boolean has;
+                try {
+                    requestBytes("/v1/images/" + URLEncoder.encode(id, "UTF-8"), "GET", null, null, null, null,
+                        new Tags("\"" + id + "\""));
+                    has = true;
+                } catch (HttpError e) {
+                    if (e.code != 404) throw e;
+                    has = false;
+                }
+                boolean found = has;
+                main.post(() -> callback.onSuccess(found));
+            } catch (Exception e) {
+                postError(callback, e);
+            }
+        });
+    }
+
     /** The daemon's report on a send: see {@link StreamListener#onSent}. */
     public interface SendReportListener {
         void onSent(boolean delivered, boolean queued, boolean steered, boolean verified);

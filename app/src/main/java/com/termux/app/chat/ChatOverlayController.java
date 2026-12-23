@@ -70,20 +70,6 @@ public final class ChatOverlayController {
     /** How long an answered card stays hidden when the daemon still shows the same dialog before it is offered again. */
     private static final long ANSWER_GRACE_MS = 3000L;
 
-    private static final class StagedAttachment {
-        final byte[] bytes;
-        final String mimeType;
-        final String filename;
-        @Nullable final Bitmap thumb;
-
-        StagedAttachment(byte[] bytes, String mimeType, String filename, @Nullable Bitmap thumb) {
-            this.bytes = bytes;
-            this.mimeType = mimeType;
-            this.filename = filename;
-            this.thumb = thumb;
-        }
-    }
-
     private final TermuxActivity activity;
     private final FrameLayout hostFrame;
     @Nullable private ChatOverlayLayout overlay;
@@ -178,7 +164,7 @@ public final class ChatOverlayController {
         };
     /** Whether the current session's host and pane were known when the fallback was picked. */
     private boolean fallbackHadContext;
-    private final List<StagedAttachment> stagedAttachments = new ArrayList<>();
+    private final List<ChatPromptFile> stagedAttachments = new ArrayList<>();
     private final List<ChatModels.PendingAttachment> terminalPendingAttachments = new ArrayList<>();
     private final Map<String, String> sessionDrafts = new HashMap<>();
     private final Map<String, String> terminalDrafts = new HashMap<>();
@@ -615,7 +601,7 @@ public final class ChatOverlayController {
         String draft = toAgentSyntax(draftText(composerInput.getText().toString()));
         String sid = activeSession.id;
         String fromTerm = terminalDrafts.get(sid);
-        List<StagedAttachment> localFiles = new ArrayList<>(stagedAttachments);
+        List<ChatPromptFile> localFiles = new ArrayList<>(stagedAttachments);
         if (draft.isEmpty() && localFiles.isEmpty()) {
             sessionDrafts.remove(sid);
             return;
@@ -637,7 +623,7 @@ public final class ChatOverlayController {
         if (!draft.isEmpty()) terminalDrafts.put(sid, draft);
         updateComposerMode();
         if (!localFiles.isEmpty()) {
-            uploadAndSend(sid, draft, localFiles, 0, new ArrayList<>(), clearFirst, replaces, null);
+            uploadAndSend(sid, draft, localFiles, clearFirst, replaces, null);
         } else if (sessionSocket != null && sessionSocket.isOpen()) {
             sessionSocket.sendDraft(draft, clearFirst, replaces);
         } else {
@@ -823,7 +809,7 @@ public final class ChatOverlayController {
                 ChatUploadImage up = ChatUploadImage.forUpload(out.toByteArray(), mime,
                     filename == null ? "file" : filename, activity.isChatUploadsStripLocation());
                 Bitmap thumb = up.mimeType.startsWith("image/") ? ChatClient.decodeDownsampled(up.bytes, 256) : null;
-                StagedAttachment item = new StagedAttachment(up.bytes, up.mimeType, up.filename, thumb);
+                ChatPromptFile item = new ChatPromptFile(up.bytes, up.mimeType, up.filename, thumb);
                 activity.runOnUiThread(() -> {
                     stagedAttachments.add(item);
                     refreshStagedAttachments();
@@ -869,7 +855,7 @@ public final class ChatOverlayController {
                         + System.currentTimeMillis() + "-" + i + "." + (ext.isEmpty() ? "png" : ext),
                         activity.isChatUploadsStripLocation());
                     Bitmap thumb = ChatClient.decodeDownsampled(up.bytes, 256);
-                    StagedAttachment item = new StagedAttachment(up.bytes, up.mimeType, up.filename, thumb);
+                    ChatPromptFile item = new ChatPromptFile(up.bytes, up.mimeType, up.filename, thumb);
                     activity.runOnUiThread(() -> {
                         stagedAttachments.add(item);
                         refreshStagedAttachments();
@@ -1429,7 +1415,7 @@ public final class ChatOverlayController {
         /** The bubble's text (agent syntax), and what went to the daemon. */
         final String shown;
         final String planText;
-        final List<StagedAttachment> attachments;
+        final List<ChatPromptFile> attachments;
         final boolean clearFirst;
         @Nullable final String replaces;
         /** Its bubble, null when it shows none. */
@@ -1444,7 +1430,7 @@ public final class ChatOverlayController {
         /** The same for every try of this prompt that the daemon may have got already: it types it only once. */
         String operationId = java.util.UUID.randomUUID().toString();
 
-        SendAttempt(String sessionId, String shown, String planText, List<StagedAttachment> attachments,
+        SendAttempt(String sessionId, String shown, String planText, List<ChatPromptFile> attachments,
                     boolean clearFirst, @Nullable String replaces) {
             this.sessionId = sessionId;
             this.shown = shown;
@@ -1531,8 +1517,7 @@ public final class ChatOverlayController {
             return;
         }
         next.client = client;
-        uploadAndSend(next.sessionId, next.planText, next.attachments, 0, new ArrayList<>(), next.clearFirst,
-            next.replaces, next);
+        uploadAndSend(next.sessionId, next.planText, next.attachments, next.clearFirst, next.replaces, next);
         // For the ones behind it; it does nothing when none waits
         mainHandler.removeCallbacks(waitingCheck);
         mainHandler.postDelayed(waitingCheck, ChatSendTracking.waitDelayMs(next.tries));
@@ -3498,7 +3483,7 @@ public final class ChatOverlayController {
         boolean clearFirst = plan.clearFirst;
         sessionDrafts.remove(sid);
         setComposerTextProgrammatically("");
-        List<StagedAttachment> toUpload = new ArrayList<>(stagedAttachments);
+        List<ChatPromptFile> toUpload = new ArrayList<>(stagedAttachments);
         stagedAttachments.clear();
         refreshStagedAttachments();
         updateComposerMode();
@@ -3506,8 +3491,8 @@ public final class ChatOverlayController {
         // off the UI thread right after; nothing waits for the host
         List<Bitmap> ownImages = new ArrayList<>();
         List<byte[]> ownBytes = new ArrayList<>();
-        for (StagedAttachment a : toUpload) {
-            if (a.mimeType == null || !a.mimeType.startsWith("image/") || a.thumb == null) continue;
+        for (ChatPromptFile a : toUpload) {
+            if (!a.isImage() || a.thumb == null) continue;
             ownImages.add(a.thumb);
             ownBytes.add(a.bytes);
         }
@@ -3531,7 +3516,7 @@ public final class ChatOverlayController {
         lastSend.bubbleId = bubbleId;
         lastSend.client = client;
         schedulePendingDelivery(text);
-        uploadAndSend(sid, plan.text, toUpload, 0, new ArrayList<>(), clearFirst, plan.replaces, lastSend);
+        uploadAndSend(sid, plan.text, toUpload, clearFirst, plan.replaces, lastSend);
     }
 
     /** The menu behind a failed prompt's line. */
@@ -3605,8 +3590,7 @@ public final class ChatOverlayController {
         a.client = client;
         lastSend = a;
         schedulePendingDelivery(a.shown);
-        uploadAndSend(a.sessionId, a.planText, new ArrayList<>(a.attachments), 0, new ArrayList<>(), a.clearFirst,
-            a.replaces, a);
+        uploadAndSend(a.sessionId, a.planText, a.attachments, a.clearFirst, a.replaces, a);
     }
 
     /** What the composer held when a retry had the same text cleared in the terminal; it stays in the composer. */
@@ -3618,9 +3602,9 @@ public final class ChatOverlayController {
         if (a == null && lastSend != null && itemId.equals(lastSend.bubbleId)) a = lastSend;
         List<byte[]> files = new ArrayList<>();
         if (a != null) {
-            for (StagedAttachment file : a.attachments) {
+            for (ChatPromptFile file : a.attachments) {
                 // The same ones the bubble shows, so the index fits
-                if (file.mimeType != null && file.mimeType.startsWith("image/") && file.thumb != null) {
+                if (file.isImage() && file.thumb != null) {
                     files.add(file.bytes);
                 }
             }
@@ -3667,7 +3651,7 @@ public final class ChatOverlayController {
         if (c == null || session == null || composerInput == null) return;
         String sid = session.id;
         String otherKey = shown != null ? shown.otherKey : null;
-        List<StagedAttachment> toUpload = new ArrayList<>(stagedAttachments);
+        List<ChatPromptFile> toUpload = new ArrayList<>(stagedAttachments);
         sessionDrafts.remove(sid);
         setComposerTextProgrammatically("");
         stagedAttachments.clear();
@@ -3713,14 +3697,14 @@ public final class ChatOverlayController {
         });
     }
 
-    private void uploadForAnswer(@NonNull ChatClient c, @NonNull String sid, @NonNull List<StagedAttachment> files,
+    private void uploadForAnswer(@NonNull ChatClient c, @NonNull String sid, @NonNull List<ChatPromptFile> files,
                                  int index, @NonNull List<String> paths,
                                  @NonNull java.util.function.Consumer<List<String>> done) {
         if (index >= files.size()) {
             done.accept(paths);
             return;
         }
-        StagedAttachment file = files.get(index);
+        ChatPromptFile file = files.get(index);
         c.uploadFileWithPath(sid, file.mimeType, file.filename, file.bytes, new ChatClient.Callback<String[]>() {
             @Override
             public void onSuccess(String[] result) {
@@ -3772,61 +3756,54 @@ public final class ChatOverlayController {
         return new SendPlan(text, hasPaneDraft, hasPaneDraft ? paneDraft : null);
     }
 
-    private void uploadAndSend(String sessionId, String text, List<StagedAttachment> toUpload,
-                               int index, List<String> uploadedIds, boolean clearFirst,
+    private void uploadAndSend(String sessionId, String text, List<ChatPromptFile> files, boolean clearFirst,
                                @Nullable String replaces, @Nullable SendAttempt attempt) {
         // Without an attempt it is a draft for the terminal's composer
-        final boolean submit = attempt != null;
         final ChatClient client = attempt != null && attempt.client != null ? attempt.client : this.client;
         if (client == null) return;
-        if (attempt != null) {
-            if (attempt.waiting && failedSends.get(attempt.bubbleId) != attempt) {
+        if (attempt != null) uploading = attempt;
+        boolean images = true;
+        for (ChatPromptFile a : files) images &= a.isImage();
+        final boolean allImages = images;
+        ChatPromptUploads.run(client, sessionId, files, new ChatPromptUploads.Listener() {
+            @Override
+            public boolean goesOn() {
+                if (attempt == null || !attempt.waiting || failedSends.get(attempt.bubbleId) == attempt) return true;
                 // Edited, deleted or sent by hand meanwhile
                 if (uploading == attempt) {
                     uploading = null;
                     if (composerBar != null) composerBar.setUpload(0, false, -1, 0);
                 }
-                return;
+                return false;
             }
-            uploading = attempt;
-        }
-        if (index < toUpload.size()) {
-            StagedAttachment item = toUpload.get(index);
-            long total = 0;
-            long before = 0;
-            for (int i = 0; i < toUpload.size(); i++) {
-                total += toUpload.get(i).bytes.length;
-                if (i < index) before += toUpload.get(i).bytes.length;
-            }
-            final long allBytes = total;
-            final long done = before;
-            final int files = toUpload.size();
-            boolean allImages = true;
-            for (StagedAttachment a : toUpload) allImages &= a.mimeType.startsWith("image/");
-            final boolean images = allImages;
-            if (composerBar != null) composerBar.setUpload(files, images, done, allBytes);
-            client.uploadFile(sessionId, item.mimeType, item.filename, item.bytes,
-                sent -> { if (composerBar != null) composerBar.setUpload(files, images, done + sent, allBytes); },
-                new ChatClient.Callback<String>() {
-                @Override
-                public void onSuccess(String id) {
-                    uploadedIds.add(id);
-                    uploadAndSend(sessionId, text, toUpload, index + 1, uploadedIds, clearFirst, replaces, attempt);
-                }
 
-                @Override
-                public void onError(@NonNull String message) {
-                    if (composerBar != null) composerBar.setUpload(0, false, -1, 0);
-                    if (submit) {
-                        handleSendFailure(ChatSendTracking.UPLOAD_FAILED + message, false, attempt);
-                    } else {
-                        Toast.makeText(activity, "File upload failed: " + message, Toast.LENGTH_SHORT).show();
-                    }
+            @Override
+            public void onProgress(long sent, long all) {
+                if (composerBar != null) composerBar.setUpload(files.size(), allImages, sent, all);
+            }
+
+            @Override
+            public void onDone(@NonNull List<String> ids) {
+                if (composerBar != null) composerBar.setUpload(0, false, -1, 0);
+                sendUploaded(client, sessionId, text, ids, clearFirst, replaces, attempt);
+            }
+
+            @Override
+            public void onFailed(@NonNull String message) {
+                if (composerBar != null) composerBar.setUpload(0, false, -1, 0);
+                if (attempt != null) {
+                    handleSendFailure(ChatSendTracking.UPLOAD_FAILED + message, false, attempt);
+                } else {
+                    Toast.makeText(activity, "File upload failed: " + message, Toast.LENGTH_SHORT).show();
                 }
-            });
-            return;
-        }
-        if (composerBar != null) composerBar.setUpload(0, false, -1, 0);
+            }
+        });
+    }
+
+    /** The second half of {@link #uploadAndSend}: the files are on the host, the prompt goes out. */
+    private void sendUploaded(@NonNull ChatClient client, String sessionId, String text, List<String> uploadedIds,
+                              boolean clearFirst, @Nullable String replaces, @Nullable SendAttempt attempt) {
+        final boolean submit = attempt != null;
         if (attempt != null) {
             uploading = null;
             if (attempt.waiting) {
@@ -4021,13 +3998,13 @@ public final class ChatOverlayController {
 
         for (int i = 0; i < stagedAttachments.size(); i++) {
             final int idx = i;
-            StagedAttachment item = stagedAttachments.get(i);
+            ChatPromptFile item = stagedAttachments.get(i);
             if (item.thumb != null) {
                 // The images among the staged files, in order: the preview pages through them
                 List<byte[]> images = new ArrayList<>();
                 int number = 0;
                 for (int j = 0; j < stagedAttachments.size(); j++) {
-                    StagedAttachment other = stagedAttachments.get(j);
+                    ChatPromptFile other = stagedAttachments.get(j);
                     if (other.thumb == null) continue;
                     images.add(other.bytes);
                     if (j <= idx) number++;
