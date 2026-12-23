@@ -5,9 +5,21 @@
 # Usage: notify.sh report [SESSION_ID]   report a session's windows (every session's without an ID)
 #                                        to the clients attached to it
 #        notify.sh select CLIENT_TTY SESSION_ID
+#        notify.sh mirror TOKEN         print the reports for the client that has this token, until the
+#                                       terminal closes (for connections that drop the sequence, like mosh)
+#        notify.sh forget CLIENT_TTY    drop the token of a client that has gone
 
 osc() {
   printf '\033]7769;tmux-windows;3;%s\007' "$2" 2>/dev/null > "$1" || :
+}
+
+# The terminals that mirror the reports for the client on terminal $1. A client's token is in the option
+# @termuxpp-client-TOKEN (its terminal), the mirror's terminal in @termuxpp-mirror-TOKEN.
+mirrors() {
+  tmux show-options -g 2>/dev/null | awk -v tty="$1" '
+    index($1, "@termuxpp-client-") == 1 && $2 == tty { wanted[substr($1, 18)] = 1 }
+    index($1, "@termuxpp-mirror-") == 1 { mirror[substr($1, 18)] = $2 }
+    END { for (token in wanted) if (token in mirror) print mirror[token] }'
 }
 
 # The first line of a report, H: the host name (what tmux-harnessd reports as its host), the ID of the
@@ -59,7 +71,40 @@ report_session() {
   [ -n "$payload" ] || return 0
   tmux list-clients -t "$1" -F '#{client_tty}' 2>/dev/null | while IFS= read -r tty
   do
-    [ -n "$tty" ] && osc "$tty" "$payload"
+    [ -n "$tty" ] || continue
+    osc "$tty" "$payload"
+    mirrors "$tty" | while IFS= read -r mirror
+    do
+      osc "$mirror" "$payload"
+    done
+  done
+}
+
+mirror() {
+  case $1 in '' | *[!A-Za-z0-9]*) echo "Invalid token" >&2; exit 2 ;; esac
+  own=$(tty) || { echo "mirror needs a terminal" >&2; exit 2; }
+  # A newer mirror of the same token may have taken over already.
+  trap '[ "$(tmux show-options -gqv "@termuxpp-mirror-$1" 2>/dev/null)" != "$own" ] ||
+    tmux set-option -guq "@termuxpp-mirror-$1"' EXIT
+  trap 'exit 0' HUP INT TERM
+  reported=
+  while :
+  do
+    # Again after the tmux server was restarted, and once the client is there.
+    if [ "$(tmux show-options -gqv "@termuxpp-mirror-$1" 2>/dev/null)" != "$own" ]
+    then
+      [ -z "$reported" ] || exit 0
+      tmux set-option -g "@termuxpp-mirror-$1" "$own" 2>/dev/null || :
+    fi
+    client=$(tmux show-options -gqv "@termuxpp-client-$1" 2>/dev/null)
+    if [ -n "$client" ] && [ -z "$reported" ]
+    then
+      session=$(tmux list-clients -F '#{client_tty} #{session_id}' 2>/dev/null |
+        awk -v tty="$client" '$1 == tty { print $2; exit }')
+      [ -z "$session" ] || { report_session "$session"; reported=1; }
+    fi
+    if [ -n "$reported" ]; then sleep 60 & else sleep 1 & fi
+    wait $!
   done
 }
 
@@ -90,8 +135,16 @@ case ${1:-} in
       done
     fi
     ;;
+  mirror) mirror "${2:-}" ;;
+  forget)
+    tmux show-options -g | awk -v tty="${2:?missing tmux client tty}" \
+      'index($1, "@termuxpp-client-") == 1 && $2 == tty { print $1 }' | while IFS= read -r option
+    do
+      tmux set-option -guq "$option"
+    done
+    ;;
   *)
-    echo "Usage: $0 report [SESSION_ID] | select CLIENT_TTY SESSION_ID" >&2
+    echo "Usage: $0 report [SESSION_ID] | select CLIENT_TTY SESSION_ID | mirror TOKEN | forget CLIENT_TTY" >&2
     exit 2
     ;;
 esac

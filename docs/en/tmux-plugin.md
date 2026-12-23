@@ -98,6 +98,24 @@ Limits: tmux-agentbar marks a finished turn as seen, not finished, when its wind
 an attached session, so `all` misses turns that end in the window tmux shows, even with the app in the
 background. Windows from `tpp tmux attach` carry no agent states.
 
+## Over mosh
+
+mosh carries the screen and the keys, nothing else: no reports, and no forwarded socket for the Chat View. An
+ssh connection next to it can bring both. The plugin prints the reports for one tmux client on another terminal
+of the host:
+
+1. Attach over mosh and give the client a token (letters and digits):
+   `tmux new -A -s main \; set-option -gF @termuxpp-client-TOKEN '#{client_tty}'`
+2. Over ssh with a terminal (`ssh -tt`), run `sh "$(tmux show-options -gqv @termuxpp-notify)" mirror TOKEN`. It
+   prints the present windows and then every report of that client, also after it switched sessions, until the
+   connection closes. It may start before or after the client, and again after a lost connection.
+3. On the phone, write each report (`ESC ] 7769 ; ... BEL`) to the terminal that runs mosh, in one write, so
+   that it does not end up inside a sequence of mosh's.
+
+Selecting a window needs nothing: mosh passes the select key on. Forward the daemon's socket on the ssh
+connection, and start mosh with `--ssh="ssh -o ClearAllForwardings=yes"`, or mosh's own short ssh takes the
+socket over and then closes it.
+
 ## Protocol
 
 tmux to the app, an OSC sequence the app never draws (other terminals ignore it):
@@ -149,8 +167,8 @@ order. App side: [`TmuxWindows`](../../app/src/main/java/com/termux/app/TmuxWind
 
 ## Limits
 
-- Over mosh nothing is reported: mosh redraws the screen itself and drops escape sequences it does not know
-  (tested with mosh 1.4.0; titles and the clipboard, OSC 0 and 52, do pass).
+- mosh drops the reports: it redraws the screen itself and leaves out escape sequences it does not know
+  (tested with mosh 1.4.0; titles and the clipboard, OSC 0 and 52, do pass). See [Over mosh](#over-mosh).
 - The reports go to every client of the session, including terminals other than TermuxPP; they ignore
   an unknown OSC sequence. A report is written to the client's tty from a hook, outside tmux, so in rare
   cases it can land between two parts of tmux's own output; the app then ignores the garbled report and
