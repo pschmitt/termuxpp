@@ -117,6 +117,27 @@ public class ChatLessDataTest {
     }
 
     @Test
+    public void putsDeltasTogether() throws Exception {
+        ChatDeltas d = new ChatDeltas();
+        d.apply(new JSONObject("{\"type\":\"item\",\"item\":{\"id\":\"a\",\"kind\":\"assistant\",\"markdown\":\"Grüße\"}}"));
+        // "from" counts UTF-8 bytes: 7 for the 5 characters
+        JSONObject append = new JSONObject(
+            "{\"type\":\"item.append\",\"id\":\"a\",\"field\":\"markdown\",\"from\":7,\"delta\":\" 👋\"}");
+        assertEquals("Grüße 👋", ChatModels.Item.fromJson(d.apply(append)).text);
+        assertNull("the same one again does not double the text", d.apply(append));
+        assertNull("unknown item", d.apply(append.put("id", "b")));
+
+        d.apply(new JSONObject("{\"type\":\"item\",\"item\":{\"id\":\"t\",\"kind\":\"tool_call\",\"name\":\"Bash\","
+            + "\"input\":\"x…\",\"inputTruncated\":true,\"status\":\"running\"}}"));
+        ChatModels.Item done = ChatModels.Item.fromJson(d.apply(new JSONObject("{\"type\":\"item.patch\",\"id\":\"t\","
+            + "\"patch\":{\"status\":\"ok\",\"output\":\"done\",\"inputTruncated\":null,\"input\":\"x\"}}")));
+        assertEquals("ok", done.status);
+        assertEquals("done", done.output);
+        assertEquals("Bash", done.name);
+        assertFalse(done.shortened);
+    }
+
+    @Test
     public void marksPreviews() throws Exception {
         assertTrue(preview("abc…").shortened);
         assertFalse(full("abcdef").shortened);

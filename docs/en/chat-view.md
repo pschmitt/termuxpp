@@ -684,9 +684,13 @@ Made for a phone on a poor connection:
 - Long tool input and output, diffs and the output of `!` commands arrive as previews of 256 characters. Opening
   one fetches the rest; until it is there the preview shows with "Loading the rest…", and "Could not load the rest.
   Tap to try again" when that fails.
+- While an agent writes, only the added text is sent (`deltas=1`), and the conversation list gets only the fields that
+  changed.
+- Answers are compressed (gzip).
 
-Both need a `tmux-harnessd` with the `etag` and `compact-items` capabilities (`/v1/health`). An older one ignores the
-request and sends everything, as before. Compressing the SSH connection (`Compression yes`) helps with what is left.
+This needs a `tmux-harnessd` with the `etag`, `compact-items`, `item-deltas` and `session-deltas` capabilities
+(`/v1/health`). An older one ignores the request and sends everything, as before. Compressing the SSH
+connection (`Compression yes`) helps with what is left.
 
 ## Battery
 

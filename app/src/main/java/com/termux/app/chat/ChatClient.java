@@ -750,15 +750,16 @@ public class ChatClient {
                                               @NonNull StreamListener listener) {
         String path;
         try {
-            path = "/v1/sessions/" + URLEncoder.encode(sessionId, "UTF-8") + "/ws?compact=1&offset=" + byteOffset;
+            path = "/v1/sessions/" + URLEncoder.encode(sessionId, "UTF-8") + "/ws?compact=1&deltas=1&offset=" + byteOffset;
         } catch (Exception e) {
-            path = "/v1/sessions/" + sessionId + "/ws?compact=1&offset=" + byteOffset;
+            path = "/v1/sessions/" + sessionId + "/ws?compact=1&deltas=1&offset=" + byteOffset;
         }
         // What is on its way when the caller closes the socket belongs to a conversation no longer shown
         AtomicBoolean closed = new AtomicBoolean();
         Consumer<Runnable> deliver = call -> main.post(() -> {
             if (!closed.get()) call.run();
         });
+        ChatDeltas deltas = new ChatDeltas();
         ChatWebSocket ws = new ChatWebSocket(baseUrl, unixSocketPath, token, path, new ChatWebSocket.Listener() {
             @Override
             public void onOpen() {
@@ -775,10 +776,21 @@ public class ChatClient {
                     if ("ready".equals(type)) {
                         long offset = obj.optLong("byteOffset", -1);
                         deliver.accept(() -> listener.onReady(offset));
-                    } else if ("item".equals(type)) {
-                        JSONObject itemObj = obj.optJSONObject("item");
+                    } else if ("item".equals(type) || "item.append".equals(type) || "item.patch".equals(type)) {
+                        JSONObject itemObj = deltas.apply(obj);
                         long offset = obj.optLong("byteOffset", -1);
-                        if (itemObj != null) {
+                        if (itemObj == null && !"item".equals(type)) {
+                            // The version it builds on is not here any more
+                            fetchItem(sessionId, obj.optString("id"), new Callback<ChatModels.Item>() {
+                                @Override
+                                public void onSuccess(ChatModels.Item item) {
+                                    if (!closed.get()) listener.onItem(item, offset);
+                                }
+
+                                @Override
+                                public void onError(@NonNull String message) { }
+                            });
+                        } else if (itemObj != null) {
                             ChatModels.Item item = ChatModels.Item.fromJson(itemObj);
                             if (item != null) deliver.accept(() -> listener.onItem(item, offset));
                         }
@@ -1793,6 +1805,8 @@ public class ChatClient {
         @Nullable final String known;
         @Nullable String answered;
         boolean notModified;
+        /** The body is gzip (only the hand-written requests; {@code HttpURLConnection} unpacks it itself). */
+        boolean gzip;
 
         Tags(@Nullable String known) {
             this.known = known;
@@ -1861,7 +1875,9 @@ public class ChatClient {
         if (unixSocketPath != null) {
             try (LocalSocket sock = openUnixStream(path, method, null, contentType, filename, body, readTimeoutMs,
                 progress, tags)) {
-                return tags != null && tags.notModified ? new byte[0] : readAll(sock.getInputStream());
+                if (tags != null && tags.notModified) return new byte[0];
+                InputStream in = sock.getInputStream();
+                return readAll(tags != null && tags.gzip ? new java.util.zip.GZIPInputStream(in) : in);
             }
         }
         HttpURLConnection conn = open(path, method, readTimeoutMs);
@@ -1900,6 +1916,7 @@ public class ChatClient {
         req.append("Connection: close\r\n");
         if (token != null) req.append("Authorization: Bearer ").append(token).append("\r\n");
         if (accept != null) req.append("Accept: ").append(accept).append("\r\n");
+        if (tags != null) req.append("Accept-Encoding: gzip\r\n");
         if (tags != null && tags.known != null) req.append("If-None-Match: ").append(tags.known).append("\r\n");
         if (contentType != null) req.append("Content-Type: ").append(contentType).append("\r\n");
         if (filename != null && !filename.isEmpty()) req.append("X-Filename: ").append(filename).append("\r\n");
@@ -1923,6 +1940,7 @@ public class ChatClient {
             if (tags != null) {
                 String etag = headerValue(headerLine, "etag");
                 if (etag != null) tags.answered = etag;
+                if ("gzip".equalsIgnoreCase(headerValue(headerLine, "content-encoding"))) tags.gzip = true;
             }
         }
         if (code == 304 && tags != null && tags.known != null) {

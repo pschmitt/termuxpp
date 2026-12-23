@@ -38,7 +38,7 @@ public final class ChatSessionHub {
                                        @NonNull String paneId) { }
     }
 
-    private static final String EVENTS_PATH = "/v1/events";
+    private static final String EVENTS_PATH = "/v1/events?deltas=1";
     private static final String UNIX_PREFIX = "unix://";
     private static final long RESCAN_DEBOUNCE_MS = 250;
     private static final long BACKOFF_START_MS = 1000;

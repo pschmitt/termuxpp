@@ -14,13 +14,16 @@ import java.util.Map;
 /**
  * The agent sessions of one host, kept up to date from the frames of the daemon's {@code /v1/events} stream:
  * {@code snapshot} (all sessions, on connect and after the daemon dropped events), {@code session.added} and
- * {@code session.updated} (upserts), {@code session.removed}. Other frames and unknown fields are ignored.
+ * {@code session.updated} (upserts), {@code session.patched} (only the changed fields of a pane's session),
+ * {@code session.removed}. Other frames and unknown fields are ignored.
  * The list is not live before the first snapshot and after {@link #reset()}. Sessions carry the daemon's
  * {@code title}, {@code lastSnippet} and {@code options}; a snapshot with {@code "summaries": true} promises that
  * they are current.
  */
 final class HostSessionList {
     private final Map<String, ChatModels.Session> sessions = new LinkedHashMap<>();
+    /** The sessions as they came, by pane: what a {@code session.patched} applies to. */
+    private final Map<String, JSONObject> raw = new LinkedHashMap<>();
     @Nullable private String host;
     private boolean live;
     private boolean summaries;
@@ -59,10 +62,14 @@ final class HostSessionList {
             case "snapshot": {
                 Map<String, ChatModels.Session> fresh = new LinkedHashMap<>();
                 JSONArray arr = obj.optJSONArray("sessions");
+                raw.clear();
                 if (arr != null) {
                     for (int i = 0; i < arr.length(); i++) {
                         ChatModels.Session s = parse(arr.optJSONObject(i));
-                        if (s != null) fresh.put(s.id, s);
+                        if (s != null) {
+                            fresh.put(s.id, s);
+                            raw.put(s.paneId, arr.optJSONObject(i));
+                        }
                     }
                 }
                 String newHost = obj.optString("host", "").trim();
@@ -80,8 +87,26 @@ final class HostSessionList {
             case "session.updated": {
                 ChatModels.Session s = parse(obj.optJSONObject("session"));
                 if (s == null) return false;
+                raw.put(s.paneId, obj.optJSONObject("session"));
                 ChatModels.Session old = sessions.put(s.id, s);
                 return old == null || !same(old, s);
+            }
+            case "session.patched": {
+                // By pane: the patch may change the id
+                JSONObject whole = raw.get(obj.optString("paneId", ""));
+                JSONObject patch = obj.optJSONObject("patch");
+                if (whole == null || patch == null) return false;
+                String oldId = whole.optString("id", "");
+                try {
+                    ChatDeltas.patch(whole, patch);
+                } catch (org.json.JSONException e) {
+                    return false;
+                }
+                ChatModels.Session s = parse(whole);
+                if (s == null) return false;
+                boolean moved = !oldId.equals(s.id) && sessions.remove(oldId) != null;
+                ChatModels.Session old = sessions.put(s.id, s);
+                return moved || old == null || !same(old, s);
             }
             case "session.replaced": {
                 // The pane's session got another id: move it at once, the new one's frame fills in the details.
@@ -97,8 +122,9 @@ final class HostSessionList {
             }
             case "session.removed": {
                 String id = obj.optString("id", "");
-                if (!id.isEmpty()) return sessions.remove(id) != null;
                 String paneId = obj.optString("paneId", "");
+                raw.remove(paneId);
+                if (!id.isEmpty()) return sessions.remove(id) != null;
                 if (paneId.isEmpty()) return false;
                 return sessions.values().removeIf(s -> paneId.equals(s.paneId));
             }
@@ -110,6 +136,7 @@ final class HostSessionList {
     /** The stream ended: the list is stale. */
     synchronized void reset() {
         sessions.clear();
+        raw.clear();
         live = false;
         summaries = false;
     }

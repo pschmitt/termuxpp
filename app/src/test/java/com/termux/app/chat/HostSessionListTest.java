@@ -45,6 +45,44 @@ public class HostSessionListTest {
     }
 
     @Test
+    public void patchesOnlyTheChangedFields() {
+        HostSessionList list = new HostSessionList();
+        list.apply(snapshot("h1", session("a", "%1", "idle"), session("b", "%2", "idle")));
+        assertTrue(list.apply("{\"type\":\"session.patched\",\"id\":\"a\",\"paneId\":\"%1\","
+            + "\"patch\":{\"state\":\"waiting\",\"prompt\":\"Allow?\",\"title\":\"Topic\"}}"));
+        ChatModels.Session a = list.sessions(null).get(0);
+        assertEquals("waiting", a.state);
+        assertEquals("Allow?", a.prompt);
+        assertEquals("Topic", a.title);
+        assertEquals("/x", a.cwd);
+        assertTrue(list.apply("{\"type\":\"session.patched\",\"id\":\"a\",\"paneId\":\"%1\","
+            + "\"patch\":{\"state\":\"working\",\"prompt\":null}}"));
+        a = list.sessions(null).get(0);
+        assertNull(a.prompt);
+        assertEquals("the earlier patch stays", "Topic", a.title);
+        assertEquals("idle", list.sessions(null).get(1).state);
+        assertFalse("an unknown pane", list.apply(
+            "{\"type\":\"session.patched\",\"id\":\"z\",\"paneId\":\"%9\",\"patch\":{\"state\":\"idle\"}}"));
+    }
+
+    @Test
+    public void aPatchCanChangeTheId() {
+        HostSessionList list = new HostSessionList();
+        list.apply(snapshot("h1", session("pane-1", "%1", "idle")));
+        String patch = "{\"type\":\"session.patched\",\"id\":\"new\",\"paneId\":\"%1\",\"patch\":{\"id\":\"new\"}}";
+        assertTrue(list.apply(patch));
+        assertEquals(1, list.sessions(null).size());
+        assertEquals("new", list.sessions(null).get(0).id);
+
+        // The way the daemon sends it: session.replaced first
+        list.apply(snapshot("h1", session("pane-1", "%1", "idle")));
+        list.apply("{\"type\":\"session.replaced\",\"old\":\"pane-1\",\"new\":\"new\",\"paneId\":\"%1\"}");
+        list.apply(patch);
+        assertEquals(1, list.sessions(null).size());
+        assertEquals("new", list.sessions(null).get(0).id);
+    }
+
+    @Test
     public void identicalSnapshotIsNoChange() {
         HostSessionList list = new HostSessionList();
         list.apply(snapshot("h1", session("a", "%1", "idle")));
