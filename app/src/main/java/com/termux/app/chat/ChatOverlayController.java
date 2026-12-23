@@ -650,7 +650,7 @@ public final class ChatOverlayController {
         } else if (sessionSocket != null && sessionSocket.isOpen()) {
             sessionSocket.sendDraft(draft, clearFirst, replaces);
         } else {
-            client.sendMessage(sid, draft, Collections.emptyList(), false, clearFirst, replaces, new ChatClient.Callback<Void>() {
+            client.sendMessage(sid, draft, Collections.emptyList(), false, clearFirst, replaces, null, new ChatClient.Callback<Void>() {
                 @Override
                 public void onSuccess(Void result) { }
                 @Override
@@ -1142,6 +1142,8 @@ public final class ChatOverlayController {
         int tries;
         /** It waits for the connection and goes out by itself. */
         boolean waiting;
+        /** The same for every try of this prompt that the daemon may have got already: it types it only once. */
+        String operationId = java.util.UUID.randomUUID().toString();
 
         SendAttempt(String sessionId, String shown, String planText, List<StagedAttachment> attachments,
                     boolean clearFirst, @Nullable String replaces) {
@@ -1156,6 +1158,47 @@ public final class ChatOverlayController {
 
     /** The prompt being sent now, until it is delivered or fails. */
     @Nullable private SendAttempt lastSend;
+    /** Prompts whose answer has not come: asked for when the conversation's stream is back. */
+    private final ChatUnansweredSends<SendAttempt> unanswered =
+        new ChatUnansweredSends<>(new ChatUnansweredSends.Host<SendAttempt>() {
+            @Override
+            public void onSent(@NonNull SendAttempt a, @NonNull ChatClient.SendOutcome outcome) {
+                if (a == lastSend) {
+                    onSendReport(outcome.delivered, outcome.queued, outcome.steered, outcome.verified);
+                }
+                if ((outcome.delivered || outcome.queued || outcome.steered) && a.bubbleId != null) {
+                    failedSends.remove(a.bubbleId);
+                    if (adapter != null) adapter.setFailure(a.bubbleId, null);
+                }
+            }
+
+            @Override
+            public void onRefused(@NonNull SendAttempt a, @NonNull ChatClient.SendOutcome outcome) {
+                handleSendFailure(sendErrorText(outcome.code, outcome.message), "modal_open".equals(outcome.code), a);
+                if (outcome.mayHaveArrived && a.bubbleId != null && adapter != null) {
+                    adapter.setFailure(a.bubbleId, new ChatAdapter.SendFailure(
+                        ChatNoticeCard.sentenceCase(outcome.message), true));
+                }
+            }
+
+            @Override
+            public void onNeverCame(@NonNull SendAttempt a) {
+                if (a.bubbleId == null || adapter == null) return;
+                if (a == lastSend) clearPendingDelivery();
+                // Like one that never left the phone
+                a.waiting = true;
+                failedSends.put(a.bubbleId, a);
+                adapter.setFailure(a.bubbleId, new ChatAdapter.SendFailure("The connection broke off", false, true));
+                sendWaiting();
+            }
+        });
+
+    @NonNull
+    private static String sendErrorText(@Nullable String code, @NonNull String message) {
+        return "foreign_draft".equals(code)
+            ? "the terminal's composer holds other text, so nothing was sent" : message;
+    }
+
     /** Prompts that did not reach the agent, by their bubble's id: the failure line's menu sends them again. */
     private final Map<String, SendAttempt> failedSends = new HashMap<>();
     /** The prompt whose files are being uploaded, or that is about to be sent: those waiting stay behind it. */
@@ -1561,6 +1604,7 @@ public final class ChatOverlayController {
             @Override
             public void onReady(long offset) {
                 sendWaiting();
+                if (client != null) unanswered.ask(client, streamSession);
                 if (offset >= 0) lastByteOffset = Math.max(lastByteOffset, offset);
             }
 
@@ -1626,16 +1670,27 @@ public final class ChatOverlayController {
                 if (activeSession != null) updateHeader(activeSession, state, prompt);
             }
 
+            /** The prompt that the next {@link #onSent} or {@link #onError} is about, when the daemon says so. */
+            @Nullable private SendAttempt answered;
+
+            @Override
+            public void onAnswered(@NonNull String operationId) {
+                answered = unanswered.remove(operationId);
+            }
+
             @Override
             public void onError(@Nullable String code, @NonNull String message) {
-                handleSendFailure("foreign_draft".equals(code)
-                    ? "the terminal's composer holds other text, so nothing was sent" : message,
-                    "modal_open".equals(code), null);
+                SendAttempt a = answered;
+                answered = null;
+                handleSendFailure(sendErrorText(code, message), "modal_open".equals(code), a);
             }
 
             @Override
             public void onSent(boolean delivered, boolean queued, boolean steered, boolean verified) {
-                onSendReport(delivered, queued, steered, verified);
+                SendAttempt a = answered;
+                answered = null;
+                // Not the report on an earlier prompt for the one that is on its way now
+                if (a == null || a == lastSend) onSendReport(delivered, queued, steered, verified);
             }
 
             @Override
@@ -3002,6 +3057,7 @@ public final class ChatOverlayController {
             @Override
             public void onEdit() {
                 SendAttempt a = failedSends.remove(itemId);
+                if (a != null) unanswered.remove(a.operationId);
                 if (adapter != null) adapter.removeOptimistic(itemId);
                 forgetUnconfirmed(text);
                 if (composerInput == null) return;
@@ -3017,7 +3073,8 @@ public final class ChatOverlayController {
 
             @Override
             public void onDelete() {
-                failedSends.remove(itemId);
+                SendAttempt a = failedSends.remove(itemId);
+                if (a != null) unanswered.remove(a.operationId);
                 forgetUnconfirmed(text);
                 if (adapter != null) adapter.removeOptimistic(itemId);
             }
@@ -3049,7 +3106,11 @@ public final class ChatOverlayController {
             // Cleared in the terminal, but still here to be sent next
             keptDraft = composerInput.getText().toString();
         }
+        // Without an answer to the first try the daemon may have typed it: the same id, and it is not typed again.
+        // After an answer the user wants it typed again.
+        String sameId = unanswered.remove(a.operationId) != null ? a.operationId : null;
         a = new SendAttempt(a.sessionId, a.shown, plan.text, a.attachments, plan.clearFirst, plan.replaces);
+        if (sameId != null) a.operationId = sameId;
         a.bubbleId = adapter.addOptimisticUser(a.shown, own);
         if (reading != null) reading.toEnd();
         a.client = client;
@@ -3291,18 +3352,26 @@ public final class ChatOverlayController {
                 schedulePendingDelivery(attempt.shown);
             }
         }
+        if (attempt != null) unanswered.add(attempt.operationId, sessionId, attempt);
+        final String operationId = attempt != null ? attempt.operationId : null;
         // The socket is the shown conversation's: a prompt whose upload outlasted a switch must not go there
         if (submit && sessionSocket != null && sessionSocket.isOpen()
             && activeSession != null && activeSession.id.equals(sessionId)) {
-            sessionSocket.sendMessage(text, uploadedIds, clearFirst, replaces);
+            sessionSocket.sendMessage(text, uploadedIds, clearFirst, replaces, operationId);
         } else {
             if (submit) client.sendReportListener = this::onSendReport;
-            client.sendMessage(sessionId, text, uploadedIds, submit, clearFirst, replaces, new ChatClient.Callback<Void>() {
+            client.sendMessage(sessionId, text, uploadedIds, submit, clearFirst, replaces, operationId,
+                new ChatClient.Callback<Void>() {
                 @Override
-                public void onSuccess(Void result) { }
+                public void onSuccess(Void result) {
+                    unanswered.remove(operationId);
+                }
 
                 @Override
                 public void onError(@NonNull String message) {
+                    // Taken back by the user, or settled by a question for it
+                    if (submit && !unanswered.contains(operationId)) return;
+                    if (!ChatSendTracking.mayHaveArrived(message)) unanswered.remove(operationId);
                     if (submit) {
                         handleSendFailure(message, message.contains("Interactive menu"), attempt);
                     } else {

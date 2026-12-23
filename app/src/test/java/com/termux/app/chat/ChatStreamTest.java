@@ -33,6 +33,7 @@ public class ChatStreamTest {
     private final int idleTimeoutMs = ChatWebSocket.idleTimeoutMs;
     private final List<String> states = new ArrayList<>();
     private final List<String> ends = new ArrayList<>();
+    private final List<String> answers = new ArrayList<>();
     private ServerSocket server;
     private volatile Socket peer;
 
@@ -45,6 +46,11 @@ public class ChatStreamTest {
                             @Nullable String paneError, @Nullable ChatModels.ApprovalDialog dialog,
                             boolean queued, boolean canBackground) {
             states.add(state);
+        }
+        @Override public void onAnswered(@NonNull String operationId) { answers.add(operationId); }
+        @Override
+        public void onSent(boolean delivered, boolean queued, boolean steered, boolean verified) {
+            answers.add("sent");
         }
         @Override public void onDisconnected(@NonNull String reason) { ends.add(reason); }
     };
@@ -113,6 +119,14 @@ public class ChatStreamTest {
         shadowOf(Looper.getMainLooper()).idle();
         assertEquals(1, states.size());
         assertTrue(ends.isEmpty());
+    }
+
+    @Test
+    public void anAnswerNamesItsPromptFirst() throws Exception {
+        connect();
+        send("{\"type\":\"sent\",\"delivered\":true,\"operationId\":\"id-1\"}");
+        until(() -> answers.size() == 2, true);
+        assertEquals(java.util.Arrays.asList("id-1", "sent"), answers);
     }
 
     @Test

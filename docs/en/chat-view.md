@@ -670,6 +670,11 @@ in a small line under the prompt's bubble:
   daemon sends no report (never while the agent is working). It may still
   arrive; the line then goes away.
 
+When the connection breaks off during a send, the app asks the daemon what became
+of the prompt as soon as it is back. A prompt that never came is sent then, one that
+was typed is not typed again. A daemon from before this feature cannot tell; the
+line then stays until the conversation shows the prompt.
+
 **Send again** stands next to "Could not be sent". A tap on the line shows why
 (for example that there is no connection to the host), and offers **Send
 again** (with its attachments), **Edit** (the text and attachments back in the

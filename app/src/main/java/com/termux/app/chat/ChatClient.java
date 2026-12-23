@@ -91,6 +91,11 @@ public class ChatClient {
                              @NonNull List<ChatModels.ImageChip> chips) {
             onDraft(text, attachments);
         }
+        /**
+         * The daemon answered the send with this id ({@code operationId} of the frame). Called right before
+         * {@link #onSent} or {@link #onError} of the same frame; not at all by an older daemon.
+         */
+        default void onAnswered(@NonNull String operationId) { }
         default void onError(@Nullable String code, @NonNull String message) { }
         /**
          * The daemon's report on a send over this socket (its {@code sent} frame): {@code delivered} when the
@@ -617,12 +622,9 @@ public class ChatClient {
             } catch (Exception ignored) { }
         }
 
-        public void sendMessage(@NonNull String text, @NonNull List<String> imageIds, boolean clearFirst) {
-            sendMessage(text, imageIds, clearFirst, null);
-        }
-
+        /** {@code operationId}: this prompt's own id; the daemon types a prompt with the same id only once. */
         public void sendMessage(@NonNull String text, @NonNull List<String> imageIds, boolean clearFirst,
-                                @Nullable String replaces) {
+                                @Nullable String replaces, @Nullable String operationId) {
             try {
                 JSONObject obj = new JSONObject();
                 obj.put("type", "send");
@@ -632,6 +634,7 @@ public class ChatClient {
                 obj.put("images", imgs);
                 obj.put("clearFirst", clearFirst);
                 if (replaces != null) obj.put("replaces", replaces);
+                if (operationId != null) obj.put("operationId", operationId);
                 ws.sendText(obj.toString());
             } catch (Exception ignored) { }
         }
@@ -751,6 +754,8 @@ public class ChatClient {
                 try {
                     JSONObject obj = new JSONObject(payload);
                     String type = obj.optString("type", "");
+                    String answered = obj.isNull("operationId") ? null : obj.optString("operationId", null);
+                    if (answered != null) deliver.accept(() -> listener.onAnswered(answered));
                     if ("ready".equals(type)) {
                         long offset = obj.optLong("byteOffset", -1);
                         deliver.accept(() -> listener.onReady(offset));
@@ -927,13 +932,16 @@ public class ChatClient {
 
     public void sendMessage(@NonNull String sessionId, @NonNull String text, @NonNull List<String> imageIds,
                             boolean submit, boolean clearFirst, @NonNull Callback<Void> callback) {
-        sendMessage(sessionId, text, imageIds, submit, clearFirst, null, callback);
+        sendMessage(sessionId, text, imageIds, submit, clearFirst, null, null, callback);
     }
 
-    /** {@code replaces}: the pane's draft the user saw and edited, which the daemon may then clear. */
+    /**
+     * {@code replaces}: the pane's draft the user saw and edited, which the daemon may then clear.
+     * {@code operationId}: the prompt's own id, see {@link #fetchSendOutcome}; null for a draft.
+     */
     public void sendMessage(@NonNull String sessionId, @NonNull String text, @NonNull List<String> imageIds,
                             boolean submit, boolean clearFirst, @Nullable String replaces,
-                            @NonNull Callback<Void> callback) {
+                            @Nullable String operationId, @NonNull Callback<Void> callback) {
         pool.execute(() -> {
             try {
                 JSONObject body = new JSONObject();
@@ -944,6 +952,7 @@ public class ChatClient {
                 body.put("submit", submit);
                 body.put("clearFirst", clearFirst);
                 if (replaces != null) body.put("replaces", replaces);
+                if (operationId != null) body.put("operationId", operationId);
                 byte[] reply = requestBytes("/v1/sessions/" + URLEncoder.encode(sessionId, "UTF-8") + "/send", "POST",
                     "application/json", body.toString().getBytes(StandardCharsets.UTF_8));
                 JSONObject report = null;
@@ -958,6 +967,63 @@ public class ChatClient {
                     }
                     callback.onSuccess(null);
                 });
+            } catch (Exception e) {
+                postError(callback, e);
+            }
+        });
+    }
+
+    /** What became of a send ({@code GET /v1/operations/ID}). */
+    public static final class SendOutcome {
+        enum State {
+            RUNNING, SENT, FAILED,
+            /** The daemon knows of no such send. */
+            NEVER_CAME,
+            /** An older daemon, which does not know what an id is. */
+            UNSUPPORTED
+        }
+
+        @NonNull final State state;
+        /** SENT: the daemon's report, see {@link StreamListener#onSent}. */
+        final boolean delivered, queued, steered, verified;
+        /** FAILED: why, and whether the agent may have the prompt all the same. */
+        @Nullable final String code;
+        @NonNull final String message;
+        final boolean mayHaveArrived;
+
+        private SendOutcome(@NonNull State state, @NonNull JSONObject detail) {
+            this.state = state;
+            delivered = detail.optBoolean("delivered", false);
+            queued = detail.optBoolean("queued", false);
+            steered = detail.optBoolean("steered", false);
+            verified = detail.optBoolean("verified", false);
+            code = detail.isNull("code") ? null : detail.optString("code", null);
+            message = detail.optString("message", "Unknown error");
+            mayHaveArrived = detail.optBoolean("duplicateRisk", false);
+        }
+    }
+
+    /** Asks what became of the send with this id, after its answer was lost with the connection. */
+    public void fetchSendOutcome(@NonNull String operationId, @NonNull Callback<SendOutcome> callback) {
+        pool.execute(() -> {
+            try {
+                SendOutcome outcome;
+                try {
+                    byte[] reply = requestBytes("/v1/operations/" + URLEncoder.encode(operationId, "UTF-8"), "GET",
+                        null, null);
+                    JSONObject obj = new JSONObject(new String(reply, StandardCharsets.UTF_8));
+                    String state = obj.optString("state", "");
+                    JSONObject detail = obj.optJSONObject("sent".equals(state) ? "result" : "error");
+                    outcome = new SendOutcome("sent".equals(state) ? SendOutcome.State.SENT
+                        : "failed".equals(state) ? SendOutcome.State.FAILED : SendOutcome.State.RUNNING,
+                        detail != null ? detail : new JSONObject());
+                } catch (HttpError e) {
+                    if (e.code != 404) throw e;
+                    outcome = new SendOutcome(e.body.contains("operation_unknown")
+                        ? SendOutcome.State.NEVER_CAME : SendOutcome.State.UNSUPPORTED, new JSONObject());
+                }
+                SendOutcome found = outcome;
+                main.post(() -> callback.onSuccess(found));
             } catch (Exception e) {
                 postError(callback, e);
             }
