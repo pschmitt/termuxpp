@@ -312,4 +312,15 @@ public class ChatStructuredQuestionTest {
         assertFalse(ChatQuestionModel.from(yes).approval);
         assertTrue(ChatOverlayController.composerAnswersQuestion(yes, null));
     }
+
+    @Test
+    public void anUnreadApprovalHasTheSameButtons() {
+        List<String> sent = new ArrayList<>();
+        ChatQuestionCard card = new ChatQuestionCard(context(), 1f, 0xFF141118, 0xFFD8B4FE, 0xFF141118, 0xFFE8E0EE,
+            0xFFCBC3D3, new Log());
+        card.bindUnread("Claude needs your permission to use Bash", sent::add);
+        assertTrue(hasText(card, "Claude needs your permission to use Bash"));
+        for (View v : all(card)) if (v instanceof Button) v.performClick();
+        assertEquals(Arrays.asList("deny", "approve", "escape"), sent);
+    }
 }

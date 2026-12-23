@@ -32,6 +32,7 @@ public final class PanelLook {
     public final int panel;
     public final int raised;
     public final int selected;
+    private final int chosen;
     public final int accent;
     public final int onAccent;
     public final int danger;
@@ -58,6 +59,7 @@ public final class PanelLook {
         panel = ColorUtils.blendARGB(surface, fg, 0.035f);
         raised = ColorUtils.blendARGB(surface, fg, 0.09f);
         selected = ColorUtils.blendARGB(surface, accent, 0.18f);
+        chosen = ColorUtils.blendARGB(surface, accent, 0.24f);
     }
 
     public int dp(float value) {
@@ -109,9 +111,9 @@ public final class PanelLook {
     public void bindSegment(@NonNull TextView view, boolean on) {
         if (view.isSelected() == on && view.getBackground() != null) return;
         view.setSelected(on);
-        view.setTextColor(on ? fg : muted);
-        view.setCompoundDrawableTintList(ColorStateList.valueOf(on ? fg : muted));
-        view.setBackground(pressable(on ? selected : Color.TRANSPARENT, dp(22)));
+        view.setTextColor(on ? accent : muted);
+        view.setCompoundDrawableTintList(ColorStateList.valueOf(on ? accent : muted));
+        view.setBackground(choice(on, Color.TRANSPARENT, dp(22)));
     }
 
     /** An icon that says nothing by itself. */
@@ -138,6 +140,15 @@ public final class PanelLook {
     @NonNull
     public Drawable pressable(int color, float radius) {
         return new RippleDrawable(ColorStateList.valueOf(ripple), shape(color, radius), shape(Color.WHITE, radius));
+    }
+
+    /** The background of something that can be chosen: the chosen one has a tint and an outline in the accent. */
+    @NonNull
+    public Drawable choice(boolean on, int offColor, float radius) {
+        if (!on) return pressable(offColor, radius);
+        GradientDrawable fill = shape(chosen, radius);
+        fill.setStroke(dp(1.5f), accent);
+        return new RippleDrawable(ColorStateList.valueOf(ripple), fill, shape(Color.WHITE, radius));
     }
 
     @NonNull

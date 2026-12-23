@@ -67,6 +67,7 @@
     <string name="ui_sidebar_other_terminals">Other terminals</string>
     <string name="ui_sidebar_new_window">New window</string>
     <string name="ui_new_back">Back</string>
+    <string name="ui_new_conversation">Conversation</string>
     <string name="ui_new_host">Host</string>
     <string name="ui_new_where">Where</string>
     <string name="ui_new_agent">Agent</string>
@@ -96,7 +97,7 @@
     <string name="ui_new_usage_week">Week %1$d%%</string>
     <string name="ui_new_usage_pace">, %1$s pace</string>
     <string name="ui_new_terminal_failed">Could not open a terminal on %1$s: %2$s</string>
-    <string name="ui_resume">Resume</string>
+    <string name="ui_resume">Resume a conversation</string>
     <string name="ui_resume_search">Search conversations</string>
     <string name="ui_resume_all_agents">All agents</string>
     <string name="ui_resume_all_folders">All folders</string>

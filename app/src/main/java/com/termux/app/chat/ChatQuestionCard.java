@@ -26,6 +26,7 @@ import androidx.annotation.DrawableRes;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.graphics.ColorUtils;
+import androidx.core.util.Consumer;
 import androidx.core.view.AccessibilityDelegateCompat;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat;
@@ -146,6 +147,38 @@ final class ChatQuestionCard extends LinearLayout {
         } else {
             bindQuestion(next);
         }
+    }
+
+    /**
+     * An approval of which only the agent's message is known (the daemon read no dialog): Deny and Allow, and Esc
+     * for a question that is neither. {@code respond} gets the action for the daemon.
+     */
+    void bindUnread(@NonNull String message, @NonNull Consumer<String> respond) {
+        model = null;
+        removeAllViews();
+        addView(chip("Approval", true));
+        TextView text = text(message, 17, true, fg);
+        text.setLineSpacing(0, 1.1f);
+        text.setMaxLines(6);
+        text.setEllipsize(TextUtils.TruncateAt.END);
+        LayoutParams tlp = new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT);
+        tlp.topMargin = dp(12);
+        addView(text, tlp);
+        LinearLayout buttons = new LinearLayout(getContext());
+        buttons.setOrientation(HORIZONTAL);
+        buttons.addView(button("Deny", false, R.drawable.ui_ic_close, v -> respond.accept("deny")),
+            new LayoutParams(0, dp(52), 1f));
+        buttons.addView(new View(getContext()), new LayoutParams(dp(12), 1));
+        buttons.addView(button("Allow", true, R.drawable.ui_ic_check, v -> respond.accept("approve")),
+            new LayoutParams(0, dp(52), 1f));
+        LayoutParams blp = new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT);
+        blp.topMargin = dp(16);
+        addView(buttons, blp);
+        Button esc = textButton("Esc", v -> respond.accept("escape"));
+        esc.setContentDescription("Dismiss (Escape)");
+        addView(esc, textButtonParams());
     }
 
     private View chip(@NonNull ChatQuestionModel m) {

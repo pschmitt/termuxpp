@@ -319,7 +319,16 @@ public class ChatNewSessionViewTest {
     @Test
     public void aRecordedConversationIsShownAndThenResumed() {
         ChatNewSessionView view = view(new History());
-        tap(view, "Resume");
+        tap(view, "Resume a conversation");
+        assertTrue("Back leads to the new conversation", view.back());
+        lay(view);
+        assertNotNull(find(view, "Start conversation"));
+        assertFalse("And then closes the sheet", view.back());
+        tap(view, "Terminal");
+        assertNull("Terminals are not resumed", find(view, "Resume a conversation"));
+        tap(view, "Conversation");
+        events.clear();
+        tap(view, "Resume a conversation");
         assertNull("Nothing to start in the list", find(view, "Start conversation"));
         assertNull(find(view, "Folder, "));
         tap(view, "Review the retry logic");
@@ -335,7 +344,7 @@ public class ChatNewSessionViewTest {
     @Test
     public void anOpenOneIsOpenedAndOneWithoutItsFolderNot() {
         ChatNewSessionView view = view(new History());
-        tap(view, "Resume");
+        tap(view, "Resume a conversation");
         tap(view, "Keep the draft");
         assertNotNull(find(view, "Open conversation"));
         view.back();
@@ -350,7 +359,7 @@ public class ChatNewSessionViewTest {
         History history = new History();
         history.openElsewhere = true;
         ChatNewSessionView view = view(history);
-        tap(view, "Resume");
+        tap(view, "Resume a conversation");
         tap(view, "Review the retry logic");
         tap(view, "Resume conversation");
         assertNotNull(textOf(view, "open in a terminal outside tmux"));
@@ -362,7 +371,7 @@ public class ChatNewSessionViewTest {
     @Test
     public void aSearchLooksAtTitlesFirstAndThenIntoTheMessages() {
         ChatNewSessionView view = view(new History());
-        tap(view, "Resume");
+        tap(view, "Resume a conversation");
         tap(view, "Codex");
         events.clear();
         search(view, "backoff");
@@ -437,7 +446,7 @@ public class ChatNewSessionViewTest {
         tap(view, "Terminal");
         save(view, "chat-new-terminal" + suffix);
         view = view(new History());
-        tap(view, "Resume");
+        tap(view, "Resume a conversation");
         save(view, "chat-resume" + suffix);
         search(view, "backoff");
         save(view, "chat-resume-search" + suffix);

@@ -36,7 +36,7 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * The Resume side of the new conversation sheet: the recorded conversations of a host with a search and filters
+ * The part of the new conversation sheet that resumes: the recorded conversations of a host with a search and filters
  * ({@link #list}), and the end of a chosen one ({@link #preview}, which takes over the sheet).
  */
 final class ChatResumePane {
@@ -502,12 +502,12 @@ final class ChatResumePane {
     }
 
     private void chip(@NonNull LinearLayout parent, @NonNull String label, boolean on, @NonNull Runnable tapped) {
-        TextView view = look.text(14, on ? look.fg : look.muted, on);
+        TextView view = look.text(14, on ? look.accent : look.muted, on);
         view.setText(label);
         view.setGravity(Gravity.CENTER_VERTICAL);
         view.setPadding(look.dp(14), 0, look.dp(14), 0);
         view.setSelected(on);
-        view.setBackground(look.pressable(on ? look.selected : look.raised, look.dp(18)));
+        view.setBackground(look.choice(on, look.raised, look.dp(18)));
         view.setOnClickListener(v -> tapped.run());
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,
             look.dp(36));

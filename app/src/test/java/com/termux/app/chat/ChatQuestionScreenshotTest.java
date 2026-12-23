@@ -57,6 +57,14 @@ public class ChatQuestionScreenshotTest {
     @Config(qualifiers = "w360dp-h800dp-night-xxhdpi")
     public void structuredDark() throws Exception { render("structured", "dark", false); }
 
+    @Test
+    @Config(qualifiers = "w360dp-h800dp-xxhdpi")
+    public void unreadLight() throws Exception { render("unread", "light", true); }
+
+    @Test
+    @Config(qualifiers = "w360dp-h800dp-night-xxhdpi")
+    public void unreadDark() throws Exception { render("unread", "dark", true); }
+
     private void render(String name, String mode, boolean approval) throws Exception {
         String dir = System.getenv("TPP_SCREENSHOTS");
         if (dir == null || dir.isEmpty()) return;
@@ -81,7 +89,8 @@ public class ChatQuestionScreenshotTest {
         adapter.addSummary("Answered: Run the plan check");
         ChatModels.ApprovalDialog dialog = name.equals("structured") ? ChatStructuredQuestionTest.twoQuestions()
             : approval ? ChatQuestionTest.bashApproval() : ChatQuestionTest.tofuQuestion();
-        adapter.setQuestionCard(ChatQuestionModel.from(dialog));
+        boolean unread = name.equals("unread");
+        if (!unread) adapter.setQuestionCard(ChatQuestionModel.from(dialog));
 
         RecyclerView rv = new RecyclerView(c);
         LinearLayoutManager lm = new LinearLayoutManager(c);
@@ -113,7 +122,14 @@ public class ChatQuestionScreenshotTest {
         composer.addView(bar.pill, new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT));
         composer.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
-        col.addView(listFrame, new LinearLayout.LayoutParams(-1, h - composer.getMeasuredHeight()));
+        col.addView(listFrame, new LinearLayout.LayoutParams(-1, 0, 1));
+        if (unread) {
+            ChatQuestionCard card = adapter.newQuestionCard(col);
+            card.bindUnread("Claude needs your permission to use Bash", action -> { });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.setMargins(Math.round(12 * d), Math.round(6 * d), Math.round(12 * d), Math.round(6 * d));
+            col.addView(card, lp);
+        }
         col.addView(composer);
         col.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));

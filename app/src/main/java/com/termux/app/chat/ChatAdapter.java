@@ -1099,6 +1099,15 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
     private void bindCard(LinearLayout root, @NonNull ChatQuestionModel model) {
         root.setGravity(Gravity.START);
         root.setPadding(dp(14), dp(6), dp(14), dp(6));
+        ChatQuestionCard view = newQuestionCard(root);
+        view.bind(model);
+        root.addView(view, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    }
+
+    /** An empty card in the colours and font size of the conversation. */
+    @NonNull
+    ChatQuestionCard newQuestionCard(@NonNull View root) {
         int fg = ContextCompat.getColor(context, R.color.ui_on_surface);
         int muted = ContextCompat.getColor(context, R.color.ui_on_surface_variant);
         int shelf = ContextCompat.getColor(context, R.color.ui_session_shelf);
@@ -1113,7 +1122,7 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         } else {
             onAccent = MaterialColors.getColor(root, dev.pschmitt.termux.shared.R.attr.termuxUiOnPrimary);
         }
-        ChatQuestionCard view = new ChatQuestionCard(context, fontSizeSp / 16f, shelf, accent, onAccent, fg, muted,
+        return new ChatQuestionCard(context, fontSizeSp / 16f, shelf, accent, onAccent, fg, muted,
             new ChatQuestionCard.Listener() {
                 @Override
                 public void onOption(@NonNull String key, @NonNull String summary) {
@@ -1140,9 +1149,6 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
                     if (cardListener != null) cardListener.onOther(question);
                 }
             });
-        view.bind(model);
-        root.addView(view, new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
     }
 
     private void bindSummary(LinearLayout root, @NonNull String text) {

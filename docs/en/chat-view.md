@@ -155,7 +155,7 @@ The protocol details of closing and reordering are in
 
 The sheet looks like the sidebars. The switch at its top chooses what to start:
 
-- **Chat**: the host, the agent, its model and the folder. Every agent
+- **Conversation**: the host, the agent, its model and the folder. Every agent
   is a row of the same height with its name, one line and a meter. The line
   shows the usage of the 5 hour and the weekly window, and the
   [pace](#header) when the host knows it; the meter follows the fuller window.
@@ -168,20 +168,20 @@ The sheet looks like the sidebars. The switch at its top chooses what to start:
   new session. **This phone** opens a session on the phone, in its configured
   working directory.
 
-- **Resume**: the recorded conversations of the host, for every agent, also
-  the ones that were closed or were started in a terminal. The latest is at the
-  top. The search looks at titles and folders at once and then into the
-  messages; the chips limit the list to an agent or a folder. A tap shows the
-  end of the conversation, and the button opens it in a new tmux window. One
-  that is **Open** already is shown instead of started again. When it is open in
-  a terminal outside tmux, the sheet says so and asks before it opens it a
-  second time. A conversation whose folder is gone can be read but not resumed.
-  Needs a current `tmux-harnessd`.
-
 Below the folder are the folders of the open conversations. **Change** opens
 the folder list of the host over the sheet; the back button or gesture leaves
 it without a change. A host that is not connected is connected as soon as it is
 chosen, and the button waits for it.
+
+**Resume a conversation**, on the Conversation side, opens the recorded
+conversations of the host over the sheet: of every agent, also the ones that
+were closed or were started in a terminal, the latest at the top. The search
+looks at titles and folders at once and then into the messages; the chips limit
+the list to an agent or a folder. A tap shows the end of the conversation, and
+the button opens it in a new tmux window. One that is **Open** already is shown
+instead of started again. When it is open in a terminal outside tmux, the sheet
+says so and asks before it opens it a second time. A conversation whose folder
+is gone can be read but not resumed. Needs a current `tmux-harnessd`.
 
 ### Info sheet
 
@@ -311,10 +311,13 @@ all hosts.
 
 When the agent asks a question or needs an approval, a card at the end of the
 conversation shows it, with the command or diff it is about. All questions of
-one `AskUserQuestion` are on one card. Approvals have **Approve** and **Deny**
+one `AskUserQuestion` are on one card. Approvals have **Allow** and **Deny**
 buttons; question options are buttons, and the composer answers with free text
 ("Or type another answer…"). The same buttons are in the notification. If you
 answer in the terminal first, the card goes away.
+
+When the agent waits but its question could not be read, a card above the
+composer shows the agent's message with **Deny**, **Allow** and **Esc**.
 
 ### Composer
 

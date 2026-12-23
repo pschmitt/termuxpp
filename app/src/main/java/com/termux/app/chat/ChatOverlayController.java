@@ -22,7 +22,6 @@ import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -96,7 +95,8 @@ public final class ChatOverlayController {
     /** The agents of each host (by endpoint), asked for the models they offer. */
     private final HostAgentsMemory hostAgentsByUrl = new HostAgentsMemory();
     @Nullable private LinearLayout approvalBar;
-    @Nullable private TextView approvalPromptView;
+    /** What the card in {@link #approvalBar} shows, so that it is only rebuilt for another one. */
+    @Nullable private String approvalShown;
     @Nullable private LinearLayout warningBar;
     @Nullable private ChatNoticeCard noticeCard;
     @Nullable private LinearLayout stagedAttachmentsRow;
@@ -2421,14 +2421,20 @@ public final class ChatOverlayController {
     }
 
     /**
-     * Fills the legacy approval bar, shown when the agent waits and the daemon read no dialog (an older daemon):
-     * its message and Approve / Deny / Esc. A dialog is a card at the end of the conversation instead
-     * ({@link #updateQuestionCard}).
+     * The card above the composer for an agent that waits while the daemon read no dialog: its message and
+     * Deny / Allow / Esc. A dialog is a card at the end of the conversation instead ({@link #updateQuestionCard}).
      */
     private void bindApprovalBar(@Nullable String prompt) {
-        if (approvalPromptView == null) return;
-        approvalPromptView.setText(prompt != null && !prompt.isEmpty()
-            ? prompt : "Agent is waiting for approval");
+        if (approvalBar == null || adapter == null) return;
+        String message = prompt != null && !prompt.isEmpty() ? prompt : "The agent is waiting for an approval";
+        String key = configuredFontSizeSp + " " + message;
+        if (approvalBar.getChildCount() > 0 && key.equals(approvalShown)) return;
+        approvalShown = key;
+        approvalBar.removeAllViews();
+        ChatQuestionCard card = adapter.newQuestionCard(approvalBar);
+        card.bindUnread(message, this::sendApproval);
+        approvalBar.addView(card, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT));
     }
 
     /**
@@ -3994,26 +4000,15 @@ public final class ChatOverlayController {
         warningBar.setClickable(true);
         overlay.addView(warningBar, noticeLp);
 
-        // Approval banner (shown when agent state == waiting)
+        // An approval without a dialog: the frame of the card that bindApprovalBar puts in
         approvalBar = new LinearLayout(activity);
-        approvalBar.setOrientation(LinearLayout.VERTICAL);
-        approvalBar.setBackgroundColor(ColorUtils.blendARGB(surface, 0xFFBF616A, 32 / 255f));
-        approvalBar.setClickable(true);
-        approvalBar.setPadding(dp(14), dp(8), dp(14), dp(8));
         approvalBar.setVisibility(View.GONE);
-        approvalPromptView = new TextView(activity);
-        approvalPromptView.setTextColor(fg);
-        approvalPromptView.setTextSize(12);
-        approvalPromptView.setMaxLines(2);
-        approvalBar.addView(approvalPromptView);
-        LinearLayout btnRow = new LinearLayout(activity);
-        btnRow.setPadding(0, dp(6), 0, 0);
-        btnRow.addView(makeActionChip("Approve", 0xFFA3BE8C, 0xFF1B1F23, v -> sendApproval("approve")));
-        btnRow.addView(makeActionChip("Deny", 0xFFBF616A, 0xFFFFFFFF, v -> sendApproval("deny")));
-        btnRow.addView(makeActionChip("Esc", shelf, fg, v -> sendApproval("escape")));
-        approvalBar.addView(btnRow);
-        overlay.addView(approvalBar, new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams approvalLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        approvalLp.setMargins(dp(12), dp(6), dp(12), dp(6));
+        // Messages are behind the card: a tap on it stays on it
+        approvalBar.setClickable(true);
+        overlay.addView(approvalBar, approvalLp);
 
         // Staged attachments strip
         stagedAttachmentsRow = new LinearLayout(activity);
@@ -4169,27 +4164,6 @@ public final class ChatOverlayController {
                 activity.launchChatFilePicker();
             }
         });
-    }
-
-    private Button makeActionChip(String label, int bgColor, int textColor, View.OnClickListener listener) {
-        Button btn = new Button(activity);
-        btn.setText(label);
-        btn.setAllCaps(false);
-        btn.setTextColor(textColor);
-        btn.setTextSize(12);
-        btn.setMinHeight(0);
-        btn.setMinimumHeight(0);
-        btn.setPadding(dp(14), dp(6), dp(14), dp(6));
-        GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(16));
-        bg.setColor(bgColor);
-        btn.setBackground(bg);
-        btn.setOnClickListener(listener);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.setMarginEnd(dp(8));
-        btn.setLayoutParams(lp);
-        return btn;
     }
 
     /**

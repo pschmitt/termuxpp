@@ -41,9 +41,9 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * The content of the new conversation sheet, in the look of the sidebars: a switch between a conversation, a
- * terminal and the recorded conversations ({@link ChatResumePane}), the host, the agent and its model (conversations
- * only), the folder, and one button. Choosing a folder and the preview of a recorded conversation take over the sheet.
+ * The content of the new conversation sheet, in the look of the sidebars: a switch between a conversation and a
+ * terminal, the host, a way to the recorded conversations ({@link ChatResumePane}), the agent and its model
+ * (conversations only), the folder, and one button. Choosing a folder or a recorded conversation takes over the sheet.
  */
 @SuppressLint("ViewConstructor")
 final class ChatNewSessionView extends LinearLayout {
@@ -62,11 +62,8 @@ final class ChatNewSessionView extends LinearLayout {
     private final ChatNewSessionSheet.Listener listener;
     private final Runnable dismiss;
 
-    private static final int CONVERSATION = 0;
-    private static final int TERMINAL = 1;
-    private static final int RESUME = 2;
-
     private boolean terminal;
+    /** The recorded conversations took over the sheet. */
     private boolean resuming;
     /** Terminal only: a session on this phone instead of the host. */
     private boolean thisPhone;
@@ -101,9 +98,10 @@ final class ChatNewSessionView extends LinearLayout {
     private final FrameLayout terminalSide;
     private final TextView conversationLabel;
     private final TextView terminalLabel;
-    private final FrameLayout resumeSide;
-    private final TextView resumeLabel;
+    private final View resumeRow;
     private final ChatResumePane resume;
+    private final LinearLayout resumePage;
+    private final TextView resumeHost;
     private final TextView hostLabel;
     private final LinearLayout hostRow;
     private final View hostScroll;
@@ -183,12 +181,10 @@ final class ChatNewSessionView extends LinearLayout {
         main = look.column();
         LinearLayout sides = new LinearLayout(context);
         sides.setBackground(PanelLook.shape(look.raised, look.dp(22)));
-        conversationLabel = look.segment(R.drawable.ui_ic_chat, string(R.string.ui_sidebar_chat));
+        conversationLabel = look.segment(R.drawable.ui_ic_chat, string(R.string.ui_new_conversation));
         terminalLabel = look.segment(R.drawable.ui_ic_terminal, string(R.string.ui_sidebar_terminal));
-        conversationSide = side(sides, conversationLabel, CONVERSATION);
-        terminalSide = side(sides, terminalLabel, TERMINAL);
-        resumeLabel = look.segment(R.drawable.ui_ic_history, string(R.string.ui_resume));
-        resumeSide = side(sides, resumeLabel, RESUME);
+        conversationSide = side(sides, conversationLabel, false);
+        terminalSide = side(sides, terminalLabel, true);
         main.addView(sides, inset(LayoutParams.MATCH_PARENT, look.dp(44)));
 
         hostLabel = label(R.string.ui_new_host);
@@ -196,6 +192,23 @@ final class ChatNewSessionView extends LinearLayout {
         hostRow = new LinearLayout(context);
         hostScroll = chipScroll(hostRow);
         main.addView(hostScroll);
+
+        ImageView resumeIcon = look.icon(20);
+        resumeIcon.setImageResource(R.drawable.ui_ic_history);
+        resumeIcon.setImageTintList(ColorStateList.valueOf(look.accent));
+        TextView resumeText = look.text(16, look.fg, false);
+        resumeText.setText(R.string.ui_resume);
+        ImageView resumeArrow = look.icon(18);
+        resumeArrow.setImageResource(R.drawable.ui_ic_chevron_end);
+        resumeArrow.setImageTintList(ColorStateList.valueOf(look.dim));
+        LinearLayout resumeButton = row(resumeIcon, resumeText, resumeArrow);
+        resumeButton.setBackground(look.pressable(look.raised, look.dp(16)));
+        resumeButton.setContentDescription(string(R.string.ui_resume));
+        resumeButton.setOnClickListener(v -> openRecorded());
+        resumeRow = resumeButton;
+        LayoutParams resumeParams = new LayoutParams(LayoutParams.MATCH_PARENT, look.dp(48));
+        resumeParams.topMargin = look.dp(14);
+        main.addView(resumeRow, resumeParams);
 
         agentLabel = label(R.string.ui_new_agent);
         main.addView(agentLabel);
@@ -231,7 +244,7 @@ final class ChatNewSessionView extends LinearLayout {
             public void onPreviewChanged() {
                 hideKeyboard();
                 resume().preview.setVisibility(resume().previewOpen() ? VISIBLE : GONE);
-                mainScroll().setVisibility(resume().previewOpen() ? GONE : VISIBLE);
+                resumePage().setVisibility(resume().previewOpen() ? GONE : VISIBLE);
                 bindButton();
             }
 
@@ -248,15 +261,8 @@ final class ChatNewSessionView extends LinearLayout {
                 return listener.tmuxSession(host);
             }
         });
-        // The sheet keeps its height while the conversations load
-        resume.list.setMinimumHeight(look.dp(ChatResumePane.MIN_HEIGHT_DP));
-        main.addView(resume.list);
-
         mainScroll = new NestedScrollView(context);
         mainScroll.addView(main);
-        mainScroll.setOnScrollChangeListener((NestedScrollView.OnScrollChangeListener) (v, x, y, oldX, oldY) -> {
-            if (resuming && y + v.getHeight() > main.getHeight() - look.dp(300)) resume.loadMore();
-        });
         addView(mainScroll, new LayoutParams(LayoutParams.MATCH_PARENT, 0, 1));
 
         // ---- The folder chooser
@@ -314,6 +320,29 @@ final class ChatNewSessionView extends LinearLayout {
         chooser.addView(folderScroll, new LayoutParams(LayoutParams.MATCH_PARENT, 0, 1));
         addView(chooser, new LayoutParams(LayoutParams.MATCH_PARENT, 0, 1));
 
+        // ---- The recorded conversations
+        resumePage = look.column();
+        resumePage.setVisibility(GONE);
+        LinearLayout resumeTop = new LinearLayout(context);
+        resumeTop.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView resumeBack = look.iconButton(R.drawable.ui_ic_arrow_back, string(R.string.ui_new_back), look.fg,
+            Color.TRANSPARENT);
+        resumeBack.setOnClickListener(v -> closeRecorded());
+        resumeTop.addView(resumeBack, new LayoutParams(look.dp(48), look.dp(48)));
+        TextView resumeTitle = look.text(18, look.fg, true);
+        resumeTitle.setText(R.string.ui_resume);
+        resumeHost = look.text(13, look.dim, false);
+        resumeTop.addView(twoLines(resumeTitle, resumeHost));
+        resumePage.addView(resumeTop);
+        // The sheet keeps its height while the conversations load
+        resume.list.setMinimumHeight(look.dp(ChatResumePane.MIN_HEIGHT_DP));
+        NestedScrollView resumeScroll = new NestedScrollView(context);
+        resumeScroll.addView(resume.list);
+        resumeScroll.setOnScrollChangeListener((NestedScrollView.OnScrollChangeListener) (v, x, y, oldX, oldY) -> {
+            if (y + v.getHeight() > resume.list.getHeight() - look.dp(300)) resume.loadMore();
+        });
+        resumePage.addView(resumeScroll, new LayoutParams(LayoutParams.MATCH_PARENT, 0, 1));
+        addView(resumePage, new LayoutParams(LayoutParams.MATCH_PARENT, 0, 1));
         addView(resume.preview, new LayoutParams(LayoutParams.MATCH_PARENT, 0, 1));
 
         button = look.text(16, look.onAccent, true);
@@ -349,20 +378,37 @@ final class ChatNewSessionView extends LinearLayout {
         return resume;
     }
 
-    private NestedScrollView mainScroll() {
-        return mainScroll;
+    private View resumePage() {
+        return resumePage;
     }
 
     // ---- What is shown
 
-    private void setMode(int mode) {
-        if (mode == (terminal ? TERMINAL : resuming ? RESUME : CONVERSATION)) return;
-        terminal = mode == TERMINAL;
-        resuming = mode == RESUME;
+    private void setTerminal(boolean on) {
+        if (terminal == on) return;
+        terminal = on;
         startPending = false;
         bindMode();
-        if (!terminal) connect();
-        if (resuming) listRecorded();
+        if (!on) connect();
+    }
+
+    private void openRecorded() {
+        resuming = true;
+        startPending = false;
+        connect();
+        mainScroll.setVisibility(GONE);
+        resumePage.setVisibility(VISIBLE);
+        resumeHost.setText(host.name);
+        bindButton();
+        listRecorded();
+    }
+
+    private void closeRecorded() {
+        resuming = false;
+        hideKeyboard();
+        resumePage.setVisibility(GONE);
+        mainScroll.setVisibility(VISIBLE);
+        bindButton();
     }
 
     private void listRecorded() {
@@ -376,13 +422,12 @@ final class ChatNewSessionView extends LinearLayout {
     }
 
     private void bindMode() {
-        bindSide(conversationSide, conversationLabel, !terminal && !resuming);
+        bindSide(conversationSide, conversationLabel, !terminal);
         bindSide(terminalSide, terminalLabel, terminal);
-        bindSide(resumeSide, resumeLabel, resuming);
         hostLabel.setText(terminal ? R.string.ui_new_where : R.string.ui_new_host);
-        PanelLook.show(agentLabel, !terminal && !resuming);
-        PanelLook.show(agentRows, !terminal && !resuming);
-        PanelLook.show(resume.list, resuming);
+        PanelLook.show(resumeRow, !terminal);
+        PanelLook.show(agentLabel, !terminal);
+        PanelLook.show(agentRows, !terminal);
         bindModels();
         bindHosts();
         bindButton();
@@ -392,7 +437,7 @@ final class ChatNewSessionView extends LinearLayout {
         look.bindSegment(label, on);
         label.setBackground(null);
         side.setSelected(on);
-        side.setBackground(look.pressable(on ? look.selected : Color.TRANSPARENT, look.dp(22)));
+        side.setBackground(look.choice(on, Color.TRANSPARENT, look.dp(22)));
     }
 
     private void bindHosts() {
@@ -412,10 +457,9 @@ final class ChatNewSessionView extends LinearLayout {
         PanelLook.show(hostLabel, hostRow.getChildCount() > 0);
         PanelLook.show(hostScroll, hostRow.getChildCount() > 0);
         // A terminal on the phone starts in the configured directory
-        boolean folders = !onPhone() && !resuming;
-        PanelLook.show(folderLabel, folders);
-        PanelLook.show(folderRow, folders);
-        PanelLook.show(recentScroll, folders && recent.size() > 1);
+        PanelLook.show(folderLabel, !onPhone());
+        PanelLook.show(folderRow, !onPhone());
+        PanelLook.show(recentScroll, !onPhone() && recent.size() > 1);
     }
 
     private void bindButton() {
@@ -445,7 +489,7 @@ final class ChatNewSessionView extends LinearLayout {
         boolean known = false;
         for (ChatModels.ModelOption m : models) known |= m.id.equals(model);
         if (!known) model = null;
-        boolean shown = !terminal && !resuming && !models.isEmpty();
+        boolean shown = !terminal && !models.isEmpty();
         PanelLook.show(modelLabel, shown);
         PanelLook.show(modelScroll, shown);
         modelRow.removeAllViews();
@@ -516,7 +560,8 @@ final class ChatNewSessionView extends LinearLayout {
             if (r == null) continue;
             boolean on = a == agent;
             r.view.setSelected(on);
-            r.view.setBackground(look.pressable(on ? look.selected : Color.TRANSPARENT, look.dp(16)));
+            r.view.setBackground(look.choice(on, Color.TRANSPARENT, look.dp(16)));
+            r.name.setTextColor(on ? look.accent : look.fg);
             r.name.setTypeface(on ? PanelLook.medium() : android.graphics.Typeface.SANS_SERIF);
             r.line.setTextColor(on ? look.muted : look.dim);
             ChatClient.AgentUsage u = usage == null ? null : usage.get(a.id);
@@ -668,7 +713,6 @@ final class ChatNewSessionView extends LinearLayout {
         bindButton();
         connect();
         if (!other) return;
-        if (resuming) listRecorded();
         loadAgents();
         loadUsage();
     }
@@ -749,7 +793,9 @@ final class ChatNewSessionView extends LinearLayout {
 
     /** The back button or gesture; false when it closes the sheet. */
     boolean back() {
-        return resuming ? resume.closePreview() : closeFolders();
+        if (!resuming) return closeFolders();
+        if (!resume.closePreview()) closeRecorded();
+        return true;
     }
 
     private void hideKeyboard() {
@@ -867,13 +913,13 @@ final class ChatNewSessionView extends LinearLayout {
 
     // ---- Building blocks
 
-    private FrameLayout side(@NonNull LinearLayout parent, @NonNull TextView label, int mode) {
+    private FrameLayout side(@NonNull LinearLayout parent, @NonNull TextView label, boolean forTerminal) {
         FrameLayout side = new FrameLayout(getContext());
         side.setContentDescription(label.getText());
         label.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         side.addView(label, new FrameLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT,
             Gravity.CENTER));
-        side.setOnClickListener(v -> setMode(mode));
+        side.setOnClickListener(v -> setTerminal(forTerminal));
         parent.addView(side, new LayoutParams(0, LayoutParams.MATCH_PARENT, 1));
         return side;
     }
@@ -904,12 +950,12 @@ final class ChatNewSessionView extends LinearLayout {
 
     private void chip(@NonNull LinearLayout parent, @NonNull String label, boolean on, @Nullable Integer dot,
                       @NonNull Runnable tapped) {
-        TextView view = look.text(14, on ? look.fg : look.muted, on);
+        TextView view = look.text(14, on ? look.accent : look.muted, on);
         view.setText(label);
         view.setGravity(Gravity.CENTER_VERTICAL);
         view.setPadding(look.dp(16), 0, look.dp(16), 0);
         view.setSelected(on);
-        view.setBackground(look.pressable(on ? look.selected : look.raised, look.dp(20)));
+        view.setBackground(look.choice(on, look.raised, look.dp(20)));
         if (dot != null) {
             GradientDrawable shape = new GradientDrawable();
             shape.setShape(GradientDrawable.OVAL);
