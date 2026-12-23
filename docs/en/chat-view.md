@@ -222,9 +222,18 @@ with its output. Images show as thumbnails that open a zoomable viewer.
 When a background command or subagent of Claude's finishes, its notice
 (`Background command "…" completed (exit code 0)`) shows as a quiet line
 with a dot in its outcome's colour: green when it succeeded, red when it
-failed, grey when it was stopped. A tool call that failed is red, with the
-first line of its error under it (`⎿  Couldn't write file`), and a group of
-calls with a failure says so in red (`Used 3 tools · 1 failed`).
+failed, grey when it was stopped.
+
+What the agent did between two messages is one pill, as in tmux-harness's web
+page: `3 tool calls, 2 edits`, with the step that runs now beside it in
+yellow, and `1 failed` in red. Tap it for a row per step: a brain for
+thinking (with how the thought begins), a terminal for commands, a pencil for
+edits and a wrench for other tools, then the tool's name and what it was
+about. A step that runs is yellow, one that failed is red, with the first line
+of its error under it (`⎿  Couldn't write file`). Tap a row for the whole of
+it: the command with its other arguments, the output, the diff or the
+thought, all selectable. A single step has its row without a pill, and images
+of steps show without opening anything.
 
 An API or provider error of the agent (a 500 from a gateway, a rate or usage
 limit, a failed login) stands in the conversation where it happened, as a red

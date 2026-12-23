@@ -6,4 +6,6 @@ The [`terminal-view`](terminal-view) and [`terminal-emulator`](terminal-emulator
 
 The program icons of the tmux window list (`app/src/main/res/drawable/ui_ic_program_*.xml`) are converted from [LobeHub Icons](https://github.com/lobehub/lobe-icons) 1.101.0 (MIT; Claude, Codex, Gemini, Copilot, opencode), [Simple Icons](https://github.com/simple-icons/simple-icons) 16.36.0 (CC0-1.0; the language, tool and shell logos) and [Material Design Icons](https://github.com/Templarian/MaterialDesign-SVG) 7.4.47 (Apache License 2.0; the generic icons). Each file names its source. The logos remain trademarks of their owners and are used only to identify the program running in a window.
 
+The icons of the Chat View's tool calls (`app/src/main/res/drawable/ui_ic_tool_*.xml`) are converted from [Lucide](https://github.com/lucide-icons/lucide) 1.0.0, the set tmux-harness's web page uses (ISC License, Copyright (c) Lucide Icons and Contributors; some icons derive from [Feather](https://github.com/feathericons/feather), MIT License, Copyright (c) 2013-present Cole Bemis).
+
 Other components, individual files, and third-party dependencies may have their own license and copyright notices; consult those notices when redistributing them.

@@ -967,8 +967,11 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         }
         for (ChatModels.Item item : rawItems) {
             if (isActivityKind(item.kind)) {
-                if (run == null) run = new ArrayList<>();
-                run.add(item);
+                // Some agents record that they thought, but not what
+                if (item.kind != ChatModels.Kind.THINKING || !item.text.trim().isEmpty()) {
+                    if (run == null) run = new ArrayList<>();
+                    run.add(item);
+                }
             } else {
                 if (run != null) {
                     rows.add(DisplayRow.activity(run));
@@ -1939,220 +1942,102 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
     private void bindActivityGroup(LinearLayout root, String groupId, List<ChatModels.Item> items,
                                    int fg, int muted, int shelf, int position) {
         root.setGravity(Gravity.START);
+        ChatToolLook.Style style = new ChatToolLook.Style(context, fg, muted, shelf, fontSizeSp, proseTypeface);
 
         if (items.size() == 1) {
-            bindActivityEntry(root, items.get(0), fg, muted, shelf, position);
-            return;
-        }
-
-        int subdued = ColorUtils.setAlphaComponent(muted, 175);
-        boolean groupExpanded = expandedIds.contains(groupId);
-        LinearLayout headerRow = new LinearLayout(context);
-        headerRow.setGravity(Gravity.CENTER_VERTICAL);
-        headerRow.setPadding(0, dp(4), 0, dp(4));
-
-        headerRow.addView(makeSubduedGlyph(groupGlyph(items), aggregateTint(items, subdued)));
-
-        TextView label = new TextView(context);
-        String summary = summarizeGroup(items);
-        android.text.SpannableString styled = new android.text.SpannableString(summary + (groupExpanded ? "  ⌄" : "  ›"));
-        int failedAt = summary.indexOf(" failed");
-        if (failedAt > 0) {
-            int from = summary.lastIndexOf("· ", failedAt);
-            from = from < 0 ? 0 : from + 2;
-            styled.setSpan(new android.text.style.ForegroundColorSpan(ChatNoticeCard.ERROR_COLOR), from,
-                failedAt + " failed".length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            styled.setSpan(new android.text.style.StyleSpan(Typeface.BOLD), from,
-                failedAt + " failed".length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        }
-        label.setText(styled);
-        label.setTextColor(subdued);
-        label.setTextSize(13.5f);
-        label.setSingleLine();
-        label.setEllipsize(TextUtils.TruncateAt.END);
-        headerRow.addView(label, new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        headerRow.setOnClickListener(v -> toggleExpand(groupId, position));
-        root.addView(headerRow, new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        if (groupExpanded) {
-            LinearLayout railWrap = new LinearLayout(context);
-            railWrap.setOrientation(LinearLayout.HORIZONTAL);
-            railWrap.setPadding(dp(4), dp(2), 0, dp(4));
-
-            View rail = new View(context);
-            rail.setBackgroundColor(ColorUtils.setAlphaComponent(muted, 38));
-            LinearLayout.LayoutParams railLp = new LinearLayout.LayoutParams(dp(1), ViewGroup.LayoutParams.MATCH_PARENT);
-            railLp.setMarginEnd(dp(10));
-            railWrap.addView(rail, railLp);
-
-            LinearLayout list = new LinearLayout(context);
-            list.setOrientation(LinearLayout.VERTICAL);
-            for (ChatModels.Item child : items) {
-                bindActivityEntry(list, child, fg, muted, shelf, position);
+            // Alone it needs no pill: the row says more in the same place
+            bindActivityEntry(root, items.get(0), style, position);
+        } else {
+            boolean open = expandedIds.contains(groupId);
+            root.addView(ChatToolLook.pill(style, items, open, () -> toggleExpand(groupId, position)),
+                new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            if (open) {
+                LinearLayout railWrap = new LinearLayout(context);
+                railWrap.setOrientation(LinearLayout.HORIZONTAL);
+                railWrap.setPadding(dp(6), dp(2), 0, dp(4));
+                View rail = new View(context);
+                rail.setBackgroundColor(style.edge);
+                LinearLayout.LayoutParams railLp = new LinearLayout.LayoutParams(dp(2), ViewGroup.LayoutParams.MATCH_PARENT);
+                railLp.setMarginEnd(dp(6));
+                railWrap.addView(rail, railLp);
+                LinearLayout list = new LinearLayout(context);
+                list.setOrientation(LinearLayout.VERTICAL);
+                for (ChatModels.Item child : items) bindActivityEntry(list, child, style, position);
+                railWrap.addView(list, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+                root.addView(railWrap, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             }
-            railWrap.addView(list, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-            root.addView(railWrap, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         }
 
-        // Keep any images produced by tool calls visible even when the group is collapsed.
+        // Images of tool calls are there without opening anything
         List<ChatModels.ImageRef> groupImages = new ArrayList<>();
-        for (ChatModels.Item child : items) {
-            groupImages.addAll(child.images);
-        }
+        for (ChatModels.Item child : items) groupImages.addAll(child.images);
         addImageStrip(root, groupImages, dp(4));
     }
 
-    private void bindActivityEntry(LinearLayout parent, ChatModels.Item item,
-                                   int fg, int muted, int shelf, int position) {
-        int subdued = ColorUtils.setAlphaComponent(muted, 175);
-        boolean expanded = expandedIds.contains(item.id);
-        LinearLayout headerRow = new LinearLayout(context);
-        headerRow.setGravity(Gravity.CENTER_VERTICAL);
-        headerRow.setPadding(0, dp(3), 0, dp(3));
-
-        if (item.kind == ChatModels.Kind.THINKING) {
-            TextView tv = new TextView(context);
-            tv.setText(expanded ? "Thought process  ⌄" : "Thought process  ›");
-            tv.setTextColor(subdued);
-            tv.setTextSize(13.5f);
-            headerRow.addView(tv, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        } else {
-            headerRow.addView(makeSubduedGlyph(itemGlyph(item), statusTint(item.status, subdued)));
-            TextView tv = new TextView(context);
-            String title;
-            if (item.kind == ChatModels.Kind.DIFF) {
-                title = "Edited " + shortPath(item.name != null ? item.name : "file");
-            } else {
-                title = cleanSummary(item.summary != null ? item.summary : (item.name != null ? item.name : "tool"));
-            }
-            tv.setText(title + (expanded ? "  ⌄" : "  ›"));
-            boolean failed = "error".equals(item.status);
-            tv.setTextColor(failed ? ChatNoticeCard.ERROR_COLOR : expanded ? muted : subdued);
-            tv.setTextSize(13.5f);
-            tv.setSingleLine(!expanded);
-            tv.setMaxLines(expanded ? 3 : 1);
-            tv.setEllipsize(TextUtils.TruncateAt.END);
-            headerRow.addView(tv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        }
-        headerRow.setOnClickListener(v -> toggleExpand(item.id, position));
-        parent.addView(headerRow, new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        String failure = expanded ? null : failureLine(item);
+    private void bindActivityEntry(LinearLayout parent, ChatModels.Item item, ChatToolLook.Style style, int position) {
+        boolean open = expandedIds.contains(item.id);
+        parent.addView(ChatToolLook.row(style, item, open, () -> toggleExpand(item.id, position)),
+            new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        String failure = open ? null : failureLine(item);
         if (failure != null) {
             // What went wrong, readable without opening the entry (Claude's "⎿ Couldn't write file")
             TextView why = new TextView(context);
             why.setText("⎿  " + failure);
-            why.setTextColor(ChatNoticeCard.ERROR_COLOR);
-            why.setTextSize(13.5f);
+            why.setTextColor(style.failed);
+            why.setTextSize(style.sp);
             why.setMaxLines(2);
             why.setEllipsize(TextUtils.TruncateAt.END);
-            why.setPadding(dp(22), 0, 0, dp(3));
+            why.setPadding(dp(12), 0, dp(6), dp(5));
             why.setOnClickListener(v -> toggleExpand(item.id, position));
             parent.addView(why, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         }
+        if (!open) return;
 
-        if (expanded) {
-            ChatModels.Item shown = whole(item);
-            LinearLayout detail = new LinearLayout(context);
-            detail.setOrientation(LinearLayout.VERTICAL);
-            detail.setPadding(dp(10), dp(6), dp(10), dp(6));
-            GradientDrawable bg = new GradientDrawable();
-            bg.setCornerRadius(dp(8));
-            bg.setColor(ColorUtils.setAlphaComponent(shelf, 175));
-            detail.setBackground(bg);
-
-            if (item.kind == ChatModels.Kind.THINKING) {
-                TextView body = new TextView(context);
-                body.setText(item.text);
-                body.setTextColor(muted);
-                body.setTextSize(13);
-                body.setTextIsSelectable(true);
-                detail.addView(body);
-            } else if (item.kind == ChatModels.Kind.DIFF) {
-                HorizontalScrollView hsv = new HorizontalScrollView(context);
-                TextView diffView = new TextView(context);
-                diffView.setText(styleDiff(shown.text, fg));
-                diffView.setTextSize(12);
-                diffView.setTypeface(Typeface.MONOSPACE);
-                diffView.setTextIsSelectable(true);
-                hsv.addView(diffView);
-                detail.addView(hsv);
-            } else {
-                if (shown.input != null && !shown.input.isEmpty()) {
-                    detail.addView(codeBlock(shown.input, muted));
-                }
-                if (shown.output != null && !shown.output.isEmpty()) {
-                    TextView outView = codeBlock(shown.output, fg);
-                    if (shown.input != null && !shown.input.isEmpty()) outView.setPadding(0, dp(6), 0, 0);
-                    detail.addView(outView);
-                }
+        ChatModels.Item shown = whole(item);
+        LinearLayout detail = ChatToolLook.well(style);
+        if (item.kind == ChatModels.Kind.THINKING) {
+            TextView body = new TextView(context);
+            body.setText(item.text);
+            body.setTextColor(style.quiet);
+            body.setTextSize(style.sp);
+            body.setTextIsSelectable(true);
+            detail.addView(body);
+        } else if (item.kind == ChatModels.Kind.DIFF) {
+            HorizontalScrollView hsv = new HorizontalScrollView(context);
+            TextView diffView = new TextView(context);
+            diffView.setText(styleDiff(shown.text, style));
+            diffView.setTextSize(style.sp * 0.89f);
+            diffView.setTypeface(Typeface.MONOSPACE);
+            diffView.setTextIsSelectable(true);
+            hsv.addView(diffView);
+            detail.addView(hsv);
+        } else {
+            if (shown.input != null && !shown.input.isEmpty()) {
+                ChatToolLook.Command command = ChatToolLook.command(shown.name, shown.input);
+                detail.addView(codeBlock(command.text, style.text, style.sp * 0.89f));
+                if (!command.rest.isEmpty()) detail.addView(codeBlock(command.rest, style.quiet, style.sp * 0.89f));
             }
-            addRestLine(detail, shown, muted, ChatNoticeCard.ERROR_COLOR);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.topMargin = dp(2);
-            lp.bottomMargin = dp(4);
-            parent.addView(detail, lp);
+            if (shown.output != null && !shown.output.isEmpty()) {
+                TextView outView = codeBlock(shown.output, style.quiet, style.sp * 0.89f);
+                if (detail.getChildCount() > 0) {
+                    View line = new View(context);
+                    line.setBackgroundColor(style.edge);
+                    LinearLayout.LayoutParams lineLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
+                    lineLp.topMargin = lineLp.bottomMargin = dp(8);
+                    detail.addView(line, lineLp);
+                }
+                detail.addView(outView);
+            }
         }
-    }
-
-    private TextView makeSubduedGlyph(String glyph, int color) {
-        TextView tv = new TextView(context);
-        tv.setText(glyph);
-        tv.setTextColor(color);
-        tv.setTextSize(12);
-        tv.setTypeface(Typeface.MONOSPACE);
+        addRestLine(detail, shown, style.quiet, style.failed);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.setMarginEnd(dp(8));
-        tv.setLayoutParams(lp);
-        return tv;
-    }
-
-    private static String groupGlyph(List<ChatModels.Item> items) {
-        boolean anyShell = false;
-        boolean anyDiff = false;
-        for (ChatModels.Item item : items) {
-            if (item.kind == ChatModels.Kind.DIFF) anyDiff = true;
-            else if (item.kind == ChatModels.Kind.TOOL_CALL && isCommandTool(item.name)) anyShell = true;
-        }
-        if (anyShell) return ">_";
-        if (anyDiff) return "±";
-        return "·";
-    }
-
-    private static String itemGlyph(ChatModels.Item item) {
-        if (item.kind == ChatModels.Kind.DIFF) return "±";
-        if (isCommandTool(item.name)) return ">_";
-        return "·";
-    }
-
-    private static boolean isCommandTool(@Nullable String name) {
-        if (name == null) return false;
-        String lower = name.toLowerCase();
-        return lower.equals("bash") || lower.equals("run_command") || lower.equals("default_api:run_command")
-            || lower.contains("exec");
-    }
-
-    private static int aggregateTint(List<ChatModels.Item> items, int subdued) {
-        for (ChatModels.Item item : items) {
-            if ("error".equals(item.status)) return ChatNoticeCard.ERROR_COLOR;
-        }
-        for (ChatModels.Item item : items) {
-            if ("running".equals(item.status)) return ColorUtils.setAlphaComponent(0xFFEBCB8B, 200);
-        }
-        return subdued;
-    }
-
-    private static int statusTint(@Nullable String status, int subdued) {
-        if ("error".equals(status)) return ChatNoticeCard.ERROR_COLOR;
-        if ("running".equals(status)) return ColorUtils.setAlphaComponent(0xFFEBCB8B, 200);
-        return subdued;
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(2);
+        lp.bottomMargin = dp(6);
+        // Nothing to show yet, such as a call that just began
+        if (detail.getChildCount() > 0) parent.addView(detail, lp);
     }
 
     /** The first line of a failed tool's output ("Couldn't write file"), or null. */
@@ -2164,33 +2049,6 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
             if (!t.isEmpty()) return t.length() > 160 ? t.substring(0, 160) + "…" : t;
         }
         return null;
-    }
-
-    private static String summarizeGroup(List<ChatModels.Item> items) {
-        int commands = 0;
-        int otherTools = 0;
-        int diffs = 0;
-        int running = 0;
-        int failed = 0;
-        for (ChatModels.Item item : items) {
-            if (item.kind == ChatModels.Kind.THINKING) continue;
-            if ("running".equals(item.status)) running++;
-            else if ("error".equals(item.status)) failed++;
-            if (item.kind == ChatModels.Kind.DIFF) {
-                diffs++;
-            } else if (item.kind == ChatModels.Kind.TOOL_CALL) {
-                if (isCommandTool(item.name)) commands++;
-                else otherTools++;
-            }
-        }
-        List<String> parts = new ArrayList<>();
-        if (commands > 0) parts.add(commands == 1 ? "Ran 1 command" : "Ran " + commands + " commands");
-        if (diffs > 0) parts.add(diffs == 1 ? "Edited 1 file" : "Edited " + diffs + " files");
-        if (otherTools > 0) parts.add(otherTools == 1 ? "Used 1 tool" : "Used " + otherTools + " tools");
-        if (parts.isEmpty()) parts.add("Thought");
-        if (running > 0) parts.add(running + " still running");
-        else if (failed > 0) parts.add(failed + " failed");
-        return TextUtils.join(" · ", parts);
     }
 
     static String shortToolName(String name) {
@@ -2219,11 +2077,6 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
             }
         }
         return summary;
-    }
-
-    private static String shortPath(String path) {
-        int slash = path.lastIndexOf('/');
-        return slash >= 0 && slash + 1 < path.length() ? path.substring(slash + 1) : path;
     }
 
     private void addImageStrip(LinearLayout parent, List<ChatModels.ImageRef> images, int topMargin) {
@@ -2292,32 +2145,33 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         parent.addView(scroll, lp);
     }
 
-    private TextView codeBlock(String text, int color) {
+    private TextView codeBlock(String text, int color, float sp) {
         TextView tv = new TextView(context);
         tv.setText(text);
         tv.setTextColor(color);
-        tv.setTextSize(12);
+        tv.setTextSize(sp);
         tv.setTypeface(Typeface.MONOSPACE);
         tv.setTextIsSelectable(true);
         return tv;
     }
 
-    private static CharSequence styleDiff(String diff, int defaultColor) {
+    private static CharSequence styleDiff(String diff, ChatToolLook.Style style) {
         SpannableStringBuilder sb = new SpannableStringBuilder();
         for (String line : diff.split("\n")) {
             int start = sb.length();
             sb.append(line).append('\n');
             int end = sb.length();
             if (line.startsWith("+") && !line.startsWith("+++")) {
-                sb.setSpan(new ForegroundColorSpan(0xFFA3BE8C), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                sb.setSpan(new BackgroundColorSpan(0x22A3BE8C), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                sb.setSpan(new ForegroundColorSpan(style.added), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                sb.setSpan(new BackgroundColorSpan(ColorUtils.setAlphaComponent(style.added, 0x22)), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             } else if (line.startsWith("-") && !line.startsWith("---")) {
-                sb.setSpan(new ForegroundColorSpan(0xFFBF616A), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                sb.setSpan(new BackgroundColorSpan(0x22BF616A), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                sb.setSpan(new ForegroundColorSpan(style.failed), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                sb.setSpan(new BackgroundColorSpan(ColorUtils.setAlphaComponent(style.failed, 0x22)), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             } else {
-                sb.setSpan(new ForegroundColorSpan(defaultColor), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                sb.setSpan(new ForegroundColorSpan(style.text), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             }
         }
+        if (sb.length() > 0) sb.delete(sb.length() - 1, sb.length());
         return sb;
     }
 
