@@ -5,6 +5,7 @@ import android.content.Context;
 import android.graphics.Matrix;
 import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
+import android.os.Build;
 import android.view.GestureDetector;
 import android.view.MotionEvent;
 import android.view.ScaleGestureDetector;
@@ -28,9 +29,9 @@ final class ZoomImageView extends ImageView {
         void onFling(float dx);
     }
 
-    /** Most zoom, relative to the fitted size. */
+    /** Most zoom, relative to the fitted size; real size when that is larger. */
     private static final float MAX_ZOOM = 8f;
-    /** Zoom a double tap goes to, relative to the fitted size. */
+    /** Zoom a double tap goes to, relative to the fitted size; real size when that is larger. */
     private static final float DOUBLE_TAP_ZOOM = 2.5f;
 
     private final Matrix matrix = new Matrix();
@@ -41,16 +42,25 @@ final class ZoomImageView extends ImageView {
     @Nullable private ValueAnimator animator;
     /** Scale of the fitted image; zoom is measured against it. */
     private float fitScale = 1f;
+    /** The second tap of a double tap turned into a zoom by dragging. */
+    private boolean scaled;
 
     ZoomImageView(@NonNull Context context) {
         super(context);
         setScaleType(ScaleType.MATRIX);
         scaleDetector = new ScaleGestureDetector(context, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
             @Override
+            public boolean onScaleBegin(@NonNull ScaleGestureDetector d) {
+                scaled = true;
+                cancelAnimation();
+                return true;
+            }
+
+            @Override
             public boolean onScale(@NonNull ScaleGestureDetector d) {
                 float zoom = zoom();
                 float factor = d.getScaleFactor();
-                float target = Math.max(1f, Math.min(MAX_ZOOM, zoom * factor));
+                float target = Math.max(1f, Math.min(maxZoom(fitScale), zoom * factor));
                 factor = target / zoom;
                 matrix.postScale(factor, factor, d.getFocusX(), d.getFocusY());
                 clampAndApply();
@@ -72,8 +82,19 @@ final class ZoomImageView extends ImageView {
 
             @Override
             public boolean onDoubleTap(@NonNull MotionEvent e) {
-                float target = isZoomed() ? 1f : DOUBLE_TAP_ZOOM;
-                animateZoom(target, e.getX(), e.getY());
+                scaled = false;
+                return true;
+            }
+
+            /**
+             * Zooms when the second tap ends: {@link #onDown} follows {@link #onDoubleTap} for the
+             * same touch and would cancel an animation started there.
+             */
+            @Override
+            public boolean onDoubleTapEvent(@NonNull MotionEvent e) {
+                if (e.getActionMasked() == MotionEvent.ACTION_UP && !scaled) {
+                    animateZoom(isZoomed() ? 1f : doubleTapZoom(fitScale), e.getX(), e.getY());
+                }
                 return true;
             }
 
@@ -111,7 +132,6 @@ final class ZoomImageView extends ImageView {
     @Override
     public void setImageDrawable(@Nullable Drawable drawable) {
         super.setImageDrawable(drawable);
-        cancelAnimation();
         fit();
     }
 
@@ -130,8 +150,28 @@ final class ZoomImageView extends ImageView {
         return true;
     }
 
+    /** So that a parent leaves a drag to the image while there is more of it that way. */
+    @Override
+    public boolean canScrollVertically(int direction) {
+        Drawable d = getDrawable();
+        if (d == null) return false;
+        float[] at = position();
+        float end = at[2] + d.getIntrinsicHeight() * at[0];
+        return direction < 0 ? at[2] < -0.5f : end > getHeight() + 0.5f;
+    }
+
+    @Override
+    public boolean canScrollHorizontally(int direction) {
+        Drawable d = getDrawable();
+        if (d == null) return false;
+        float[] at = position();
+        float end = at[1] + d.getIntrinsicWidth() * at[0];
+        return direction < 0 ? at[1] < -0.5f : end > getWidth() + 0.5f;
+    }
+
     /** Fits the image into the view, centred. */
     private void fit() {
+        cancelAnimation();
         Drawable d = getDrawable();
         int vw = getWidth();
         int vh = getHeight();
@@ -146,6 +186,15 @@ final class ZoomImageView extends ImageView {
         matrix.setScale(fitScale, fitScale);
         matrix.postTranslate((vw - dw * fitScale) / 2f, (vh - dh * fitScale) / 2f);
         setImageMatrix(matrix);
+    }
+
+    /** The zoom of a double tap for an image that is fitted at that scale. */
+    static float doubleTapZoom(float fitScale) {
+        return Math.max(DOUBLE_TAP_ZOOM, 1f / fitScale);
+    }
+
+    static float maxZoom(float fitScale) {
+        return Math.max(MAX_ZOOM, 1f / fitScale);
     }
 
     private float zoom() {
@@ -173,21 +222,35 @@ final class ZoomImageView extends ImageView {
         setImageMatrix(matrix);
     }
 
+    /** Goes to that zoom around a point of the view, which stays in place as far as the edges allow. */
     private void animateZoom(float target, float fx, float fy) {
+        if (getDrawable() == null || fitScale <= 0) return;
         cancelAnimation();
-        float start = zoom();
-        animator = ValueAnimator.ofFloat(start, target);
+        float[] from = position();
+        float factor = target / zoom();
+        matrix.postScale(factor, factor, fx, fy);
+        clampAndApply();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !ValueAnimator.areAnimatorsEnabled()) return;
+        float[] to = position();
+        place(from, to, 0f);
+        animator = ValueAnimator.ofFloat(0f, 1f);
         animator.setDuration(220);
         animator.setInterpolator(new DecelerateInterpolator());
-        final float[] last = {start};
-        animator.addUpdateListener(a -> {
-            float z = (float) a.getAnimatedValue();
-            float factor = z / last[0];
-            last[0] = z;
-            matrix.postScale(factor, factor, fx, fy);
-            clampAndApply();
-        });
+        animator.addUpdateListener(a -> place(from, to, (float) a.getAnimatedValue()));
         animator.start();
+    }
+
+    /** Scale, left and top of the image. */
+    private float[] position() {
+        matrix.getValues(values);
+        return new float[] {values[Matrix.MSCALE_X], values[Matrix.MTRANS_X], values[Matrix.MTRANS_Y]};
+    }
+
+    private void place(float[] from, float[] to, float at) {
+        float scale = from[0] + (to[0] - from[0]) * at;
+        matrix.setScale(scale, scale);
+        matrix.postTranslate(from[1] + (to[1] - from[1]) * at, from[2] + (to[2] - from[2]) * at);
+        setImageMatrix(matrix);
     }
 
     private void cancelAnimation() {

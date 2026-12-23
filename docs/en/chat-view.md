@@ -542,7 +542,11 @@ runs; that timer stops when the row is hidden or detached.
   `plan` agent shows as plan; these are read-only, the daemon switches only
   Claude.
 - **Images.** Attach photos and files from the **+** menu; images in replies
-  open in a viewer that zooms and saves to Downloads.
+  open in a viewer that zooms and saves to Downloads. Pinch to zoom, or double
+  tap a place to go there at 2.5 times the fitted size (at real size, when that
+  is larger); another double tap shows the whole image again. A tap hides the
+  controls, a swipe goes to the next image. A file preview and an image panel
+  zoom the same way.
 - **Image chips.** Claude shows an image in its composer as `[Image #N]`;
   the app draws it as a chip with a thumbnail and keeps the text unchanged.
 - **File preview.** A file path in a message opens a preview with syntax
