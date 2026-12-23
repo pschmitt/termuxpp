@@ -47,6 +47,8 @@ import java.util.List;
 final class ChatComposerBar {
     interface Listener {
         void onAttach();
+        /** The attach button was held. */
+        default void onNewConversation() { }
         void onVoice();
         void onSend();
         void onStop();
@@ -267,6 +269,13 @@ final class ChatComposerBar {
         attachBtn.setBackground(new android.graphics.drawable.InsetDrawable(new RippleDrawable(
             ColorStateList.valueOf(ColorUtils.setAlphaComponent(fg, 60)), attachChip, attachMask), dp(4)));
         attachBtn.setOnClickListener(v -> listener.onAttach());
+        attachBtn.setOnLongClickListener(v -> {
+            listener.onNewConversation();
+            return true;
+        });
+        ViewCompat.replaceAccessibilityAction(attachBtn,
+            androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_LONG_CLICK,
+            context.getString(com.termux.R.string.ui_sidebar_new_conversation), null);
         inputRow.addView(attachBtn, new LinearLayout.LayoutParams(dp(44), dp(44)));
 
         input = new ComposerEditText(context);

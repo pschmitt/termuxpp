@@ -314,6 +314,7 @@ Its hint names the agent
 (`Message Claude…`) or the question it answers. Buttons:
 
 - **+** (a round button) opens a small menu with Camera, Photos and Files.
+  Press and hold it for the [new conversation sheet](#new-conversation-or-terminal).
   Camera asks for the camera permission the first time. Chosen images
   appear as thumbnails above the field and are uploaded with the message.
   Images pasted from the keyboard's clipboard or with long-press Paste are

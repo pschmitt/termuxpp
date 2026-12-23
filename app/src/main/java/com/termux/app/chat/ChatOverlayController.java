@@ -4062,6 +4062,7 @@ public final class ChatOverlayController {
         composerBar = new ChatComposerBar(activity, surface, fg, muted,
             configuredAccentColor != null ? configuredAccentColor : accent, new ChatComposerBar.Listener() {
             @Override public void onAttach() { openAttachmentSheet(); }
+            @Override public void onNewConversation() { newConversation(); }
             @Override public void onVoice() { activity.launchChatVoiceInput(); }
             @Override public void onSend() {
                 sendComposer();

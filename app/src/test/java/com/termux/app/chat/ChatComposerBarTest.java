@@ -18,7 +18,7 @@ import org.robolectric.RuntimeEnvironment;
 
 @RunWith(RobolectricTestRunner.class)
 public class ChatComposerBarTest {
-    private final int[] taps = new int[4];
+    private final int[] taps = new int[5];
 
     private ChatComposerBar bar() {
         Context c = new ContextThemeWrapper(RuntimeEnvironment.getApplication(),
@@ -28,6 +28,7 @@ public class ChatComposerBarTest {
             @Override public void onVoice() { taps[1]++; }
             @Override public void onSend() { taps[2]++; }
             @Override public void onStop() { taps[3]++; }
+            @Override public void onNewConversation() { taps[4]++; }
         });
     }
 
@@ -134,6 +135,14 @@ public class ChatComposerBarTest {
         bar.micBtn.performClick();
         assertEquals(1, taps[0]);
         assertEquals(1, taps[1]);
+    }
+
+    @Test
+    public void holdingTheAttachButtonStartsAConversation() {
+        ChatComposerBar bar = bar();
+        assertTrue(bar.attachBtn.performLongClick());
+        assertEquals(1, taps[4]);
+        assertEquals(0, taps[0]);
     }
 
     @Test
