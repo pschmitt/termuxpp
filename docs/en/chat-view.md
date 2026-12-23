@@ -554,6 +554,11 @@ runs; that timer stops when the row is hidden or detached.
   only. Claude reports it from its hooks and
   status line; Codex when a rate-limit window reaches 100 %; OpenCode and agy
   have no live channel for it (the usage bars still show the meters).
+- **Newer harness.** When the daemon on a host speaks a newer version of its
+  interface than the app knows (`protocol` in `GET /v1/health`), a card above the
+  composer says `Update TermuxPP`. The chat stays usable. Closing the card hides
+  it for that host until the app starts again. A daemon that only gained features
+  does not cause it.
 - **Usage and pace.** Usage bars and the weekly pace per agent account.
 
 ### Notifications

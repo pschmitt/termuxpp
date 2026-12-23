@@ -207,6 +207,7 @@ public final class ChatOverlayController {
     /** The usage limit the shown conversation's agent hit (null while none holds) and the one the user closed. */
     @Nullable private ChatModels.LimitHit currentLimit;
     @Nullable private ChatModels.LimitHit dismissedLimit;
+    private final ChatProtocol protocol = new ChatProtocol();
     @Nullable private String pendingDeliveryText;
     @Nullable private Runnable pendingDeliveryCheck;
     private boolean suppressDraftSync;
@@ -1599,6 +1600,7 @@ public final class ChatOverlayController {
             public void onOpen() {
                 reconnectAttempt = 0;
                 if (header != null) header.setStatus(null);
+                askProtocol();
             }
 
             @Override
@@ -1871,6 +1873,24 @@ public final class ChatOverlayController {
         );
     }
 
+    /** A daemon can be replaced while the app runs: asked again with every connection. */
+    private void askProtocol() {
+        final ChatClient asked = client;
+        if (asked == null) return;
+        asked.fetchHealth(new ChatClient.Callback<org.json.JSONObject>() {
+            @Override
+            public void onSuccess(org.json.JSONObject health) {
+                protocol.onHealth(asked, health);
+                if (asked == client) updateModalBanner();
+            }
+
+            @Override
+            public void onError(@NonNull String message) {
+                // The connection's own errors are shown already
+            }
+        });
+    }
+
     private void updateModalBanner() {
         if (currentModalLabel != null && !currentModalLabel.isEmpty() && !modalBannerShown(currentModalLabel, currentDialog)) {
             // The card at the end of the conversation is the dialog; no banner for it
@@ -1897,6 +1917,11 @@ public final class ChatOverlayController {
             noticeCard.setFontSize(configuredFontSizeSp);
             noticeCard.show(ChatNoticeCard.Kind.WARNING, ChatLimit.title(limit, System.currentTimeMillis(),
                 java.util.TimeZone.getDefault()), ChatLimit.body(limit), new ArrayList<>(), () -> dismissedLimit = limit);
+        } else if (pendingDeliveryText == null && noticeCard != null && protocol.shows(client)) {
+            final ChatClient newer = client;
+            noticeCard.setFontSize(configuredFontSizeSp);
+            noticeCard.show(ChatNoticeCard.Kind.INFO, ChatProtocol.TITLE, protocol.body(), new ArrayList<>(),
+                () -> protocol.dismiss(newer));
         } else if (pendingDeliveryText == null && warningBar != null) {
             warningBar.setVisibility(View.GONE);
         }

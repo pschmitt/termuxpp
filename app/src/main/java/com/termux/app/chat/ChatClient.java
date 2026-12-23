@@ -1633,6 +1633,18 @@ public class ChatClient {
         return host.isEmpty() ? null : host;
     }
 
+    /** {@code GET /v1/health}: what the daemon is and speaks. */
+    void fetchHealth(@NonNull Callback<JSONObject> callback) {
+        pool.execute(() -> {
+            try {
+                JSONObject health = getJson("/v1/health");
+                main.post(() -> callback.onSuccess(health));
+            } catch (Exception e) {
+                postError(callback, e);
+            }
+        });
+    }
+
     public void downloadBytes(@NonNull String relativeUrl, @NonNull Callback<byte[]> callback) {
         pool.execute(() -> {
             try {
