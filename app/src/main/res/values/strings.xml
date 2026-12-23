@@ -121,6 +121,12 @@
     <string name="notification_agent_error_text">Stopped on an error</string>
     <string name="notification_agent_done_text">Finished its turn</string>
     <string name="notification_agent_answer">Answer</string>
+    <string name="notification_agent_other">Other…</string>
+    <string name="notification_agent_reply">Reply</string>
+    <string name="notification_agent_type_answer">Type your answer</string>
+    <string name="notification_agent_sent">Sent: %1$s</string>
+    <string name="notification_agent_not_delivered">Your answer did not arrive</string>
+    <string name="notification_agent_not_delivered_text">%1$s. Tap to open the conversation.</string>
 
 
 

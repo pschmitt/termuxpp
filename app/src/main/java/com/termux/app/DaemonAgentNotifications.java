@@ -23,9 +23,10 @@ import java.util.function.Predicate;
  * conversation comes on screen; the first list of an endpoint only records the states.
  *
  * <p>One notification exists per conversation (host and tmux window), whichever endpoint or source sees it: a
- * host reached through two sockets notifies once, and a conversation that the Live Update shows ({@code
- * liveOwned}) is notified by the Live Update, which is posted by {@link AgentLiveNotification} and carries the
- * same text and actions. When the Live Update lets go of it, this source posts it.
+ * host reached through two sockets notifies once, and a conversation that the Live Update showed first
+ * ({@code liveOwned}) is notified by the Live Update, which is posted by {@link AgentLiveNotification} and carries
+ * the same text and actions. When the Live Update lets go of it, this source posts it. What this source showed
+ * first ({@link #shows}) the Live Update leaves out.
  *
  * <p>Sessions are keyed by endpoint (one per tmux server, so one per host and tmux server) and pane. A lost stream
  * keeps the states and notifications, so that the snapshot after reconnecting notifies about what happened in the
@@ -33,7 +34,8 @@ import java.util.function.Predicate;
  */
 final class DaemonAgentNotifications {
     interface Poster {
-        void post(String endpoint, ChatModels.Session session, String state);
+        /** {@code alert}: it is news; false for one that only changes or that another notification alerted for. */
+        void post(String endpoint, ChatModels.Session session, String state, boolean alert);
 
         void cancel(String endpoint, String paneId);
     }
@@ -55,8 +57,17 @@ final class DaemonAgentNotifications {
     /** The windows (host and window ID) that the live streams know, by endpoint, for the terminal report source. */
     private final Map<String, Set<String>> covered = new HashMap<>();
 
+    /** The dialog that each pane's notification shows, by endpoint: another one needs other buttons. */
+    private final Map<String, Map<String, String>> dialogs = new HashMap<>();
+    private final AgentAlerts alerts;
+
     DaemonAgentNotifications(Poster poster) {
+        this(poster, new AgentAlerts());
+    }
+
+    DaemonAgentNotifications(Poster poster, AgentAlerts alerts) {
         this.poster = poster;
+        this.alerts = alerts;
     }
 
     /**
@@ -101,6 +112,8 @@ final class DaemonAgentNotifications {
         if (shown == null) posted.put(endpoint, shown = new HashMap<>());
         Set<String> suppressed = byLive.get(endpoint);
         if (suppressed == null) byLive.put(endpoint, suppressed = new HashSet<>());
+        Map<String, String> asked = dialogs.get(endpoint);
+        if (asked == null) dialogs.put(endpoint, asked = new HashMap<>());
         Set<String> windows = new HashSet<>();
         for (ChatModels.Session session : sessions) {
             if (session.paneId.isEmpty()) continue;
@@ -113,7 +126,14 @@ final class DaemonAgentNotifications {
             String owner = owners.get(key);
             boolean foreign = owner != null && !owner.equals(endpoint);
             boolean wanted = notify.contains(state) && !foreign && !screen.isOnScreen(session);
-            boolean live = wanted && liveOwned.test(session);
+            alerts.observe(session.host, session.windowId, state);
+            // A dialog that is gone while the agent still waits is answered: nothing new to show
+            String dialog = session.dialog != null ? session.dialog.signature() : null;
+            boolean changed = before != null && !state.equals(before.get(pane));
+            // Whoever showed this state first keeps it: a take-over would end the pop-up right after it came
+            boolean live = wanted && (changed || !shown.containsKey(pane)) && liveOwned.test(session);
+            boolean otherDialog = before != null && !changed && dialog != null && !dialog.equals(asked.get(pane));
+            if (dialog != null || changed) asked.put(pane, dialog);
             if (!wanted || live) {
                 if (shown.remove(pane) != null) {
                     poster.cancel(endpoint, pane);
@@ -123,10 +143,11 @@ final class DaemonAgentNotifications {
                 else suppressed.remove(pane);
             } else {
                 boolean released = suppressed.remove(pane);
-                if (released || (before != null && !state.equals(before.get(pane)))) {
+                if (released || changed || otherDialog) {
                     shown.put(pane, key);
                     owners.put(key, endpoint);
-                    poster.post(endpoint, session, state);
+                    poster.post(endpoint, session, state, alerts.claim(session.host, session.windowId, state,
+                        session.dialog != null ? session.dialog.id : null));
                 }
             }
         }
@@ -138,6 +159,7 @@ final class DaemonAgentNotifications {
             poster.cancel(endpoint, entry.getKey());
         }
         suppressed.retainAll(now.keySet());
+        asked.keySet().retainAll(now.keySet());
         states.put(endpoint, now);
         return !windows.equals(covered.put(endpoint, windows));
     }
@@ -152,6 +174,7 @@ final class DaemonAgentNotifications {
     boolean forget(@NonNull String endpoint) {
         states.remove(endpoint);
         byLive.remove(endpoint);
+        dialogs.remove(endpoint);
         Map<String, String> shown = posted.remove(endpoint);
         if (shown != null) {
             for (Map.Entry<String, String> entry : shown.entrySet()) {
@@ -169,6 +192,18 @@ final class DaemonAgentNotifications {
         Set<String> all = new HashSet<>(states.keySet());
         all.addAll(posted.keySet());
         return all;
+    }
+
+    /** Whether a notification of this source is up for a tmux window in {@code state}, so no other shows it. */
+    boolean shows(@Nullable String host, @NonNull String windowId, @NonNull String state) {
+        String key = windowKey(host, windowId);
+        String endpoint = owners.get(key);
+        Map<String, String> shown = endpoint == null ? null : posted.get(endpoint);
+        Map<String, String> known = endpoint == null ? null : states.get(endpoint);
+        if (shown == null || known == null) return false;
+        for (Map.Entry<String, String> entry : shown.entrySet())
+            if (key.equals(entry.getValue()) && state.equals(known.get(entry.getKey()))) return true;
+        return false;
     }
 
     /** Whether a live daemon stream knows a tmux window of a host, so that it notifies about it. */

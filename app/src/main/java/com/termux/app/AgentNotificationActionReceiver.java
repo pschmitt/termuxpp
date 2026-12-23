@@ -1,15 +1,20 @@
 package com.termux.app;
 
+import android.app.Notification;
 import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.app.RemoteInput;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.SystemClock;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
+import com.termux.R;
 import com.termux.app.chat.ChatClient;
 import com.termux.app.chat.ChatModels;
 
@@ -43,9 +48,13 @@ public final class AgentNotificationActionReceiver extends BroadcastReceiver {
     public static final String EXTRA_OPTION_VALUE = "option_value";
     /** The dialog the option answers ({@link ChatModels.QuickOption#dialogId}), if any. */
     public static final String EXTRA_OPTION_DIALOG = "option_dialog";
+    /** The labels and keys of the answers that a typed reply to a question can name. */
+    public static final String EXTRA_CHOICES = "choices";
+    public static final String EXTRA_CHOICE_KEYS = "choice_keys";
     /** Set by the notification of a daemon event: the tag to withdraw, instead of flipping the Live Update. */
     public static final String EXTRA_NOTIFICATION_TAG = "notification_tag";
     private static final int AGENT_NOTIFICATION_ID = 1341;
+    private static final long SENT_SHOWN_MS = 1500;
 
     @Override
     public void onReceive(Context context, Intent intent) {
@@ -67,34 +76,83 @@ public final class AgentNotificationActionReceiver extends BroadcastReceiver {
             return;
         }
 
-        String notificationTag = intent.getStringExtra(EXTRA_NOTIFICATION_TAG);
-        if (ACTION_OPTION.equals(action) && notificationTag != null) {
-            String optAction = intent.getStringExtra(EXTRA_OPTION_ACTION);
-            String optValue = intent.getStringExtra(EXTRA_OPTION_VALUE);
-            if (optValue == null || optValue.isEmpty() || sessionId == null || sessionId.isEmpty()) return;
-            NotificationManager manager = NotificationUtils.getNotificationManager(context);
-            if (manager != null) manager.cancel(notificationTag, AGENT_NOTIFICATION_ID);
-            String url = (chatUrl == null || chatUrl.trim().isEmpty()) ? "http://127.0.0.1:7502" : chatUrl.trim();
-            dispatchToSession(new ChatClient(url, chatToken), sessionId, optAction != null ? optAction : "send",
-                optValue, intent.getStringExtra(EXTRA_OPTION_DIALOG), goAsync());
-            return;
-        }
-
+        String kind;
+        String value;
+        String typed = "";
         if (ACTION_REPLY.equals(action)) {
             Bundle results = RemoteInput.getResultsFromIntent(intent);
             CharSequence raw = results != null ? results.getCharSequence(KEY_REPLY_TEXT) : null;
-            String text = raw != null ? raw.toString().trim() : "";
-            if (text.isEmpty()) return;
-            deliverAndUpdate(context, terminal, windowId, windowName, sessionId, agent, title,
-                chatUrl, chatToken, "send", text, null);
+            value = raw != null ? raw.toString().trim() : "";
+            if (value.isEmpty()) return;
+            typed = value;
+            String[] labels = intent.getStringArrayExtra(EXTRA_CHOICES);
+            kind = labels != null ? AgentNotificationContent.ACTION_ANSWERS : "send";
+            if (labels != null)
+                value = AgentNotificationContent.answerFor(value, labels, intent.getStringArrayExtra(EXTRA_CHOICE_KEYS));
         } else if (ACTION_OPTION.equals(action)) {
-            String optAction = intent.getStringExtra(EXTRA_OPTION_ACTION);
-            String optValue = intent.getStringExtra(EXTRA_OPTION_VALUE);
-            if (optValue == null || optValue.isEmpty()) return;
-            deliverAndUpdate(context, terminal, windowId, windowName, sessionId, agent, title,
-                chatUrl, chatToken, optAction != null ? optAction : "send", optValue,
-                intent.getStringExtra(EXTRA_OPTION_DIALOG));
+            kind = intent.getStringExtra(EXTRA_OPTION_ACTION);
+            if (kind == null) kind = "send";
+            value = intent.getStringExtra(EXTRA_OPTION_VALUE);
+            if (value == null || value.isEmpty()) return;
+        } else {
+            return;
         }
+        String dialogId = intent.getStringExtra(EXTRA_OPTION_DIALOG);
+        String notificationTag = intent.getStringExtra(EXTRA_NOTIFICATION_TAG);
+        if (notificationTag == null) {
+            deliverAndUpdate(context, terminal, windowId, windowName, sessionId, agent, title,
+                chatUrl, chatToken, kind, value, dialogId);
+            return;
+        }
+        if (sessionId == null || sessionId.isEmpty()) return;
+        if (ACTION_REPLY.equals(action)) showSent(context, notificationTag, windowName, typed);
+        else {
+            NotificationManager manager = NotificationUtils.getNotificationManager(context);
+            if (manager != null) manager.cancel(notificationTag, AGENT_NOTIFICATION_ID);
+        }
+        String url = (chatUrl == null || chatUrl.trim().isEmpty()) ? "http://127.0.0.1:7502" : chatUrl.trim();
+        dispatchToSession(context, new ChatClient(url, chatToken), sessionId, kind, value, dialogId, goAsync());
+    }
+
+    /**
+     * Android keeps a notification that was replied to, whatever cancels it, until the app posts it again. So
+     * post what was sent, silently, and let that time out: unlike a delayed cancel, the timeout cannot hit a new
+     * question that replaces it meanwhile. A cancel right after the post would still hit the old one, and Android
+     * would bring that back: see {@link #isTimingOut}.
+     */
+    private static void showSent(@NonNull Context context, @NonNull String tag, @Nullable String title,
+                                 @NonNull String typed) {
+        NotificationManager manager = NotificationUtils.getNotificationManager(context);
+        if (manager == null) return;
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            manager.cancel(tag, AGENT_NOTIFICATION_ID);
+            return;
+        }
+        TermuxService.setupAgentChannel(context);
+        manager.notify(tag, AGENT_NOTIFICATION_ID,
+            new Notification.Builder(context, TermuxService.AGENT_NOTIFICATION_CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_service_notification)
+                .setColor(0xFF607D8B)
+                .setContentTitle(title)
+                .setContentText(context.getString(R.string.notification_agent_sent, typed))
+                .setOnlyAlertOnce(true)
+                .setTimeoutAfter(SENT_SHOWN_MS)
+                .build());
+        sentTag = tag;
+        sentAtMs = SystemClock.elapsedRealtime();
+    }
+
+    @Nullable private static String sentTag;
+    private static long sentAtMs;
+
+    /** Whether the notification {@code tag} shows what was sent and goes away by itself. Main thread. */
+    static boolean isTimingOut(@NonNull String tag) {
+        return tag.equals(sentTag) && SystemClock.elapsedRealtime() - sentAtMs < SENT_SHOWN_MS;
+    }
+
+    /** The notification {@code tag} is about to show something else. Main thread. */
+    static void replaced(@NonNull String tag) {
+        if (tag.equals(sentTag)) sentTag = null;
     }
 
     private void deliverAndUpdate(@NonNull Context context, @Nullable String terminal, @Nullable String windowId,
@@ -120,16 +178,17 @@ public final class AgentNotificationActionReceiver extends BroadcastReceiver {
         ChatClient client = new ChatClient(url, chatToken);
 
         if (sessionId != null && !sessionId.isEmpty()) {
-            dispatchToSession(client, sessionId, kind, value, dialogId, pendingResult);
+            dispatchToSession(context, client, sessionId, kind, value, dialogId, pendingResult);
         } else if (windowId != null && !windowId.isEmpty()) {
             client.locateSession(windowId, new ChatClient.Callback<ChatModels.Session>() {
                 @Override
                 public void onSuccess(ChatModels.Session session) {
-                    dispatchToSession(client, session.id, kind, value, dialogId, pendingResult);
+                    dispatchToSession(context, client, session.id, kind, value, dialogId, pendingResult);
                 }
 
                 @Override
                 public void onError(@NonNull String message) {
+                    failed(context, null, message);
                     pendingResult.finish();
                 }
             });
@@ -138,13 +197,38 @@ public final class AgentNotificationActionReceiver extends BroadcastReceiver {
         }
     }
 
-    private static void dispatchToSession(@NonNull ChatClient client, @NonNull String sessionId,
+    private static void dispatchToSession(@NonNull Context context, @NonNull ChatClient client, @NonNull String sessionId,
                                           @NonNull String kind, @NonNull String value, @Nullable String dialogId,
                                           @NonNull PendingResult pendingResult) {
         send(client, sessionId, kind, value, dialogId, new ChatClient.Callback<Void>() {
             @Override public void onSuccess(Void result) { pendingResult.finish(); }
-            @Override public void onError(@NonNull String message) { pendingResult.finish(); }
+            @Override
+            public void onError(@NonNull String message) {
+                failed(context, sessionId, message);
+                pendingResult.finish();
+            }
         });
+    }
+
+    /** The answer did not reach the agent: say so, with the way to the conversation. */
+    private static void failed(@NonNull Context context, @Nullable String sessionId, @NonNull String message) {
+        AgentLiveNotification.restore();
+        NotificationManager manager = NotificationUtils.getNotificationManager(context);
+        if (manager == null) return;
+        TermuxService.setupAgentChannel(context);
+        String tag = "agent-failed:" + sessionId;
+        Intent open = TermuxActivity.newInstance(context).putExtra(TermuxActivity.EXTRA_AGENT_OPEN_CHAT, true);
+        if (sessionId != null) open.putExtra(TermuxActivity.EXTRA_AGENT_CHAT_ID, sessionId);
+        String text = context.getString(R.string.notification_agent_not_delivered_text, message);
+        Notification.Builder builder = NotificationUtils.geNotificationBuilder(context,
+            TermuxService.AGENT_NOTIFICATION_CHANNEL_ID, Notification.PRIORITY_HIGH,
+            context.getString(R.string.notification_agent_not_delivered), text, text,
+            PendingIntent.getActivity(context, tag.hashCode(), open,
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT), null,
+            NotificationUtils.NOTIFICATION_MODE_ALL);
+        if (builder == null) return;
+        manager.notify(tag, AGENT_NOTIFICATION_ID, builder.setSmallIcon(R.drawable.ic_service_notification)
+            .setColor(0xFF607D8B).setAutoCancel(true).build());
     }
 
     /** Send the answer of a quick option ({@link ChatModels.QuickOption}: its action and value) to an agent. */

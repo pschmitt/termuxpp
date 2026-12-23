@@ -25,7 +25,7 @@ final class AgentNotificationContent {
 
     /** The action of a question's option: the value is the {@code answers} JSON of the respond call. */
     static final String ACTION_ANSWERS = "answers";
-    /** Most options of a question that become buttons; more make a single Answer button. */
+    /** Most options of a question that become buttons; more are offered as choices of the Answer field. */
     static final int MAX_QUESTION_BUTTONS = 3;
     private static final int MAX_BUTTON_LABEL = 24;
     static final int MAX_TITLE = 48;
@@ -41,13 +41,82 @@ final class AgentNotificationContent {
     @NonNull final List<ChatModels.QuickOption> options;
     /** A single Answer button opens the Chat View on the conversation instead of the option buttons. */
     final boolean answerInChat;
+    /** The answers of a question that a typed text can name, in their order; empty when it takes none here. */
+    @NonNull private final List<ChatModels.QuestionOption> choices;
+    /** The dialog that a typed answer is for. */
+    @Nullable final String dialogId;
 
     private AgentNotificationContent(@NonNull Kind kind, @Nullable String text,
                                      @NonNull List<ChatModels.QuickOption> options, boolean answerInChat) {
+        this(kind, text, options, answerInChat, Collections.emptyList(), null);
+    }
+
+    private AgentNotificationContent(@NonNull Kind kind, @Nullable String text,
+                                     @NonNull List<ChatModels.QuickOption> options, boolean answerInChat,
+                                     @NonNull List<ChatModels.QuestionOption> choices, @Nullable String dialogId) {
+        this.choices = choices;
+        this.dialogId = dialogId;
         this.kind = kind;
         this.text = text;
         this.options = options;
         this.answerInChat = answerInChat;
+    }
+
+    /** Whether a typed text reaches the agent: a prompt, or the answer to its question. Not during an approval. */
+    boolean takesText() {
+        return kind == Kind.OTHER || !choices.isEmpty();
+    }
+
+    @NonNull
+    String[] choiceLabels() {
+        String[] labels = new String[choices.size()];
+        for (int i = 0; i < labels.length; i++) labels[i] = choices.get(i).label;
+        return labels;
+    }
+
+    @NonNull
+    String[] choiceKeys() {
+        String[] keys = new String[choices.size()];
+        for (int i = 0; i < keys.length; i++) keys[i] = choices.get(i).key;
+        return keys;
+    }
+
+    /** The text of the open notification: with the answers in full when the buttons do not show them. */
+    @Nullable
+    String fullText() {
+        boolean shown = options.size() == choices.size();
+        for (int i = 0; shown && i < choices.size(); i++) shown = options.get(i).label.equals(choices.get(i).label);
+        if (shown || text == null) return text;
+        StringBuilder sb = new StringBuilder(text);
+        for (int i = 0; i < choices.size(); i++)
+            sb.append('\n').append(i + 1).append(". ").append(choices.get(i).label);
+        return sb.toString();
+    }
+
+    /** Whether the notification of another content looks and answers the same. */
+    boolean sameAs(@Nullable AgentNotificationContent other) {
+        return other != null && kind == other.kind && java.util.Objects.equals(fullText(), other.fullText())
+            && options.equals(other.options) && answerInChat == other.answerInChat
+            && java.util.Objects.equals(dialogId, other.dialogId)
+            && java.util.Arrays.equals(choiceKeys(), other.choiceKeys());
+    }
+
+    /**
+     * The {@code answers} for a typed text: the option it names by its label or its number in the list, else the
+     * text itself.
+     */
+    @NonNull
+    static String answerFor(@NonNull String typed, @Nullable String[] labels, @Nullable String[] keys) {
+        String text = typed.trim();
+        if (labels != null && keys != null) {
+            for (int i = 0; i < labels.length; i++) if (labels[i].trim().equalsIgnoreCase(text)) return answers(keys[i]);
+            for (int i = 0; i < labels.length; i++) if (text.equals(Integer.toString(i + 1))) return answers(keys[i]);
+        }
+        try {
+            return new JSONArray().put(new JSONObject().put("question", 0).put("text", text)).toString();
+        } catch (JSONException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     /**
@@ -91,16 +160,26 @@ final class AgentNotificationContent {
         text.append(q.question.trim());
         if (dialog.questions.size() > 1) text.append(" (+").append(dialog.questions.size() - 1).append(" more)");
         List<ChatModels.QuickOption> buttons = new ArrayList<>();
-        boolean fits = dialog.questions.size() == 1 && !q.multiSelect && q.options.size() <= MAX_QUESTION_BUTTONS;
-        for (ChatModels.QuestionOption option : q.options) {
-            if (option.label.length() > MAX_BUTTON_LABEL) fits = false;
-        }
-        if (fits) {
+        // One choice can be made here; several questions or ticks need the card
+        if (dialog.questions.size() > 1 || q.multiSelect)
+            return new AgentNotificationContent(Kind.QUESTION, text.toString(), buttons, true);
+        if (q.options.size() <= MAX_QUESTION_BUTTONS) {
             for (ChatModels.QuestionOption option : q.options) {
-                buttons.add(new ChatModels.QuickOption(option.label, ACTION_ANSWERS, answers(option.key), dialog.id));
+                buttons.add(new ChatModels.QuickOption(buttonLabel(option.label), ACTION_ANSWERS,
+                    answers(option.key), dialog.id));
             }
         }
-        return new AgentNotificationContent(Kind.QUESTION, text.toString(), buttons, !fits);
+        return new AgentNotificationContent(Kind.QUESTION, text.toString(), buttons, false, q.options, dialog.id);
+    }
+
+    /** A label short enough for a button, cut after a word where possible. */
+    @NonNull
+    static String buttonLabel(@NonNull String label) {
+        String text = label.trim();
+        if (text.length() <= MAX_BUTTON_LABEL) return text;
+        int end = text.lastIndexOf(' ', MAX_BUTTON_LABEL - 1);
+        if (end < MAX_BUTTON_LABEL / 2) end = MAX_BUTTON_LABEL - 1;
+        return text.substring(0, end).replaceAll("[\\s,;:.(-]+$", "") + "…";
     }
 
     @NonNull

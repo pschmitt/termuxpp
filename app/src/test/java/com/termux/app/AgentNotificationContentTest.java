@@ -74,17 +74,81 @@ public class AgentNotificationContentTest {
     }
 
     @Test
-    public void aLongOrMultiSelectQuestionHasOneAnswerActionThatOpensTheChat() {
+    public void manyOrLongAnswersAreGivenHereAndTicksInTheChat() {
         AgentNotificationContent many = AgentNotificationContent.of(
             session("waiting", null, null, ask(false, "A", "B", "C", "D")), "waiting", null);
-        assertTrue(many.answerInChat);
+        assertFalse(many.answerInChat);
         assertTrue(many.options.isEmpty());
+        assertEquals(Arrays.asList("A", "B", "C", "D"), Arrays.asList(many.choiceLabels()));
+        assertEquals("Hosts · Which hosts should it run on?\n1. A\n2. B\n3. C\n4. D", many.fullText());
         AgentNotificationContent multi = AgentNotificationContent.of(
             session("waiting", null, null, ask(true, "A", "B")), "waiting", null);
         assertTrue(multi.answerInChat);
+        assertFalse(multi.takesText());
         AgentNotificationContent wordy = AgentNotificationContent.of(
             session("waiting", null, null, ask(false, "Apply it to every host in the fleet", "No")), "waiting", null);
-        assertTrue(wordy.answerInChat);
+        assertFalse(wordy.answerInChat);
+        assertEquals("Apply it to every host…", wordy.options.get(0).label);
+        assertEquals("Hosts · Which hosts should it run on?\n1. Apply it to every host in the fleet\n2. No",
+            wordy.fullText());
+        assertEquals("Hosts · Which hosts should it run on?", wordy.text);
+    }
+
+    @Test
+    public void aLabelIsCutAfterAWord() {
+        assertEquals("Only fnuc", AgentNotificationContent.buttonLabel(" Only fnuc "));
+        assertEquals("Deploy now, then (after…", AgentNotificationContent.buttonLabel("Deploy now, then (after CI) tell me"));
+        assertEquals("abcdefghijklmnopqrstuvw…", AgentNotificationContent.buttonLabel("abcdefghijklmnopqrstuvwxyz"));
+    }
+
+    @Test
+    public void aTypedAnswerNamesAnOptionOrIsTheAnswer() throws Exception {
+        String[] labels = {"All", "Only fnuc", "3"};
+        String[] keys = {"k1", "k2", "k3"};
+        assertEquals("k2", key(AgentNotificationContent.answerFor("only FNUC ", labels, keys)));
+        assertEquals("k2", key(AgentNotificationContent.answerFor("2", labels, keys)));
+        assertEquals("k3", key(AgentNotificationContent.answerFor("3", labels, keys)));
+        JSONArray own = new JSONArray(AgentNotificationContent.answerFor("4", labels, keys));
+        assertEquals("4", own.getJSONObject(0).getString("text"));
+        assertFalse(own.getJSONObject(0).has("options"));
+    }
+
+    private static String key(String answers) throws Exception {
+        return new JSONArray(answers).getJSONObject(0).getJSONArray("options").getString(0);
+    }
+
+    private static String actions(AgentNotificationContent content) {
+        android.content.Context context = org.robolectric.RuntimeEnvironment.getApplication();
+        android.app.Notification.Builder builder = new android.app.Notification.Builder(context);
+        android.content.Intent intent = new android.content.Intent(context, AgentNotificationActionReceiver.class);
+        AgentNotificationActions.add(context, builder, content, intent, 1, android.app.PendingIntent.getActivity(
+            context, 0, intent, android.app.PendingIntent.FLAG_IMMUTABLE));
+        StringBuilder sb = new StringBuilder();
+        for (android.app.Notification.Action a : builder.build().actions) {
+            if (sb.length() > 0) sb.append(" | ");
+            sb.append(a.title);
+            if (a.getRemoteInputs() == null) continue;
+            CharSequence[] choices = a.getRemoteInputs()[0].getChoices();
+            sb.append(" [").append(choices == null ? "" : android.text.TextUtils.join(", ", choices)).append(']');
+        }
+        return sb.toString();
+    }
+
+    @Test
+    public void theButtonsOfEachKind() {
+        assertEquals("A | B | Other… []", actions(AgentNotificationContent.of(
+            session("waiting", null, null, ask(false, "A", "B")), "waiting", null)));
+        assertEquals("A | B | C", actions(AgentNotificationContent.of(
+            session("waiting", null, null, ask(false, "A", "B", "C")), "waiting", null)));
+        assertEquals("Answer [A, B, C, D]", actions(AgentNotificationContent.of(
+            session("waiting", null, null, ask(false, "A", "B", "C", "D")), "waiting", null)));
+        assertEquals("Answer", actions(AgentNotificationContent.of(
+            session("waiting", null, null, ask(true, "A", "B")), "waiting", null)));
+        // The daemon refuses a prompt while an approval is open
+        assertEquals("Approve | Deny", actions(AgentNotificationContent.of(
+            session("waiting", "Bash: ls", null, null), "waiting", null)));
+        assertEquals("Reply []", actions(AgentNotificationContent.of(
+            session("done", null, "Shall I deploy it?", null), "done", null)));
     }
 
     @Test

@@ -567,10 +567,27 @@ The app notifies when an agent needs you or has failed
 (`sessions.agent-notifications`; `all` adds finished). It stays quiet for a
 conversation that is on screen and for states from before the app attached.
 There is one notification per conversation: it changes with the state, goes
-away when the agent moves on or you open the conversation, and carries the
-agent's prompt, the daemon's quick answers as buttons and an inline reply,
-and, on Android 16 and newer, a Live Update chip
-(`sessions.agent-live-notifications`). A tap opens
+away when the agent moves on or you open the conversation, and on Android 16
+and newer it has a Live Update chip
+(`sessions.agent-live-notifications`). It alerts once for each event, whether a
+terminal is attached or not.
+
+You can answer without opening the app:
+
+- **A question with up to three answers** has a button for each. A long answer is
+  cut on its button and shown in full in the text. With one or two answers there
+  is also **Other…** to type your own.
+- **A question with more answers** lists them with numbers and has an **Answer**
+  field: pick one of the offered answers, or type its number, its words or an
+  answer of your own.
+- **An approval** has **Approve** and **Deny** (or the agent's own choices).
+- **A finished or failed turn** has **Reply**, which sends a prompt.
+- **Several questions at once, or one with several answers to tick,** have an
+  **Answer** button that opens the card in the Chat View.
+
+When an answer does not reach the agent (the connection is down, somebody
+answered in the terminal first, the agent takes no text of your own), a
+notification says so. A tap opens
 the Chat View on the conversation. Hosts that you follow only in the Chat View,
 with no terminal attached, notify too. Details are in the
 [tmux plugin](tmux-plugin.md#agent-notifications) guide.

@@ -27,8 +27,8 @@ public class DaemonAgentNotificationsTest {
     private final DaemonAgentNotifications notifications = new DaemonAgentNotifications(
         new DaemonAgentNotifications.Poster() {
             @Override
-            public void post(String endpoint, ChatModels.Session session, String state) {
-                events.add("post " + session.paneId + " " + state);
+            public void post(String endpoint, ChatModels.Session session, String state, boolean alert) {
+                events.add("post " + session.paneId + " " + state + (alert ? "" : " silently"));
             }
 
             @Override
@@ -49,6 +49,43 @@ public class DaemonAgentNotificationsTest {
     private static ChatModels.Session session(String pane, String state) {
         return new ChatModels.Session("claude:" + pane, "claude", "main", "@" + pane.substring(1), 0, "w" + pane,
             pane, "/", state, null, null, null, Collections.emptyList(), "box", ENDPOINT);
+    }
+
+    private static ChatModels.Session asking(String pane, String dialogId) {
+        ChatModels.Session s = session(pane, "waiting");
+        if (dialogId != null) s.dialog = new ChatModels.ApprovalDialog(dialogId, null, "Proceed?",
+            Collections.emptyList(), Collections.emptyList(), false, Collections.emptyList());
+        return s;
+    }
+
+    @Test
+    public void anotherQuestionReplacesTheButtonsOfTheOneBefore() {
+        update(session("%1", "working"));
+        update(asking("%1", null));
+        // The dialog comes after the state: the same event
+        update(asking("%1", "a"));
+        update(asking("%1", "a"));
+        assertEquals(Arrays.asList("post %1 waiting", "post %1 waiting silently"), events);
+        events.clear();
+        // Answered, then the next one
+        update(asking("%1", null));
+        update(asking("%1", "b"));
+        assertEquals(Collections.singletonList("post %1 waiting"), events);
+    }
+
+    @Test
+    public void whatTheLiveUpdateAlertedForDoesNotAlertAgain() {
+        AgentAlerts alerts = new AgentAlerts();
+        assertTrue(alerts.claim("box", "@1", "waiting", null));
+        assertFalse(alerts.claim("BOX.example.org", "@1", "waiting", null));
+        assertFalse(alerts.claim("box", "@1", "waiting", "a"));
+        assertFalse(alerts.claim("box", "@1", "waiting", null));
+        assertTrue(alerts.claim("box", "@1", "waiting", "b"));
+        assertTrue(alerts.claim("box", "@2", "waiting", "b"));
+        alerts.observe("box", "@1", "waiting");
+        assertFalse(alerts.claim("box", "@1", "waiting", "b"));
+        alerts.observe("box", "@1", "working");
+        assertTrue(alerts.claim("box", "@1", "waiting", "b"));
     }
 
     @Test
@@ -216,10 +253,18 @@ public class DaemonAgentNotificationsTest {
         notifications.update(ENDPOINT, Collections.singletonList(session("%1", "waiting")), ATTENTION, s -> false,
             liveOwned);
         assertEquals(Collections.singletonList("post %1 waiting"), events);
-        // Taking it over again withdraws the extra notification.
+        // What is up here stays here, so that its pop-up is not cut short; the Live Update leaves it out.
         live.add("%1");
         notifications.update(ENDPOINT, Collections.singletonList(session("%1", "waiting")), ATTENTION, s -> false,
             liveOwned);
+        assertEquals(Collections.singletonList("post %1 waiting"), events);
+        assertTrue(notifications.shows("BOX.example.org", "@1", "waiting"));
+        assertFalse(notifications.shows("box", "@1", "working"));
+        assertFalse(notifications.shows("box", "@2", "waiting"));
+        assertFalse(notifications.shows(null, "@1", "waiting"));
+        notifications.update(ENDPOINT, Collections.singletonList(session("%1", "working")), ATTENTION, s -> false,
+            liveOwned);
         assertEquals(Arrays.asList("post %1 waiting", "cancel %1"), events);
+        assertFalse(notifications.shows("box", "@1", "waiting"));
     }
 }

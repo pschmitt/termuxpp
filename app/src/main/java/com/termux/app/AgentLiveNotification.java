@@ -4,7 +4,6 @@ import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
-import android.app.RemoteInput;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
@@ -56,6 +55,14 @@ final class AgentLiveNotification {
         @NonNull final String agent;
         @Nullable final String title;
         @Nullable final String snippet;
+        /** What it says and which answers it takes; null for the feedback right after an answer. */
+        @Nullable AgentNotificationContent content;
+        /** The dialog that is open ({@link ChatModels.ApprovalDialog#id}). */
+        @Nullable String dialogId;
+        /** It needs the user: on the channel that alerts. */
+        boolean loud;
+        /** It is news, so that it alerts now. */
+        boolean sound;
         /** The host the agent runs on, when the daemon said. */
         @Nullable String host;
         @NonNull final List<ChatModels.QuickOption> options;
@@ -102,18 +109,48 @@ final class AgentLiveNotification {
     private long lastSummaryFetchMs;
     private boolean summaryFetchInFlight;
     @Nullable private Snapshot lastPosted;
+    @Nullable private String lastPostedUrl;
     /** What the last {@link #update} was given, so a change on the event stream can re-post without a window report. */
     @Nullable private String lastTerminal;
     @Nullable private JSONArray lastWindows;
     @Nullable private String lastUrl;
     @Nullable private String lastToken;
     private boolean listeningToHub;
+    /** Whether a window in a state may alert: the user's setting, and it is not on screen. */
+    interface Attention {
+        boolean wanted(@NonNull String terminal, @NonNull String windowId, @NonNull String state);
+
+        /** The host of a terminal's tmux, known before the daemon says it. */
+        @Nullable String host(@NonNull String terminal);
+
+        /** Whether the notification of the daemon source is up for this window and state already. */
+        default boolean shownElsewhere(@NonNull String terminal, @NonNull String windowId, @NonNull String state) {
+            return false;
+        }
+    }
+
+    private final AgentAlerts alerts;
+    private final Attention attention;
+    /** The window and state that alerted last; its updates stay on the alerting channel. */
+    @Nullable private String loudKey;
+    @Nullable private static java.lang.ref.WeakReference<AgentLiveNotification> current;
 
     /** Titles, snippets and quick options arrive on the daemon's event stream: re-post when they change. */
     private final ChatSessionHub.Listener hubListener = this::onHubChanged;
 
-    AgentLiveNotification(@NonNull Context context) {
+    AgentLiveNotification(@NonNull Context context, @NonNull AgentAlerts alerts, @NonNull Attention attention) {
         this.context = context.getApplicationContext();
+        this.alerts = alerts;
+        this.attention = attention;
+        current = new java.lang.ref.WeakReference<>(this);
+    }
+
+    /** An answer did not arrive: shows what is open again instead of the feedback for it. Main thread. */
+    static void restore() {
+        AgentLiveNotification live = current == null ? null : current.get();
+        if (live == null || live.lastPosted == null) return;
+        live.lastPosted.sound = false;
+        postNotification(live.context, live.lastPosted, live.lastPostedUrl, live.lastToken);
     }
 
     static void markDismissed(@Nullable String terminal, @Nullable String windowId, @Nullable String state) {
@@ -191,6 +228,7 @@ final class AgentLiveNotification {
 
     void cancel() {
         lastPosted = null;
+        loudKey = null;
         lastTerminal = null;
         lastWindows = null;
         if (listeningToHub) {
@@ -308,7 +346,9 @@ final class AgentLiveNotification {
             && java.util.Objects.equals(a.prompt, b.prompt)
             && java.util.Objects.equals(a.chatSessionId, b.chatSessionId) && a.agent.equals(b.agent)
             && java.util.Objects.equals(a.title, b.title) && java.util.Objects.equals(a.snippet, b.snippet)
-            && a.options.equals(b.options) && a.answerInChat == b.answerInChat;
+            && a.options.equals(b.options) && a.answerInChat == b.answerInChat
+            && java.util.Objects.equals(a.dialogId, b.dialogId)
+            && (a.content == null ? b.content == null : a.content.sameAs(b.content));
     }
 
     private void recordStateTransitions(@NonNull String terminal, @NonNull JSONArray windows) {
@@ -320,6 +360,7 @@ final class AgentLiveNotification {
             String state = w.optString("agent");
             if (wid.isEmpty()) continue;
             String key = terminal + ":" + wid;
+            alerts.observe(attention.host(terminal), wid, state);
             String prev = lastObservedStates.get(key);
             if (prev == null) {
                 lastObservedStates.put(key, state);
@@ -344,7 +385,7 @@ final class AgentLiveNotification {
             String state = w.optString("agent");
             int score = statePriority(state);
             if (score <= 0) continue;
-            if (isDismissed(terminal, wid, state)) continue;
+            if (isDismissed(terminal, wid, state) || attention.shownElsewhere(terminal, wid, state)) continue;
             Long changedBox = stateChangedAtMs.get(terminal + ":" + wid);
             long changedAt = changedBox != null ? changedBox : 0L;
             boolean active = w.optBoolean("active");
@@ -399,6 +440,8 @@ final class AgentLiveNotification {
             content.answerInChat
         );
         snap.host = enriched != null ? enriched.host : null;
+        snap.content = content;
+        snap.dialogId = enriched != null && enriched.dialog != null ? enriched.dialog.id : null;
         return snap;
     }
 
@@ -429,7 +472,15 @@ final class AgentLiveNotification {
     }
 
     private void post(@NonNull Snapshot snap, @Nullable String url, @Nullable String token) {
+        boolean news = alerts.claim(attention.host(snap.terminal), snap.windowId, snap.state, snap.dialogId);
+        Long changed = stateChangedAtMs.get(snap.terminal + ":" + snap.windowId);
+        String key = snap.terminal + ":" + snap.windowId + ":" + snap.state;
+        // Not for a state from before the terminal attached
+        snap.sound = news && changed != null && changed > 0 && attention.wanted(snap.terminal, snap.windowId, snap.state);
+        if (snap.sound) loudKey = key;
+        snap.loud = key.equals(loudKey);
         lastPosted = snap;
+        lastPostedUrl = url;
         postNotification(context, snap, url, token);
     }
 
@@ -438,6 +489,7 @@ final class AgentLiveNotification {
         NotificationManager manager = NotificationUtils.getNotificationManager(context);
         if (manager == null) return;
         ensureChannel(context, manager);
+        if (snap.loud) TermuxService.setupAgentChannel(context);
 
         String shortStatus = shortStatusText(snap.state);
         String subtitle = AgentNotificationContent.agentLabel(snap.agent)
@@ -456,7 +508,7 @@ final class AgentLiveNotification {
             context, NOTIFICATION_ID, open, immutableFlags);
 
         Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
-            ? new Notification.Builder(context, CHANNEL_ID)
+            ? new Notification.Builder(context, snap.loud ? TermuxService.AGENT_NOTIFICATION_CHANNEL_ID : CHANNEL_ID)
             : new Notification.Builder(context);
 
         builder.setSmallIcon(R.drawable.ic_service_notification)
@@ -466,7 +518,7 @@ final class AgentLiveNotification {
             .setSubText(subtitle)
             .setContentIntent(contentIntent)
             .setOngoing(true)
-            .setOnlyAlertOnce(true)
+            .setOnlyAlertOnce(!snap.sound)
             .setShowWhen(false)
             .setCategory(Notification.CATEGORY_STATUS)
             .setVisibility(Notification.VISIBILITY_PUBLIC);
@@ -476,16 +528,15 @@ final class AgentLiveNotification {
             Bundle extras = new Bundle();
             extras.putBoolean(EXTRA_REQUEST_PROMOTED_ONGOING, true);
             builder.addExtras(extras);
-
+        }
+        String full = snap.content != null ? snap.content.fullText() : null;
+        // A question or a command to approve must be readable in full; the progress style shows one line
+        if (Build.VERSION.SDK_INT >= 36 && !"waiting".equals(snap.state)) {
             Notification.ProgressStyle progressStyle = new Notification.ProgressStyle();
             if ("working".equals(snap.state)) {
                 progressStyle.addProgressSegment(new Notification.ProgressStyle.Segment(65).setColor(0xFF6FA8FF));
                 progressStyle.addProgressSegment(new Notification.ProgressStyle.Segment(35).setColor(0xFF3A3F4B));
                 progressStyle.setProgress(65);
-            } else if ("waiting".equals(snap.state)) {
-                progressStyle.addProgressSegment(new Notification.ProgressStyle.Segment(80).setColor(0xFFFFB74D));
-                progressStyle.addProgressSegment(new Notification.ProgressStyle.Segment(20).setColor(0xFF3A3F4B));
-                progressStyle.setProgress(80);
             } else if ("error".equals(snap.state)) {
                 progressStyle.addProgressSegment(new Notification.ProgressStyle.Segment(100).setColor(0xFFEF5350));
                 progressStyle.setProgress(100);
@@ -495,56 +546,15 @@ final class AgentLiveNotification {
             }
             builder.setStyle(progressStyle);
         } else {
-            builder.setStyle(new Notification.BigTextStyle().bigText(snap.snippet));
+            builder.setStyle(new Notification.BigTextStyle().bigText(full != null ? full : snap.snippet));
         }
 
-        // At most three actions show. Reply goes first, unless the options (a question's three answers) need the room.
-        boolean reply = snap.options.size() < 3;
-        if (reply && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            Intent replyIntent = baseActionIntent(context, AgentNotificationActionReceiver.ACTION_REPLY,
-                snap, url, token);
-            int mutableFlags = PendingIntent.FLAG_UPDATE_CURRENT
-                | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ? PendingIntent.FLAG_MUTABLE : 0);
-            PendingIntent replyPi = PendingIntent.getBroadcast(
-                context, NOTIFICATION_ID + 1, replyIntent, mutableFlags);
-            RemoteInput remoteInput = new RemoteInput.Builder(AgentNotificationActionReceiver.KEY_REPLY_TEXT)
-                .setLabel("Reply to " + snap.agent + "…")
-                .build();
-            Notification.Action replyAction = new Notification.Action.Builder(
-                R.drawable.ic_service_notification, "Reply", replyPi)
-                .addRemoteInput(remoteInput)
-                .setAllowGeneratedReplies(true)
-                .build();
-            builder.addAction(replyAction);
-        }
+        int added = snap.content == null ? 0 : AgentNotificationActions.add(context, builder, snap.content,
+            baseActionIntent(context, snap, url, token), NOTIFICATION_ID + 1, contentIntent);
 
-        // Quick options / Approve & Deny / a question's answers, or Answer (opens the Chat View), or Dismiss.
-        int addedOptions = 0;
-        int room = reply ? 2 : 3;
-        for (ChatModels.QuickOption opt : snap.options) {
-            if (addedOptions >= room) break;
-            Intent optIntent = baseActionIntent(context, AgentNotificationActionReceiver.ACTION_OPTION,
-                snap, url, token)
-                .putExtra(AgentNotificationActionReceiver.EXTRA_OPTION_ACTION, opt.action)
-                .putExtra(AgentNotificationActionReceiver.EXTRA_OPTION_VALUE, opt.value)
-                .putExtra(AgentNotificationActionReceiver.EXTRA_OPTION_DIALOG, opt.dialogId);
-            PendingIntent optPi = PendingIntent.getBroadcast(
-                context, NOTIFICATION_ID + 10 + addedOptions, optIntent, immutableFlags);
-            builder.addAction(new Notification.Action.Builder(
-                R.drawable.ic_service_notification, opt.label, optPi).build());
-            addedOptions++;
-        }
-        if (snap.answerInChat) {
-            PendingIntent answerPi = PendingIntent.getActivity(
-                context, NOTIFICATION_ID + 30, open, immutableFlags);
-            builder.addAction(new Notification.Action.Builder(
-                R.drawable.ic_service_notification, "Answer", answerPi).build());
-            addedOptions++;
-        }
-
-        if (addedOptions == 0 && ("done".equals(snap.state) || "error".equals(snap.state))) {
-            Intent dismissIntent = baseActionIntent(context, AgentNotificationActionReceiver.ACTION_DISMISS,
-                snap, url, token)
+        if (added < AgentNotificationActions.MAX && ("done".equals(snap.state) || "error".equals(snap.state))) {
+            Intent dismissIntent = baseActionIntent(context, snap, url, token)
+                .setAction(AgentNotificationActionReceiver.ACTION_DISMISS)
                 .putExtra(AgentNotificationActionReceiver.EXTRA_STATE, snap.state);
             PendingIntent dismissPi = PendingIntent.getBroadcast(
                 context, NOTIFICATION_ID + 20, dismissIntent, immutableFlags);
@@ -556,10 +566,9 @@ final class AgentLiveNotification {
     }
 
     @NonNull
-    private static Intent baseActionIntent(@NonNull Context context, @NonNull String action,
-                                           @NonNull Snapshot snap, @Nullable String url, @Nullable String token) {
+    private static Intent baseActionIntent(@NonNull Context context, @NonNull Snapshot snap, @Nullable String url,
+                                           @Nullable String token) {
         Intent intent = new Intent(context, AgentNotificationActionReceiver.class)
-            .setAction(action)
             .putExtra(AgentNotificationActionReceiver.EXTRA_TERMINAL, snap.terminal)
             .putExtra(AgentNotificationActionReceiver.EXTRA_WINDOW_ID, snap.windowId)
             .putExtra(AgentNotificationActionReceiver.EXTRA_WINDOW_NAME, snap.windowName)

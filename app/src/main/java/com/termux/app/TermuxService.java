@@ -121,7 +121,7 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
         if (mTermuxTerminalSessionActivityClient != null)
             mTermuxTerminalSessionActivityClient.termuxSessionListNotifyUpdated();
     });
-    private static final String AGENT_NOTIFICATION_CHANNEL_ID = "termuxpp_agent_notification_channel";
+    static final String AGENT_NOTIFICATION_CHANNEL_ID = "termuxpp_agent_notification_channel";
     private final TerminalNotifications terminalNotifications = new TerminalNotifications(this,
         new TerminalNotifications.Host() {
             @Override
@@ -150,22 +150,26 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
         }
     });
 
+    /** What alerted, shared by the Live Update and the daemon's notifications. */
+    private final AgentAlerts agentAlerts = new AgentAlerts();
     private static final String CHAT_HUB_OWNER = "service";
     private boolean chatHubStarted;
     /** Agent notifications from the daemons' event streams; a window they cover is not notified from reports. */
     private final DaemonAgentNotifications daemonNotifications = new DaemonAgentNotifications(
         new DaemonAgentNotifications.Poster() {
             @Override
-            public void post(String endpoint, ChatModels.Session session, String state) {
-                postDaemonAgentNotification(endpoint, session, state);
+            public void post(String endpoint, ChatModels.Session session, String state, boolean alert) {
+                postDaemonAgentNotification(endpoint, session, state, alert);
             }
 
             @Override
             public void cancel(String endpoint, String paneId) {
+                String tag = daemonNotificationTag(endpoint, paneId);
+                if (AgentNotificationActionReceiver.isTimingOut(tag)) return;
                 NotificationManager manager = NotificationUtils.getNotificationManager(TermuxService.this);
-                if (manager != null) manager.cancel(daemonNotificationTag(endpoint, paneId), AGENT_NOTIFICATION_ID);
+                if (manager != null) manager.cancel(tag, AGENT_NOTIFICATION_ID);
             }
-        });
+        }, agentAlerts);
     private final ChatSessionHub.Listener chatHubListener = new ChatSessionHub.Listener() {
         @Override
         public void onSessionsChanged() {
@@ -1588,7 +1592,23 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
         JSONArray windows = getTmuxWindows(session);
         refreshReportNotifications(session, windows);
         if (agentLiveNotification == null) {
-            agentLiveNotification = new AgentLiveNotification(this);
+            agentLiveNotification = new AgentLiveNotification(this, agentAlerts, new AgentLiveNotification.Attention() {
+                @Override
+                public boolean wanted(@NonNull String terminal, @NonNull String windowId, @NonNull String state) {
+                    return isAttentionWanted(terminal, windowId, state);
+                }
+
+                @Override
+                public String host(@NonNull String terminal) {
+                    TmuxWindows.PaneContext context = tmuxWindows.getContext(terminal);
+                    return context == null ? null : context.host;
+                }
+
+                @Override
+                public boolean shownElsewhere(@NonNull String terminal, @NonNull String windowId, @NonNull String state) {
+                    return daemonNotifications.shows(host(terminal), windowId, state);
+                }
+            });
         }
         boolean liveEnabled = mProperties == null || mProperties.isAgentLiveNotificationsEnabled();
         String chatUrl = mProperties != null ? mProperties.getChatUrl() : TermuxPropertyConstants.DEFAULT_CHAT_URL;
@@ -1596,6 +1616,32 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
         agentLiveNotification.update(session.mHandle, windows, liveEnabled, chatUrl, chatToken);
         // What the Live Update shows is that window's notification: the daemon source posts no second one.
         refreshDaemonNotifications();
+    }
+
+    /** Whether a window's state may alert: the setting names it, and the window is not on screen. */
+    private boolean isAttentionWanted(String terminal, String windowId, String state) {
+        String mode = mProperties == null ? TermuxPropertyConstants.DEFAULT_AGENT_NOTIFICATIONS
+            : mProperties.getAgentNotificationsMode();
+        if (!AgentNotifications.statesFor(mode).contains(state)) return false;
+        TerminalSession session = getTerminalSessionForHandle(terminal);
+        TmuxWindows.PaneContext context = tmuxWindows.getContext(terminal);
+        for (ChatModels.Session known : knownSessions())
+            if (context != null && windowId.equals(known.windowId) && DaemonAgentNotifications.hostKey(context.host)
+                .equals(DaemonAgentNotifications.hostKey(known.host))) return !isDaemonSessionOnScreen(known);
+        return session == null || mTermuxTerminalSessionActivityClient == null
+            || !mTermuxTerminalSessionActivityClient.isOnScreen(session)
+            || !AgentNotifications.isActiveWindow(getTmuxWindows(session), windowId);
+    }
+
+    private static List<ChatModels.Session> knownSessions() {
+        List<ChatModels.Session> live = ChatSessionHub.get().allLiveSessions(true);
+        return live != null ? live : java.util.Collections.emptyList();
+    }
+
+    /** The channel of what needs the user. */
+    static void setupAgentChannel(Context context) {
+        NotificationUtils.setupNotificationChannel(context, AGENT_NOTIFICATION_CHANNEL_ID,
+            context.getString(R.string.notification_channel_agents), NotificationManager.IMPORTANCE_HIGH);
     }
 
     /** Whether the Live Update shows this conversation in this state, so that it is the notification for it. */
@@ -1690,7 +1736,8 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
         }
     }
 
-    private void postDaemonAgentNotification(String endpoint, ChatModels.Session session, String state) {
+    private void postDaemonAgentNotification(String endpoint, ChatModels.Session session, String state,
+                                             boolean alert) {
         NotificationManager manager = NotificationUtils.getNotificationManager(this);
         if (manager == null) return;
         NotificationUtils.setupNotificationChannel(this, AGENT_NOTIFICATION_CHANNEL_ID,
@@ -1720,7 +1767,7 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
         PendingIntent contentIntent = PendingIntent.getActivity(this, tag.hashCode(), open,
             PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         Notification.Builder builder = NotificationUtils.geNotificationBuilder(this, AGENT_NOTIFICATION_CHANNEL_ID,
-            Notification.PRIORITY_HIGH, title, text, text, contentIntent, null,
+            Notification.PRIORITY_HIGH, title, text, content.text != null ? content.fullText() : text, contentIntent, null,
             NotificationUtils.NOTIFICATION_MODE_ALL);
         if (builder == null) return;
         // Which agent where: "Claude · fnuc"
@@ -1731,35 +1778,21 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
         builder.setAutoCancel(true);
         builder.setShowWhen(true);
         builder.setGroup(AGENT_NOTIFICATION_CHANNEL_ID);
-        // Approve and deny (or the numbered answers) go through the daemon, as in the Live Update.
+        builder.setOnlyAlertOnce(!alert);
+        // "Only once" does not cover the first post of one that the Live Update alerted for
+        if (!alert && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+            builder.setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY);
+        // The answers go through the daemon, as in the Live Update.
         String token = mProperties != null ? mProperties.getChatToken() : null;
-        int added = 0;
-        for (ChatModels.QuickOption option : content.options) {
-            if (added == AgentNotificationContent.MAX_QUESTION_BUTTONS) break;
-            Intent action = new Intent(this, AgentNotificationActionReceiver.class)
-                .setAction(AgentNotificationActionReceiver.ACTION_OPTION)
-                .putExtra(AgentNotificationActionReceiver.EXTRA_SESSION_ID, session.id)
-                .putExtra(AgentNotificationActionReceiver.EXTRA_WINDOW_ID, session.windowId)
-                .putExtra(AgentNotificationActionReceiver.EXTRA_AGENT, session.agent)
-                .putExtra(AgentNotificationActionReceiver.EXTRA_CHAT_URL, endpoint)
-                .putExtra(AgentNotificationActionReceiver.EXTRA_OPTION_ACTION, option.action)
-                .putExtra(AgentNotificationActionReceiver.EXTRA_OPTION_VALUE, option.value)
-                .putExtra(AgentNotificationActionReceiver.EXTRA_OPTION_DIALOG, option.dialogId)
-                .putExtra(AgentNotificationActionReceiver.EXTRA_NOTIFICATION_TAG, tag);
-            if (token != null) action.putExtra(AgentNotificationActionReceiver.EXTRA_CHAT_TOKEN, token);
-            PendingIntent actionIntent = PendingIntent.getBroadcast(this, (tag + added).hashCode(), action,
-                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-            builder.addAction(new Notification.Action.Builder(R.drawable.ic_service_notification, option.label,
-                actionIntent).build());
-            added++;
-        }
-        if (content.answerInChat) {
-            // No answer fits a button: Answer opens the conversation, where the question card is.
-            builder.addAction(new Notification.Action.Builder(R.drawable.ic_service_notification,
-                getString(R.string.notification_agent_answer), PendingIntent.getActivity(this,
-                    (tag + "answer").hashCode(), open,
-                    PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)).build());
-        }
+        Intent action = new Intent(this, AgentNotificationActionReceiver.class)
+            .putExtra(AgentNotificationActionReceiver.EXTRA_SESSION_ID, session.id)
+            .putExtra(AgentNotificationActionReceiver.EXTRA_WINDOW_ID, session.windowId)
+            .putExtra(AgentNotificationActionReceiver.EXTRA_AGENT, session.agent)
+            .putExtra(AgentNotificationActionReceiver.EXTRA_CHAT_URL, endpoint)
+            .putExtra(AgentNotificationActionReceiver.EXTRA_NOTIFICATION_TAG, tag);
+        if (token != null) action.putExtra(AgentNotificationActionReceiver.EXTRA_CHAT_TOKEN, token);
+        AgentNotificationActions.add(this, builder, content, action, tag.hashCode() + 1, contentIntent);
+        AgentNotificationActionReceiver.replaced(tag);
         manager.notify(tag, AGENT_NOTIFICATION_ID, builder.build());
     }
 

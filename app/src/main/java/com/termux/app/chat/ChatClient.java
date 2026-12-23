@@ -1788,7 +1788,7 @@ public class ChatClient {
         String statusLine = readAsciiLine(in);
         if (statusLine == null || !statusLine.startsWith("HTTP/1.")) {
             sock.close();
-            throw new IOException("Invalid HTTP response over Unix socket");
+            throw new IOException("The host did not answer");
         }
         String[] parts = statusLine.split(" ");
         int code = parts.length >= 2 ? Integer.parseInt(parts[1]) : 500;
