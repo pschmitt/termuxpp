@@ -48,8 +48,10 @@ public class ChatPaceSheetTest {
     @Test
     public void showsBarsResetAndPaceWithItsSource() throws Exception {
         ChatPaceSheet.Content content = content(RuntimeEnvironment.getApplication());
+        // A reset on another day shows its date, one today only the time
+        String resetAt = java.time.Instant.now().plus(java.time.Duration.ofDays(3)).toString();
         content.bind(usage("{\"agentId\":\"claude-work\",\"primaryPercent\":12,\"reset\":\"7:53 PM\","
-            + "\"secondaryPercent\":61,\"weeklyPercent\":61,\"weeklyResetAt\":\"2026-12-23T00:00:00Z\","
+            + "\"secondaryPercent\":61,\"weeklyPercent\":61,\"weeklyResetAt\":\"" + resetAt + "\","
             + "\"pace\":12,\"paceSource\":\"homeassistant\"}"));
         List<String> t = texts(content.view, new ArrayList<>());
         assertTrue(t.toString(), t.contains("Usage · Claude Work"));
@@ -61,7 +63,9 @@ public class ChatPaceSheetTest {
         assertTrue(t.toString(), t.contains("61%"));
         assertTrue(t.toString(), t.contains("Resets 7:53 PM"));
         boolean weeklyReset = false;
-        for (String s : t) weeklyReset |= s.startsWith("Resets ") && s.contains("Dec") && s.contains("share of the week");
+        String month = java.time.OffsetDateTime.parse(resetAt).atZoneSameInstant(java.time.ZoneId.systemDefault())
+            .format(java.time.format.DateTimeFormatter.ofPattern("MMM"));
+        for (String s : t) weeklyReset |= s.startsWith("Resets ") && s.contains(month) && s.contains("share of the week");
         assertTrue(t.toString(), weeklyReset);
     }
 
