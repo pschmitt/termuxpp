@@ -44,7 +44,7 @@ public class ChatNewSessionViewTest {
     private ChatNewSessionSheet.HostConnector.Done connecting;
 
     /** Answers at once, on the calling thread. */
-    private static final class Daemon extends ChatClient {
+    private static class Daemon extends ChatClient {
         Daemon() {
             super("http://127.0.0.1:1", null);
         }
@@ -88,14 +88,80 @@ public class ChatNewSessionViewTest {
         }
     }
 
+    /** Answers of {@code /v1/history} as the daemon sends them. */
+    private final class History extends Daemon {
+        boolean openElsewhere;
+
+        private org.json.JSONObject item(String agent, String kind, String title, String cwd, long minutes) throws Exception {
+            return new org.json.JSONObject().put("agent", agent).put("kind", kind).put("id", "id-" + title.charAt(0))
+                .put("title", title).put("cwd", "/home/me/projects/" + cwd)
+                .put("updatedAt", System.currentTimeMillis() / 1000.0 - minutes * 60);
+        }
+
+        @Override
+        void listHistory(@NonNull ChatRecorded.Query query, @NonNull Callback<ChatRecorded.Page> callback) {
+            events.add("list " + query.text + " " + query.messages + " " + query.agent + " " + query.cwd + " " + query.before);
+            try {
+                org.json.JSONArray items = new org.json.JSONArray();
+                if (query.text.isEmpty()) {
+                    items.put(item("claude", "claude", "Keep the draft while a session starts", "termux-app", 12)
+                        .put("session", "claude:id-K"));
+                    items.put(item("codex", "codex", "Review the retry logic of the uploader", "api", 95));
+                    items.put(item("claude-work", "claude", "Rotate the staging certificates", "infra", 60 * 26));
+                    items.put(item("opencode", "opencode", "Compare the two search indexes", "docs", 60 * 50));
+                    items.put(item("claude", "claude", "Old prototype of the importer", "importer", 60 * 24 * 9).put("missing", true));
+                    items.put(item("claude", "claude", "Plan the release notes", "website", 60 * 24 * 12).put("remote", true));
+                } else if (query.messages) {
+                    items.put(item("codex", "codex", "Review the retry logic of the uploader", "api", 95).put("match",
+                        new org.json.JSONObject().put("role", "assistant")
+                            .put("text", "…waits 2, 4 and 8 seconds, so the backoff now stops after the third attempt and says why.")));
+                }
+                callback.onSuccess(new ChatRecorded.Page(new org.json.JSONObject().put("items", items)));
+            } catch (Exception e) {
+                throw new AssertionError(e);
+            }
+        }
+
+        @Override
+        void showHistory(@NonNull String agent, @NonNull String id, @NonNull Callback<List<ChatRecorded.Message>> callback) {
+            try {
+                callback.onSuccess(ChatRecorded.messages(new org.json.JSONObject("{\"messages\":["
+                    + "{\"role\":\"user\",\"text\":\"The uploader gives up at once when the server is busy. Can it try again?\"},"
+                    + "{\"role\":\"assistant\",\"text\":\"It retries now, up to three times, and waits longer each time. A refused file is not retried.\"},"
+                    + "{\"role\":\"user\",\"text\":\"And if all three fail?\"},"
+                    + "{\"role\":\"assistant\",\"text\":\"Then the row turns red with the server's reason and a Retry button. The tests cover all of it.\"}]}")));
+            } catch (Exception e) {
+                throw new AssertionError(e);
+            }
+        }
+
+        @Override
+        void resumeHistory(@NonNull String agent, @NonNull String id, @Nullable String tmuxSession, boolean force,
+                           @NonNull ChatRecorded.Opened callback) {
+            events.add("resume " + agent + " " + id + " " + tmuxSession + " " + force);
+            if (openElsewhere && !force) {
+                callback.onOpenElsewhere();
+                return;
+            }
+            try {
+                callback.onSuccess(ChatModels.Session.fromJson(new org.json.JSONObject().put("id", "s1").put("agent", "codex")));
+            } catch (org.json.JSONException e) {
+                throw new AssertionError(e);
+            }
+        }
+    }
+
     private ChatNewSessionView view() {
+        return view(new Daemon());
+    }
+
+    private ChatNewSessionView view(ChatClient daemon) {
         Context context = new ContextThemeWrapper(RuntimeEnvironment.getApplication(),
             R.style.Theme_TermuxApp_DayNight_NoActionBar);
         List<ChatNewSessionSheet.HostOption> hosts = new ArrayList<>(Arrays.asList(
             new ChatNewSessionSheet.HostOption("devbox", "http://devbox", true),
             new ChatNewSessionSheet.HostOption("pi", "http://pi", true),
             new ChatNewSessionSheet.HostOption("nas", null, false)));
-        ChatClient daemon = new Daemon();
         ChatNewSessionView view = new ChatNewSessionView(context, hosts, "devbox", daemon, url -> daemon,
             (host, done) -> {
                 events.add("connect " + host);
@@ -107,6 +173,16 @@ public class ChatNewSessionViewTest {
                                      @NonNull ChatNewSessionSheet.AgentOption agent, @NonNull String cwd,
                                      @Nullable String model) {
                     events.add("create " + host.name + " " + agent.id + " " + cwd + " " + model);
+                }
+
+                @Override
+                public void onResumed(@NonNull ChatNewSessionSheet.HostOption host, @NonNull ChatModels.Session session) {
+                    events.add("resumed " + host.name + " " + session.id);
+                }
+
+                @Override
+                public String tmuxSession(@NonNull ChatNewSessionSheet.HostOption host) {
+                    return host.name.equals("devbox") ? "work" : null;
                 }
 
                 @Override
@@ -214,6 +290,107 @@ public class ChatNewSessionViewTest {
         assertEquals(Collections.singletonList("connect nas"), events);
     }
 
+    private static TextView textOf(View root, String text) {
+        if (root.getVisibility() != View.VISIBLE) return null;
+        if (root instanceof TextView && ((TextView) root).getText().toString().contains(text)) return (TextView) root;
+        if (root instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) root).getChildCount(); i++) {
+            TextView found = textOf(((ViewGroup) root).getChildAt(i), text);
+            if (found != null) return found;
+        }
+        return null;
+    }
+
+    private static void search(ChatNewSessionView view, String text) {
+        field(view).setText(text);
+        org.robolectric.shadows.ShadowLooper.idleMainLooper(1, java.util.concurrent.TimeUnit.SECONDS);
+        lay(view);
+    }
+
+    private static android.widget.EditText field(View root) {
+        if (root.getVisibility() != View.VISIBLE) return null;
+        if (root instanceof android.widget.EditText) return (android.widget.EditText) root;
+        if (root instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) root).getChildCount(); i++) {
+            android.widget.EditText found = field(((ViewGroup) root).getChildAt(i));
+            if (found != null) return found;
+        }
+        return null;
+    }
+
+    @Test
+    public void aRecordedConversationIsShownAndThenResumed() {
+        ChatNewSessionView view = view(new History());
+        tap(view, "Resume");
+        assertNull("Nothing to start in the list", find(view, "Start conversation"));
+        assertNull(find(view, "Folder, "));
+        tap(view, "Review the retry logic");
+        assertNotNull(textOf(view, "And if all three fail?"));
+        assertTrue("Back leads to the list", view.back());
+        lay(view);
+        tap(view, "Review the retry logic");
+        tap(view, "Resume conversation");
+        assertEquals(Arrays.asList("list  false null null null", "resume codex id-R work false", "dismiss",
+            "resumed devbox s1"), events);
+    }
+
+    @Test
+    public void anOpenOneIsOpenedAndOneWithoutItsFolderNot() {
+        ChatNewSessionView view = view(new History());
+        tap(view, "Resume");
+        tap(view, "Keep the draft");
+        assertNotNull(find(view, "Open conversation"));
+        view.back();
+        lay(view);
+        tap(view, "Old prototype");
+        assertNotNull(textOf(view, "no longer exists"));
+        assertNull(find(view, "Resume conversation"));
+    }
+
+    @Test
+    public void oneThatIsOpenOutsideTmuxAsksFirst() {
+        History history = new History();
+        history.openElsewhere = true;
+        ChatNewSessionView view = view(history);
+        tap(view, "Resume");
+        tap(view, "Review the retry logic");
+        tap(view, "Resume conversation");
+        assertNotNull(textOf(view, "open in a terminal outside tmux"));
+        assertFalse(events.contains("dismiss"));
+        tap(view, "Resume anyway");
+        assertTrue(events.contains("resumed devbox s1"));
+    }
+
+    @Test
+    public void aSearchLooksAtTitlesFirstAndThenIntoTheMessages() {
+        ChatNewSessionView view = view(new History());
+        tap(view, "Resume");
+        tap(view, "Codex");
+        events.clear();
+        search(view, "backoff");
+        assertEquals(Arrays.asList("list backoff false codex null null", "list backoff true codex null null"), events);
+        assertNotNull(textOf(view, "the backoff now stops"));
+        events.clear();
+        search(view, "ba");
+        assertEquals("Two letters are in nearly every message", 1, events.size());
+        assertNotNull(textOf(view, "No conversations found"));
+    }
+
+    @Test
+    public void whatIsAskedOfTheDaemon() throws Exception {
+        ChatRecorded.Query query = new ChatRecorded.Query();
+        assertEquals("/v1/history?limit=30", ChatClient.historyPath(query));
+        query.text = "a b&c";
+        query.messages = true;
+        query.agent = "claude-work";
+        query.cwd = "/home/me";
+        query.before = 1766480000.25;
+        assertEquals("/v1/history?limit=30&q=a+b%26c&messages=true&agent=claude-work&cwd=%2Fhome%2Fme&before=1.76648000025E9",
+            ChatClient.historyPath(query));
+        ChatClient.HttpError error = new ChatClient.HttpError(409, "{\"code\":\"open_elsewhere\",\"message\":\"it is open\"}");
+        assertEquals("open_elsewhere", ChatClient.historyError(error, "code"));
+        assertEquals("it is open", ChatClient.historyError(error, "message"));
+        assertEquals("busy", ChatClient.historyError(new ChatClient.HttpError(503, "busy"), "message"));
+    }
+
     @Test
     public void theFolderChangesOnlyWhenItIsUsed() {
         ChatNewSessionView view = view();
@@ -259,6 +436,13 @@ public class ChatNewSessionViewTest {
         view.closeFolders();
         tap(view, "Terminal");
         save(view, "chat-new-terminal" + suffix);
+        view = view(new History());
+        tap(view, "Resume");
+        save(view, "chat-resume" + suffix);
+        search(view, "backoff");
+        save(view, "chat-resume-search" + suffix);
+        tap(view, "Review the retry logic");
+        save(view, "chat-resume-preview" + suffix);
     }
 
     @Test

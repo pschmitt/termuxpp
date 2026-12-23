@@ -155,7 +155,7 @@ The protocol details of closing and reordering are in
 
 The sheet looks like the sidebars. The switch at its top chooses what to start:
 
-- **Conversation**: the host, the agent, its model and the folder. Every agent
+- **Chat**: the host, the agent, its model and the folder. Every agent
   is a row of the same height with its name, one line and a meter. The line
   shows the usage of the 5 hour and the weekly window, and the
   [pace](#header) when the host knows it; the meter follows the fuller window.
@@ -167,6 +167,16 @@ The sheet looks like the sidebars. The switch at its top chooses what to start:
   `ssh`. That needs a current `tmux-harnessd`; with an older one it is always a
   new session. **This phone** opens a session on the phone, in its configured
   working directory.
+
+- **Resume**: the recorded conversations of the host, for every agent, also
+  the ones that were closed or were started in a terminal. The latest is at the
+  top. The search looks at titles and folders at once and then into the
+  messages; the chips limit the list to an agent or a folder. A tap shows the
+  end of the conversation, and the button opens it in a new tmux window. One
+  that is **Open** already is shown instead of started again. When it is open in
+  a terminal outside tmux, the sheet says so and asks before it opens it a
+  second time. A conversation whose folder is gone can be read but not resumed.
+  Needs a current `tmux-harnessd`.
 
 Below the folder are the folders of the open conversations. **Change** opens
 the folder list of the host over the sheet; the back button or gesture leaves

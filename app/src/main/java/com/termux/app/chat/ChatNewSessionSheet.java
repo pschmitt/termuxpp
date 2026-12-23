@@ -86,6 +86,12 @@ final class ChatNewSessionSheet {
         void onCreate(@NonNull HostOption host, @NonNull AgentOption agent, @NonNull String cwd,
                       @Nullable String model);
 
+        /** A recorded conversation runs in a tmux window of the host now. */
+        void onResumed(@NonNull HostOption host, @NonNull ChatModels.Session session);
+
+        /** The tmux session of a host to open windows in; null leaves it to its daemon. */
+        @Nullable String tmuxSession(@NonNull HostOption host);
+
         /** Open a terminal in {@code cwd} of a host, or on this phone when {@code host} is null. */
         void onTerminal(@Nullable HostOption host, @NonNull String cwd);
     }
@@ -279,7 +285,7 @@ final class ChatNewSessionSheet {
             hostConnector, agentsJson, defaultAgent, defaultCwd, existingSessions, customAccent, listener,
             dialog::dismiss);
         dialog.setOnKeyListener((d, key, event) -> key == KeyEvent.KEYCODE_BACK
-            && event.getAction() == KeyEvent.ACTION_UP && view.closeFolders());
+            && event.getAction() == KeyEvent.ACTION_UP && view.back());
         dialog.setOnDismissListener(d -> view.close());
         ChatSheets.show(dialog, view, 0.55f, ViewGroup.LayoutParams.WRAP_CONTENT, true);
     }

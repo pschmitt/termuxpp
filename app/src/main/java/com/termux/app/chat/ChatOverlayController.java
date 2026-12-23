@@ -3003,12 +3003,23 @@ public final class ChatOverlayController {
             }
 
             @Override
+            public void onResumed(@NonNull ChatNewSessionSheet.HostOption host, @NonNull ChatModels.Session session) {
+                loadSession(session.withEndpoint(host.name, host.endpointUrl));
+            }
+
+            @Nullable
+            @Override
+            public String tmuxSession(@NonNull ChatNewSessionSheet.HostOption host) {
+                return activeSession != null && host.name.equalsIgnoreCase(activeSession.host)
+                    && !activeSession.tmuxSession.isEmpty() ? activeSession.tmuxSession : null;
+            }
+
+            @Override
             public void onCreate(@NonNull ChatNewSessionSheet.HostOption host,
                                  @NonNull ChatNewSessionSheet.AgentOption agent, @NonNull String cwd,
                                  @Nullable String model) {
                 ChatClient targetClient = getClientFor(host.endpointUrl);
-                String targetTmux = (activeSession != null && host.name.equalsIgnoreCase(activeSession.host)
-                    && !activeSession.tmuxSession.isEmpty()) ? activeSession.tmuxSession : null;
+                String targetTmux = tmuxSession(host);
                 setStatus("Starting " + agent.label + " on " + host.name + "…");
                 targetClient.createSession(agent.kind, agent.command, cwd, targetTmux, agent.id, model,
                     new ChatClient.Callback<ChatModels.Session>() {

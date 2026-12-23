@@ -1447,6 +1447,73 @@ public class ChatClient {
     }
 
     /** Reopens a closed conversation in a new tmux window with the agent's resume command. */
+    /** The recorded conversations of the host, the latest first; {@link Callback#onNotFound}: an older daemon. */
+    void listHistory(@NonNull ChatRecorded.Query query, @NonNull Callback<ChatRecorded.Page> callback) {
+        pool.execute(() -> {
+            try {
+                ChatRecorded.Page page = new ChatRecorded.Page(getJson(historyPath(query)));
+                main.post(() -> callback.onSuccess(page));
+            } catch (Exception e) {
+                postError(callback, e);
+            }
+        });
+    }
+
+    @NonNull
+    static String historyPath(@NonNull ChatRecorded.Query query) throws java.io.UnsupportedEncodingException {
+        StringBuilder path = new StringBuilder("/v1/history?limit=30");
+        if (!query.text.isEmpty()) path.append("&q=").append(URLEncoder.encode(query.text, "UTF-8"));
+        if (query.messages) path.append("&messages=true");
+        if (query.agent != null) path.append("&agent=").append(URLEncoder.encode(query.agent, "UTF-8"));
+        if (query.cwd != null) path.append("&cwd=").append(URLEncoder.encode(query.cwd, "UTF-8"));
+        if (query.before != null) path.append("&before=").append(query.before);
+        return path.toString();
+    }
+
+    /** The last messages of a recorded conversation, oldest first. */
+    void showHistory(@NonNull String agent, @NonNull String id, @NonNull Callback<List<ChatRecorded.Message>> callback) {
+        pool.execute(() -> {
+            try {
+                List<ChatRecorded.Message> messages = ChatRecorded.messages(getJson("/v1/history/"
+                    + URLEncoder.encode(agent, "UTF-8") + "/" + URLEncoder.encode(id, "UTF-8")));
+                main.post(() -> callback.onSuccess(messages));
+            } catch (Exception e) {
+                String reason = historyError(e, "message");
+                main.post(() -> callback.onError(reason));
+            }
+        });
+    }
+
+    /** Opens a recorded conversation in a new tmux window, or finds the window that shows it already. */
+    void resumeHistory(@NonNull String agent, @NonNull String id, @Nullable String tmuxSession, boolean force,
+                       @NonNull ChatRecorded.Opened callback) {
+        pool.execute(() -> {
+            try {
+                JSONObject body = new JSONObject().put("agent", agent).put("id", id).put("force", force);
+                if (tmuxSession != null && !tmuxSession.isEmpty()) body.put("tmuxSession", tmuxSession);
+                ChatModels.Session session = ChatModels.Session.fromJson(postJsonForObject("/v1/history/resume", body));
+                main.post(() -> callback.onSuccess(session));
+            } catch (Exception e) {
+                boolean elsewhere = "open_elsewhere".equals(historyError(e, "code"));
+                String reason = historyError(e, "message");
+                main.post(() -> {
+                    if (elsewhere) callback.onOpenElsewhere();
+                    else callback.onError(reason);
+                });
+            }
+        });
+    }
+
+    /** A field of the daemon's {@code {"code":…,"message":…}}, else what the exception says. */
+    @NonNull
+    static String historyError(@NonNull Exception e, @NonNull String field) {
+        if (e instanceof HttpError) try {
+            String value = new JSONObject(((HttpError) e).body).optString(field, "");
+            if (!value.isEmpty()) return value;
+        } catch (JSONException ignored) { }
+        return errorMessage(e);
+    }
+
     public void resumeSession(@NonNull String token, @NonNull Callback<ChatModels.Session> callback) {
         pool.execute(() -> {
             try {
