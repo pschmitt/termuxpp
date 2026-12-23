@@ -686,6 +686,22 @@ public final class ChatOverlayController {
         return completion != null ? completion.fromAgent(text) : text;
     }
 
+    /** Puts a conversation's draft (null: none) in the composer; the same text is left alone, with its cursor. */
+    private void showDraft(@Nullable String draft) {
+        if (composerInput == null) return;
+        String text = draft != null ? fromAgentSyntax(draft) : "";
+        if (!text.equals(composerInput.getText().toString())) setComposerTextProgrammatically(text);
+    }
+
+    /**
+     * Whether a change of the pane's input line may replace the composer's text: only when the user has not
+     * written something else here, that is when it is blank or still what the pane showed {@code before}.
+     */
+    static boolean takesPaneDraft(@NonNull String composerText, @NonNull String before) {
+        String text = composerText.trim();
+        return text.isEmpty() || text.equals(before.trim());
+    }
+
     private void setComposerTextProgrammatically(@NonNull String text) {
         if (composerInput == null) return;
         if (completion != null) completion.dismiss();
@@ -978,8 +994,11 @@ public final class ChatOverlayController {
     private void followTo(@NonNull ChatModels.Session stale, @NonNull ChatModels.Session next) {
         if (replacementDepth >= 4) return;
         replacementDepth++;
+        // What is typed in the composer moves along: a new agent gets its real id a moment after it started
+        saveCurrentDraft();
         moveSessionState(stale.id, next.id);
         loadSession(next.endpointUrl == null ? next.withEndpoint(stale.host, stale.endpointUrl) : next);
+        if (!stale.id.equals(next.id)) sessionDrafts.remove(stale.id);
     }
 
     /** Per-id state of a replaced session: the cached page goes, drafts and list entries follow the new id. */
@@ -1288,6 +1307,9 @@ public final class ChatOverlayController {
             clearPendingDelivery();
         }
         activeSession = session;
+        // The composer is this conversation's from here on: what is typed while its page loads stays
+        if (!sameConversation) showDraft(sessionDrafts.get(session.id));
+        long editedAtLoad = lastLocalEditAtMs;
         // Opening a conversation withdraws its notification.
         if (!sameConversation) activity.refreshDaemonNotifications();
         if (!sameConversation && completion != null) completion.onSessionChanged();
@@ -1340,7 +1362,7 @@ public final class ChatOverlayController {
                     if (draft == null || draft.isEmpty()) {
                         draft = page.pendingPrompt;
                     }
-                    setComposerTextProgrammatically(draft != null ? fromAgentSyntax(draft) : "");
+                    if (lastLocalEditAtMs == editedAtLoad) showDraft(draft);
                     updateComposerMode();
                 }
                 lastByteOffset = page.byteOffset;
@@ -1702,6 +1724,7 @@ public final class ChatOverlayController {
                 if (composerChips != null) {
                     composerChips.setImages(ChatModels.ImageChip.imagesByMarker(draftChips));
                 }
+                String before = terminalDrafts.get(sessionId);
                 if (text.isEmpty()) {
                     terminalDrafts.remove(sessionId);
                 } else {
@@ -1720,6 +1743,7 @@ public final class ChatOverlayController {
                     if (kept) return;
                 }
                 if (shown.equals(current)) return;
+                if (!takesPaneDraft(current, before == null ? "" : fromAgentSyntax(before))) return;
                 setComposerTextProgrammatically(shown);
                 updateComposerMode();
             }
