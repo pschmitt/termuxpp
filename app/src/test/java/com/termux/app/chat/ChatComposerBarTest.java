@@ -96,6 +96,44 @@ public class ChatComposerBarTest {
     }
 
     @Test
+    public void aLongPressOnPlusIsNotAlsoASwipe() {
+        ChatComposerBar bar = bar();
+        boolean[] claimed = {false};
+        new android.widget.FrameLayout(bar.pill.getContext()) {
+            @Override public void requestDisallowInterceptTouchEvent(boolean disallow) { claimed[0] = disallow; }
+        }.addView(bar.pill);
+        assertTrue(bar.attachBtn.performLongClick());
+        assertEquals(1, taps[4]);
+        assertTrue("The composer around it must not read the rest of the touch as a swipe up", claimed[0]);
+    }
+
+    @Test
+    public void theArrowTurnsIntoTheSquareAndCanTurnBackHalfway() {
+        ChatComposerBar bar = bar();
+        SendStopIcon icon = (SendStopIcon) bar.sendBtn.getDrawable();
+        bar.update(false, true, 0xFF5E81AC);
+        assertEquals("Nothing to watch while it is not on screen", 1f, icon.progress(), 0f);
+        bar.update(true, false, 0xFF5E81AC);
+        assertEquals(0f, icon.progress(), 0f);
+
+        org.robolectric.Robolectric.buildActivity(android.app.Activity.class).setup().get().setContentView(bar.pill);
+        org.robolectric.shadows.ShadowLooper.idleMainLooper();
+        // No frames of their own: the test moves the animation
+        org.robolectric.shadows.ShadowChoreographer.setPaused(true);
+        bar.update(false, true, 0xFF5E81AC);
+        assertEquals("Starts as the arrow", 0f, icon.progress(), 0.01f);
+        assertEquals("The tap changes at once", "Stop agent", bar.sendBtn.getContentDescription().toString());
+        bar.sendAnim.setCurrentFraction(0.3f);
+        float half = icon.progress();
+        assertTrue("on its way: " + half, half > 0f && half < 1f);
+        bar.update(true, true, 0xFF5E81AC);
+        assertEquals("turns back from there", half, icon.progress(), 0.01f);
+        bar.sendAnim.end();
+        assertEquals(0f, icon.progress(), 0f);
+        assertEquals(1f, bar.sendBtn.getAlpha(), 0f);
+    }
+
+    @Test
     public void anUnconfirmedStopShrinksBack() {
         ChatComposerBar bar = bar();
         bar.update(false, true, 0xFF5E81AC);

@@ -265,7 +265,8 @@ final class ChatNewSessionSheet {
         return "claude";
     }
 
-    static void show(@NonNull Context context,
+    @NonNull
+    static android.app.Dialog show(@NonNull Context context,
                      @Nullable ChatClient initialClient,
                      @NonNull ClientResolver clientResolver,
                      @Nullable HostConnector hostConnector,
@@ -288,5 +289,6 @@ final class ChatNewSessionSheet {
             && event.getAction() == KeyEvent.ACTION_UP && view.back());
         dialog.setOnDismissListener(d -> view.close());
         ChatSheets.show(dialog, view, 0.55f, ViewGroup.LayoutParams.WRAP_CONTENT, true);
+        return dialog;
     }
 }

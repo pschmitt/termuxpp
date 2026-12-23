@@ -356,9 +356,9 @@ Its hint names the agent
 - The microphone starts voice input and puts the text into the field.
 - Typing `@` completes files of the conversation's working directory, `/` the
   agent's commands and skills ([details](terminal-settings.md#chat-view-composer-completions)).
-- The send button turns into a red stop square while the agent works and the
-  field is empty. Tap it, then tap **Stop** within a moment to interrupt the
-  agent.
+- The send button turns into a red stop square, with a short animation, while
+  the agent works and the field is empty. Tap it, then tap **Stop** within a
+  moment to interrupt the agent.
 
 Send a prompt that starts with `!` to run a shell command in the agent, where
 the agent supports it.

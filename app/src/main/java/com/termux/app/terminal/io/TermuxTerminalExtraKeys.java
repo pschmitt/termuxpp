@@ -109,7 +109,7 @@ public class TermuxTerminalExtraKeys extends TerminalExtraKeys {
             if (drawerLayout.isDrawerOpen(Gravity.LEFT))
                 drawerLayout.closeDrawer(Gravity.LEFT);
             else
-                drawerLayout.openDrawer(Gravity.LEFT);
+                mTermuxTerminalViewClient.getActivity().slideSidebarIn(Gravity.LEFT);
         } else if ("PASTE".equals(key)) {
             if(mTermuxTerminalSessionActivityClient != null)
                 mTermuxTerminalSessionActivityClient.onPasteTextFromClipboard(null);

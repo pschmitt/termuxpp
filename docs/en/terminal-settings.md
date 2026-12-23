@@ -465,6 +465,9 @@ on the rail for the terminal's actions (rename, move, end). **+** starts a
 session (hold it to name the session) or, in the Chat View, a conversation;
 **+** beside the title of the rail opens a tmux window.
 
+An open keyboard is put away before a sidebar slides in, and comes back when the
+sidebar closes.
+
 `sidebar.right.enabled: true` from before still opens the classic sidebar at the
 right edge of the terminal, unless `sidebar.terminal.right` is set.
 

@@ -255,7 +255,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
     private AlertDialog tmuxSwitcher;
     private CommandPalette palette;
     private final Set<String> collapsedTmuxSessions = new HashSet<>();
-    private boolean restoreKeyboardAfterSidebar;
+    private SidebarKeyboard sidebarKeyboard;
     private String appAccent;
     private static boolean pendingPropertiesReload;
 
@@ -1630,8 +1630,19 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
             chatOverlay.openConversationsSheet(right ? "sidebar-right" : "sidebar-left");
             return true;
         }
-        drawer.openDrawer(side);
+        slideSidebarIn(side);
         return true;
+    }
+
+    /** Opens the drawer on {@code side}, after the keyboard is out of the way. */
+    public void slideSidebarIn(int side) {
+        sidebarKeyboard.thenOpen(() -> getDrawer().openDrawer(side));
+    }
+
+    /** Whether the sidebar on this side only leads to the conversations sheet, which deals with the keyboard itself. */
+    private boolean opensConversationsSheet(boolean right) {
+        return isChatViewVisible() && chatOverlay != null
+            && TermuxPropertyConstants.SIDEBAR_CONVERSATIONS.equals(getSidebarMode(right));
     }
 
     public boolean openTerminalUi(String action, @Nullable String query) {
@@ -2570,7 +2581,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
             });
             View keyboard = panel.findViewById(R.id.toggle_keyboard_button);
             keyboard.setOnClickListener(v -> {
-                restoreKeyboardAfterSidebar = false;
+                sidebarKeyboard.forget();
                 mTermuxTerminalViewClient.onToggleSoftKeyboardRequest();
                 getDrawer().closeDrawers();
             });
@@ -2991,9 +3002,43 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         updateSidebarLocks();
         updateSidebars();
         float revealOffset = 12f * getResources().getDisplayMetrics().density;
+        sidebarKeyboard = new SidebarKeyboard(drawer, new SidebarKeyboard.Keyboard() {
+            @Override
+            public boolean isInTheWay() {
+                if (!(boolean) mProperties.getInternalPropertyValue(
+                    TermuxPropertyConstants.KEY_HIDE_SOFT_KEYBOARD_ON_SIDEBAR, true)) return false;
+                WindowInsetsCompat insets = ViewCompat.getRootWindowInsets(drawer);
+                return insets != null && insets.isVisible(WindowInsetsCompat.Type.ime());
+            }
+
+            @Override
+            public void hide() {
+                KeyboardUtils.hideSoftKeyboard(TermuxActivity.this, drawer);
+            }
+
+            @Override
+            public void restore() {
+                if (!mIsVisible || !hasWindowFocus() || isFinishing()
+                    || KeyboardUtils.areDisableSoftKeyboardFlagsSet(TermuxActivity.this)) return;
+
+                View input = getCurrentFocus();
+                if (input == null || !input.onCheckIsTextEditor()) {
+                    input = mTerminalView;
+                    if (!input.requestFocus()) return;
+                }
+                KeyboardUtils.showSoftKeyboard(TermuxActivity.this, input);
+            }
+        });
         drawer.addDrawerListener(new DrawerLayout.SimpleDrawerListener() {
+            /** A finger is pulling a sidebar in; the keyboard goes with the first movement. */
+            private boolean pullingIn;
+
             @Override
             public void onDrawerSlide(@NonNull View panel, float offset) {
+                if (pullingIn && offset > 0) {
+                    pullingIn = false;
+                    if (!opensConversationsSheet(panel == rightSidebar.panel)) sidebarKeyboard.hide();
+                }
                 Sidebar sidebar = panel == rightSidebar.panel ? rightSidebar : leftSidebar;
                 if (sidebar.modern != null) {
                     if (offset > 0 && !sidebar.leaving) sidebar.bindModern();
@@ -3010,6 +3055,10 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
             @Override
             public void onDrawerStateChanged(int newState) {
                 updateExtraKeysBubble();
+                pullingIn = newState == DrawerLayout.STATE_DRAGGING
+                    && !drawer.isDrawerOpen(Gravity.START) && !drawer.isDrawerOpen(Gravity.END);
+                // Also after a pull that was let go of too early, which closes nothing
+                if (newState == DrawerLayout.STATE_IDLE) keyboardAfterSidebar();
             }
 
             @Override
@@ -3020,39 +3069,24 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
                     opened.leaving = false;
                     opened.refresh();
                 }
-                if (isChatViewVisible() && chatOverlay != null) {
-                    boolean isRight = panel == rightSidebar.panel;
-                    if (TermuxPropertyConstants.SIDEBAR_CONVERSATIONS.equals(getSidebarMode(isRight))) {
-                        drawer.closeDrawer(panel);
-                        chatOverlay.openConversationsSheet(isRight ? "sidebar-right" : "sidebar-left");
-                        return;
-                    }
+                boolean isRight = panel == rightSidebar.panel;
+                if (opensConversationsSheet(isRight)) {
+                    drawer.closeDrawer(panel);
+                    chatOverlay.openConversationsSheet(isRight ? "sidebar-right" : "sidebar-left");
+                    return;
                 }
-                if (!(boolean) mProperties.getInternalPropertyValue(
-                    TermuxPropertyConstants.KEY_HIDE_SOFT_KEYBOARD_ON_SIDEBAR, true)) return;
-
-                WindowInsetsCompat insets = ViewCompat.getRootWindowInsets(drawer);
-                if (insets != null && insets.isVisible(WindowInsetsCompat.Type.ime())) {
-                    restoreKeyboardAfterSidebar = true;
-                    KeyboardUtils.hideSoftKeyboard(TermuxActivity.this, drawer);
-                }
+                sidebarKeyboard.hide();
             }
 
             @Override
             public void onDrawerClosed(@NonNull View panel) {
                 (panel == rightSidebar.panel ? rightSidebar : leftSidebar).onClosed();
-                if (!restoreKeyboardAfterSidebar || drawer.isDrawerVisible(Gravity.START)
-                    || drawer.isDrawerVisible(Gravity.END)) return;
-                restoreKeyboardAfterSidebar = false;
-                if (!mIsVisible || !hasWindowFocus() || isFinishing()
-                    || KeyboardUtils.areDisableSoftKeyboardFlagsSet(TermuxActivity.this)) return;
+                keyboardAfterSidebar();
+            }
 
-                View input = getCurrentFocus();
-                if (input == null || !input.onCheckIsTextEditor()) {
-                    input = mTerminalView;
-                    if (!input.requestFocus()) return;
-                }
-                KeyboardUtils.showSoftKeyboard(TermuxActivity.this, input);
+            private void keyboardAfterSidebar() {
+                if (!drawer.isDrawerVisible(Gravity.START) && !drawer.isDrawerVisible(Gravity.END))
+                    sidebarKeyboard.onSidebarGone();
             }
         });
     }

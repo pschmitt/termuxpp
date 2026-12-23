@@ -224,6 +224,11 @@ final class ChatComposerBar {
     private boolean composing;
     private boolean working;
     private int sendState = -1;
+    private final SendStopIcon sendIcon;
+    private final GradientDrawable sendBg = new GradientDrawable();
+    /** The colour the button has now, which differs from {@link #sendColor} while it changes. */
+    private int sendShownColor;
+    @Nullable android.animation.ValueAnimator sendAnim;
     private int sendColor;
     private boolean stopArmed;
     @Nullable private ValueAnimator stopAnim;
@@ -270,6 +275,9 @@ final class ChatComposerBar {
             ColorStateList.valueOf(ColorUtils.setAlphaComponent(fg, 60)), attachChip, attachMask), dp(4)));
         attachBtn.setOnClickListener(v -> listener.onAttach());
         attachBtn.setOnLongClickListener(v -> {
+            // The finger still rests here while the sheet opens and the composer moves with the keyboard: the rest
+            // of this touch is no swipe
+            v.getParent().requestDisallowInterceptTouchEvent(true);
             listener.onNewConversation();
             return true;
         });
@@ -304,6 +312,10 @@ final class ChatComposerBar {
         sendBtn = new ImageButton(context);
         sendBtn.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
         sendBtn.setPadding(dp(10), dp(10), dp(10), dp(10));
+        sendIcon = new SendStopIcon(context);
+        sendBtn.setImageDrawable(sendIcon);
+        sendBg.setShape(GradientDrawable.OVAL);
+        sendBtn.setBackground(sendBg);
         sendBtn.setOnClickListener(v -> {
             if (this.composing) listener.onSend();
             else if (this.working) armStop();
@@ -566,17 +578,44 @@ final class ChatComposerBar {
         if (state == sendState && color == sendColor) return;
         sendState = state;
         sendColor = color;
-        sendBtn.setImageResource(showStop ? R.drawable.ui_ic_stop : R.drawable.ui_ic_arrow_up);
-        sendBtn.setImageTintList(ColorStateList.valueOf(Color.WHITE));
+        // What a tap does and what a screen reader says change at once, only the look takes its time
         sendBtn.setContentDescription(showStop ? "Stop agent" : "Send message");
-        GradientDrawable bg = new GradientDrawable();
-        bg.setShape(GradientDrawable.OVAL);
-        bg.setColor(color);
-        sendBtn.setBackground(bg);
         sendBtn.setEnabled(enabled);
         // Still visible when there is nothing to send
-        sendBtn.setAlpha(enabled ? 1f : 0.4f);
+        showSendLook(showStop ? 1f : 0f, color, enabled ? 1f : 0.4f);
     }
+
+    /** Turns the arrow into the square or back, from wherever a change that is still running has got to. */
+    private void showSendLook(float icon, int color, float alpha) {
+        if (sendAnim != null) sendAnim.cancel();
+        sendAnim = null;
+        float fromIcon = sendIcon.progress();
+        int fromColor = sendShownColor;
+        float fromAlpha = sendBtn.getAlpha();
+        if (!sendBtn.isShown() || !sendBtn.isAttachedToWindow() || !ChatWorkingIndicator.animationsEnabled()) {
+            setSendLook(icon, color, alpha);
+            return;
+        }
+        sendAnim = android.animation.ValueAnimator.ofFloat(0f, 1f);
+        sendAnim.setDuration(SEND_ANIM_MS);
+        sendAnim.setInterpolator(new android.view.animation.DecelerateInterpolator());
+        sendAnim.addUpdateListener(a -> {
+            float f = a.getAnimatedFraction();
+            setSendLook(fromIcon + (icon - fromIcon) * f,
+                f >= 1f ? color : androidx.core.graphics.ColorUtils.blendARGB(fromColor, color, f),
+                fromAlpha + (alpha - fromAlpha) * f);
+        });
+        sendAnim.start();
+    }
+
+    private void setSendLook(float icon, int color, float alpha) {
+        sendIcon.setProgress(icon);
+        sendShownColor = color;
+        sendBg.setColor(color);
+        sendBtn.setAlpha(alpha);
+    }
+
+    private static final int SEND_ANIM_MS = 220;
 
     private static final int STOP_COLOR = 0xFFD9534F;
 

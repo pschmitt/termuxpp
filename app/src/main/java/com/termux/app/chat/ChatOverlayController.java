@@ -2982,13 +2982,16 @@ public final class ChatOverlayController {
         });
     }
 
+    /** The open sheet that starts a conversation, so that asking again does not open a second one. */
+    @Nullable private android.app.Dialog newSessionSheet;
+
     private void openNewSessionSheet(@NonNull List<ChatModels.Session> existingSessions) {
-        if (client == null) return;
+        if (client == null || (newSessionSheet != null && newSessionSheet.isShowing())) return;
         String defaultAgent = activeSession != null ? activeSession.agentVariant() : "claude";
         String defaultCwd = activeSession != null && !activeSession.cwd.isEmpty() ? activeSession.cwd : "~";
         String activeHost = activeSession != null ? activeSession.host : null;
         String activeEndpoint = activeSession != null ? activeSession.endpointUrl : client.getBaseUrl();
-        ChatNewSessionSheet.show(activity, client, this::getClientFor,
+        newSessionSheet = ChatNewSessionSheet.show(activity, client, this::getClientFor,
             (host, done) -> activity.connectChatHost(host, done::onResult),
             activity.getChatAgentsJson(), activity.getChatHostsJson(),
             lastConnectedHosts,
@@ -4028,14 +4031,15 @@ public final class ChatOverlayController {
             public boolean onInterceptTouchEvent(android.view.MotionEvent ev) {
                 switch (ev.getActionMasked()) {
                     case android.view.MotionEvent.ACTION_DOWN:
-                        downX = ev.getX();
-                        downY = ev.getY();
+                        // On the screen: the composer itself moves with the keyboard
+                        downX = ev.getRawX();
+                        downY = ev.getRawY();
                         swipedUp = false;
                         break;
                     case android.view.MotionEvent.ACTION_MOVE:
                         if (!swipedUp) {
-                            float dx = ev.getX() - downX;
-                            float dy = ev.getY() - downY;
+                            float dx = ev.getRawX() - downX;
+                            float dy = ev.getRawY() - downY;
                             boolean inputScrolls = composerInput != null
                                 && (composerInput.canScrollVertically(1) || composerInput.canScrollVertically(-1));
                             if (!inputScrolls && dy < -dp(38) && Math.abs(dy) > Math.abs(dx) * 1.4f) {
