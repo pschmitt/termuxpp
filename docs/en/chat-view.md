@@ -658,6 +658,18 @@ The daemon declares what each agent supports. "Partial" says why.
 Other agents (for example Gemini) appear with hooks or screen rules, no
 transcript at first and keys for input.
 
+## Window size
+
+The terminal behind the Chat View stays attached to tmux. While the chat is
+shown it does not size the tmux windows: the app keeps the terminal's size when
+the keyboard opens, and asks `tmux-harnessd` to set tmux's `ignore-size` flag on
+the phone's clients (`POST /v1/clients/ignore-size`), also after a reconnect.
+Showing the terminal clears the flag, and the window gets the phone's size. When
+the phone is the only client, tmux uses its size anyway. After a reconnect the
+window can have the phone's size for a moment, until the flag is set. An older
+daemon does not know the request, and a terminal over mosh is not found; there,
+the window can still change size.
+
 ## Battery
 
 While the app is not on screen, tmux over ssh would keep sending redraws (agent spinners) to the phone.

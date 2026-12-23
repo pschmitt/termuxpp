@@ -1112,6 +1112,15 @@ public class ChatClient {
         clientsRequest("/v1/clients/resume", "resumed", callback);
     }
 
+    /**
+     * Whether tmux ignores the size of this connection's clients ({@code POST /v1/clients/ignore-size} and
+     * {@code /use-size}). Answers with the ttys that are now in that state; empty when no client is attached yet. An
+     * older daemon answers 404.
+     */
+    public void setIgnoreClientSize(boolean ignore, @NonNull Callback<List<String>> callback) {
+        clientsRequest(ignore ? "/v1/clients/ignore-size" : "/v1/clients/use-size", "clients", callback);
+    }
+
     private void clientsRequest(@NonNull String path, @NonNull String key, @NonNull Callback<List<String>> callback) {
         pool.execute(() -> {
             try {

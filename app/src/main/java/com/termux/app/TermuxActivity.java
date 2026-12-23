@@ -501,6 +501,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         mTermuxService = ((TermuxService.LocalBinder) service).service;
         // Visible before the service was bound: the saving that its start assumed is over
         if (mIsVisible) mTermuxService.onAppVisibilityChanged(true);
+        mTermuxService.onChatViewVisibilityChanged(chatOverlay != null && chatOverlay.isVisible());
         mTermuxTerminalSessionActivityClient.applyPaletteToSessions();
 
         setTermuxSessionsListView();
@@ -2460,6 +2461,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
     }
 
     public void onChatViewVisibilityChanged(boolean visible) {
+        if (mTermuxService != null) mTermuxService.onChatViewVisibilityChanged(visible);
         refreshDaemonNotifications();
         applyTerminalToolbarVisibility();
         if (mTerminalView != null) {

@@ -174,6 +174,7 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
         @Override
         public void onSessionsChanged() {
             refreshDaemonNotifications();
+            updateChatSizeKeeper();
         }
     };
 
@@ -428,6 +429,43 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
             Logger.logWarn(LOG_TAG, "Cannot follow network changes: " + e.getMessage());
             mNetworkWatch = null;
         }
+    }
+
+    /** Keeps the terminal behind the Chat View from sizing the tmux windows of other terminals. */
+    private final ChatSizeKeeper mChatSizeKeeper = new ChatSizeKeeper(new BackgroundSaver.Scheduler() {
+        @Override
+        public void postDelayed(@NonNull Runnable runnable, long delayMs) {
+            mHandler.postDelayed(runnable, delayMs);
+        }
+
+        @Override
+        public void cancel(@NonNull Runnable runnable) {
+            mHandler.removeCallbacks(runnable);
+        }
+    }, (endpoint, ignore, reply) -> new ChatClient(endpoint, null).setIgnoreClientSize(ignore,
+        new ChatClient.Callback<List<String>>() {
+            @Override
+            public void onSuccess(List<String> ttys) {
+                reply.onDone(ttys.size());
+            }
+
+            @Override
+            public void onError(@NonNull String message) {
+                reply.onDone(-1);
+            }
+        }));
+
+    /** The Chat View covers the terminal, or the terminal is shown again. */
+    public void onChatViewVisibilityChanged(boolean visible) {
+        updateChatSizeKeeper();
+        mChatSizeKeeper.onChatVisible(visible);
+    }
+
+    private void updateChatSizeKeeper() {
+        ChatSessionHub hub = ChatSessionHub.get();
+        List<String> live = new ArrayList<>();
+        for (String endpoint : hub.endpoints()) if (hub.isLive(endpoint)) live.add(endpoint);
+        mChatSizeKeeper.onLiveEndpoints(live);
     }
 
     /** The client of {@code host}'s daemon, over the socket the phone's ssh forwards. */
