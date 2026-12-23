@@ -134,15 +134,20 @@ final class SidebarModel {
 
     /**
      * @param agents The live sessions of all connected hosts.
+     * @param liveHosts The hosts whose daemon is connected, also those without an agent.
      * @param chat Whether the Chat View is shown.
      * @param shown The conversation it shows, or null.
      * @param unnamed The name of a terminal without one, formatted with its number.
      */
     @NonNull
     static SidebarModel build(@NonNull List<Terminal> terminals, @NonNull List<ChatModels.Session> agents,
-                              boolean chat, @Nullable ChatModels.Session shown, @NonNull String unnamed) {
+                              @NonNull Set<String> liveHosts, boolean chat, @Nullable ChatModels.Session shown, @NonNull String unnamed) {
         SidebarModel model = new SidebarModel(chat);
-        Set<ChatModels.Session> used = new HashSet<>();
+        if (chat) {
+            model.addConversations(terminals, agents, liveHosts, shown, unnamed);
+            model.separateBadges();
+            return model;
+        }
         for (Terminal t : terminals) {
             boolean windows = t.windows.length() > 0;
             String own = t.name != null ? t.name : windows ? t.host : null;
@@ -151,71 +156,131 @@ final class SidebarModel {
                 windows, t.color, t.current);
             if (!windows) {
                 group.rows.add(new Row(group.id, t.handle, null, null, name, null, null,
-                    t.name != null ? t.title : null, false, t.current && !chat));
+                    t.name != null ? t.title : null, false, t.current));
             }
             for (int i = 0; i < t.windows.length(); i++) {
                 JSONObject window = t.windows.optJSONObject(i);
-                if (window != null) addWindow(group, t, window, agents, chat, shown, used);
+                if (window != null) addWindow(group, t, window, agents);
             }
             model.groups.add(group);
-        }
-        if (chat) {
-            for (ChatModels.Session s : agents) if (!used.contains(s)) model.addUnattached(s, terminals, shown);
-            // The conversation decides which terminal is the current one, not the terminal behind the Chat View.
-            Group showing = null;
-            for (Group g : model.groups) for (Row r : g.rows) if (r.current) showing = g;
-            if (showing != null) for (Group g : model.groups) g.current = g == showing;
         }
         model.separateBadges();
         return model;
     }
 
-    private static void addWindow(Group group, Terminal t, JSONObject window, List<ChatModels.Session> agents,
-                                  boolean chat, @Nullable ChatModels.Session shown, Set<ChatModels.Session> used) {
+    /**
+     * The conversations, one group per host however many terminals are attached to it. A connected daemon knows its
+     * host's agents; what a terminal last heard from tmux may be from before its connection broke, so it only counts
+     * for hosts without one.
+     */
+    private void addConversations(List<Terminal> terminals, List<ChatModels.Session> agents, Set<String> liveHosts,
+                                  @Nullable ChatModels.Session shown, String unnamed) {
+        Set<String> live = new HashSet<>();
+        for (String host : liveHosts) live.add(DaemonAgentNotifications.hostKey(host));
+        for (ChatModels.Session s : agents) live.add(DaemonAgentNotifications.hostKey(s.host));
+        // The current terminal first, then the newest: the one most likely to be connected
+        List<Terminal> order = new ArrayList<>();
+        for (Terminal t : terminals) if (t.current) order.add(t);
+        for (int i = terminals.size() - 1; i >= 0; i--) if (!terminals.get(i).current) order.add(terminals.get(i));
+
+        for (Terminal t : terminals) {
+            if (t.windows.length() == 0) {
+                String name = t.name != null ? t.name : t.title != null ? t.title : String.format(unnamed, t.number);
+                Group group = new Group("t:" + t.handle, name, t.name != null ? badge(name) : String.valueOf(t.number),
+                    t.handle, false, t.color, t.current);
+                group.rows.add(new Row(group.id, t.handle, null, null, name, null, null,
+                    t.name != null ? t.title : null, false, false));
+                groups.add(group);
+                continue;
+            }
+            String id = groupId(t);
+            if (group(id) != null) continue;
+            Terminal best = t;
+            for (Terminal other : order) if (groupId(other).equals(id) && other.windows.length() > 0) {
+                best = other;
+                break;
+            }
+            String name = best.name != null ? best.name : best.host != null ? best.host
+                : best.title != null ? best.title : String.format(unnamed, best.number);
+            for (ChatModels.Session s : agents) if (sameHost(best.host, s.host)) name = s.host;
+            groups.add(new Group(id, name, badge(name), best.handle, true, best.color, best.current));
+        }
+        Set<String> listed = new HashSet<>();
+        for (ChatModels.Session s : agents) {
+            String key = DaemonAgentNotifications.hostKey(s.host);
+            // One daemon can be reached through two sockets
+            if (!listed.add(key + "\n" + s.id)) continue;
+            Group home = group("h:" + key);
+            if (home == null) {
+                String name = empty(s.host) ? s.agentLabel() : s.host;
+                home = new Group("h:" + key, name, badge(name), null, true, null, false);
+                groups.add(home);
+            }
+            String terminal = home.terminal;
+            for (int i = order.size() - 1; i >= 0; i--)
+                if (sameHost(order.get(i).host, s.host) && hasWindow(order.get(i), s.windowId)) terminal = order.get(i).handle;
+            home.rows.add(conversation(s, terminal, shown));
+        }
+        Set<String> windows = new HashSet<>();
+        for (ChatModels.Session s : agents) windows.add(DaemonAgentNotifications.hostKey(s.host) + "\n" + s.windowId);
+        for (Terminal t : order) {
+            Group group = t.windows.length() == 0 ? null : group(groupId(t));
+            if (group == null) continue;
+            boolean known = t.host != null && live.contains(DaemonAgentNotifications.hostKey(t.host));
+            for (int i = 0; i < t.windows.length(); i++) {
+                JSONObject window = t.windows.optJSONObject(i);
+                if (window == null) continue;
+                Row row = windowRow(group.id + ":" + window.optString("id"), t, window, false);
+                String key = (t.host == null ? t.handle : DaemonAgentNotifications.hostKey(t.host)) + "\n" + row.windowId;
+                if (known && row.agent || !windows.add(key)) continue;
+                group.rows.add(row);
+            }
+        }
+        // The conversation decides which host is the current one, not the terminal behind the Chat View
+        Group showing = null;
+        for (Group g : groups) for (Row r : g.rows) if (r.current) showing = g;
+        if (showing != null) for (Group g : groups) g.current = g == showing;
+    }
+
+    private static String groupId(Terminal t) {
+        String key = DaemonAgentNotifications.hostKey(t.host);
+        return key.isEmpty() ? "t:" + t.handle : "h:" + key;
+    }
+
+    private static boolean hasWindow(Terminal t, String windowId) {
+        for (int i = 0; i < t.windows.length(); i++) {
+            JSONObject window = t.windows.optJSONObject(i);
+            if (window != null && windowId.equals(window.optString("id"))) return true;
+        }
+        return false;
+    }
+
+    private static void addWindow(Group group, Terminal t, JSONObject window, List<ChatModels.Session> agents) {
         String windowId = window.optString("id");
+        ChatModels.Session s = null;
+        if (t.host != null) for (ChatModels.Session other : agents)
+            if (windowId.equals(other.windowId) && sameHost(t.host, other.host)
+                && (s == null || urgency(other.state) > urgency(s.state))) s = other;
+        String rowId = group.id + ":" + windowId;
+        boolean current = t.current && window.optBoolean("active");
+        group.rows.add(s == null ? windowRow(rowId, t, window, current)
+            : new Row(rowId, t.handle, windowId, s, windowName(window), s.agent, s.state, lineOf(s), true, current));
+    }
+
+    private static String windowName(JSONObject window) {
         String label = window.optString("label");
         String[] parts = label.split("  ", 2);
-        String name = window.optString("name", parts.length == 2 ? parts[1] : label);
-        List<ChatModels.Session> here = new ArrayList<>();
-        boolean elsewhere = false;
-        if (t.host != null) for (ChatModels.Session s : agents) {
-            if (!windowId.equals(s.windowId) || !sameHost(t.host, s.host)) continue;
-            // Two terminals can show the same tmux session; a conversation is listed once.
-            if (chat && !used.add(s)) elsewhere = true;
-            else here.add(s);
-        }
-        String rowId = group.id + ":" + windowId;
-        if (chat && !here.isEmpty()) {
-            for (ChatModels.Session s : here) group.rows.add(conversation(s, t.handle, shown));
-            return;
-        }
-        if (elsewhere) return;
-        boolean current = !chat && t.current && window.optBoolean("active");
-        if (!here.isEmpty()) {
-            ChatModels.Session s = here.get(0);
-            for (ChatModels.Session other : here) if (urgency(other.state) > urgency(s.state)) s = other;
-            group.rows.add(new Row(rowId, t.handle, windowId, s, name, s.agent, s.state, lineOf(s), true, current));
-            return;
-        }
+        return window.optString("name", parts.length == 2 ? parts[1] : label);
+    }
+
+    /** A window as tmux reported it. */
+    private static Row windowRow(String rowId, Terminal t, JSONObject window, boolean current) {
+        String name = windowName(window);
         String program = window.optString("program", null);
         String state = window.optString("agent", null);
         String line = state != null ? AgentNotificationContent.strip(window.optString("agentPrompt", null))
             : program != null && !program.equals(name) ? program : null;
-        group.rows.add(new Row(rowId, t.handle, windowId, null, name, program, state, line, state != null, current));
-    }
-
-    private void addUnattached(ChatModels.Session s, List<Terminal> terminals, @Nullable ChatModels.Session shown) {
-        String key = DaemonAgentNotifications.hostKey(s.host);
-        Group home = null;
-        for (int i = 0; home == null && i < terminals.size(); i++)
-            if (sameHost(terminals.get(i).host, s.host)) home = groups.get(i);
-        for (Group g : groups) if (home == null && g.id.equals("h:" + key)) home = g;
-        if (home == null) {
-            String name = empty(s.host) ? s.agentLabel() : s.host;
-            home = new Group("h:" + key, name, badge(name), null, true, null, false);
-            groups.add(home);
-        }
-        home.rows.add(conversation(s, home.terminal, shown));
+        return new Row(rowId, t.handle, window.optString("id"), null, name, program, state, line, state != null, current);
     }
 
     private static Row conversation(ChatModels.Session s, @Nullable String terminal, @Nullable ChatModels.Session shown) {

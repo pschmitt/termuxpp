@@ -85,7 +85,8 @@ in a new session.
 Open the Chat View with the `toggle-chat-view` action, with the **Chat** and
 **Terminal** switch at the bottom of the sidebar (the classic sidebar has a
 **Chat** button instead, `sidebar.left.show-chat-button`), or start the app in it with
-`sessions.startup-view: chat`. The settings below are keys of
+`sessions.startup-view: chat`. The sidebar lists the conversations of all
+hosts, see [Sidebars](terminal-settings.md#sidebars). The settings below are keys of
 [config.yaml](config-yaml.md) (or Settings in the app). Paths are relative to
 the section named in the first column.
 

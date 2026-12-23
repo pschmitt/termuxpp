@@ -73,7 +73,7 @@ public class SidebarModelTest {
     }
 
     private static SidebarModel build(boolean chat, ChatModels.Session shown) throws Exception {
-        return SidebarModel.build(terminals(), agents(), chat, shown, "Session %1$d");
+        return SidebarModel.build(terminals(), agents(), Collections.emptySet(), chat, shown, "Session %1$d");
     }
 
     private static List<String> names(SidebarModel.Group group) {
@@ -114,9 +114,45 @@ public class SidebarModelTest {
         List<SidebarModel.Terminal> twice = new ArrayList<>(terminals().subList(0, 1));
         twice.add(new SidebarModel.Terminal("t9", 2, "again", null, false, "devbox",
             windows(new String[] {"@1", "chat-panels", "claude", "working"}), null));
-        SidebarModel m = SidebarModel.build(twice, agents(), true, null, "Session %1$d");
-        assertTrue(m.groups.get(1).rows.isEmpty());
-        assertEquals(1, SidebarModel.build(twice, agents(), false, null, "Session %1$d").groups.get(1).rows.size());
+        SidebarModel m = SidebarModel.build(twice, agents(), Collections.emptySet(), true, null, "Session %1$d");
+        assertEquals("devbox, and the hosts without a terminal", Arrays.asList("devbox", "pi", "nas"),
+            Arrays.asList(m.groups.get(0).name, m.groups.get(1).name, m.groups.get(2).name));
+        assertEquals(1, Collections.frequency(names(m.groups.get(0)), "chat-panels"));
+        assertEquals(1, SidebarModel.build(twice, agents(), Collections.emptySet(), false, null, "Session %1$d").groups.get(1).rows.size());
+    }
+
+    /** Three terminals on one host, two of them from before it restarted. */
+    @Test
+    public void deadTerminalsAddNoOldConversations() throws Exception {
+        JSONArray old = windows(new String[] {"@0", "chat-panels", "claude", "done"},
+            new String[] {"@8", "gone", "claude", "working"});
+        List<SidebarModel.Terminal> three = Arrays.asList(
+            new SidebarModel.Terminal("t1", 1, null, "ssh", false, "devbox.example.org", old, null),
+            new SidebarModel.Terminal("t2", 2, null, "ssh", false, "devbox", old, null),
+            new SidebarModel.Terminal("t3", 3, null, "ssh", true, "devbox", windows(
+                new String[] {"@1", "chat-panels", "claude", "working"}, new String[] {"@5", "zsh", "zsh", ""}), null));
+        List<ChatModels.Session> one = agents().subList(0, 1);
+        SidebarModel m = SidebarModel.build(three, one, Collections.singleton("devbox"), true, one.get(0), "Session %1$d");
+        assertEquals(1, m.groups.size());
+        assertEquals(Arrays.asList("chat-panels", "zsh"), names(m.groups.get(0)));
+        assertEquals("t3", m.groups.get(0).rows.get(0).terminal);
+
+        m = SidebarModel.build(three, Collections.emptyList(), Collections.singleton("devbox"), true, null, "Session %1$d");
+        assertEquals("connected, no agent left", Collections.singletonList("zsh"), names(m.groups.get(0)));
+
+        m = SidebarModel.build(three, Collections.emptyList(), Collections.emptySet(), true, null, "Session %1$d");
+        assertEquals("without a daemon tmux is all there is", 1, m.groups.size());
+        assertTrue(names(m.groups.get(0)).contains("gone"));
+    }
+
+    /** The same daemon through two forwarded sockets. */
+    @Test
+    public void twoSocketsOfOneHostListAConversationOnce() throws Exception {
+        List<ChatModels.Session> both = new ArrayList<>(agents().subList(0, 1));
+        both.addAll(agents().subList(0, 1));
+        SidebarModel m = SidebarModel.build(Collections.emptyList(), both, Collections.emptySet(), true, null, "Session %1$d");
+        assertEquals(1, m.groups.size());
+        assertEquals(1, m.groups.get(0).rows.size());
     }
 
     @Test
@@ -142,7 +178,7 @@ public class SidebarModelTest {
             new SidebarModel.Terminal("a", 1, "node-15", null, true, null, new JSONArray(), null),
             new SidebarModel.Terminal("b", 2, "node-16", null, false, null, new JSONArray(), null),
             new SidebarModel.Terminal("c", 3, "laptop", null, false, null, new JSONArray(), null));
-        SidebarModel m = SidebarModel.build(t, Collections.emptyList(), false, null, "Session %1$d");
+        SidebarModel m = SidebarModel.build(t, Collections.emptyList(), Collections.emptySet(), false, null, "Session %1$d");
         assertEquals("n5", m.groups.get(0).badge);
         assertEquals("n6", m.groups.get(1).badge);
         assertEquals("la", m.groups.get(2).badge);

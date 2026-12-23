@@ -2941,7 +2941,13 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
                 getSessionBookmarkColor(session.mSessionName)));
         }
         boolean chat = isChatViewVisible();
-        return SidebarModel.build(terminals, liveAgents(), chat, chat ? chatOverlay.shownSession() : null,
+        java.util.Set<String> liveHosts = new java.util.HashSet<>();
+        ChatSessionHub hub = ChatSessionHub.get();
+        for (String endpoint : hub.endpoints()) {
+            String host = hub.liveHost(endpoint);
+            if (host != null) liveHosts.add(host);
+        }
+        return SidebarModel.build(terminals, liveAgents(), liveHosts, chat, chat ? chatOverlay.shownSession() : null,
             getString(R.string.ui_session_unnamed));
     }
 

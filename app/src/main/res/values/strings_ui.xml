@@ -63,7 +63,14 @@
     <string name="ui_sidebar_title">Terminals and windows</string>
     <string name="ui_sidebar_chat">Chat</string>
     <string name="ui_sidebar_terminal">Terminal</string>
-    <string name="ui_sidebar_other_windows">Other windows</string>
+    <plurals name="ui_sidebar_terminal_windows">
+        <item quantity="one">%1$d terminal window</item>
+        <item quantity="other">%1$d terminal windows</item>
+    </plurals>
+    <string name="ui_sidebar_now">now</string>
+    <string name="ui_sidebar_minutes">%1$d min</string>
+    <string name="ui_sidebar_hours">%1$d h</string>
+    <string name="ui_sidebar_days">%1$d d</string>
     <string name="ui_sidebar_other_terminals">Other terminals</string>
     <string name="ui_sidebar_new_window">New window</string>
     <string name="ui_new_back">Back</string>

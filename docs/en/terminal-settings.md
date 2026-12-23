@@ -454,8 +454,13 @@ These are the defaults. The values are:
 In `list` and `rail`, agents show what they are doing under the name when the
 host runs tmux-harness. The switch at the bottom goes between the Chat View and
 the terminal. In the Chat View the rows are conversations, including those on
-hosts without a terminal here, and windows without an agent come last; choosing
-one of those goes to the terminal. Hold a row, a terminal's name or its button
+hosts without a terminal here. `list` shows those of all hosts in one list, the
+most recently changed first, each with its host (when there are several), what
+it said last and how long it has been in its state. A host counts once however
+many terminals are attached to it: while its tmux-harness is connected, only the
+conversations that reports are listed, so a terminal that lost its connection
+adds no old ones. Windows without an agent are folded into one line at the end;
+choosing one of those goes to the terminal. Hold a row, a terminal's name or its button
 on the rail for the terminal's actions (rename, move, end). **+** starts a
 session (hold it to name the session) or, in the Chat View, a conversation;
 **+** beside the title of the rail opens a tmux window.

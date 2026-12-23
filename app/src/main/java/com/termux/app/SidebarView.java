@@ -70,7 +70,7 @@ final class SidebarView extends FrameLayout {
         void onShowChat(boolean chat);
     }
 
-    private enum Kind { CARD, LABEL, ROW, NOTE }
+    private enum Kind { CARD, LABEL, ROW, CHAT, MORE, NOTE }
 
     /** One line of the list, in the order shown. */
     private static final class Item {
@@ -137,6 +137,8 @@ final class SidebarView extends FrameLayout {
     @Nullable private SidebarModel pending;
     /** The terminal chosen on the rail; null follows the current one. */
     @Nullable private String chosen;
+    /** Whether the Chat View's list shows the windows without an agent. */
+    private boolean othersOpen;
     /** Questions already answered from here, until the agent moves on. */
     private final Set<String> answered = new HashSet<>();
 
@@ -285,6 +287,7 @@ final class SidebarView extends FrameLayout {
     /** Follow the current terminal again; called when the drawer has closed. */
     void reset() {
         chosen = null;
+        othersOpen = false;
         scroll.scrollTo(0, 0);
     }
 
@@ -314,7 +317,47 @@ final class SidebarView extends FrameLayout {
         return group != null ? group : model.currentGroup();
     }
 
+    /**
+     * The agents that wait on cards, then the conversations of all hosts with the newest first, and the windows
+     * without an agent folded away.
+     */
+    private List<Item> chatItems(List<SidebarModel.Group> groups, boolean cards) {
+        List<Item> items = new ArrayList<>();
+        List<SidebarModel.Row> chats = new ArrayList<>();
+        List<SidebarModel.Row> others = new ArrayList<>();
+        Set<String> hosts = new HashSet<>();
+        for (SidebarModel.Group g : groups) for (SidebarModel.Row row : g.rows) {
+            if (!row.agent) {
+                others.add(row);
+                continue;
+            }
+            hosts.add(g.id);
+            chats.add(row);
+        }
+        chats.sort((a, b) -> Long.compare(since(b), since(a)));
+        boolean severalHosts = hosts.size() > 1;
+        for (int pass = 0; pass < 2; pass++) for (SidebarModel.Row row : chats) {
+            boolean card = cards && row.chat != null && row.needsYou();
+            if (card != (pass == 0)) continue;
+            String host = severalHosts && row.chat != null ? row.chat.host : null;
+            items.add(card ? new Item(Kind.CARD, "card:" + row.id, row, host, row.terminal, 0, true)
+                : new Item(Kind.CHAT, "chat:" + row.id, row, host, row.terminal, 64, true));
+        }
+        if (items.isEmpty()) items.add(note());
+        if (!others.isEmpty()) {
+            items.add(new Item(Kind.MORE, "more", null, getContext().getResources().getQuantityString(
+                R.plurals.ui_sidebar_terminal_windows, others.size(), others.size()), null, 0, othersOpen));
+            if (othersOpen) for (SidebarModel.Row row : others) items.add(row(row, 44, false));
+        }
+        return items;
+    }
+
+    private static long since(SidebarModel.Row row) {
+        return row.chat == null ? 0 : row.chat.stateSinceMs;
+    }
+
     private List<Item> listItems(SidebarModel m) {
+        if (m.chat) return chatItems(m.groups, true);
         List<Item> items = new ArrayList<>();
         Set<String> onCards = new HashSet<>();
         for (SidebarModel.Row row : m.waiting()) {
@@ -322,7 +365,6 @@ final class SidebarView extends FrameLayout {
             items.add(new Item(Kind.CARD, "card:" + row.id, row, null, row.terminal, 0, true));
             onCards.add(row.id);
         }
-        List<SidebarModel.Row> others = new ArrayList<>();
         List<SidebarModel.Group> single = new ArrayList<>();
         for (SidebarModel.Group g : m.groups) {
             if (!g.windows) {
@@ -332,19 +374,13 @@ final class SidebarView extends FrameLayout {
             List<SidebarModel.Row> rows = new ArrayList<>();
             for (SidebarModel.Row row : g.rows) {
                 if (onCards.contains(row.id)) continue;
-                if (m.chat && !row.agent) others.add(row);
-                else rows.add(row);
+                rows.add(row);
             }
             if (rows.isEmpty()) continue;
             items.add(label("label:" + g.id, g.name, g.terminal));
             for (SidebarModel.Row row : rows) items.add(row(row, 52, true));
         }
-        if (m.chat) {
-            for (SidebarModel.Group g : single) others.addAll(g.rows);
-            if (items.isEmpty()) items.add(note());
-            if (!others.isEmpty()) items.add(label("label:others", string(R.string.ui_sidebar_other_windows), null));
-            for (SidebarModel.Row row : others) items.add(row(row, 44, false));
-        } else if (!single.isEmpty()) {
+        if (!single.isEmpty()) {
             if (!items.isEmpty()) items.add(label("label:others", string(R.string.ui_sidebar_other_terminals), null));
             for (SidebarModel.Group g : single) for (SidebarModel.Row row : g.rows) items.add(row(row, 52, true));
         }
@@ -355,14 +391,8 @@ final class SidebarView extends FrameLayout {
         List<Item> items = new ArrayList<>();
         SidebarModel.Group group = shownGroup();
         if (group == null) return items;
-        List<SidebarModel.Row> others = new ArrayList<>();
-        for (SidebarModel.Row row : group.rows) {
-            if (m.chat && !row.agent) others.add(row);
-            else items.add(row(row, 60, true));
-        }
-        if (m.chat && items.isEmpty()) items.add(note());
-        if (!others.isEmpty()) items.add(label("label:others", string(R.string.ui_sidebar_other_windows), null));
-        for (SidebarModel.Row row : others) items.add(row(row, 48, false));
+        if (m.chat) return chatItems(java.util.Collections.singletonList(group), false);
+        for (SidebarModel.Row row : group.rows) items.add(row(row, 60, true));
         return items;
     }
 
@@ -391,6 +421,7 @@ final class SidebarView extends FrameLayout {
                     if (old.get(i).item.sameView(item)) holder = old.remove(i);
                 if (holder == null) {
                     holder = item.kind == Kind.CARD ? new CardHolder() : item.kind == Kind.ROW ? new RowHolder(item)
+                        : item.kind == Kind.CHAT ? new ChatHolder() : item.kind == Kind.MORE ? new MoreHolder()
                         : new TextHolder(item.kind);
                 }
                 holders.add(holder);
@@ -428,6 +459,130 @@ final class SidebarView extends FrameLayout {
         void bind() {
             setText((TextView) view, item.text);
         }
+    }
+
+    /** Folds the windows without an agent out and in. */
+    private final class MoreHolder extends Holder {
+        MoreHolder() {
+            TextView more = text(14, muted, false);
+            more.setGravity(Gravity.CENTER_VERTICAL);
+            more.setMinHeight(dp(48));
+            more.setPadding(dp(14), 0, dp(14), 0);
+            more.setBackground(pressable(Color.TRANSPARENT, dp(16)));
+            more.setOnClickListener(v -> {
+                othersOpen = !othersOpen;
+                bindAfterTouch();
+            });
+            view = more;
+        }
+
+        @Override
+        void bind() {
+            TextView more = (TextView) view;
+            setText(more, item.text);
+            Drawable arrow = ContextCompat.getDrawable(getContext(),
+                item.line ? R.drawable.ui_ic_menu_chevron_down : R.drawable.ui_ic_chevron_end);
+            if (arrow == null) return;
+            arrow = arrow.mutate();
+            arrow.setBounds(0, 0, dp(20), dp(20));
+            arrow.setTint(muted);
+            more.setCompoundDrawablesRelative(null, null, arrow, null);
+        }
+    }
+
+    /** A conversation: its agent, topic and age, and below them its host and what it said last. */
+    private final class ChatHolder extends Holder {
+        final LinearLayout line = new LinearLayout(getContext());
+        final ImageView icon = icon(20);
+        final TextView name = text(16, fg, true);
+        final TextView age = text(12, dim, false);
+        final TextView host = text(13, muted, true);
+        final TextView sub = text(13, dim, false);
+        final ImageView state = icon(16);
+        @Nullable private Boolean current;
+
+        ChatHolder() {
+            line.setGravity(Gravity.CENTER_VERTICAL);
+            line.setMinimumHeight(dp(64));
+            line.setPadding(dp(10), dp(8), dp(12), dp(8));
+            FrameLayout tile = new FrameLayout(getContext());
+            tile.setBackground(shape(raised, dp(20)));
+            tile.addView(icon, new LayoutParams(dp(20), dp(20), Gravity.CENTER));
+            line.addView(tile, new LinearLayout.LayoutParams(dp(40), dp(40)));
+            LinearLayout top = new LinearLayout(getContext());
+            top.setGravity(Gravity.CENTER_VERTICAL);
+            top.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
+            LinearLayout.LayoutParams end = new LinearLayout.LayoutParams(-2, -2);
+            end.setMarginStart(dp(8));
+            top.addView(age, end);
+            LinearLayout bottom = new LinearLayout(getContext());
+            bottom.setGravity(Gravity.CENTER_VERTICAL);
+            host.setMaxWidth(dp(96));
+            LinearLayout.LayoutParams before = new LinearLayout.LayoutParams(-2, -2);
+            before.setMarginEnd(dp(6));
+            bottom.addView(host, before);
+            bottom.addView(sub, new LinearLayout.LayoutParams(0, -2, 1));
+            LinearLayout.LayoutParams badge = new LinearLayout.LayoutParams(dp(16), dp(16));
+            badge.setMarginStart(dp(8));
+            bottom.addView(state, badge);
+            LinearLayout texts = column();
+            texts.addView(top);
+            LinearLayout.LayoutParams second = new LinearLayout.LayoutParams(-1, -2);
+            second.topMargin = dp(2);
+            texts.addView(bottom, second);
+            LinearLayout.LayoutParams middle = new LinearLayout.LayoutParams(0, -2, 1);
+            middle.setMarginStart(dp(12));
+            line.addView(texts, middle);
+            view = line;
+            line.setOnClickListener(v -> listener.onRow(item.row));
+            longPress(line, this);
+        }
+
+        @Override
+        void bind() {
+            SidebarModel.Row row = item.row;
+            TmuxProgramIcon program = TmuxProgramIcon.forCommand(row.program != null ? row.program : "sh");
+            icon.setImageResource(program.drawable);
+            Integer agentColor = row.chat != null ? row.chat.agentColor() : null;
+            icon.setImageTintList(ColorStateList.valueOf(agentColor != null ? agentColor
+                : TmuxProgramIcon.tint(program, muted, raised)));
+            setText(name, row.name);
+            String when = age(since(row));
+            setText(age, when);
+            show(age, !when.isEmpty());
+            setText(host, item.text);
+            show(host, item.text != null);
+            boolean red = "waiting".equals(row.state) || "error".equals(row.state);
+            TmuxAgentStateIcon badge = TmuxAgentStateIcon.forState(row.state);
+            String text = row.line != null ? row.line : badge != null ? sentence(string(badge.label)) : "";
+            setText(sub, text);
+            sub.setTextColor(red ? danger : dim);
+            boolean showState = badge != null && !"idle".equals(row.state);
+            if (showState) {
+                state.setImageResource(badge.drawable);
+                state.setImageTintList(ColorStateList.valueOf(red ? danger : TmuxAgentStateIcon.tint(badge, muted, panel)));
+            }
+            show(state, showState);
+            if (current == null || current != row.current) {
+                current = row.current;
+                line.setSelected(row.current);
+                line.setBackground(look.choice(row.current, Color.TRANSPARENT, dp(18)));
+            }
+            String description = row.name + (item.text != null ? ", " + item.text : "")
+                + (text.isEmpty() ? "" : ", " + text) + (badge != null ? ", " + string(badge.label) : "")
+                + (when.isEmpty() ? "" : ", " + when);
+            if (!Objects.equals(line.getContentDescription(), description)) line.setContentDescription(description);
+        }
+    }
+
+    /** How long ago, short; empty when unknown. */
+    private String age(long since) {
+        if (since <= 0) return "";
+        long minutes = Math.max(0, System.currentTimeMillis() - since) / 60_000;
+        if (minutes < 1) return string(R.string.ui_sidebar_now);
+        if (minutes < 60) return getContext().getString(R.string.ui_sidebar_minutes, minutes);
+        if (minutes < 24 * 60) return getContext().getString(R.string.ui_sidebar_hours, minutes / 60);
+        return getContext().getString(R.string.ui_sidebar_days, minutes / (24 * 60));
     }
 
     private class RowHolder extends Holder {
@@ -506,6 +661,7 @@ final class SidebarView extends FrameLayout {
     /** An agent that waits: what it asks, and its answer when that is a plain yes. */
     private final class CardHolder extends Holder {
         final RowHolder top = new RowHolder(40, 0, false);
+        final TextView host = text(13, muted, true);
         final TextView allow;
         final TextView open;
 
@@ -517,6 +673,10 @@ final class SidebarView extends FrameLayout {
             top.sub.setMaxLines(3);
             top.sub.setSingleLine(false);
             top.sub.setEllipsize(TextUtils.TruncateAt.END);
+            host.setMaxWidth(dp(96));
+            LinearLayout.LayoutParams before = new LinearLayout.LayoutParams(-2, -2);
+            before.setMarginEnd(dp(8));
+            top.line.addView(host, top.line.indexOfChild(top.state), before);
             card.addView(top.view);
             LinearLayout buttons = new LinearLayout(getContext());
             allow = action(danger, ContextCompat.getColor(getContext(), R.color.ui_surface));
@@ -547,6 +707,8 @@ final class SidebarView extends FrameLayout {
             top.item = item;
             top.bind();
             top.name.setTypeface(medium());
+            setText(host, item.text);
+            show(host, item.text != null);
             top.sub.setTextColor(ColorUtils.blendARGB(danger, fg, 0.35f));
             ChatModels.QuickOption option = item.row.allow();
             boolean sent = answered.contains(item.row.question());

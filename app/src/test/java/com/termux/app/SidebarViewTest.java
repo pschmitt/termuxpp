@@ -63,8 +63,12 @@ public class SidebarViewTest {
         return new ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_TermuxApp_DayNight_NoActionBar);
     }
 
+    private static final long NOW = System.currentTimeMillis();
+
     private static SidebarModel model(boolean chat, List<ChatModels.Session> agents) throws Exception {
-        return SidebarModel.build(SidebarModelTest.terminals(), agents, chat, chat ? agents.get(0) : null, "Session %1$d");
+        long[] minutes = {3, 1, 48, 60 * 9, 0};
+        for (int i = 0; i < agents.size(); i++) agents.get(i).stateSinceMs = NOW - minutes[i] * 60_000;
+        return SidebarModel.build(SidebarModelTest.terminals(), agents, java.util.Collections.emptySet(), chat, chat ? agents.get(0) : null, "Session %1$d");
     }
 
     private SidebarView view(boolean rail, boolean right, boolean chat) throws Exception {
@@ -165,6 +169,22 @@ public class SidebarViewTest {
         assertEquals(java.util.Arrays.asList("conversation", "session", "chat false"), events);
     }
 
+    @Test
+    public void chatsAreNewestFirstAndWindowsFolded() throws Exception {
+        SidebarView view = view(false, false, true);
+        View photos = find(view, "photo-import, nas, ");
+        View panels = find(view, "chat-panels, devbox, ");
+        View backup = find(view, "backup-check, pi, ");
+        assertTrue(photos.getTop() < panels.getTop() && panels.getTop() < backup.getTop());
+        assertNotNull(find(view, "9 h"));
+        assertNotNull("The card names its host", find(view, "devbox"));
+        assertNull(find(view, "dotfiles"));
+        find(view, "4 terminal windows").performClick();
+        assertNotNull(find(view, "dotfiles"));
+        find(view, "4 terminal windows").performClick();
+        assertNull(find(view, "dotfiles"));
+    }
+
     @Test public void screenshotsDark() throws Exception { screenshots("dark"); }
 
     @Test
@@ -177,6 +197,10 @@ public class SidebarViewTest {
         new File(dir).mkdirs();
         for (boolean rail : new boolean[] {false, true}) for (boolean chat : new boolean[] {false, true})
             draw(view(rail, false, chat), false, dir, (rail ? "rail" : "list") + (chat ? "-chat-" : "-terminal-") + theme);
+        SidebarView open = view(false, false, true);
+        find(open, "4 terminal windows").performClick();
+        lay(open, false);
+        draw(open, false, dir, "open-chat-" + theme);
         draw(view(true, true, true), true, dir, "rail-right-chat-" + theme);
     }
 
