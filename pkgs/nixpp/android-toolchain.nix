@@ -33,6 +33,7 @@ let
     buildToolsVersions = [ ];
     includeEmulator = false;
   };
+  clang = pkgs.llvmPackages.clang-unwrapped;
   ndkRoot = "${android.ndk-bundle}/libexec/android-sdk/ndk-bundle";
   ndkToolchain = "${ndkRoot}/toolchains/llvm/prebuilt/linux-x86_64";
   linker =
@@ -45,7 +46,7 @@ let
       # read-only segment; keep the layout the NDK r27 toolchain produces.
       "${pkgs.writeShellScript "aarch64-linux-android24-clang" ''
         resource_dir=$(echo ${ndkToolchain}/lib/clang/*)
-        exec ${pkgs.llvmPackages.clang-unwrapped}/bin/clang \
+        exec ${clang}/bin/clang \
           --target=aarch64-linux-android24 \
           --sysroot=${ndkToolchain}/sysroot \
           -resource-dir="$resource_dir" \
@@ -55,12 +56,26 @@ let
           -Wl,--rosegment \
           "$@"
       ''}";
+  cc =
+    if system == "x86_64-linux" then
+      linker
+    else
+      # Compiles only: nixpkgs' clang with its own headers (the NDK's
+      # arm_neon.h fits the NDK's clang only) and without the linker's flags,
+      # which are errors under -Werror.
+      "${pkgs.writeShellScript "aarch64-linux-android24-cc" ''
+        exec ${clang}/bin/clang \
+          --target=aarch64-linux-android24 \
+          --sysroot=${ndkToolchain}/sysroot \
+          -resource-dir=${pkgs.lib.getLib clang}/lib/clang/${pkgs.lib.versions.major clang.version} \
+          "$@"
+      ''}";
 in
 {
   inherit rustPlatform linker ndkToolchain;
   # C compiler and archiver for build scripts of dependencies that compile C
-  # (aws-lc-sys): the same driver the linker uses, and the NDK's llvm-ar.
-  cc = linker;
+  # (aws-lc-sys).
+  inherit cc;
   ar =
     if system == "x86_64-linux" then
       "${ndkToolchain}/bin/llvm-ar"
