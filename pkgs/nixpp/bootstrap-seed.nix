@@ -110,6 +110,12 @@ let
 in
 pkgs.runCommand "termuxpp-nix-bootstrap-seed"
   {
+    # The archive is self-contained, and manifest.json only names packages the
+    # phone fetches later: no store path mentioned here is needed at runtime.
+    # Circus rejects such undeclared paths unless the output discards its
+    # references.
+    __structuredAttrs = true;
+    unsafeDiscardReferences.out = true;
     nativeBuildInputs = [
       pkgs.nix
       pkgs.sqlite
