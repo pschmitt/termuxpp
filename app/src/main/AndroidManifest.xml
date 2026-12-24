@@ -131,6 +131,22 @@
             </intent-filter>
         </activity-alias>
 
+        <!-- "Agent chat" in the share sheet: what is shared goes into the draft of a conversation, nothing is sent. -->
+        <activity-alias
+            android:name=".app.chat.ChatShareActivity"
+            android:exported="true"
+            android:label="@string/chat_share_label"
+            android:targetActivity=".app.TermuxActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity-alias>
+
         <activity
             android:name=".app.activities.HelpActivity"
             android:exported="false"

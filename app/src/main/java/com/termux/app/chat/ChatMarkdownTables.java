@@ -8,9 +8,9 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Splits an agent reply into prose and GitHub-flavoured Markdown table blocks, so the Chat View can
- * draw each table in its own horizontally scrollable grid instead of squeezing it into the bubble.
- * Fenced code blocks are skipped, so a table inside a fence stays code.
+ * Splits an agent reply into prose, GitHub-flavoured Markdown tables and fenced code blocks, so the Chat View
+ * can draw each table in its own horizontally scrollable grid and each code block with a copy button. A table
+ * inside a fence stays code. A fence inside a quote or nested deep in a list stays in its prose.
  */
 final class ChatMarkdownTables {
     private ChatMarkdownTables() { }
@@ -25,6 +25,18 @@ final class ChatMarkdownTables {
         final List<String> header;
         final int[] align;
         final List<List<String>> rows;
+        /** The code between the fences, without them; null when the block is something else. */
+        String code;
+        /** What follows the opening fence ({@code kotlin}); empty when nothing does. */
+        @NonNull String language = "";
+
+        /** A fenced code block. */
+        static Block code(@NonNull String source, @NonNull String language, @NonNull String code) {
+            Block block = new Block(source, null, null, null);
+            block.language = language;
+            block.code = code;
+            return block;
+        }
 
         Block(@NonNull String source, List<String> header, int[] align, List<List<String>> rows) {
             this.source = source;
@@ -36,14 +48,20 @@ final class ChatMarkdownTables {
         boolean isTable() {
             return header != null;
         }
+
+        boolean isCode() {
+            return code != null;
+        }
     }
 
+    /** An opening fence that belongs to the reply itself or to a list item of the first level. */
+    private static final Pattern FENCE = Pattern.compile("^( {0,3})(`{3,}|~{3,})\\s*([^`]*)$");
     private static final Pattern DELIMITER_CELL = Pattern.compile("^\\s*:?-+:?\\s*$");
 
     @NonNull
     static List<Block> split(@NonNull String markdown) {
         List<Block> blocks = new ArrayList<>();
-        if (markdown.indexOf('|') < 0) {
+        if (markdown.indexOf('|') < 0 && !markdown.contains("```") && !markdown.contains("~~~")) {
             blocks.add(new Block(markdown, null, null, null));
             return blocks;
         }
@@ -54,6 +72,31 @@ final class ChatMarkdownTables {
         while (i < lines.length) {
             String line = lines[i];
             String trimmed = line.trim();
+            Matcher fence = inFence ? null : FENCE.matcher(line);
+            if (fence != null && fence.matches()) {
+                int indent = fence.group(1).length();
+                String mark = fence.group(2);
+                int end = i + 1;
+                StringBuilder code = new StringBuilder();
+                // A fence that is still being written goes on to the end
+                while (end < lines.length && !closes(lines[end], mark)) {
+                    if (end > i + 1) code.append('\n');
+                    code.append(withoutIndent(lines[end], indent));
+                    end++;
+                }
+                if (prose.length() > 0) {
+                    String before = trimNewlines(prose.toString());
+                    if (!before.isEmpty()) blocks.add(new Block(before, null, null, null));
+                    prose.setLength(0);
+                }
+                StringBuilder src = new StringBuilder();
+                for (int k = i; k <= end && k < lines.length; k++) src.append(k > i ? "\n" : "").append(lines[k]);
+                String info = fence.group(3).trim();
+                int space = info.indexOf(' ');
+                blocks.add(Block.code(src.toString(), space < 0 ? info : info.substring(0, space), code.toString()));
+                i = end + 1;
+                continue;
+            }
             if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) inFence = !inFence;
             if (!inFence && i + 1 < lines.length && line.indexOf('|') >= 0 && isDelimiterRow(lines[i + 1])) {
                 List<String> header = cells(line);
@@ -90,9 +133,23 @@ final class ChatMarkdownTables {
             i++;
         }
         if (prose.length() > 0 || blocks.isEmpty()) {
-            blocks.add(new Block(trimNewlines(prose.toString()), null, null, null));
+            String rest = trimNewlines(prose.toString());
+            if (!rest.isEmpty() || blocks.isEmpty()) blocks.add(new Block(rest, null, null, null));
         }
         return blocks;
+    }
+
+    private static boolean closes(@NonNull String line, @NonNull String mark) {
+        String t = line.trim();
+        if (t.length() < mark.length()) return false;
+        for (int i = 0; i < t.length(); i++) if (t.charAt(i) != mark.charAt(0)) return false;
+        return true;
+    }
+
+    private static String withoutIndent(@NonNull String line, int indent) {
+        int n = 0;
+        while (n < indent && n < line.length() && line.charAt(n) == ' ') n++;
+        return line.substring(n);
     }
 
     private static String trimNewlines(String s) {

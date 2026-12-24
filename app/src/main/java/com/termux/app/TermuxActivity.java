@@ -208,8 +208,10 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
     /** Extras of an agent notification's intent: the session handle and the tmux window to show. */
     static final String EXTRA_AGENT_SESSION = TermuxConstants.TERMUX_PACKAGE_NAME + ".app.agent_session";
     static final String EXTRA_AGENT_WINDOW = TermuxConstants.TERMUX_PACKAGE_NAME + ".app.agent_window";
-    static final String EXTRA_AGENT_OPEN_CHAT = TermuxConstants.TERMUX_PACKAGE_NAME + ".app.agent_open_chat";
-    static final String EXTRA_AGENT_CHAT_ID = TermuxConstants.TERMUX_PACKAGE_NAME + ".app.agent_chat_id";
+    public static final String EXTRA_AGENT_OPEN_CHAT = TermuxConstants.TERMUX_PACKAGE_NAME + ".app.agent_open_chat";
+    public static final String EXTRA_AGENT_CHAT_ID = TermuxConstants.TERMUX_PACKAGE_NAME + ".app.agent_chat_id";
+    /** The app icon's "New chat" shortcut (res/xml/shortcuts.xml). */
+    static final String EXTRA_AGENT_NEW_CHAT = TermuxConstants.TERMUX_PACKAGE_NAME + ".app.agent_new_chat";
     private static final int REQUEST_CHAT_IMAGE_PICK = 4107;
     private static final int REQUEST_CHAT_FILE_PICK = 4108;
     private static final int REQUEST_CHAT_VOICE_INPUT = 4109;
@@ -562,12 +564,35 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        mTookNewIntent = true;
+        // Not bound yet: onServiceConnected takes it
+        if (mTermuxService == null) setIntent(intent);
         openAgentWindow(intent);
     }
+
+    /** What another app shared, or the "New chat" shortcut. Not again when the activity is recreated or reopened. */
+    private boolean openShareOrNewChat(@NonNull Intent intent) {
+        com.termux.app.chat.ChatShare share = com.termux.app.chat.ChatShare.from(intent, getPackageName());
+        boolean newChat = intent.getBooleanExtra(EXTRA_AGENT_NEW_CHAT, false);
+        if (share == null && !newChat) return false;
+        if (mIsActivityRecreated && !mTookNewIntent
+            || (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return true;
+        ChatOverlayController overlay = prepareChatOverlay();
+        if (overlay == null) return true;
+        String url = mProperties != null ? mProperties.getChatUrl() : TermuxPropertyConstants.DEFAULT_CHAT_URL;
+        String token = mProperties != null ? mProperties.getChatToken() : null;
+        if (share != null) overlay.receiveShare(share, url, token);
+        else overlay.showNewConversation(url, token);
+        return true;
+    }
+
+    /** An intent came to the running activity: it is new, also when the activity was recreated before. */
+    private boolean mTookNewIntent;
 
     /** Show the session and tmux window of a tapped agent notification. */
     private void openAgentWindow(@Nullable Intent intent) {
         if (intent == null || mTermuxService == null) return;
+        if (openShareOrNewChat(intent)) return;
         String handle = intent.getStringExtra(EXTRA_AGENT_SESSION);
         String window = intent.getStringExtra(EXTRA_AGENT_WINDOW);
         boolean openChat = intent.getBooleanExtra(EXTRA_AGENT_OPEN_CHAT, false);

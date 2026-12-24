@@ -10,6 +10,26 @@
         package name.
     -->
 
+    <!-- The conversations opened last (ChatShortcuts) as targets of the share sheet. -->
+    <share-target android:targetClass="com.termux.app.chat.ChatShareActivity">
+        <data android:mimeType="*/*" />
+        <category android:name="dev.pschmitt.termux.category.CHAT" />
+    </share-target>
+
+    <shortcut
+        android:shortcutId="new_chat"
+        android:enabled="true"
+        android:icon="@drawable/ic_new_session"
+        android:shortcutShortLabel="@string/action_new_chat"
+        tools:targetApi="n_mr1">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="dev.pschmitt.termux"
+            android:targetClass="com.termux.app.TermuxActivity">
+            <extra android:name="dev.pschmitt.termux.app.agent_new_chat" android:value="true"/>
+        </intent>
+    </shortcut>
+
     <shortcut
         android:shortcutId="new_session"
         android:enabled="true"

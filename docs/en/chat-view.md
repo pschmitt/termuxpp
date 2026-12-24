@@ -185,6 +185,10 @@ project and model are in the conversation's details.
   closes in a row share one snackbar.
 - Press and hold a row, then drag it to reorder. The order is the order of the
   tmux windows on that host, so the real windows move.
+- The magnifier opens a search field: the list keeps the conversations that have
+  every word in their title, host, agent, tmux window, folder or last message.
+  Rows cannot be reordered meanwhile. To search the messages of recorded
+  conversations, use [Resume a conversation](#new-conversation-or-terminal).
 - **+** opens the [new conversation sheet](#new-conversation-or-terminal), and
   **Terminal** beside it returns to the terminal.
 - With `sessions.chat.merge-sessions`, the terminal sessions are there too,
@@ -227,7 +231,8 @@ is gone can be read but not resumed. Needs a current `tmux-harnessd`.
 
 ### Info sheet
 
-The info sheet of a conversation shows the title and host, a **Model** row, for
+The info sheet of a conversation shows the title and host, a **Search** row
+(see [Search](#search)), a **Model** row, for
 Claude a **Permission mode** row, a read-only **Context** row (the share of the
 context window in use and what the session cost, for the agents that report
 them; agy reports no window size, so its row shows the tokens in context, such as
@@ -358,6 +363,45 @@ view; its ticks are placed again only when the messages change.
 A conversation switch by horizontal swipe (see the settings) wraps around over
 all hosts.
 
+#### Copy, quote and share
+
+- **Under an answer** that ends a turn are three quiet buttons: copy it (as its
+  Markdown source), quote it in your reply, and share it with another app. They
+  are away while the agent still writes.
+- **Quote a part:** select text in a message and choose **Quote** in the
+  selection toolbar. The quote goes into the composer after what is there, with
+  `> ` in front of every line, and you type below it. A quote longer than 1200
+  characters is cut and ends with `…`.
+- **Long press** beside the text of a message (also in the edge of your own
+  bubble) for the same as a menu: **Copy**, **Quote in reply**, **Share**, and
+  for your own prompts [**Edit in a new chat**](#edit-an-earlier-prompt).
+- **Code blocks** have their language and a copy button on top; the button
+  copies the code without the fences. Long lines scroll sideways. A block inside
+  a quote or deep in a nested list is drawn as before, without a button.
+
+#### Edit an earlier prompt
+
+**Edit in a new chat** in the menu of one of your prompts opens a second
+conversation that has everything said before that prompt, in a new tmux window,
+with the prompt's text in the composer. Change it and send it. The first
+conversation stays as it is, also when its agent is still working. Files are not
+changed back to how they were, and images of the prompt have to be attached
+again.
+
+It works with Claude, Codex and OpenCode. Codex can only go back to a prompt
+that started a turn, not to one sent while it worked. Antigravity has no way to
+do it, and the app says so. Needs a current `tmux-harnessd`.
+
+#### Search
+
+**Search** in the [info sheet](#info-sheet) opens a row under the header. It
+finds text in your prompts and the agent's messages, whatever the case, not in
+what tools printed. It starts at the newest match; the arrows (and the
+keyboard's search key) go to the older and the newer one, and `2 of 5` says
+which message with a match is shown. A `+` after the count means that earlier
+messages are not loaded yet: going on to an older match loads them, page by page,
+until one matches or the conversation begins. The back button closes the search.
+
 ### Question and approval card
 
 When the agent asks a question or needs an approval, a card at the end of the
@@ -411,6 +455,24 @@ row. The status row (the "run row") holds what runs and the panels' chips (see
 "Panels"); it is 44 dp high and only as wide as what it shows: a tab at the right end
 of the input's rounded surface. When it needs nearly the whole width it takes all of it. Only the upload
 row may add a transient row between the two.
+
+#### Sharing from other apps
+
+**Agent chat** in Android's share sheet takes text, links, images and files of
+other apps. Choose the conversation in the list that opens, or start a new one;
+the text goes into its composer, after a draft that is there, and the files are
+attached. Nothing is sent before you send it. The conversations you opened last
+are offered in the share sheet directly (Android 10 and newer). The app only
+takes files that another app hands over, never paths into its own storage, and
+at most 20 at once.
+
+#### Shortcuts of the app icon
+
+Press and hold the app's icon for **New chat**, which opens the
+[new conversation sheet](#new-conversation-or-terminal), and for the
+conversations you opened last (up to four; how many show is up to the
+launcher). They carry the conversation's title, so the launcher and the share
+sheet can show it. A closed conversation goes away.
 
 ### Run row
 
@@ -597,8 +659,7 @@ runs; that timer stops when the row is hidden or detached.
   jump to the line and mark the range. The preview copies the text and saves
   the file.
 - **Tables and Markdown.** Tables are drawn as grids with column alignment;
-  long-pressing outside the selectable text copies the whole message as
-  Markdown.
+  long-pressing one outside its text copies its Markdown.
 - **Shell cards.** A `!` command appears as a card with the command and its
   output, folded when it is long.
 - **Activity.** Background commands, monitors and subagents are counted on a
@@ -711,6 +772,7 @@ The daemon declares what each agent supports. "Partial" says why.
 | Image chips | yes | no | no | no |
 | `!` shell cards | yes | not verified | not verified | not verified |
 | Resume after close | yes | yes | partial: only when the session id is certain | yes |
+| [Edit an earlier prompt](#edit-an-earlier-prompt) in a new chat | yes | yes, a prompt that started a turn | yes, through the server | no |
 | Interrupt | Escape | app-server | server | Escape |
 | Compaction | live row (`PreCompact` hook, screen fallback without hooks) and divider with trigger and tokens | divider only (the `compacted` record; no trigger) | divider only, with the trigger (`auto` or `manual`) | divider only, from the summary message; no live row |
 | Agent errors | yes, from the transcript | yes, from the rollout (retries too); not verified against a rollout that holds one | yes, from the database | no structured error: the card above the composer, read from the screen |

@@ -119,6 +119,8 @@ final class ChatConversationSheet {
         @Nullable final View hooksNote;
         /** The "Close conversation" action; null when the sheet was built without one. */
         @Nullable View closeRow;
+        /** The "Search in conversation" row; null when the sheet was built without one. */
+        @Nullable View searchRow;
         /** The "Artifacts" section; hidden while there are none. */
         final LinearLayout artifactsSection;
         private final LinearLayout usageSection;
@@ -195,6 +197,15 @@ final class ChatConversationSheet {
                          @NonNull ChatModels.Session session, int accent, @Nullable ChatClient.AgentUsage known,
                          @NonNull Runnable onModel, @NonNull Runnable onMode,
                          @Nullable Consumer<ChatModels.Session> onClose) {
+        return build(context, dialog, session, accent, known, onModel, onMode, onClose, null);
+    }
+
+    /** Like the above; with {@code onSearch}, a row opens the search in the conversation. */
+    @NonNull
+    static Content build(@NonNull Context context, @NonNull BottomSheetDialog dialog,
+                         @NonNull ChatModels.Session session, int accent, @Nullable ChatClient.AgentUsage known,
+                         @NonNull Runnable onModel, @NonNull Runnable onMode,
+                         @Nullable Consumer<ChatModels.Session> onClose, @Nullable Runnable onSearch) {
         int fg = ContextCompat.getColor(context, R.color.ui_on_surface);
         int muted = ContextCompat.getColor(context, R.color.ui_on_surface_variant);
         int warn = ContextCompat.getColor(context, R.color.ui_active);
@@ -229,6 +240,15 @@ final class ChatConversationSheet {
         hostLine.setEllipsize(TextUtils.TruncateAt.END);
         hostLine.setPadding(0, dp(context, 2), 0, dp(context, 12));
         body.addView(hostLine);
+
+        View searchRow = null;
+        if (onSearch != null) {
+            searchRow = row(context, R.drawable.ui_ic_search, "Search", "Find text in this conversation", muted, fg, muted, v -> {
+                dialog.dismiss();
+                onSearch.run();
+            });
+            body.addView(searchRow, rowLp(context));
+        }
 
         String modelValue = session.model != null && !session.model.isEmpty()
             ? ChatHeader.modelLabel(session.model) : "Not reported";
@@ -292,6 +312,7 @@ final class ChatConversationSheet {
         }
         Content content = new Content(sheet, modelRow, modeRow, hooks, artifactsSection, usageSection, usage);
         content.closeRow = closeRow;
+        content.searchRow = searchRow;
         content.artifactsFg = fg;
         content.artifactsMuted = muted;
         content.bindArtifacts(session.artifacts);
@@ -321,8 +342,17 @@ final class ChatConversationSheet {
                      @NonNull Consumer<Map<String, ChatClient.AgentUsage>> onFresh,
                      @NonNull Runnable onModel, @NonNull Runnable onMode, @Nullable LiveArtifacts live,
                      @Nullable Consumer<ChatModels.Session> onClose) {
+        show(context, session, accent, known, fetcher, onFresh, onModel, onMode, live, onClose, null);
+    }
+
+    /** Like the above; {@code onSearch} runs when "Search in conversation" is tapped. */
+    static void show(@NonNull Context context, @NonNull ChatModels.Session session, int accent,
+                     @Nullable ChatClient.AgentUsage known, @NonNull ChatPaceSheet.Fetcher fetcher,
+                     @NonNull Consumer<Map<String, ChatClient.AgentUsage>> onFresh,
+                     @NonNull Runnable onModel, @NonNull Runnable onMode, @Nullable LiveArtifacts live,
+                     @Nullable Consumer<ChatModels.Session> onClose, @Nullable Runnable onSearch) {
         BottomSheetDialog dialog = ChatSheets.create(context);
-        Content content = build(context, dialog, session, accent, known, onModel, onMode, onClose);
+        Content content = build(context, dialog, session, accent, known, onModel, onMode, onClose, onSearch);
         if (live != null) {
             List<ChatModels.Artifact> now = live.current();
             if (now != null) content.bindArtifacts(now);

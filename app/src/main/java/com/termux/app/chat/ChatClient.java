@@ -1581,6 +1581,24 @@ public class ChatClient {
         return errorMessage(e);
     }
 
+    /**
+     * Opens a second conversation with everything before the prompt {@code itemId}, beside the first, which stays.
+     * An agent that cannot do it, and an older daemon, answer with an error to show.
+     */
+    void branchSession(@NonNull String sessionId, @NonNull String itemId,
+                       @NonNull Callback<ChatModels.Session> callback) {
+        pool.execute(() -> {
+            try {
+                JSONObject resp = postJsonForObject("/v1/sessions/" + URLEncoder.encode(sessionId, "UTF-8")
+                    + "/branch", new JSONObject().put("item", itemId));
+                ChatModels.Session opened = ChatModels.Session.fromJson(resp);
+                main.post(() -> callback.onSuccess(opened));
+            } catch (Exception e) {
+                postReason(callback, e);
+            }
+        });
+    }
+
     public void resumeSession(@NonNull String token, @NonNull Callback<ChatModels.Session> callback) {
         pool.execute(() -> {
             try {

@@ -139,13 +139,28 @@ public class ChatTableTest {
         View root = ((ViewGroup) h.itemView).getChildAt(0) instanceof ViewGroup
             ? findLongClickable(h.itemView) : h.itemView;
         assertNotNull(root);
-        assertTrue(root.performLongClick());
+        android.widget.LinearLayout menu = ChatMessageMenu.build(c, () -> { }, null, null, null, () -> { });
+        assertEquals("only copying without a composer to quote in", 1, menu.getChildCount());
+        View copy = byDescription(h.itemView, "Copy answer");
+        assertNotNull(copy);
+        copy.performClick();
         ClipboardManager cm = (ClipboardManager) c.getSystemService(Context.CLIPBOARD_SERVICE);
         assertEquals(REPLY, cm.getPrimaryClip().getItemAt(0).getText().toString());
         TableLayout table = find(h.itemView, TableLayout.class);
         assertTrue(table.performLongClick());
         String tableSrc = cm.getPrimaryClip().getItemAt(0).getText().toString();
         assertTrue(tableSrc.startsWith("| Name | Status"));
+    }
+
+    static View byDescription(View v, String description) {
+        if (description.contentEquals(String.valueOf(v.getContentDescription()))) return v;
+        if (v instanceof ViewGroup) {
+            for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) {
+                View found = byDescription(((ViewGroup) v).getChildAt(i), description);
+                if (found != null) return found;
+            }
+        }
+        return null;
     }
 
     @Test

@@ -2,6 +2,9 @@ package com.termux.app.chat;
 
 import dev.pschmitt.termux.shared.termux.settings.properties.TermuxPropertyConstants;
 import android.content.ContentResolver;
+import android.view.inputmethod.InputMethodManager;
+import android.content.Intent;
+import android.content.Context;
 import android.content.res.ColorStateList;
 import android.database.Cursor;
 import android.graphics.Bitmap;
@@ -559,7 +562,7 @@ public final class ChatOverlayController {
      * (TermuxPropertyConstants.KEY_CHAT_BACK_BUTTON).
      */
     public void back(@NonNull String action) {
-        if (dismissCompletion()) return;
+        if (dismissCompletion() || closeSearch()) return;
         if (TermuxPropertyConstants.CHAT_BACK_LEAVE.equals(action)) {
             leaveApp();
         } else if (TermuxPropertyConstants.CHAT_BACK_TERMINAL.equals(action) || configuredUrl == null) {
@@ -780,6 +783,7 @@ public final class ChatOverlayController {
 
     /** The sheet that starts a conversation. */
     public void newConversation() {
+        dropShare();
         if (visible) openNewSessionSheet(knownConversations);
     }
 
@@ -804,7 +808,11 @@ public final class ChatOverlayController {
             Toast.makeText(activity, "Failed to read file", Toast.LENGTH_SHORT).show();
             return;
         }
-        ParcelFileDescriptor opened = fd;
+        stageFile(fd, mime, filename);
+    }
+
+    /** Reads the file off the UI thread and stages it for the next prompt. */
+    private void stageFile(@NonNull ParcelFileDescriptor opened, @NonNull String mime, @Nullable String filename) {
         // A camera photo is megabytes: read and shrink it off the UI thread
         new Thread(() -> {
             try (InputStream in = new ParcelFileDescriptor.AutoCloseInputStream(opened);
@@ -875,6 +883,277 @@ public final class ChatOverlayController {
         }, "chat-paste-image").start();
     }
 
+    /** Quotes {@code text} in the composer, after what is there, and opens the keyboard for the reply. */
+    private void quote(@NonNull String text) {
+        if (composerInput == null) return;
+        editComposer(ChatQuote.into(composerInput.getText().toString(), text));
+        InputMethodManager imm = (InputMethodManager) activity.getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (imm != null) imm.showSoftInput(composerInput, InputMethodManager.SHOW_IMPLICIT);
+    }
+
+    /** A branch is being opened: a second tap would open a second one. */
+    private boolean branching;
+
+    /** Opens a conversation that has everything before the prompt, and puts the prompt in its composer to change. */
+    private void editInNewChat(@NonNull String itemId, @NonNull String text) {
+        ChatModels.Session from = activeSession;
+        if (from == null || client == null || branching) return;
+        branching = true;
+        setStatus("Opening a new chat from here…");
+        getClientFor(from.endpointUrl).branchSession(from.id, itemId, new ChatClient.Callback<ChatModels.Session>() {
+            @Override
+            public void onSuccess(ChatModels.Session opened) {
+                branching = false;
+                setStatus(null);
+                // Another conversation was opened meanwhile: the new one is in the list
+                if (activeSession == null || !activeSession.id.equals(from.id)) return;
+                loadSession(opened.withEndpoint(from.host, from.endpointUrl));
+                editComposer(text);
+                Toast.makeText(activity, "The first chat stays. Files are not changed back.", Toast.LENGTH_LONG).show();
+            }
+
+            @Override
+            public void onError(@NonNull String message) {
+                branching = false;
+                setStatus(null);
+                Toast.makeText(activity, "Not possible: " + message, Toast.LENGTH_LONG).show();
+            }
+        });
+    }
+
+    /** Another text in the composer, as if it was typed (it is the conversation's draft from here on). */
+    private void editComposer(@NonNull String text) {
+        if (composerInput == null) return;
+        composerInput.setText(text);
+        composerInput.requestFocus();
+        composerInput.setSelection(composerInput.getText().length());
+        updateComposerMode();
+    }
+
+    // ---- search in the conversation
+
+    @Nullable private ChatSearchBar searchBar;
+    @Nullable private java.util.regex.Pattern searchPattern;
+    /** The messages with a match, oldest first, and the one the search stands on. */
+    private List<String> searchHits = java.util.Collections.emptyList();
+    @Nullable private String searchAt;
+    /** A step to an older match waits for earlier messages. */
+    private boolean searchOlder;
+
+    private void openSearch() {
+        if (searchBar == null || activeSession == null) return;
+        searchBar.open();
+    }
+
+    /** Closes the search; false when none was open. */
+    private boolean closeSearch() {
+        if (searchBar == null || !searchBar.isOpen()) return false;
+        searchBar.close();
+        search("");
+        if (composerInput != null) composerInput.requestFocus();
+        return true;
+    }
+
+    /** Looks for another text, from the newest match on. */
+    private void search(@NonNull String query) {
+        searchPattern = ChatSearch.pattern(query);
+        searchAt = null;
+        searchOlder = false;
+        findMatches();
+        if (searchPattern == null) {
+            showSearch();
+        } else if (searchHits.isEmpty()) {
+            searchEarlier();
+        } else {
+            goToMatch(searchHits.size() - 1);
+        }
+    }
+
+    private void findMatches() {
+        ChatHistory history = activeSession != null ? histories.get(activeSession.id) : null;
+        searchHits = history == null || searchPattern == null ? java.util.Collections.emptyList()
+            : ChatSearch.matches(history.items(), searchPattern);
+    }
+
+    private void searchStep(int step) {
+        if (searchPattern == null) return;
+        findMatches();
+        int at = searchAt == null ? searchHits.size() : searchHits.indexOf(searchAt);
+        int next = at + step;
+        if (next >= 0 && next < searchHits.size()) goToMatch(next);
+        else if (next < 0) searchEarlier();
+        else showSearch();
+    }
+
+    /** Loads earlier messages until one has a match, or the conversation begins. */
+    private void searchEarlier() {
+        ChatHistory history = activeSession != null ? histories.get(activeSession.id) : null;
+        searchOlder = history != null && history.hasOlder();
+        olderFailed = false;
+        if (searchOlder) loadOlder();
+        showSearch();
+    }
+
+    /** Earlier messages came ({@code ok}) or could not be loaded while a search waited for them. */
+    private void onSearchedEarlier(boolean ok) {
+        if (!searchOlder) return;
+        searchOlder = false;
+        if (searchPattern == null || searchBar == null || !searchBar.isOpen()) return;
+        findMatches();
+        int at = searchAt == null ? searchHits.size() : searchHits.indexOf(searchAt);
+        if (at > 0) goToMatch(at - 1);
+        else if (ok) searchEarlier();
+        else showSearch();
+    }
+
+    private void goToMatch(int index) {
+        searchAt = searchHits.get(index);
+        showSearch();
+        if (adapter == null || layoutManager == null || recyclerView == null) return;
+        int position = adapter.positionOfRow(searchAt);
+        if (position < 0) return;
+        recyclerView.stopScroll();
+        if (reading != null) reading.hold();
+        layoutManager.scrollToPositionWithOffset(position, dp(8));
+        java.util.regex.Pattern pattern = searchPattern;
+        // Once the row is laid out: a match far down in a long answer comes into view
+        recyclerView.post(() -> {
+            if (layoutManager == null || recyclerView == null) return;
+            View row = layoutManager.findViewByPosition(position);
+            if (row == null) return;
+            int y = row.getTop() + ChatSearch.offsetIn(row, pattern);
+            if (y > recyclerView.getHeight() / 3) recyclerView.scrollBy(0, y - recyclerView.getHeight() / 4);
+            updateScrollToBottomButton();
+        });
+    }
+
+    private void showSearch() {
+        if (adapter != null) adapter.setSearch(searchPattern, searchAt);
+        if (searchBar == null) return;
+        ChatHistory history = activeSession != null ? histories.get(activeSession.id) : null;
+        boolean more = history != null && history.hasOlder();
+        int at = searchAt == null ? -1 : searchHits.indexOf(searchAt);
+        String text;
+        if (searchPattern == null) text = "";
+        else if (searchOlder) text = "Searching…";
+        else if (searchHits.isEmpty()) text = olderFailed ? "Offline" : "None";
+        else text = (at + 1) + " of " + searchHits.size() + (more ? "+" : "");
+        searchBar.setCount(text, searchPattern != null && !searchOlder && (at > 0 || more),
+            at >= 0 && at < searchHits.size() - 1);
+    }
+
+    // ---- what other apps share
+
+    /** Shared content that waits for its conversation; nothing of it is sent before you send it. */
+    @Nullable private ChatShare pendingShare;
+    private final List<ParcelFileDescriptor> pendingShareFiles = new ArrayList<>();
+    private final List<String[]> pendingShareTypes = new ArrayList<>();
+    private boolean choosingForShare;
+    /** The share opened the Chat View, which shows no conversation yet. */
+    private boolean shareFoundHidden;
+
+    /** Another app shared something: into the conversation of the picked shortcut, else into the one you choose. */
+    public void receiveShare(@NonNull ChatShare share, @NonNull String url, @Nullable String token) {
+        dropShare();
+        ContentResolver cr = activity.getContentResolver();
+        for (Uri uri : share.files) {
+            try {
+                // Opened now, while the read permission of the share is certain to be held
+                ParcelFileDescriptor fd = cr.openFileDescriptor(uri, "r");
+                if (fd == null) continue;
+                pendingShareFiles.add(fd);
+                String type = cr.getType(uri);
+                pendingShareTypes.add(new String[] {type == null || type.isEmpty() ? "application/octet-stream" : type,
+                    queryFilename(cr, uri)});
+            } catch (Exception e) {
+                Toast.makeText(activity, "Failed to read a shared file", Toast.LENGTH_SHORT).show();
+            }
+        }
+        if (share.text.isEmpty() && pendingShareFiles.isEmpty()) return;
+        pendingShare = share;
+        shareFoundHidden = !visible;
+        if (!visible) showOverlay(url, token);
+        if (share.shortcutId == null) {
+            chooseForShare();
+            return;
+        }
+        setStatus("Connecting…");
+        ChatClient.discoverAllSessions(url, token, false, new ChatClient.Callback<ChatClient.DiscoveryResult>() {
+            @Override
+            public void onSuccess(ChatClient.DiscoveryResult result) {
+                recordConnectedHosts(result);
+                if (pendingShare != share) return;
+                setStatus(null);
+                ChatModels.Session target = ChatShortcuts.find(share.shortcutId, result.sessions);
+                if (target != null) {
+                    loadSession(target);
+                    takeShare();
+                } else {
+                    chooseForShare();
+                }
+            }
+
+            @Override
+            public void onError(@NonNull String message) {
+                if (pendingShare == share) chooseForShare();
+            }
+        });
+    }
+
+    private void chooseForShare() {
+        Toast.makeText(activity, "Choose a conversation", Toast.LENGTH_SHORT).show();
+        choosingForShare = true;
+        openConversationsSheet();
+        choosingForShare = false;
+        if (conversationsSheet == null) return;
+        // Closed without a choice: the shown conversation does not get it by accident later
+        conversationsSheet.setOnCancelListener(d -> {
+            dropShare();
+            if (shareFoundHidden) attachToWindow(null);
+        });
+    }
+
+    private void dropShare() {
+        pendingShare = null;
+        for (ParcelFileDescriptor fd : pendingShareFiles) {
+            try {
+                fd.close();
+            } catch (java.io.IOException ignored) { }
+        }
+        pendingShareFiles.clear();
+        pendingShareTypes.clear();
+    }
+
+    /** Puts what was shared into the composer of the conversation that was just opened for it. */
+    private void takeShare() {
+        ChatShare share = pendingShare;
+        if (share == null || composerInput == null) return;
+        pendingShare = null;
+        if (!share.text.isEmpty()) editComposer(ChatShare.into(composerInput.getText().toString(), share.text));
+        for (int i = 0; i < pendingShareFiles.size(); i++) {
+            stageFile(pendingShareFiles.get(i), pendingShareTypes.get(i)[0], pendingShareTypes.get(i)[1]);
+        }
+        pendingShareFiles.clear();
+        pendingShareTypes.clear();
+    }
+
+    /** The app icon's "New conversation": the sheet that starts one, once the hosts are known. */
+    public void showNewConversation(@NonNull String url, @Nullable String token) {
+        if (!visible) show(url, token, null);
+        ChatClient.discoverAllSessions(url, token, false, new ChatClient.Callback<ChatClient.DiscoveryResult>() {
+            @Override
+            public void onSuccess(ChatClient.DiscoveryResult result) {
+                recordConnectedHosts(result);
+                newConversation();
+            }
+
+            @Override
+            public void onError(@NonNull String message) {
+                newConversation();
+            }
+        });
+    }
+
     public void onVoiceText(@NonNull String spoken) {
         if (composerInput == null || spoken.trim().isEmpty()) return;
         String current = composerInput.getText().toString();
@@ -896,6 +1175,7 @@ public final class ChatOverlayController {
     }
 
     public void destroy() {
+        dropShare();
         ChatSessionHub.get().removeListener(hubListener);
         stopStream();
         for (ChatClient c : clientsByUrl.values()) {
@@ -1300,7 +1580,10 @@ public final class ChatOverlayController {
         }
         activeSession = session;
         // The composer is this conversation's from here on: what is typed while its page loads stays
-        if (!sameConversation) showDraft(sessionDrafts.get(session.id));
+        if (!sameConversation) {
+            showDraft(sessionDrafts.get(session.id));
+            closeSearch();
+        }
         long editedAtLoad = lastLocalEditAtMs;
         // Opening a conversation withdraws its notification.
         if (!sameConversation) activity.refreshDaemonNotifications();
@@ -1331,6 +1614,7 @@ public final class ChatOverlayController {
                 prefetchNeighbours(session);
                 ChatModels.Session resolved = page.session.withEndpoint(session.host, session.endpointUrl);
                 activeSession = resolved;
+                ChatShortcuts.opened(activity, resolved);
                 updateHeader(resolved, resolved.state, resolved.prompt);
                 if (adapter != null) {
                     showItems(session.id, historyOf(session.id));
@@ -1517,6 +1801,16 @@ public final class ChatOverlayController {
         if (firstId == null || !history.hasOlder()) return;
         int first = layoutManager.findFirstVisibleItemPosition();
         if (first < 0 || first > OLDER_AHEAD_ROWS) return;
+        loadOlder();
+    }
+
+    /** Loads the page before the loaded messages, unless one is on its way. */
+    private void loadOlder() {
+        ChatModels.Session session = activeSession;
+        if (session == null || client == null || olderLoading != null) return;
+        ChatHistory history = histories.get(session.id);
+        String firstId = history != null ? history.firstId() : null;
+        if (firstId == null || !history.hasOlder()) return;
         olderLoading = session.id;
         updateHistoryNote();
         client.fetchMessages(session.id, PAGE_ITEMS, PAGE_PROMPTS, history.cursor(), firstId,
@@ -1535,6 +1829,7 @@ public final class ChatOverlayController {
                     if (histories.get(session.id) == history
                         && history.addOlder(firstId, page.items, page.nextCursor)) showOlder(page.items);
                     updateHistoryNote();
+                    onSearchedEarlier(true);
                 }
 
                 @Override
@@ -1542,6 +1837,7 @@ public final class ChatOverlayController {
                     if (!done()) return;
                     // Another transcript by now: what is loaded does not belong to it
                     histories.remove(session.id);
+                    closeSearch();
                     loadSession(activeSession);
                 }
 
@@ -1550,6 +1846,7 @@ public final class ChatOverlayController {
                     if (!done()) return;
                     olderFailed = true;
                     updateHistoryNote();
+                    onSearchedEarlier(false);
                 }
             });
     }
@@ -2318,7 +2615,7 @@ public final class ChatOverlayController {
             ChatSessionHub.get().putUsage(endpoint, usage);
             if (visible) bindPace();
         }, this::openModelSheet, this::openModeSheet, ChatConversationSheet.hubArtifacts(session),
-            this::closeFromInfoSheet);
+            this::closeFromInfoSheet, this::openSearch);
     }
 
     /**
@@ -2629,6 +2926,7 @@ public final class ChatOverlayController {
     private void openConversationsSheet(@Nullable String styleOverride, boolean byBack) {
         if (configuredUrl == null) return;
         if (conversationsSheet != null && conversationsSheet.isShowing()) return;
+        if (!choosingForShare) dropShare();
         String style = (styleOverride != null && !styleOverride.trim().isEmpty())
             ? styleOverride.trim()
             : activity.getChatConversationsStyle();
@@ -2646,6 +2944,7 @@ public final class ChatOverlayController {
                 @Override
                 public void onSelect(@NonNull ChatModels.Session session) {
                     loadSession(session);
+                    takeShare();
                 }
 
                 @Override
@@ -2781,6 +3080,7 @@ public final class ChatOverlayController {
                     }
                 }
                 knownConversations = remaining;
+                ChatShortcuts.closed(activity, session);
                 if (wasActive) {
                     if (result.token != null) closedActiveTokens.add(result.token);
                     switchAwayFromClosed(remaining, Math.max(0, index));
@@ -3019,6 +3319,7 @@ public final class ChatOverlayController {
             @Override
             public void onResumed(@NonNull ChatNewSessionSheet.HostOption host, @NonNull ChatModels.Session session) {
                 loadSession(session.withEndpoint(host.name, host.endpointUrl));
+                takeShare();
             }
 
             @Nullable
@@ -3040,6 +3341,7 @@ public final class ChatOverlayController {
                         @Override
                         public void onSuccess(ChatModels.Session created) {
                             loadSession(created.withEndpoint(host.name, host.endpointUrl));
+                            takeShare();
                         }
 
                         @Override
@@ -3813,6 +4115,14 @@ public final class ChatOverlayController {
         overlay.addView(header.view(), new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         updateMenuButtonVisibility();
+        searchBar = new ChatSearchBar(activity, configuredAccentColor, new ChatSearchBar.Listener() {
+            @Override public void onQuery(@NonNull String query) { search(query); }
+            @Override public void onOlder() { searchStep(-1); }
+            @Override public void onNewer() { searchStep(1); }
+            @Override public void onClose() { closeSearch(); }
+        });
+        overlay.addView(searchBar.view, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         // Message list + floating scroll-to-bottom button
         FrameLayout listFrame = new FrameLayout(activity);
@@ -3850,6 +4160,23 @@ public final class ChatOverlayController {
             @Override
             public void onRetryPrompt(@NonNull String itemId, @NonNull String text) {
                 retryFailedPrompt(itemId, text);
+            }
+        });
+        adapter.setMessageListener(new ChatAdapter.MessageListener() {
+            @Override
+            public void onQuote(@NonNull String text) {
+                quote(text);
+            }
+
+            @Override
+            public void onShare(@NonNull String text) {
+                Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text);
+                activity.startActivity(Intent.createChooser(send, null));
+            }
+
+            @Override
+            public void onEdit(@NonNull String itemId, @NonNull String text) {
+                editInNewChat(itemId, text);
             }
         });
         recyclerView.setAdapter(adapter);

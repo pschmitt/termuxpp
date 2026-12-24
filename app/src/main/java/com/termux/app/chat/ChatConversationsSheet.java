@@ -285,8 +285,30 @@ public final class ChatConversationsSheet {
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         countLp.setMarginStart(dp(context, 10));
         header.addView(count, countLp);
+        header.addView(new View(context), new LinearLayout.LayoutParams(0, 1, 1));
+        android.widget.ImageView searchButton = look.iconButton(R.drawable.ui_ic_search, "Search conversations",
+            muted, Color.TRANSPARENT);
+        header.addView(searchButton, new LinearLayout.LayoutParams(dp(context, 44), dp(context, 44)));
         sheet.addView(header, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        android.widget.EditText search = new android.widget.EditText(context);
+        search.setHint("Title, host, folder or last message");
+        search.setHintTextColor(look.dim);
+        search.setTextColor(fg);
+        search.setTextSize(16);
+        search.setSingleLine();
+        search.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+            | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        search.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
+            | android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        search.setBackground(PanelLook.shape(look.raised, dp(context, 22)));
+        search.setPadding(dp(context, 16), 0, dp(context, 16), 0);
+        search.setVisibility(View.GONE);
+        search.setTag("search");
+        LinearLayout.LayoutParams searchLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(context, 44));
+        searchLp.setMargins(dp(context, 6), 0, dp(context, 6), dp(context, 8));
+        sheet.addView(search, searchLp);
 
         // The bar at the bottom, as in the sidebars
         LinearLayout bar = new LinearLayout(context);
@@ -359,6 +381,13 @@ public final class ChatConversationsSheet {
         empty.setVisibility(sessions.isEmpty() ? View.VISIBLE : View.GONE);
         list.addView(empty, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        TextView noMatch = new TextView(context);
+        noMatch.setText("No conversation matches");
+        noMatch.setTextColor(muted);
+        noMatch.setTextSize(13);
+        noMatch.setGravity(Gravity.CENTER);
+        noMatch.setPadding(dp(context, 16), dp(context, 24), dp(context, 16), dp(context, 24));
+        noMatch.setVisibility(View.GONE);
         // Rows still open: swiping one away counts it down, undoing a close or a failed close counts it up.
         int[] open = {sessions.size()};
         Runnable refreshOpen = () -> {
@@ -516,7 +545,7 @@ public final class ChatConversationsSheet {
         Runnable syncHeaders = () -> {
             List<Row> openRows = new ArrayList<>();
             for (ChatRowReorder.Entry e : entries) {
-                for (Row row : rows) if (row.entry == e && e.isOpen()) openRows.add(row);
+                for (Row row : rows) if (row.entry == e && e.isOpen() && !e.filtered) openRows.add(row);
             }
             java.util.LinkedHashSet<String> hostSet = new java.util.LinkedHashSet<>();
             for (Row row : openRows) {
@@ -553,6 +582,48 @@ public final class ChatConversationsSheet {
             }
         };
         syncHeaders.run();
+
+        // The search hides the rows that do not match; the live updates go on under it
+        Runnable applyFilter = () -> {
+            String query = search.getVisibility() == View.VISIBLE ? search.getText().toString() : "";
+            boolean filtering = !query.trim().isEmpty();
+            reorder.setEnabled(!filtering);
+            int matching = 0;
+            for (Row row : rows) {
+                if (!row.entry.isOpen()) continue;
+                boolean hide = filtering && !matches(row.current[0], query);
+                if (hide != row.entry.filtered) {
+                    row.entry.filtered = hide;
+                    row.swipe.setVisibility(hide ? View.GONE : View.VISIBLE);
+                }
+                if (!hide) matching++;
+            }
+            noMatch.setVisibility(filtering && matching == 0 && open[0] > 0 ? View.VISIBLE : View.GONE);
+            syncHeaders.run();
+        };
+        search.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int c, int after) { }
+            @Override public void onTextChanged(CharSequence s, int start, int before, int c) { }
+            @Override public void afterTextChanged(android.text.Editable s) {
+                applyFilter.run();
+            }
+        });
+        searchButton.setOnClickListener(v -> {
+            boolean show = search.getVisibility() != View.VISIBLE;
+            search.setVisibility(show ? View.VISIBLE : View.GONE);
+            android.view.inputmethod.InputMethodManager imm = (android.view.inputmethod.InputMethodManager)
+                context.getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (show) {
+                search.requestFocus();
+                search.post(() -> {
+                    if (imm != null) imm.showSoftInput(search, 0);
+                });
+            } else {
+                if (imm != null) imm.hideSoftInputFromWindow(search.getWindowToken(), 0);
+                search.setText("");
+            }
+            applyFilter.run();
+        });
 
         // Follow the live host lists while the sheet is open (see Listener#liveSource): no timer, one pass per
         // change, and it touches only the rows whose session changed.
@@ -632,7 +703,7 @@ public final class ChatConversationsSheet {
                 List<ChatModels.Session> shown = reorder.openSessions();
                 List<ChatModels.Session> wanted = sorted(shown, activeHost);
                 if (!shown.equals(wanted)) reorder.apply(wanted);
-                syncHeaders.run();
+                applyFilter.run();
                 refreshOpen.run();
                 reorder.rowsChanged();
             };
@@ -667,6 +738,8 @@ public final class ChatConversationsSheet {
             list.addView(terminals);
         }
 
+        list.addView(noMatch, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         scroll.addView(list, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -730,6 +803,17 @@ public final class ChatConversationsSheet {
             .thenComparingInt((ChatModels.Session s) -> s.windowIndex)
             .thenComparing(s -> s.paneId));
         return sessions;
+    }
+
+    /** Whether every word of {@code query} is in the title, host, agent, tmux window, folder or last message. */
+    static boolean matches(@NonNull ChatModels.Session s, @NonNull String query) {
+        String text = (s.displayName() + "\n" + (s.host != null ? s.host : "") + "\n" + s.agentLabel() + "\n"
+            + s.windowName + "\n" + s.cwd + "\n" + (s.lastSnippet != null ? s.lastSnippet : ""))
+            .toLowerCase(java.util.Locale.ROOT);
+        for (String word : query.trim().toLowerCase(java.util.Locale.ROOT).split("\\s+")) {
+            if (!text.contains(word)) return false;
+        }
+        return true;
     }
 
     /** What a row calls its conversation. */

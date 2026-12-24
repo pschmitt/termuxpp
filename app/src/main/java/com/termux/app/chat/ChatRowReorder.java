@@ -33,6 +33,8 @@ final class ChatRowReorder implements ChatSwipeRow.DragListener {
         @NonNull final ChatModels.Session[] current;
         int upAction = -1;
         int downAction = -1;
+        /** Hidden by the list's search; it is still one of the conversations. */
+        boolean filtered;
 
         Entry(@NonNull ChatSwipeRow row, @NonNull ChatModels.Session[] current) {
             this.row = row;
@@ -40,7 +42,7 @@ final class ChatRowReorder implements ChatSwipeRow.DragListener {
         }
 
         boolean isOpen() {
-            return !row.isClosing() && row.getVisibility() == View.VISIBLE;
+            return !row.isClosing() && (filtered || row.getVisibility() == View.VISIBLE);
         }
     }
 
@@ -88,6 +90,13 @@ final class ChatRowReorder implements ChatSwipeRow.DragListener {
         // The lifted row's shadow and scale reach outside its bounds.
         list.setClipChildren(false);
         scroll.setClipChildren(false);
+    }
+
+    private boolean enabled = true;
+
+    /** Off while a search hides some of the rows: a place among the others would mean nothing. */
+    void setEnabled(boolean enabled) {
+        this.enabled = enabled;
     }
 
     /** Whether a row is lifted (until it has settled). */
@@ -191,7 +200,7 @@ final class ChatRowReorder implements ChatSwipeRow.DragListener {
     @Override
     public void onLift(@NonNull ChatSwipeRow row, float rawY) {
         Entry entry = entryOf(row);
-        if (entry == null || !entry.isOpen()) return;
+        if (!enabled || entry == null || !entry.isOpen()) return;
         lifted = entry;
         // Rows of the same host, the ones it can move among.
         group = new ArrayList<>();

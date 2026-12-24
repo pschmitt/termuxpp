@@ -69,6 +69,17 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         void onFileClick(@NonNull String pathOrUrl);
     }
 
+    /** What the menu of a message, the buttons under an answer and the selection toolbar do beyond copying. */
+    interface MessageListener {
+        /** Quote {@code text} in the composer. */
+        void onQuote(@NonNull String text);
+
+        void onShare(@NonNull String text);
+
+        /** Go back to your prompt {@code itemId}: a new conversation up to it, with its text to change. */
+        void onEdit(@NonNull String itemId, @NonNull String text);
+    }
+
     /** A tap on the line under a prompt that did not reach the agent. */
     interface FailedPromptListener {
         void onFailedPrompt(@NonNull View anchor, @NonNull String itemId, @NonNull String text,
@@ -213,6 +224,74 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
             if (item.isAgentError() && ChatErrorCard.isUsageLimit(item.errorCode, item.text)) return true;
         }
         return false;
+    }
+
+    @Nullable private MessageListener messageListener;
+
+    void setMessageListener(@Nullable MessageListener listener) {
+        this.messageListener = listener;
+    }
+
+    /** What the search in the conversation looks for, and the message it stands on. */
+    @Nullable private Pattern searchPattern;
+    @Nullable private String searchAt;
+
+    void setSearch(@Nullable Pattern pattern, @Nullable String itemId) {
+        boolean same = pattern == null ? searchPattern == null
+            : searchPattern != null && pattern.pattern().equals(searchPattern.pattern());
+        String before = searchAt;
+        if (same && java.util.Objects.equals(before, itemId)) return;
+        searchPattern = pattern;
+        searchAt = itemId;
+        if (same) {
+            if (before != null) notifyRow(before);
+            if (itemId != null) notifyRow(itemId);
+        } else {
+            notifyDataSetChanged();
+        }
+    }
+
+    private void markSearch(@NonNull TextView tv, @NonNull ChatModels.Item item) {
+        ChatSearch.mark(tv, searchPattern, item.id.equals(searchAt) ? 0xB3FF9800 : 0x59FFC107);
+    }
+
+    /** The row whose buttons stand at the end of the conversation, and whether it has them now. */
+    @Nullable private String lastAnswer;
+    private boolean lastAnswerActions;
+
+    /** An answer has buttons (copy, quote, share) when its turn is over: a prompt of yours follows, or nothing. */
+    private boolean showsActions(int position) {
+        ChatModels.Item item = rows.get(position).single;
+        if (item == null || item.kind != ChatModels.Kind.ASSISTANT || item.text.trim().isEmpty()) return false;
+        ChatModels.Item next = null;
+        if (position + 1 < rows.size()) {
+            next = rows.get(position + 1).single;
+            if (next == null) return false;
+        }
+        if (next == null || staysLast(next)) return !"working".equals(agentState);
+        return next.kind == ChatModels.Kind.USER || next.kind == ChatModels.Kind.SHELL;
+    }
+
+    /** Redraws the last answer when its buttons come or go. */
+    private void syncAnswerActions() {
+        int at = -1;
+        for (int i = rows.size() - 1; i >= 0 && at < 0; i--) {
+            ChatModels.Item item = rows.get(i).single;
+            if (item != null && item.kind == ChatModels.Kind.ASSISTANT) at = i;
+        }
+        String id = at < 0 ? null : rows.get(at).id;
+        boolean shows = at >= 0 && showsActions(at);
+        String before = lastAnswer;
+        boolean had = lastAnswerActions;
+        lastAnswer = id;
+        lastAnswerActions = shows;
+        if (java.util.Objects.equals(before, id)) {
+            if (had != shows && at >= 0) notifyItemChanged(at);
+        } else if (before != null && had) {
+            // Another answer came after it
+            int old = positionOfRow(before);
+            if (old >= 0) notifyItemChanged(old);
+        }
     }
 
     void setFailedPromptListener(@Nullable FailedPromptListener listener) {
@@ -1214,6 +1293,7 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
     private void refreshWorking() {
         ChatWorkingIndicator.Model next = ChatWorkingIndicator.compute(
             agentState, agentDialogOpen, rawItems, agentStateSinceMs, workingSeenAtMs, compactingSinceMs);
+        syncAnswerActions();
         ChatWorkingIndicator.Model prev = working;
         if (java.util.Objects.equals(prev, next)) return;
         working = next;
@@ -1275,7 +1355,7 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
             } else if (row.single.kind == ChatModels.Kind.SYSTEM) {
                 bindSystem(root, row.single, muted);
             } else {
-                bindAssistant(root, row.single, fg);
+                bindAssistant(root, row.single, fg, muted, shelf, showsActions(position));
             }
         } else if (row.activity != null) {
             root.setPadding(dp(18), dp(2), dp(18), dp(2));
@@ -1430,7 +1510,10 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
                 tv.setMovementMethod(android.text.method.LinkMovementMethod.getInstance());
             }
             if (!inline.isEmpty()) chips.onTap(tv, this::openImage);
+            quoteSelection(tv);
+            markSearch(tv, item);
             bubble.addView(tv);
+            bubble.setOnLongClickListener(v -> showMessageMenu(bubble, item));
         }
         // Images shown inline as chips are not shown again below the bubble
         if (imagesOnly) {
@@ -1584,6 +1667,8 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         cmd.setTextSize(fontSizeSp - 1);
         cmd.setTextColor(0xFFF2F2F5);
         cmd.setTextIsSelectable(true);
+        cmd.setText(item.text, TextView.BufferType.SPANNABLE);
+        markSearch(cmd, item);
         head.addView(cmd, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         card.addView(head);
 
@@ -1735,22 +1820,168 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         return ColorUtils.setAlphaComponent(muted, 160);
     }
 
-    private void bindAssistant(LinearLayout root, ChatModels.Item item, int fg) {
+    private void bindAssistant(LinearLayout root, ChatModels.Item item, int fg, int muted, int shelf,
+                               boolean actions) {
         root.setGravity(Gravity.START);
         if (!item.text.isEmpty()) {
-            // The whole message copies as its Markdown source, tables included, from any non-text spot.
-            root.setOnLongClickListener(v -> copyToClipboard("message", item.text));
+            // From any spot that is not text; the message is its Markdown source, tables included
+            root.setOnLongClickListener(v -> showMessageMenu(root, item));
             for (ChatMarkdownTables.Block block : ChatMarkdownTables.split(item.text)) {
                 if (block.isTable()) {
-                    root.addView(buildTable(block, fg), new LinearLayout.LayoutParams(
+                    root.addView(buildTable(block, fg, item), new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                } else if (block.isCode()) {
+                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    lp.topMargin = dp(6);
+                    lp.bottomMargin = dp(8);
+                    root.addView(buildCode(block, fg, muted, shelf, item), lp);
                 } else if (!block.source.trim().isEmpty()) {
-                    root.addView(proseView(block.source, fg), new LinearLayout.LayoutParams(
+                    TextView prose = proseView(block.source, fg);
+                    markSearch(prose, item);
+                    root.addView(prose, new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
                 }
             }
         }
         addImageStrip(root, item.images, dp(8));
+        if (actions) root.addView(answerActions(item.text, muted));
+    }
+
+    /** Copy, quote and share, quietly under an answer. */
+    private View answerActions(@NonNull String text, int muted) {
+        LinearLayout bar = new LinearLayout(context);
+        // The icons, not their touch areas, line up with the text
+        bar.setTranslationX(-dp(12));
+        int color = ColorUtils.setAlphaComponent(muted, 210);
+        ImageView copy = actionButton(R.drawable.ui_ic_copy, "Copy answer", color, dp(40));
+        copy.setOnClickListener(v -> copyWithTick(copy, "message", text));
+        bar.addView(copy);
+        ImageView quote = actionButton(R.drawable.ui_ic_quote, "Quote in reply", color, dp(40));
+        quote.setOnClickListener(v -> {
+            if (messageListener != null) messageListener.onQuote(text);
+        });
+        bar.addView(quote);
+        ImageView share = actionButton(R.drawable.ui_ic_share, "Share answer", color, dp(40));
+        share.setOnClickListener(v -> {
+            if (messageListener != null) messageListener.onShare(text);
+        });
+        bar.addView(share);
+        return bar;
+    }
+
+    private ImageView actionButton(int icon, @NonNull String label, int color, int height) {
+        ImageView button = new ImageView(context);
+        button.setImageResource(icon);
+        button.setImageTintList(android.content.res.ColorStateList.valueOf(color));
+        button.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        int side = (dp(44) - dp(18)) / 2;
+        int top = (height - dp(18)) / 2;
+        button.setPadding(side, top, side, top);
+        button.setContentDescription(label);
+        GradientDrawable mask = new GradientDrawable();
+        mask.setCornerRadius(dp(12));
+        mask.setColor(Color.BLACK);
+        button.setBackground(new android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(ColorUtils.setAlphaComponent(color, 60)), null, mask));
+        button.setLayoutParams(new LinearLayout.LayoutParams(dp(44), height));
+        return button;
+    }
+
+    /** Copies and says so with a tick in place of the icon for a moment. */
+    private void copyWithTick(@NonNull ImageView button, @NonNull String label, @NonNull String text) {
+        if (!copyToClipboard(label, text)) return;
+        button.setImageResource(R.drawable.ui_ic_check);
+        button.announceForAccessibility("Copied");
+        button.postDelayed(() -> button.setImageResource(R.drawable.ui_ic_copy), 1500);
+    }
+
+    private boolean showMessageMenu(@NonNull View anchor, @NonNull ChatModels.Item item) {
+        String text = item.text;
+        boolean editable = messageListener != null && item.kind == ChatModels.Kind.USER
+            && !item.id.startsWith("optimistic-");
+        ChatMessageMenu.show(context, anchor, () -> copyToClipboard("message", text),
+            messageListener == null ? null : () -> messageListener.onQuote(text),
+            messageListener == null ? null : () -> messageListener.onShare(text),
+            editable ? () -> messageListener.onEdit(item.id, text) : null);
+        return true;
+    }
+
+    /** Adds "Quote" to the toolbar of a selection in {@code tv}. */
+    private void quoteSelection(@NonNull TextView tv) {
+        tv.setCustomSelectionActionModeCallback(new android.view.ActionMode.Callback() {
+            @Override
+            public boolean onCreateActionMode(android.view.ActionMode mode, android.view.Menu menu) {
+                if (messageListener != null) {
+                    menu.add(android.view.Menu.NONE, R.id.chat_quote_selection, 1, "Quote")
+                        .setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS);
+                }
+                return true;
+            }
+
+            @Override
+            public boolean onPrepareActionMode(android.view.ActionMode mode, android.view.Menu menu) {
+                return false;
+            }
+
+            @Override
+            public boolean onActionItemClicked(android.view.ActionMode mode, android.view.MenuItem menuItem) {
+                if (menuItem.getItemId() != R.id.chat_quote_selection) return false;
+                int a = Math.min(tv.getSelectionStart(), tv.getSelectionEnd());
+                int b = Math.max(tv.getSelectionStart(), tv.getSelectionEnd());
+                if (a >= 0 && b > a && messageListener != null) {
+                    messageListener.onQuote(tv.getText().subSequence(a, b).toString());
+                }
+                mode.finish();
+                return true;
+            }
+
+            @Override
+            public void onDestroyActionMode(android.view.ActionMode mode) { }
+        });
+    }
+
+    /** A fenced code block: its language and a copy button over the code, which scrolls sideways. */
+    private View buildCode(ChatMarkdownTables.Block block, int fg, int muted, int shelf, ChatModels.Item item) {
+        LinearLayout box = new LinearLayout(context);
+        box.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(ColorUtils.setAlphaComponent(shelf, 210));
+        bg.setCornerRadius(dp(10));
+        box.setBackground(bg);
+
+        LinearLayout head = new LinearLayout(context);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setPadding(dp(12), 0, 0, 0);
+        TextView language = new TextView(context);
+        language.setText(block.language.isEmpty() ? "code" : block.language);
+        language.setTextColor(muted);
+        language.setTextSize(Math.max(11f, fontSizeSp * 0.75f));
+        language.setSingleLine();
+        head.addView(language, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        ImageView copy = actionButton(R.drawable.ui_ic_copy, "Copy code", muted, dp(36));
+        copy.setOnClickListener(v -> copyWithTick(copy, "code", block.code));
+        head.addView(copy);
+        box.addView(head);
+
+        android.widget.HorizontalScrollView scroller = new android.widget.HorizontalScrollView(context);
+        scroller.setHorizontalScrollBarEnabled(false);
+        scroller.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        TextView code = new TextView(context);
+        code.setTypeface(Typeface.MONOSPACE);
+        code.setTextSize(Math.max(11f, fontSizeSp * 0.85f));
+        code.setTextColor(fg);
+        code.setLineSpacing(0f, 1.2f);
+        code.setPadding(dp(12), 0, dp(12), dp(12));
+        code.setTextIsSelectable(true);
+        code.setText(block.code, TextView.BufferType.SPANNABLE);
+        quoteSelection(code);
+        markSearch(code, item);
+        scroller.addView(code, new android.widget.FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        box.addView(scroller, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return box;
     }
 
     private boolean copyToClipboard(String label, String text) {
@@ -1769,6 +2000,7 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         tv.setLineSpacing(0f, 1.38f);
         tv.setTextIsSelectable(true);
         markwon.setMarkdown(tv, linkifyFilePaths(markdown));
+        quoteSelection(tv);
         // Selectable text gets a movement method that ignores link taps, and Markwon keeps a movement
         // method it finds: without this, file paths and URLs render as links but cannot be tapped.
         // Long-press selection still works with LinkMovementMethod.
@@ -1777,7 +2009,7 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
     }
 
     /** A table as a grid in a horizontal scroller: wide tables scroll sideways instead of being squeezed. */
-    private View buildTable(ChatMarkdownTables.Block block, int fg) {
+    private View buildTable(ChatMarkdownTables.Block block, int fg, ChatModels.Item item) {
         android.widget.HorizontalScrollView scroller = new android.widget.HorizontalScrollView(context);
         scroller.setHorizontalScrollBarEnabled(false);
         scroller.setOverScrollMode(View.OVER_SCROLL_NEVER);
@@ -1790,10 +2022,10 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         frame.setCornerRadius(dp(6));
         table.setBackground(frame);
         table.setShowDividers(LinearLayout.SHOW_DIVIDER_NONE);
-        addTableRow(table, block.header, block.align, fg, headerBg, border, true);
+        addTableRow(table, block.header, block.align, fg, headerBg, border, true, item);
         for (int r = 0; r < block.rows.size(); r++) {
             addTableRow(table, block.rows.get(r), block.align, fg, r % 2 == 1 ? zebraBg : Color.TRANSPARENT,
-                border, false);
+                border, false, item);
         }
         scroller.addView(table, new android.widget.FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -1805,7 +2037,7 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
     }
 
     private void addTableRow(android.widget.TableLayout table, List<String> cells, int[] align, int fg,
-                             int bg, int border, boolean header) {
+                             int bg, int border, boolean header, ChatModels.Item item) {
         android.widget.TableRow row = new android.widget.TableRow(context);
         row.setBackgroundColor(bg);
         for (int c = 0; c < cells.size(); c++) {
@@ -1821,6 +2053,8 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
                 : align[c] == ChatMarkdownTables.CENTER ? Gravity.CENTER_HORIZONTAL : Gravity.START);
             tv.setTextIsSelectable(true);
             tv.setText(markwon.toMarkdown(linkifyFilePaths(cells.get(c))));
+            quoteSelection(tv);
+            markSearch(tv, item);
             tv.setMovementMethod(android.text.method.LinkMovementMethod.getInstance());
             android.widget.TableRow.LayoutParams lp = new android.widget.TableRow.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT);
