@@ -59,7 +59,7 @@ in
 {
   inherit rustPlatform linker ndkToolchain;
   # C compiler and archiver for build scripts of dependencies that compile C
-  # (ring): the same driver the linker uses, and the NDK's llvm-ar.
+  # (aws-lc-sys): the same driver the linker uses, and the NDK's llvm-ar.
   cc = linker;
   ar =
     if system == "x86_64-linux" then
