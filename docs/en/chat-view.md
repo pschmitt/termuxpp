@@ -260,16 +260,17 @@ When a background command or subagent of Claude's finishes, its notice
 with a dot in its outcome's colour: green when it succeeded, red when it
 failed, grey when it was stopped.
 
-What the agent did between two messages is one pill, as in tmux-harness's web
-page: `3 tool calls, 2 edits`, with the step that runs now beside it in
-yellow, and `1 failed` in red. Tap it for a row per step: a brain for
-thinking (with how the thought begins), a terminal for commands, a pencil for
-edits and a wrench for other tools, then the tool's name and what it was
-about. A step that runs is yellow, one that failed is red, with the first line
-of its error under it (`⎿  Couldn't write file`). Tap a row for the whole of
-it: the command with its other arguments, the output, the diff or the
-thought, all selectable. A single step has its row without a pill, and images
-of steps show without opening anything.
+What the agent did between two messages is one plain line, as in tmux-harness's
+web page: `Ran 5 commands, edited 2 files (1 failed) +37 −4`. While it works, the
+line names the step that runs, in yellow. Tap it for a row per step: what it was
+for in the agent's own words (`Check how the retries went`, `Edited login.rs`),
+and below it, smaller, the command, the folder or the tool. A brain stands for
+thinking, a terminal for commands, a pencil for edits, a magnifier for searches
+and a wrench for other tools. A step that failed says so in red, with the first
+line of its error under it (`⎿  Couldn't write file`). Tap a row for the whole of
+it: the command with its other arguments, the output, the diff or the thought,
+all selectable. A single step is its own line, and images of steps show without
+opening anything. The line counts of edits need a tmux-harness that sends them.
 
 An API or provider error of the agent (a 500 from a gateway, a rate or usage
 limit, a failed login) stands in the conversation where it happened, as a red

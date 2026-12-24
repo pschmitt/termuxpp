@@ -54,23 +54,38 @@ public class ChatToolLookTest {
         return item(id, ChatModels.Kind.DIFF, "@@ -1 +1 @@\n-old\n+new", path, null, null, null, status);
     }
 
-    private static void assertStep(int icon, String name, String detail, ChatModels.Item item) {
+    private static void assertStep(int icon, String title, String detail, ChatModels.Item item) {
         ChatToolLook.Step step = ChatToolLook.step(item);
-        assertEquals(icon, step.icon);
-        assertEquals(name, step.name);
+        assertEquals(icon, ChatToolLook.sort(item).icon);
+        assertEquals(title, step.title);
         assertEquals(detail, step.detail);
+    }
+
+    private static ChatModels.Item bash(String id, String summary, String input) {
+        return item(id, ChatModels.Kind.TOOL_CALL, "", "Bash", "Bash: " + summary, input, null, "ok");
     }
 
     @Test
     public void everyKindHasItsIconAndWords() {
         assertStep(R.drawable.ui_ic_tool_brain, "Thinking", "First the clock. Then", thought("a", "First the clock.\n\nThen"));
-        assertStep(R.drawable.ui_ic_tool_pencil, "Edit", "/src/login.rs", edit("b", "/src/login.rs", "ok"));
-        assertStep(R.drawable.ui_ic_tool_terminal, "Bash", "cargo test", call("c", "Bash", "Bash: cargo test", "ok"));
-        assertStep(R.drawable.ui_ic_tool_terminal, "exec_command", "ls", call("d", "exec_command", "exec_command: ls", "ok"));
-        assertStep(R.drawable.ui_ic_tool_terminal, "run_command", "ls", call("e", "default_api:run_command", "run_command: ls", "ok"));
-        assertStep(R.drawable.ui_ic_tool_wrench, "Read", "a.txt", call("f", "Read", "Read: a.txt", "ok"));
-        assertStep(R.drawable.ui_ic_tool_wrench, "search/web", "rust", call("g", "mcp__plugin_hm_search__web", "search/web: rust", "ok"));
+        assertStep(R.drawable.ui_ic_tool_pencil, "Edited login.rs", "/src", edit("b", "/src/login.rs", "ok"));
+        assertStep(R.drawable.ui_ic_tool_pencil, "Edited a.ts", "~/app", edit("b", "/home/me/app/a.ts", "ok"));
+        assertStep(R.drawable.ui_ic_tool_terminal, "Ls", "", call("d", "exec_command", "exec_command: ls", "ok"));
+        assertStep(R.drawable.ui_ic_tool_wrench, "Read a.txt", "~/app", call("f", "Read", "Read: /home/me/app/a.txt", "ok"));
+        assertStep(R.drawable.ui_ic_tool_wrench, "Rust", "Search: web", call("g", "mcp__plugin_hm_search__web", "search/web: rust", "ok"));
+        assertStep(R.drawable.ui_ic_tool_wrench, "Start work", "Concord", call("g", "mcp__plugin_hm_concord__start_work", "hm/concord/start_work", "ok"));
         assertStep(R.drawable.ui_ic_tool_wrench, "tool", "", call("h", null, null, "ok"));
+    }
+
+    @Test
+    public void aCommandHasItsPurposeFirst() {
+        assertStep(R.drawable.ui_ic_tool_terminal, "Check the retries", "tail -n 5 log",
+            bash("a", "Check the retries", "{\"command\":\"tail -n 5 log\\npwd\",\"description\":\"Check the retries\"}"));
+        // The stream cuts long inputs
+        assertStep(R.drawable.ui_ic_tool_terminal, "Check", "echo \"a && b", bash("b", "Check", "{\"command\": \"echo \\\"a && b"));
+        ChatToolLook.Step bare = ChatToolLook.step(bash("c", "tail -n 5", "{\"command\":\"tail -n 5 log\"}"));
+        assertEquals("tail -n 5 log", bare.title);
+        assertTrue(bare.code);
     }
 
     @Test
@@ -94,15 +109,32 @@ public class ChatToolLookTest {
     }
 
     @Test
-    public void thePillCounts() {
-        assertEquals("Thinking", ChatToolLook.summary(Arrays.asList(thought("a", "x"), thought("b", "y"))));
-        assertEquals("1 tool call, 1 edit", ChatToolLook.summary(Arrays.asList(thought("a", "x"),
-            call("b", "Bash", "ls", "ok"), edit("c", "f", "ok"))));
-        List<ChatModels.Item> items = Arrays.asList(call("a", "Bash", "ls", "error"), call("b", "Read", "f", "running"),
-            edit("c", "f", "ok"), edit("d", "g", "error"));
-        assertEquals("2 tool calls, 2 edits, 2 failed", ChatToolLook.summary(items));
+    public void theLineSumsUp() {
+        assertEquals("Thought", ChatToolLook.summary(Arrays.asList(thought("a", "x"), thought("b", "y"))).text);
+        List<ChatModels.Item> items = Arrays.asList(thought("t", "x"), call("a", "Bash", "ls", "error"), call("b", "Bash", "ls", "running"),
+            call("r", "Read", "f", "ok"), edit("c", "/f", "ok").withLines(30, 4), edit("d", "/f", "ok").withLines(7, 0),
+            edit("e", "/g", "error").withLines(99, 99), call("m", "mcp__plugin_hm_concord__start_work", "", "ok"));
+        ChatToolLook.Summary sum = ChatToolLook.summary(items);
+        assertEquals("Ran 2 commands, read a file, edited 2 files, used Concord", sum.text);
+        assertEquals(ChatToolLook.Sort.EDIT, sum.sort);
+        assertEquals(2, sum.failed);
+        assertEquals(37, sum.added);
+        assertEquals(4, sum.removed);
         assertEquals("b", ChatToolLook.running(items).id);
-        assertNull(ChatToolLook.running(items.subList(2, 4)));
+        assertNull(ChatToolLook.running(items.subList(3, 6)));
+        assertEquals("Check the retries", ChatToolLook.summary(Arrays.asList(thought("t", "x"),
+            bash("a", "check the retries", "{\"command\":\"tail log\"}"))).text);
+        assertEquals("Ran a command", ChatToolLook.summary(Collections.singletonList(
+            bash("a", "tail log", "{\"command\":\"tail log\"}"))).text);
+    }
+
+    @Test
+    public void aDiffKeepsItsLineCounts() throws Exception {
+        ChatModels.Item item = ChatModels.Item.fromJson(new org.json.JSONObject(
+            "{\"kind\":\"diff\",\"id\":\"d\",\"path\":\"/a\",\"diff\":\"+x\",\"status\":\"ok\",\"diffTruncated\":true,\"added\":12,\"removed\":3}"));
+        assertEquals(12, item.added);
+        assertEquals(3, item.removed);
+        assertTrue(item.shortened);
     }
 
     private static Context themed() {
@@ -133,35 +165,38 @@ public class ChatToolLookTest {
         return all.toString();
     }
 
-    private static List<ChatModels.Item> work() {
+    private static List<ChatModels.Item> work(boolean running) {
         return new ArrayList<>(Arrays.asList(
             thought("t1", "The login test compares local time with UTC, so it only fails where the zone differs."),
-            item("c1", ChatModels.Kind.TOOL_CALL, "", "Bash", "Bash: cargo test login",
+            item("c1", ChatModels.Kind.TOOL_CALL, "", "Bash", "Bash: Run the login tests",
                 "{\"command\":\"cargo test login\",\"description\":\"Run the login tests\"}",
                 "running 1 test\ntest login ... ok", "ok"),
             call("c2", "mcp__plugin_hm_search__web", "search/web: rust chrono utc", "ok"),
-            edit("d1", "/home/me/project/crates/server/src/session/login.rs", "ok"),
+            edit("d1", "/home/me/project/crates/server/src/session/login.rs", "ok").withLines(37, 4),
             item("c3", ChatModels.Kind.TOOL_CALL, "", "Write", "Write: notes.md", null, "Couldn't write file", "error"),
-            call("c4", "Bash", "Bash: cargo clippy --all-targets --workspace", "running")));
+            call("c4", "Bash", "Bash: cargo clippy --all-targets --workspace", running ? "running" : "ok")));
     }
 
     @Test
-    public void aTapOpensThePillAndThenAStep() {
+    public void aTapOpensTheLineAndThenAStep() {
         Context c = themed();
         ChatAdapter adapter = new ChatAdapter(c, (urls, i) -> { }, p -> { });
-        adapter.submitList(work());
+        adapter.submitList(work(true));
+        assertTrue(described(bind(adapter, c, 0), "Running: Cargo clippy") != null);
+        adapter.submitList(work(false));
         LinearLayout row = bind(adapter, c, 0);
-        View pill = described(row, "4 tool calls, 1 edit, 1 failed, running cargo clippy");
-        assertTrue(text(row), pill != null && pill.getMinimumHeight() > 0);
+        View over = described(row, "Ran 2 commands, used Search, edited 2 files, 1 failed, 37 lines added, 4 removed");
+        assertTrue(text(row), over != null && over.getMinimumHeight() > 0);
         assertNull(described(row, "Thinking"));
-        pill.performClick();
+        over.performClick();
         row = bind(adapter, c, 0);
         assertTrue(described(row, "Thinking, The login test") != null);
-        assertTrue(described(row, "Write, notes.md, failed") != null);
+        assertTrue(described(row, "Wrote notes.md, failed") != null);
         assertTrue(text(row), text(row).contains("\u23bf  Couldn't write file"));
-        described(row, "Bash, cargo test login").performClick();
+        described(row, "Run the login tests, cargo test login").performClick();
         row = bind(adapter, c, 0);
-        assertTrue(text(row), text(row).contains("description: Run the login tests"));
+        assertTrue(text(row), text(row).contains("cargo test login"));
+        assertTrue("said once", !text(row).contains("description:"));
         assertTrue(text(row), text(row).contains("test login ... ok"));
     }
 
@@ -171,7 +206,7 @@ public class ChatToolLookTest {
         ChatAdapter adapter = new ChatAdapter(c, (urls, i) -> { }, p -> { });
         adapter.submitList(new ArrayList<>(Arrays.asList(thought("t", " "), call("c", "Bash", "Bash: ls", "ok"))));
         assertEquals(1, adapter.getItemCount());
-        assertTrue(described(bind(adapter, c, 0), "Bash, ls") != null);
+        assertTrue(described(bind(adapter, c, 0), "Ls") != null);
         adapter.submitList(new ArrayList<>(Collections.singletonList(thought("t", ""))));
         assertEquals(0, adapter.getItemCount());
     }
@@ -198,14 +233,14 @@ public class ChatToolLookTest {
                 adapter.setTypography(null, sp);
                 List<ChatModels.Item> items = new ArrayList<>();
                 items.add(item("a0", ChatModels.Kind.ASSISTANT, "I will look at the test first.", null, null, null, null, null));
-                items.addAll(work());
+                items.addAll(work(false));
                 items.add(item("a1", ChatModels.Kind.ASSISTANT, "It compares **local time** with UTC.", null, null, null, null, null));
                 items.add(call("s", "Read", "Read: Cargo.toml", "ok"));
                 adapter.submitList(items);
                 if (open == 1) {
-                    described(bind(adapter, c, 1), "4 tool calls").performClick();
-                    described(bind(adapter, c, 1), "Bash, cargo test").performClick();
-                    described(bind(adapter, c, 1), "Edit").performClick();
+                    described(bind(adapter, c, 1), "Ran 2").performClick();
+                    described(bind(adapter, c, 1), "Run the login").performClick();
+                    described(bind(adapter, c, 1), "Edited login").performClick();
                 }
                 for (int i = 0; i < 4; i++) col.addView(bind(adapter, c, i));
             }

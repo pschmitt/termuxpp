@@ -2179,11 +2179,11 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         ChatToolLook.Style style = new ChatToolLook.Style(context, fg, muted, shelf, fontSizeSp, proseTypeface);
 
         if (items.size() == 1) {
-            // Alone it needs no pill: the row says more in the same place
-            bindActivityEntry(root, items.get(0), style, position);
+            // A single step needs no line over it
+            bindActivityEntry(root, items.get(0), style, true, position);
         } else {
             boolean open = expandedIds.contains(groupId);
-            root.addView(ChatToolLook.pill(style, items, open, () -> toggleExpand(groupId, position)),
+            root.addView(ChatToolLook.over(style, items, open, () -> toggleExpand(groupId, position)),
                 new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             if (open) {
                 LinearLayout railWrap = new LinearLayout(context);
@@ -2196,7 +2196,7 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
                 railWrap.addView(rail, railLp);
                 LinearLayout list = new LinearLayout(context);
                 list.setOrientation(LinearLayout.VERTICAL);
-                for (ChatModels.Item child : items) bindActivityEntry(list, child, style, position);
+                for (ChatModels.Item child : items) bindActivityEntry(list, child, style, false, position);
                 railWrap.addView(list, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
                 root.addView(railWrap, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -2209,9 +2209,9 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         addImageStrip(root, groupImages, dp(4));
     }
 
-    private void bindActivityEntry(LinearLayout parent, ChatModels.Item item, ChatToolLook.Style style, int position) {
+    private void bindActivityEntry(LinearLayout parent, ChatModels.Item item, ChatToolLook.Style style, boolean alone, int position) {
         boolean open = expandedIds.contains(item.id);
-        parent.addView(ChatToolLook.row(style, item, open, () -> toggleExpand(item.id, position)),
+        parent.addView(ChatToolLook.row(style, item, open, alone, () -> toggleExpand(item.id, position)),
             new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         String failure = open ? null : failureLine(item);
         if (failure != null) {

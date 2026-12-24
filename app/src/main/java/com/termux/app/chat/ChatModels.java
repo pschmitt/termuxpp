@@ -1049,6 +1049,9 @@ public final class ChatModels {
         public final int httpStatus;
         /** The input, output or diff is only a preview; {@link ChatClient#fetchItem} has the whole. */
         public final boolean shortened;
+        /** Of a diff: its lines, counted over the whole change. */
+        public final int added;
+        public final int removed;
 
         public Item(@NonNull String id, @NonNull Kind kind, @Nullable String timestamp, @NonNull String text,
                     @Nullable String name, @Nullable String summary, @Nullable String input,
@@ -1069,13 +1072,16 @@ public final class ChatModels {
                     @Nullable String output, @Nullable String status, @NonNull List<ImageRef> images,
                     @NonNull List<ImageChip> chips, @Nullable String errorCode, int httpStatus) {
             this(id, kind, timestamp, text, name, summary, input, output, status, images, chips, errorCode,
-                httpStatus, false);
+                httpStatus, false, 0, 0);
         }
 
         private Item(@NonNull String id, @NonNull Kind kind, @Nullable String timestamp, @NonNull String text,
                      @Nullable String name, @Nullable String summary, @Nullable String input,
                      @Nullable String output, @Nullable String status, @NonNull List<ImageRef> images,
-                     @NonNull List<ImageChip> chips, @Nullable String errorCode, int httpStatus, boolean shortened) {
+                     @NonNull List<ImageChip> chips, @Nullable String errorCode, int httpStatus, boolean shortened,
+                     int added, int removed) {
+            this.added = added;
+            this.removed = removed;
             this.shortened = shortened;
             this.id = id;
             this.kind = kind;
@@ -1095,7 +1101,13 @@ public final class ChatModels {
         @NonNull
         private Item asShortened(boolean isShortened) {
             return isShortened ? new Item(id, kind, timestamp, text, name, summary, input, output, status, images,
-                chips, errorCode, httpStatus, true) : this;
+                chips, errorCode, httpStatus, true, added, removed) : this;
+        }
+
+        @NonNull
+        Item withLines(int added, int removed) {
+            return new Item(id, kind, timestamp, text, name, summary, input, output, status, images, chips, errorCode,
+                httpStatus, shortened, added, removed);
         }
 
         /** An agent error or retry notice: a system item with status {@code error} or {@code retrying}. */
@@ -1135,7 +1147,8 @@ public final class ChatModels {
                         obj.optString("path", "file"),
                         null, null,
                         obj.optString("status", "ok"),
-                        Collections.emptyList()).asShortened(obj.optBoolean("diffTruncated"));
+                        Collections.emptyList()).asShortened(obj.optBoolean("diffTruncated"))
+                        .withLines(obj.optInt("added"), obj.optInt("removed"));
                 case "shell":
                     // A `!` command the user ran: text is the command
                     return new Item(id, Kind.SHELL, ts, obj.optString("command", ""),
@@ -1173,6 +1186,8 @@ public final class ChatModels {
                 && Objects.equals(summary, other.summary)
                 && Objects.equals(output, other.output)
                 && shortened == other.shortened
+                && added == other.added
+                && removed == other.removed
                 && Objects.equals(status, other.status)
                 && images.equals(other.images)
                 && chips.equals(other.chips)
