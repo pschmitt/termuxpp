@@ -139,7 +139,7 @@ public class ChatTableTest {
         View root = ((ViewGroup) h.itemView).getChildAt(0) instanceof ViewGroup
             ? findLongClickable(h.itemView) : h.itemView;
         assertNotNull(root);
-        android.widget.LinearLayout menu = ChatMessageMenu.build(c, () -> { }, null, null, null, () -> { });
+        android.widget.LinearLayout menu = ChatMessageMenu.build(c, () -> { }, null, null, null, null, null, () -> { });
         assertEquals("only copying without a composer to quote in", 1, menu.getChildCount());
         View copy = byDescription(h.itemView, "Copy answer");
         assertNotNull(copy);

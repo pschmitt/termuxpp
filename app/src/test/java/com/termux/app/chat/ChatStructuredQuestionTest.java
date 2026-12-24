@@ -323,4 +323,20 @@ public class ChatStructuredQuestionTest {
         for (View v : all(card)) if (v instanceof Button) v.performClick();
         assertEquals(Arrays.asList("deny", "approve", "escape"), sent);
     }
+
+    @Test
+    public void whatTheAgentWarnsAboutIsOnTheCard() throws Exception {
+        JSONObject json = new JSONObject("{\"title\":\"Bash command · from the fork agent\","
+            + "\"question\":\"Do you want to proceed?\",\"detail\":[\"rm -r build\"],\"options\":["
+            + "{\"key\":\"1\",\"label\":\"Yes\"},{\"key\":\"3\",\"label\":\"No\"}]}");
+        ChatModels.ApprovalDialog plain = ChatModels.ApprovalDialog.fromJson(json);
+        ChatModels.ApprovalDialog warned =
+            ChatModels.ApprovalDialog.fromJson(json.put("warning", "Not sure it read this command"));
+        assertFalse("The card is drawn again when the warning comes",
+            plain.signature().equals(warned.signature()));
+        ChatQuestionModel model = ChatQuestionModel.from(warned);
+        assertEquals("Not sure it read this command", model.warning);
+        assertEquals("Claude needs your approval: Bash command · from the fork agent. "
+            + "Warning: Not sure it read this command", ChatFeel.dialogSpoken("Claude", warned));
+    }
 }

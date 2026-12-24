@@ -268,6 +268,15 @@ public class ChatMessageActionsTest {
         assertNull(ChatShortcuts.find("chat:other/s6", Collections.singletonList(six)));
     }
 
+    @Test
+    public void aLongPressOnAPromptsTextOpensItsMenu() {
+        android.app.Activity activity = org.robolectric.Robolectric.buildActivity(android.app.Activity.class).setup().get();
+        View row = bind(adapter(item("u", ChatModels.Kind.USER, "Do it again")), 0);
+        activity.setContentView(row);
+        assertTrue("The menu took it, not the selection", textWith(row, "Do it again").performLongClick());
+        assertFalse(textWith(row, "Do it again").hasSelection());
+    }
+
     // ---- screenshots, made-up conversation, to $TPP_SCREENSHOTS
 
     @Test
@@ -312,7 +321,8 @@ public class ChatMessageActionsTest {
         FrameLayout menu = new FrameLayout(c);
         float d = c.getResources().getDisplayMetrics().density;
         menu.setPadding(Math.round(16 * d), 0, 0, Math.round(16 * d));
-        menu.addView(ChatMessageMenu.build(c, () -> { }, () -> { }, () -> { }, () -> { }, () -> { }),
+        menu.addView(ChatMessageMenu.build(c, () -> { }, () -> { }, () -> { }, () -> { }, () -> { }, () -> { },
+            () -> { }),
             new FrameLayout.LayoutParams(Math.round(240 * d), ViewGroup.LayoutParams.WRAP_CONTENT));
         all.addView(menu);
         int w = Math.round(411 * d);

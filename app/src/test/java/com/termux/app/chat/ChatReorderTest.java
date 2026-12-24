@@ -181,4 +181,15 @@ public class ChatReorderTest {
         List<ChatModels.Session> copy = new ArrayList<>(shared);
         assertEquals(ids(copy), ids(shared));
     }
+
+    @Test
+    public void aPinnedRowStaysAmongThePinned() throws Exception {
+        List<ChatModels.Session> list = one();
+        list.get(0).pinned = true;
+        list.get(1).pinned = true;
+        assertNull("Not out of the pinned ones", ChatReorder.drop(list, 0, 2));
+        assertNull("Nor into them", ChatReorder.drop(list, 3, 1));
+        assertEquals("b,a,c,d", ids(ChatReorder.drop(list, 0, 1).sessions));
+        assertEquals("a,b,d,c", ids(ChatReorder.drop(list, 3, 2).sessions));
+    }
 }

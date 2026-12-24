@@ -520,6 +520,7 @@ final class SidebarView extends FrameLayout {
         @Override
         void bind() {
             SidebarModel.Row row = item.row;
+            line.setPinned(row.chat != null && row.chat.pinned);
             line.bind(row.name, row.program, row.chat != null ? row.chat.agentColor() : null, row.state, row.line,
                 since(row), item.text, row.current);
         }

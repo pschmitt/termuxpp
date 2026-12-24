@@ -185,6 +185,8 @@ project and model are in the conversation's details.
   closes in a row share one snackbar.
 - Press and hold a row, then drag it to reorder. The order is the order of the
   tmux windows on that host, so the real windows move.
+- Pinned conversations stand first, under **Pinned**, each with a pin; they are
+  reordered among themselves. Pin one in its [info sheet](#info-sheet).
 - The magnifier opens a search field: the list keeps the conversations that have
   every word in their title, host, agent, tmux window, folder or last message.
   Rows cannot be reordered meanwhile. To search the messages of recorded
@@ -232,7 +234,8 @@ is gone can be read but not resumed. Needs a current `tmux-harnessd`.
 ### Info sheet
 
 The info sheet of a conversation shows the title and host, a **Search** row
-(see [Search](#search)), a **Model** row, for
+(see [Search](#search)), a **Name** row to call the conversation what you like
+(**Agent's title** gives it back its own), a **Pin** row, a **Model** row, for
 Claude a **Permission mode** row, a read-only **Context** row (the share of the
 context window in use and what the session cost, for the agents that report
 them; agy reports no window size, so its row shows the tokens in context, such as
@@ -248,6 +251,18 @@ conversation away in the list does, for every agent: it closes the tmux window
 on the host, the Chat View moves on to another conversation, and the same
 **Undo** snackbar appears at the bottom to reopen the agent with its resume
 command.
+
+Names and pins are kept by the daemon on the conversation's host, so every
+device and the web page show the same. They work for every agent, once the
+daemon knows which conversation it is (after the first message), and need a
+current `tmux-harnessd`. The agent itself does not see the name.
+
+### An empty conversation
+
+A conversation without messages offers prompts to begin with. A tap puts one
+into the composer, where you can change it before you send it. Your own come
+first: long-press a prompt you sent and choose **Save as a prompt**. Long-press
+an offered prompt to remove it. They are saved on the phone.
 
 ### Conversation
 
@@ -373,9 +388,12 @@ all hosts.
   selection toolbar. The quote goes into the composer after what is there, with
   `> ` in front of every line, and you type below it. A quote longer than 1200
   characters is cut and ends with `…`.
-- **Long press** beside the text of a message (also in the edge of your own
-  bubble) for the same as a menu: **Copy**, **Quote in reply**, **Share**, and
-  for your own prompts [**Edit in a new chat**](#edit-an-earlier-prompt).
+- **Long press** anywhere on one of your prompts, or beside the text of an
+  answer, for a menu: **Copy**, **Quote in reply** and **Share**. For your
+  prompts it also has **Select text** (opens the text on its own, where you
+  can select a part),
+  [**Edit in a new chat**](#edit-an-earlier-prompt) and
+  [**Save as a prompt**](#an-empty-conversation).
 - **Code blocks** have their language and a copy button on top; the button
   copies the code without the fences. Long lines scroll sideways. A block inside
   a quote or deep in a nested list is drawn as before, without a button.
@@ -410,7 +428,11 @@ conversation shows it, with the command or diff it is about. All questions of
 one `AskUserQuestion` are on one card. A long command is folded; tap it to read
 all of it. For Claude the card also names the subagent that asks and ends the
 command with its description. Claude's own warnings about a command (that it
-could not be read safely) are only in the terminal. Approvals have **Allow** and **Deny**
+could not be read safely) stand under it with a warning icon, and in the
+notification. The daemon reads them from the prompt in the terminal, since the
+hook does not report them, so for a request of the main agent they appear only
+once Claude shows its own prompt. A subagent's request is shown in the terminal
+and on the card at the same time. Approvals have **Allow** and **Deny**
 buttons; question options are buttons, and the composer answers with free text
 ("Or type another answer…"). The same buttons are in the notification. If you
 answer in the terminal first, the card goes away.
@@ -661,6 +683,19 @@ runs; that timer stops when the row is hidden or detached.
   the file.
 - **Tables and Markdown.** Tables are drawn as grids with column alignment;
   long-pressing one outside its text copies its Markdown.
+- **Math.** LaTeX in `$…$`, `$$…$$`, `\(…\)`, `\[…\]` and ```` ```math ````
+  blocks is drawn as formulas, also in tables. A single dollar sign counts only
+  where the text reads like a formula, so prices and shell variables stay as
+  they are. What cannot be drawn stays LaTeX, and copying gives the LaTeX. The
+  library is [JLaTeXMath for Android](https://github.com/noties/jlatexmath-android).
+- **Diagrams.** A ```` ```mermaid ```` block is drawn once it is complete. Tap the
+  diagram to zoom, or the terminal icon to see its code. The app has
+  [Mermaid](https://mermaid.js.org) (MIT licence) on board and draws in a web view
+  without network access. A diagram with an error stays code and says why.
+- **Touch feedback.** A tick when you send, answer or allow, another when you
+  deny. It follows the system's touch feedback setting.
+- **Screen readers.** With TalkBack on, a finished answer and a new question or
+  approval (with its warning) are announced while the Chat View is open.
 - **Shell cards.** A `!` command appears as a card with the command and its
   output, folded when it is long.
 - **Activity.** Background commands, monitors and subagents are counted on a
@@ -774,6 +809,8 @@ The daemon declares what each agent supports. "Partial" says why.
 | `!` shell cards | yes | not verified | not verified | not verified |
 | Resume after close | yes | yes | partial: only when the session id is certain | yes |
 | [Edit an earlier prompt](#edit-an-earlier-prompt) in a new chat | yes | yes, a prompt that started a turn | yes, through the server | no |
+| [Name and pin](#info-sheet) | yes | yes | yes | yes |
+| Warning on the approval card | yes, from the prompt in the terminal | none reported | none reported | none reported |
 | Interrupt | Escape | app-server | server | Escape |
 | Compaction | live row (`PreCompact` hook, screen fallback without hooks) and divider with trigger and tokens | divider only (the `compacted` record; no trigger) | divider only, with the trigger (`auto` or `manual`) | divider only, from the summary message; no live row |
 | Agent errors | yes, from the transcript | yes, from the rollout (retries too); not verified against a rollout that holds one | yes, from the database | no structured error: the card above the composer, read from the screen |

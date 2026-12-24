@@ -239,4 +239,23 @@ public class ChatConversationSheetTest {
         assertNull(content.closeRow);
         assertNull(findDescribed(content.view, "Close conversation"));
     }
+
+    @Test
+    public void aConversationIsNamedAndPinnedFromItsSheet() throws Exception {
+        java.util.List<String> events = new java.util.ArrayList<>();
+        android.content.Context c = new android.view.ContextThemeWrapper(
+            org.robolectric.RuntimeEnvironment.getApplication(), com.termux.R.style.Theme_TermuxApp_DayNight_NoActionBar);
+        ChatModels.Session s = ChatModels.Session.fromJson(new org.json.JSONObject(
+            "{\"id\":\"s\",\"agent\":\"claude\",\"title\":\"My name\",\"renamed\":true,\"pinned\":true}"));
+        assertTrue(s.pinned && s.renamed);
+        ChatConversationSheet.Content content = ChatConversationSheet.build(c,
+            new com.google.android.material.bottomsheet.BottomSheetDialog(c), s, 0xFF5E81AC, null, () -> { }, () -> { },
+            null, null, new ChatConversationSheet.Labels() {
+                @Override public void onRename() { events.add("rename"); }
+                @Override public void onPin(boolean pin) { events.add("pin " + pin); }
+            });
+        content.nameRow.performClick();
+        content.pinRow.performClick();
+        assertEquals(java.util.Arrays.asList("rename", "pin false"), events);
+    }
 }

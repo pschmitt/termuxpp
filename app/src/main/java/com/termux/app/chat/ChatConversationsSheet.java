@@ -155,7 +155,7 @@ public final class ChatConversationsSheet {
     /** Whether two versions of a session look the same in a row. */
     static boolean rowSame(@NonNull ChatModels.Session a, @NonNull ChatModels.Session b) {
         return a.agent.equals(b.agent) && a.displayName().equals(b.displayName()) && a.windowIndex == b.windowIndex
-            && a.paneId.equals(b.paneId) && Objects.equals(a.state, b.state) && a.stateSinceMs == b.stateSinceMs
+            && a.pinned == b.pinned && a.paneId.equals(b.paneId) && Objects.equals(a.state, b.state) && a.stateSinceMs == b.stateSinceMs
             && Objects.equals(a.look, b.look) && Objects.equals(a.lastSnippet, b.lastSnippet)
             && (!"waiting".equals(a.state) || Objects.equals(a.prompt, b.prompt)
                 && Objects.equals(a.dialog == null ? null : a.dialog.signature(),
@@ -552,14 +552,17 @@ public final class ChatConversationsSheet {
                 String h = row.current[0].host;
                 if (h != null && !h.isEmpty()) hostSet.add(h);
             }
+            boolean pins = !openRows.isEmpty() && openRows.get(0).current[0].pinned;
+            boolean severalHosts = hostSet.size() > 1;
             StringBuilder sig = new StringBuilder();
             List<Row> firsts = new ArrayList<>();
             List<String> labels = new ArrayList<>();
-            if (hostSet.size() > 1) {
+            if (severalHosts || pins) {
                 String last = null;
                 for (Row row : openRows) {
                     String h = row.current[0].host;
-                    String label = h != null && !h.isEmpty() ? h : "local";
+                    String label = row.current[0].pinned ? "Pinned" : !severalHosts ? "Others"
+                        : h != null && !h.isEmpty() ? h : "local";
                     if (!label.equals(last)) {
                         firsts.add(row);
                         labels.add(label);
@@ -787,15 +790,16 @@ public final class ChatConversationsSheet {
     }
 
     /**
-     * The sessions in the order of the list: by host (alphabetical, the active host first if there is one), then
-     * tmux window index, then pane id. Without an active host the order does not depend on the shown conversation,
+     * The sessions in the order of the list: the pinned ones first, then by host (alphabetical, the active host
+     * first if there is one), then tmux window index, then pane id. Without an active host the order does not depend on the shown conversation,
      * which is what cycling through the conversations needs.
      */
     @NonNull
     static List<ChatModels.Session> sorted(@NonNull List<ChatModels.Session> rawSessions, @Nullable String activeHost) {
         List<ChatModels.Session> sessions = new ArrayList<>(rawSessions);
         Collections.sort(sessions, Comparator
-            .comparing((ChatModels.Session s) -> {
+            .comparing((ChatModels.Session s) -> !s.pinned)
+            .thenComparing((ChatModels.Session s) -> {
                 String h = s.host != null ? s.host : "";
                 if (activeHost != null && activeHost.equals(h)) return "";
                 return h;

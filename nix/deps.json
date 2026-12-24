@@ -811,13 +811,13 @@
    "jar": "sha256-1OvhcR3gz1CcTVYiRWJLohqxR5RLzd5jUb+26NrM+CY=",
    "pom": "sha256-JhPXZpT9SkW7xosWXBRTfVtUadvqbap32cMuj4VCFHM="
   },
-  "dl/android/maven2/com/android/tools#desugar_jdk_libs/1.1.5": {
-   "jar": "sha256-UrOQsDjF/WKx7Gl7314jasMoZ1Zmc1DlRmg47eqcsm4=",
-   "pom": "sha256-yuWxmcGVop1s5/6v9KCx66ddP943muxcoAAUYjIJKuw="
+  "dl/android/maven2/com/android/tools#desugar_jdk_libs/2.1.5": {
+   "jar": "sha256-2ARL764JV4G5qAvx+qku3DA4LXXUN0dnhMG/mRWYqXY=",
+   "pom": "sha256-LhlYgPFdRUXI1gstLKxSIBzPmNt6Kdsld61YJqkw/Mo="
   },
-  "dl/android/maven2/com/android/tools#desugar_jdk_libs_configuration/1.1.5": {
-   "jar": "sha256-TtHpIf0P/P7vLxDOJI93JbE59ZPUvDVJv2lLLk0/c6U=",
-   "pom": "sha256-d2q/QW3kMaRCdxHM0Ns0lpL0ruzDp9m9MrT7ADHRVRM="
+  "dl/android/maven2/com/android/tools#desugar_jdk_libs_configuration/2.1.5": {
+   "jar": "sha256-e8kFGzoewZgGMR3Laqm5un75wiyqb0gQ2lW94oX7d3A=",
+   "pom": "sha256-sgmXNbk5BdbwG1LhNtE2QoDNanLG5+o74nSmxncD8rQ="
   },
   "dl/android/maven2/com/android/tools#dvlib/31.13.2": {
    "jar": "sha256-488/3JR3iN7o1bqnbLcqZlcRdLxHQe3w47q5enypDhs=",
@@ -2426,6 +2426,12 @@
   "org/tensorflow#tensorflow-lite-metadata/0.2.0": {
    "jar": "sha256-6fGLikHwF+kDPLDthciiuiMHKSzf4l6uNlkj56MdKnA=",
    "pom": "sha256-D+MTJug7diLLzZx11GeykfAf/jzG4+dmUawFocHHo2A="
+  },
+  "ru/noties#jlatexmath-android/0.2.0": {
+   "pom": "sha256-eEvBk0oSqNCCAaAL2aCYOQvC2WmjLYvfeHTxyAeaY6g="
+  },
+  "ru/noties/jlatexmath-android/0.2.0/jlatexmath-android-0.2.0": {
+   "aar": "sha256-sWgkMo1F7YaJL3+Kp0pUL8NhuKlABN6Mpa6GETt4qJ8="
   }
  },
  "https://maven.google.com": {
@@ -2463,7 +2469,7 @@
    "xml": "sha256-Ew8Yf2jjLfnpmulxSpC9XE6aVpDFvK9/ZPR1BTLkhEQ="
   },
   "master-index": {
-   "xml": "sha256-MrOfEyHzPTG7vSt7VpYjWX3QpQiWVmtN0S91ToVaZNc="
+   "xml": "sha256-AfT+0loI0QBWvubVXkzM+3YUqz1cE+brnhA1JUlNRqc="
   }
  }
 }

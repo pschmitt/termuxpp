@@ -3,3 +3,6 @@
 *.gradle    text eol=lf
 *.mk        text eol=lf
 *.sh        text eol=lf
+
+# Third-party library, kept as published
+app/src/main/assets/mermaid/mermaid.min.js -text -diff -whitespace linguist-vendored

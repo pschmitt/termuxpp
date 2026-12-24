@@ -8,9 +8,9 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Splits an agent reply into prose, GitHub-flavoured Markdown tables and fenced code blocks, so the Chat View
- * can draw each table in its own horizontally scrollable grid and each code block with a copy button. A table
- * inside a fence stays code. A fence inside a quote or nested deep in a list stays in its prose.
+ * Splits an agent reply into prose, GitHub-flavoured Markdown tables, fenced code blocks and formulas with lines
+ * of their own, so the Chat View can draw each table and formula in its own horizontal scroller and each code
+ * block with a copy button. A table inside a fence stays code. A fence inside a quote or nested deep in a list stays in its prose.
  */
 final class ChatMarkdownTables {
     private ChatMarkdownTables() { }
@@ -29,12 +29,23 @@ final class ChatMarkdownTables {
         String code;
         /** What follows the opening fence ({@code kotlin}); empty when nothing does. */
         @NonNull String language = "";
+        /** The fence has its end: the code is complete, not still being written. */
+        boolean closed;
+        /** The LaTeX of a formula that stands on its own ({@code $$…$$}, {@code \[…\]}); null otherwise. */
+        String math;
 
         /** A fenced code block. */
         static Block code(@NonNull String source, @NonNull String language, @NonNull String code) {
             Block block = new Block(source, null, null, null);
             block.language = language;
             block.code = code;
+            return block;
+        }
+
+        /** A formula on lines of its own. */
+        static Block math(@NonNull String source, @NonNull String latex) {
+            Block block = new Block(source, null, null, null);
+            block.math = latex;
             return block;
         }
 
@@ -52,6 +63,14 @@ final class ChatMarkdownTables {
         boolean isCode() {
             return code != null;
         }
+
+        boolean isMath() {
+            return math != null;
+        }
+
+        boolean isMermaid() {
+            return isCode() && closed && "mermaid".equalsIgnoreCase(language) && !code.trim().isEmpty();
+        }
     }
 
     /** An opening fence that belongs to the reply itself or to a list item of the first level. */
@@ -61,7 +80,8 @@ final class ChatMarkdownTables {
     @NonNull
     static List<Block> split(@NonNull String markdown) {
         List<Block> blocks = new ArrayList<>();
-        if (markdown.indexOf('|') < 0 && !markdown.contains("```") && !markdown.contains("~~~")) {
+        if (markdown.indexOf('|') < 0 && !markdown.contains("```") && !markdown.contains("~~~")
+            && !markdown.contains("$$") && !markdown.contains("\\[")) {
             blocks.add(new Block(markdown, null, null, null));
             return blocks;
         }
@@ -93,11 +113,29 @@ final class ChatMarkdownTables {
                 for (int k = i; k <= end && k < lines.length; k++) src.append(k > i ? "\n" : "").append(lines[k]);
                 String info = fence.group(3).trim();
                 int space = info.indexOf(' ');
-                blocks.add(Block.code(src.toString(), space < 0 ? info : info.substring(0, space), code.toString()));
+                String language = space < 0 ? info : info.substring(0, space);
+                if (end < lines.length && "math".equalsIgnoreCase(language) && code.toString().trim().length() > 0) {
+                    blocks.add(Block.math(src.toString(), code.toString().trim()));
+                } else {
+                    Block block = Block.code(src.toString(), language, code.toString());
+                    block.closed = end < lines.length;
+                    blocks.add(block);
+                }
                 i = end + 1;
                 continue;
             }
             if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) inFence = !inFence;
+            int mathEnd = inFence ? -1 : mathEnd(lines, i);
+            if (mathEnd >= 0) {
+                String before = trimNewlines(prose.toString());
+                if (!before.isEmpty()) blocks.add(new Block(before, null, null, null));
+                prose.setLength(0);
+                StringBuilder src = new StringBuilder();
+                for (int k = i; k <= mathEnd; k++) src.append(k > i ? "\n" : "").append(lines[k]);
+                blocks.add(Block.math(src.toString(), ChatMath.body(src.toString())));
+                i = mathEnd + 1;
+                continue;
+            }
             if (!inFence && i + 1 < lines.length && line.indexOf('|') >= 0 && isDelimiterRow(lines[i + 1])) {
                 List<String> header = cells(line);
                 List<String> delim = cells(lines[i + 1]);
@@ -137,6 +175,29 @@ final class ChatMarkdownTables {
             if (!rest.isEmpty() || blocks.isEmpty()) blocks.add(new Block(rest, null, null, null));
         }
         return blocks;
+    }
+
+    /**
+     * The last line of the formula that begins with line {@code i} and has its lines for itself; -1 when none
+     * does. One that is still being written is prose until its end is there.
+     */
+    private static int mathEnd(@NonNull String[] lines, int i) {
+        String first = lines[i].trim();
+        String close = first.startsWith("$$") ? "$$" : first.startsWith("\\[") ? "\\]" : null;
+        if (close == null || lines[i].startsWith("    ")) return -1;
+        int length = 0;
+        for (int k = i; k < lines.length; k++) {
+            String line = k == i ? first.substring(2) : lines[k].trim();
+            length += line.length();
+            if (k > i && line.isEmpty() || length > ChatMath.MOST_CHARS) return -1;
+            int at = line.indexOf(close);
+            if (at < 0) continue;
+            // Text after it: the formula is part of a sentence
+            boolean alone = at == line.length() - 2 && length > 2;
+            if (!alone || "\\]".equals(close) && ChatMath.onlyWords(ChatMath.body(first))) return -1;
+            return k;
+        }
+        return -1;
     }
 
     private static boolean closes(@NonNull String line, @NonNull String mark) {

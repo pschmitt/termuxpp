@@ -91,6 +91,8 @@ final class ChatQuestionModel {
     @NonNull final String text;
     /** The command or diff of an approval, one entry per line. */
     @NonNull final List<String> command;
+    /** What the agent warns about in this request; null when it does not. */
+    @Nullable String warning;
     @NonNull final List<Option> options;
     final boolean multi;
     /** Approval roles: indexes into {@link #options}, -1 when the dialog has none. */
@@ -141,6 +143,7 @@ final class ChatQuestionModel {
         for (ChatModels.ApprovalOption o : d.options) {
             sig.append('\u0003').append(o.key).append('\u0004').append(o.label);
         }
+        if (d.warning != null) sig.append('\u0005').append(d.warning);
         String signature = sig.toString();
         List<Option> options = new ArrayList<>(d.options.size());
         if (approval) {
@@ -172,8 +175,10 @@ final class ChatQuestionModel {
                 if (i != allow && i != deny && i != always) extras.add(i);
             }
             String chip = d.title == null ? "Needs approval" : toolName(d.title) + " · needs approval";
-            return new ChatQuestionModel(true, chip, d.question, new ArrayList<>(d.detail), options, false,
-                allow, deny, always, extras, signature, null, Collections.emptyList());
+            ChatQuestionModel model = new ChatQuestionModel(true, chip, d.question, new ArrayList<>(d.detail), options,
+                false, allow, deny, always, extras, signature, null, Collections.emptyList());
+            model.warning = d.warning;
+            return model;
         }
         int preselect = -1;
         String otherKey = null;

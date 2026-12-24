@@ -169,4 +169,14 @@ public class ChatConversationsLookTest {
             bitmap.compress(Bitmap.CompressFormat.PNG, 100, out);
         }
     }
+
+    @Test
+    public void pinnedConversationsComeFirst() throws Exception {
+        List<ChatModels.Session> all = sessions();
+        all.get(2).pinned = true;
+        List<ChatModels.Session> sorted = ChatConversationsSheet.sorted(all, null);
+        assertEquals("docs-site", sorted.get(0).id);
+        View decor = decor(open("bottom", all));
+        assertNotNull(find(decor, "Pinned, docs-site"));
+    }
 }

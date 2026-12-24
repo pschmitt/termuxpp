@@ -244,6 +244,12 @@
                 android:resource="@xml/chat_file_paths" />
         </provider>
 
+        <!-- ChatMath initializes the library when the first formula is drawn, not at every start. -->
+        <provider
+            android:name="ru.noties.jlatexmath.JLatexMathInitProvider"
+            android:authorities="${applicationId}.jlatexmathinitprovider"
+            tools:node="remove" />
+
         <!-- Binder hand-over for Shizuku; only the system and Shizuku (INTERACT_ACROSS_USERS_FULL) can reach it. -->
         <provider
             android:name="rikka.shizuku.ShizukuProvider"

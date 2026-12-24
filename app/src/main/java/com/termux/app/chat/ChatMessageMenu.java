@@ -15,17 +15,21 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
 import androidx.core.graphics.ColorUtils;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 
 import com.termux.R;
 
-/** The menu of a message (long press beside its text): copy, quote in reply, share, and edit for a prompt. */
+/** The menu of a message (long press beside its text): copy, quote in reply, share, edit and save for a prompt. */
 final class ChatMessageMenu {
     private ChatMessageMenu() { }
 
     /** The card; an action that is null has no row. {@code dismiss} runs before a row's action. */
     @NonNull
-    static LinearLayout build(@NonNull Context context, @NonNull Runnable onCopy, @Nullable Runnable onQuote,
-                              @Nullable Runnable onShare, @Nullable Runnable onEdit, @NonNull Runnable dismiss) {
+    static LinearLayout build(@NonNull Context context, @NonNull Runnable onCopy, @Nullable Runnable onSelect,
+                              @Nullable Runnable onQuote,
+                              @Nullable Runnable onShare, @Nullable Runnable onEdit, @Nullable Runnable onSave,
+                              @NonNull Runnable dismiss) {
         int surface = ContextCompat.getColor(context, R.color.ui_surface);
         int fg = ContextCompat.getColor(context, R.color.ui_on_surface);
         int muted = ContextCompat.getColor(context, R.color.ui_on_surface_variant);
@@ -39,9 +43,11 @@ final class ChatMessageMenu {
         card.setPadding(0, ChatAttachMenu.dp(context, 6), 0, ChatAttachMenu.dp(context, 6));
         card.setElevation(ChatAttachMenu.dp(context, 8));
         add(card, R.drawable.ui_ic_copy, "Copy", fg, muted, onCopy, dismiss);
+        add(card, R.drawable.ui_ic_select_text, "Select text", fg, muted, onSelect, dismiss);
         add(card, R.drawable.ui_ic_quote, "Quote in reply", fg, muted, onQuote, dismiss);
         add(card, R.drawable.ui_ic_share, "Share", fg, muted, onShare, dismiss);
         add(card, R.drawable.ui_ic_edit, "Edit in a new chat", fg, muted, onEdit, dismiss);
+        add(card, R.drawable.ui_ic_bookmark, "Save as a prompt", fg, muted, onSave, dismiss);
         return card;
     }
 
@@ -56,20 +62,24 @@ final class ChatMessageMenu {
 
     /** Opens the card over the middle of what is visible of {@code anchor}, at the side the message is on. */
     static void show(@NonNull Context context, @NonNull View anchor, @NonNull Runnable onCopy,
-                     @Nullable Runnable onQuote, @Nullable Runnable onShare, @Nullable Runnable onEdit) {
+                     @Nullable Runnable onSelect, @Nullable Runnable onQuote, @Nullable Runnable onShare,
+                     @Nullable Runnable onEdit, @Nullable Runnable onSave) {
         Rect visible = new Rect();
         if (anchor.getWindowToken() == null || !anchor.getGlobalVisibleRect(visible)) return;
         PopupWindow[] holder = new PopupWindow[1];
-        LinearLayout card = build(context, onCopy, onQuote, onShare, onEdit, () -> holder[0].dismiss());
+        LinearLayout card = build(context, onCopy, onSelect, onQuote, onShare, onEdit, onSave, () -> holder[0].dismiss());
         int pad = ChatAttachMenu.dp(context, 12);
         LinearLayout wrap = new LinearLayout(context);
         wrap.setPadding(pad, pad, pad, pad);
         wrap.addView(card, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT));
         int width = ChatAttachMenu.dp(context, 240) + 2 * pad;
-        PopupWindow popup = new PopupWindow(wrap, width, ViewGroup.LayoutParams.WRAP_CONTENT, false);
+        // With the keyboard open it takes no focus, so the keyboard stays; a tap outside still dismisses it.
+        // Without, it does: Back closes it instead of what is behind, and a screen reader lands in it
+        WindowInsetsCompat insets = ViewCompat.getRootWindowInsets(anchor);
+        boolean keyboard = insets != null && insets.isVisible(WindowInsetsCompat.Type.ime());
+        PopupWindow popup = new PopupWindow(wrap, width, ViewGroup.LayoutParams.WRAP_CONTENT, !keyboard);
         holder[0] = popup;
-        // Not focusable: the keyboard stays as it is; a tap outside still dismisses it
         popup.setInputMethodMode(PopupWindow.INPUT_METHOD_NEEDED);
         popup.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         popup.setOutsideTouchable(true);

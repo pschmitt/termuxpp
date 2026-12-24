@@ -31,6 +31,7 @@ public final class ConversationRow extends LinearLayout {
     private final ImageView icon;
     private final TextView name;
     private final TextView age;
+    private final ImageView pin;
     private final TextView host;
     private final TextView sub;
     private final ImageView state;
@@ -43,6 +44,10 @@ public final class ConversationRow extends LinearLayout {
         icon = look.icon(20);
         name = look.text(16, look.fg, true);
         age = look.text(12, look.dim, false);
+        pin = look.icon(14);
+        pin.setImageResource(R.drawable.ui_ic_pin);
+        pin.setImageTintList(ColorStateList.valueOf(look.dim));
+        pin.setVisibility(GONE);
         host = look.text(13, look.muted, true);
         sub = look.text(13, look.dim, false);
         state = look.icon(16);
@@ -59,6 +64,9 @@ public final class ConversationRow extends LinearLayout {
         top.addView(name, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
         LayoutParams end = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
         end.setMarginStart(look.dp(8));
+        LayoutParams pinned = new LayoutParams(look.dp(14), look.dp(14));
+        pinned.setMarginStart(look.dp(8));
+        top.addView(pin, pinned);
         top.addView(age, end);
         LinearLayout bottom = new LinearLayout(context);
         bottom.setGravity(Gravity.CENTER_VERTICAL);
@@ -84,8 +92,14 @@ public final class ConversationRow extends LinearLayout {
      * Shows a conversation. {@code hostName} is null when the list says it elsewhere.
      */
     public void bind(@NonNull ChatModels.Session session, @Nullable String hostName, boolean shown) {
+        setPinned(session.pinned);
         bind(session.displayName(), session.agent, session.agentColor(), session.state, SidebarModel.snippetOf(session),
             session.stateSinceMs, hostName, shown);
+    }
+
+    /** Whether the conversation has a pin; before {@code bind}, which describes the row. */
+    void setPinned(boolean pinned) {
+        PanelLook.show(pin, pinned);
     }
 
     void bind(@NonNull String title, @Nullable String agent, @Nullable Integer agentColor, @Nullable String agentState,
@@ -119,7 +133,7 @@ public final class ConversationRow extends LinearLayout {
             setSelected(shown);
             setBackground(look.choice(shown, background, look.dp(18)));
         }
-        String description = title + (hostName != null ? ", " + hostName : "") + (text.isEmpty() ? "" : ", " + text)
+        String description = (pin.getVisibility() == VISIBLE ? "Pinned, " : "") + title + (hostName != null ? ", " + hostName : "") + (text.isEmpty() ? "" : ", " + text)
             + (label.isEmpty() ? "" : ", " + label) + (when.isEmpty() ? "" : ", " + when);
         if (!Objects.equals(getContentDescription(), description)) setContentDescription(description);
     }

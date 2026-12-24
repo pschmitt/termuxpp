@@ -208,6 +208,8 @@ final class AgentNotificationContent {
         if (tool != null && detail != null) text = tool.equals(detail) ? tool : tool + ": " + detail;
         else if (tool != null) text = tool.equalsIgnoreCase(dialog.question) ? tool : tool + ": " + dialog.question;
         else text = firstNonNull(detail, strip(dialog.question));
+        String warning = dialog.warning == null ? null : strip(dialog.warning);
+        if (warning != null) text = "Warning: " + warning + "\n" + text;
         List<ChatModels.QuickOption> options = new ArrayList<>();
         for (ChatModels.QuickOption o : session.options.isEmpty() ? approveDeny() : session.options) {
             // A prompt ("send") answers no dialog

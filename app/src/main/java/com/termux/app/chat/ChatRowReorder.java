@@ -202,10 +202,10 @@ final class ChatRowReorder implements ChatSwipeRow.DragListener {
         Entry entry = entryOf(row);
         if (!enabled || entry == null || !entry.isOpen()) return;
         lifted = entry;
-        // Rows of the same host, the ones it can move among.
+        // Rows of the same host (and pinned like it), the ones it can move among.
         group = new ArrayList<>();
         for (Entry e : entries) {
-            if (e.isOpen() && ChatReorder.sameHost(e.current[0], entry.current[0])) group.add(e);
+            if (e.isOpen() && ChatReorder.sameGroup(e.current[0], entry.current[0])) group.add(e);
         }
         int n = group.size();
         tops = new int[n];

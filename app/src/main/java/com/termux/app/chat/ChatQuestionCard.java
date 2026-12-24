@@ -582,6 +582,24 @@ final class ChatQuestionCard extends LinearLayout {
             clp.topMargin = dp(12);
             addView(code, clp);
         }
+        if (m.warning != null) {
+            int color = night ? 0xFFFFB74D : 0xFF9A5B00;
+            TextView warning = text(m.warning, 14, false, color);
+            android.graphics.drawable.Drawable icon =
+                androidx.core.content.ContextCompat.getDrawable(getContext(), R.drawable.ui_ic_warning);
+            if (icon != null) {
+                icon = icon.mutate();
+                icon.setTint(color);
+                icon.setBounds(0, 0, dp(18), dp(18));
+                warning.setCompoundDrawablesRelative(icon, null, null, null);
+                warning.setCompoundDrawablePadding(dp(10));
+            }
+            warning.setContentDescription("Warning: " + m.warning);
+            LayoutParams wlp = new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+            wlp.topMargin = dp(12);
+            addView(warning, wlp);
+        }
         LinearLayout buttons = new LinearLayout(getContext());
         buttons.setOrientation(HORIZONTAL);
         if (m.deny >= 0) {

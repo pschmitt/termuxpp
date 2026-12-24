@@ -65,7 +65,7 @@ final class ChatReorder {
         if (from < 0 || from >= size || to < 0 || to >= size || from == to) return null;
         ChatModels.Session dragged = displayed.get(from);
         for (int i = Math.min(from, to); i <= Math.max(from, to); i++) {
-            if (!sameHost(dragged, displayed.get(i))) return null;
+            if (!sameGroup(dragged, displayed.get(i))) return null;
         }
         // The list as it looks after the drop; the rows passed are the neighbours on the side it moved to.
         List<ChatModels.Session> dropped = new ArrayList<>(displayed);
@@ -97,7 +97,7 @@ final class ChatReorder {
         ChatModels.Session last = null;
         for (int i = position + step; i >= 0 && i < displayed.size(); i += step) {
             ChatModels.Session s = displayed.get(i);
-            if (!sameHost(dragged, s)) break;
+            if (!sameGroup(dragged, s)) break;
             if (!movable(dragged, s)) continue;
             // The rows of one window are next to each other: count a window once.
             if (last == null || !sameWindow(last, s)) windows++;
@@ -122,7 +122,7 @@ final class ChatReorder {
         List<ChatModels.Session> block = new ArrayList<>();
         List<ChatModels.Session> others = new ArrayList<>();
         for (ChatModels.Session s : displayed) {
-            (sameWindow(dragged, s) ? block : others).add(s);
+            (sameWindow(dragged, s) && s.pinned == dragged.pinned ? block : others).add(s);
         }
         int first = -1;
         int last = -1;
@@ -187,6 +187,11 @@ final class ChatReorder {
 
     static boolean sameHost(@NonNull ChatModels.Session a, @NonNull ChatModels.Session b) {
         return Objects.equals(a.host == null ? "" : a.host, b.host == null ? "" : b.host);
+    }
+
+    /** A row can be moved among the rows of its host, and a pinned one among the pinned ones. */
+    static boolean sameGroup(@NonNull ChatModels.Session a, @NonNull ChatModels.Session b) {
+        return a.pinned == b.pinned && sameHost(a, b);
     }
 
     /** The two conversations are panes of one tmux window. */

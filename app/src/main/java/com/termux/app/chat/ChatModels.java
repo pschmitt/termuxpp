@@ -114,6 +114,8 @@ public final class ChatModels {
         public final boolean multiSelect;
         /** The structured questions of an {@code AskUserQuestion} (newer daemons); empty otherwise. */
         @NonNull public final List<DialogQuestion> questions;
+        /** What the agent itself warns about: Claude could not read the command safely, for one. */
+        @Nullable public String warning;
 
         public ApprovalDialog(@Nullable String title, @NonNull String question, @NonNull List<String> detail,
                       @NonNull List<ApprovalOption> options) {
@@ -156,6 +158,7 @@ public final class ChatModels {
                 sb.append('\n').append(q.header).append('|').append(q.question).append('|').append(q.multiSelect);
                 for (QuestionOption o : q.options) sb.append('|').append(o.key).append('=').append(o.label);
             }
+            if (warning != null) sb.append("\nwarning=").append(warning);
             return sb.toString();
         }
 
@@ -192,8 +195,10 @@ public final class ChatModels {
                 }
                 questions.add(q);
             }
-            return new ApprovalDialog(optNonEmpty(obj, "id"), optNonEmpty(obj, "title"), question, detail, options,
-                obj.optBoolean("multiSelect", false), questions);
+            ApprovalDialog dialog = new ApprovalDialog(optNonEmpty(obj, "id"), optNonEmpty(obj, "title"), question,
+                detail, options, obj.optBoolean("multiSelect", false), questions);
+            dialog.warning = optNonEmpty(obj, "warning");
+            return dialog;
         }
     }
 
@@ -777,6 +782,10 @@ public final class ChatModels {
         public long stateSinceMs;
         /** The approval or question dialog open while the session waits; null from older daemons and when none is open. */
         @Nullable public ApprovalDialog dialog;
+        /** The user pinned the conversation: it is at the top of the list. */
+        public boolean pinned;
+        /** {@link #title} is a name the user gave it, not the agent's own. */
+        public boolean renamed;
 
         public Session(@NonNull String id, @NonNull String agent, @NonNull String tmuxSession,
                        @NonNull String windowId, int windowIndex, @NonNull String windowName,
@@ -861,6 +870,8 @@ public final class ChatModels {
             copy.panels = panels;
             copy.stateSinceMs = stateSinceMs;
             copy.dialog = dialog;
+            copy.pinned = pinned;
+            copy.renamed = renamed;
         }
 
         /** The daemon's {@code since} (Unix seconds, or milliseconds) as milliseconds; 0 when absent. */
@@ -930,6 +941,8 @@ public final class ChatModels {
             session.panels = Panel.listFromJson(obj.optJSONArray("panels"));
             session.stateSinceMs = sinceMs(obj);
             session.dialog = ApprovalDialog.fromJson(obj.optJSONObject("dialog"));
+            session.pinned = obj.optBoolean("pinned", false);
+            session.renamed = obj.optBoolean("renamed", false);
             return session;
         }
     }

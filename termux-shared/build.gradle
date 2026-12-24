@@ -80,7 +80,7 @@ dependencies {
     testImplementation "org.json:json:20231013" // Android's org.json is a stub in plain JVM unit tests
     androidTestImplementation "androidx.test:runner:1.5.2"
     androidTestImplementation "androidx.test.ext:junit:1.1.5"
-    coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:1.1.5"
+    coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:2.1.5"
 }
 
 task sourceJar(type: Jar) {

@@ -1310,6 +1310,13 @@ public final class ChatOverlayController {
         for (ChatModels.Session s : sessions) {
             if (!s.id.equals(active.id)
                 || !java.util.Objects.equals(s.endpointUrl, active.endpointUrl)) continue;
+            if (!java.util.Objects.equals(s.title, active.title) || s.pinned != active.pinned
+                || s.renamed != active.renamed) {
+                // Named or pinned, here or on another device
+                activeSession = s.withId(s.id);
+                updateHeader(activeSession, currentAgentState, activeSession.prompt);
+                return;
+            }
             if (java.util.Objects.equals(s.model, active.model) && s.tasks.equals(active.tasks)
                 && s.artifacts.equals(active.artifacts) && s.panels.equals(active.panels)
                 && java.util.Objects.equals(s.permissionMode, active.permissionMode)
@@ -2374,7 +2381,22 @@ public final class ChatOverlayController {
         recyclerView.post(() -> {
             navUpdatePosted = false;
             updateScrollToBottomButton();
+            updateStartView();
         });
+    }
+
+    @Nullable private ChatStartView startView;
+
+    /** Prompts to begin with, while the conversation is known to be empty. */
+    private void updateStartView() {
+        if (startView == null || adapter == null) return;
+        ChatModels.Session session = activeSession;
+        boolean empty = session != null && stateFresh && adapter.getItemCount() == 0 && currentDialog == null
+            && !"working".equals(currentAgentState);
+        if (empty) {
+            startView.bind(session.agentLabel(), session.cwd, ChatPrompts.offered(activity), configuredFontSizeSp);
+        }
+        startView.setVisibility(empty ? View.VISIBLE : View.GONE);
     }
 
     private void armRail() {
@@ -2467,6 +2489,7 @@ public final class ChatOverlayController {
     private void updateHeader(@NonNull ChatModels.Session session, @Nullable String state, @Nullable String prompt) {
         // A compaction is work, whatever the hooks say about the turn
         if (compacting && !"waiting".equals(state) && !"error".equals(state)) state = "working";
+        announceAnswer(session, state);
         currentAgentState = state;
         updateWorkingRow(state);
         updateComposerMode();
@@ -2478,11 +2501,25 @@ public final class ChatOverlayController {
             bindPace();
             refreshUsage();
         }
+        updateStartView();
         if (approvalBar != null) {
             ChatModels.ApprovalDialog dialog = currentDialog;
             boolean waiting = "waiting".equals(state) && dialog == null;
             approvalBar.setVisibility(waiting ? View.VISIBLE : View.GONE);
             if (waiting) bindApprovalBar(prompt);
+        }
+    }
+
+    /** The conversation whose agent was at work when its state was last shown. */
+    @Nullable private String workingFor;
+
+    /** Tells a screen reader that the agent has answered. */
+    private void announceAnswer(@NonNull ChatModels.Session session, @Nullable String state) {
+        if (!stateFresh) return;
+        boolean ended = session.id.equals(workingFor) && ("done".equals(state) || "idle".equals(state));
+        workingFor = "working".equals(state) ? session.id : null;
+        if (ended && adapter != null) {
+            ChatFeel.say(overlay, () -> ChatFeel.answerSpoken(session.agentLabel(), adapter.lastAnswerText()));
         }
     }
 
@@ -2615,7 +2652,74 @@ public final class ChatOverlayController {
             ChatSessionHub.get().putUsage(endpoint, usage);
             if (visible) bindPace();
         }, this::openModelSheet, this::openModeSheet, ChatConversationSheet.hubArtifacts(session),
-            this::closeFromInfoSheet, this::openSearch);
+            this::closeFromInfoSheet, this::openSearch, new ChatConversationSheet.Labels() {
+                @Override public void onRename() { renameConversation(session); }
+                @Override public void onPin(boolean pin) { labelConversation(session, null, pin); }
+            });
+    }
+
+    /** Asks for a name for the conversation; an empty one gives it back the agent's title. */
+    private void renameConversation(@NonNull ChatModels.Session session) {
+        android.widget.EditText input = new android.widget.EditText(activity);
+        input.setSingleLine();
+        input.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+            | android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        input.setFilters(new android.text.InputFilter[] {new android.text.InputFilter.LengthFilter(200)});
+        input.setHint("Name");
+        input.setText(session.displayName());
+        input.selectAll();
+        FrameLayout frame = new FrameLayout(activity);
+        frame.setPadding(dp(20), dp(8), dp(20), 0);
+        frame.addView(input);
+        com.google.android.material.dialog.MaterialAlertDialogBuilder builder =
+            dev.pschmitt.termux.shared.interact.DialogUtils.builder(activity)
+                .setTitle("Name this conversation")
+                .setView(frame)
+                .setPositiveButton("Save", (d, w) -> {
+                    String name = input.getText().toString().trim();
+                    if (!name.equals(session.displayName())) labelConversation(session, name, null);
+                })
+                .setNegativeButton(android.R.string.cancel, null);
+        if (session.renamed) {
+            builder.setNeutralButton("Agent's title", (d, w) -> labelConversation(session, "", null));
+        }
+        androidx.appcompat.app.AlertDialog dialog = builder.create();
+        input.setOnEditorActionListener((v, action, event) -> {
+            dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick();
+            return true;
+        });
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
+        }
+        dialog.show();
+        input.requestFocus();
+    }
+
+    /** The name and the pin are kept on the conversation's host: every device that is connected shows them. */
+    private void labelConversation(@NonNull ChatModels.Session session, @Nullable String title,
+                                   @Nullable Boolean pinned) {
+        getClientFor(session.endpointUrl).labelSession(session.id, title, pinned,
+            new ChatClient.Callback<ChatModels.Session>() {
+                @Override
+                public void onSuccess(ChatModels.Session labelled) {
+                    ChatModels.Session now = labelled.withEndpoint(session.host, session.endpointUrl);
+                    if (pinned != null) {
+                        Toast.makeText(activity, pinned ? "Pinned" : "Not pinned any more", Toast.LENGTH_SHORT).show();
+                    }
+                    List<ChatModels.Session> known = new ArrayList<>(knownConversations.size());
+                    for (ChatModels.Session s : knownConversations) known.add(isSameConversation(s, now) ? now : s);
+                    knownConversations = ChatConversationsSheet.sorted(known, null);
+                    if (activeSession == null || !isSameConversation(activeSession, now)) return;
+                    activeSession = now;
+                    updateHeader(now, currentAgentState, now.prompt);
+                }
+
+                @Override
+                public void onError(@NonNull String message) {
+                    Toast.makeText(activity, (title != null ? "Not renamed: " : "Not pinned: ") + message,
+                        Toast.LENGTH_LONG).show();
+                }
+            });
     }
 
     /**
@@ -2754,7 +2858,14 @@ public final class ChatOverlayController {
             cancelAnswerGraceCheck();
         }
         boolean atBottom = followsEnd();
+        ChatQuestionModel before = adapter.questionCard();
         if (!adapter.setQuestionCard(next)) return;
+        // Not again when only its warning came later
+        if (next != null && stateFresh && activeSession != null
+            && (before == null || !before.text.equals(next.text) || !before.command.equals(next.command))) {
+            String agent = activeSession.agentLabel();
+            ChatFeel.say(overlay, () -> ChatFeel.dialogSpoken(agent, dialog));
+        }
         if (next != null && atBottom && recyclerView != null) {
             scrollToQuestionCard();
         }
@@ -2787,6 +2898,7 @@ public final class ChatOverlayController {
     private void cardAnswered(@NonNull String summary) {
         ChatQuestionModel shown = adapter != null ? adapter.questionCard() : null;
         if (adapter == null || shown == null) return;
+        ChatFeel.answered(overlay, summary);
         answeredSignature = shown.signature;
         adapter.setQuestionCard(null);
         adapter.addSummary(summary);
@@ -3376,6 +3488,7 @@ public final class ChatOverlayController {
             );
             return;
         }
+        ChatFeel.confirm(composerInput);
         String sid = activeSession.id;
         String fromTerm = terminalDrafts.remove(sid);
         // From here on the text is the agent's syntax: the transcript, the pane's draft and the daemon use it
@@ -3776,6 +3889,8 @@ public final class ChatOverlayController {
     }
 
     private void sendApproval(String action) {
+        if ("approve".equals(action)) ChatFeel.confirm(overlay);
+        else ChatFeel.reject(overlay);
         respond(action, null, () -> { });
     }
 
@@ -4178,6 +4293,12 @@ public final class ChatOverlayController {
             public void onEdit(@NonNull String itemId, @NonNull String text) {
                 editInNewChat(itemId, text);
             }
+
+            @Override
+            public void onSavePrompt(@NonNull String text) {
+                if (!ChatPrompts.save(activity, fromAgentSyntax(text))) return;
+                Toast.makeText(activity, "Saved: new chats offer it", Toast.LENGTH_SHORT).show();
+            }
         });
         recyclerView.setAdapter(adapter);
         historyNote = new ChatHistoryNote(muted,
@@ -4206,6 +4327,24 @@ public final class ChatOverlayController {
             }
         });
         listFrame.addView(recyclerView, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        startView = new ChatStartView(activity, new ChatStartView.Listener() {
+            @Override
+            public void onPrompt(@NonNull String prompt) {
+                editComposer(prompt);
+                InputMethodManager imm = (InputMethodManager) activity.getSystemService(Context.INPUT_METHOD_SERVICE);
+                if (imm != null) imm.showSoftInput(composerInput, InputMethodManager.SHOW_IMPLICIT);
+            }
+
+            @Override
+            public void onRemove(@NonNull String prompt) {
+                ChatPrompts.remove(activity, prompt);
+                Toast.makeText(activity, "Removed", Toast.LENGTH_SHORT).show();
+                updateStartView();
+            }
+        });
+        startView.setVisibility(View.GONE);
+        listFrame.addView(startView, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         // The two pills: "Latest" at the bottom (the arrow, with a badge for what arrived meanwhile) and

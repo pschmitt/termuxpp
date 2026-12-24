@@ -111,8 +111,18 @@ final class ChatConversationSheet {
         return String.format(Locale.US, "%.1fM", n / 1_000_000.0).replace(".0M", "M");
     }
 
+    /** What the user can call the conversation, and whether it is pinned. */
+    interface Labels {
+        void onRename();
+
+        void onPin(boolean pin);
+    }
+
     /** The views of the sheet, kept for tests. */
     static final class Content {
+        /** The "Name" and "Pin" rows; null when the sheet was built without them. */
+        @Nullable View nameRow;
+        @Nullable View pinRow;
         final LinearLayout view;
         final View modelRow;
         @Nullable final View modeRow;
@@ -206,6 +216,16 @@ final class ChatConversationSheet {
                          @NonNull ChatModels.Session session, int accent, @Nullable ChatClient.AgentUsage known,
                          @NonNull Runnable onModel, @NonNull Runnable onMode,
                          @Nullable Consumer<ChatModels.Session> onClose, @Nullable Runnable onSearch) {
+        return build(context, dialog, session, accent, known, onModel, onMode, onClose, onSearch, null);
+    }
+
+    /** Like the above; with {@code labels}, rows name and pin the conversation. */
+    @NonNull
+    static Content build(@NonNull Context context, @NonNull BottomSheetDialog dialog,
+                         @NonNull ChatModels.Session session, int accent, @Nullable ChatClient.AgentUsage known,
+                         @NonNull Runnable onModel, @NonNull Runnable onMode,
+                         @Nullable Consumer<ChatModels.Session> onClose, @Nullable Runnable onSearch,
+                         @Nullable Labels labels) {
         int fg = ContextCompat.getColor(context, R.color.ui_on_surface);
         int muted = ContextCompat.getColor(context, R.color.ui_on_surface_variant);
         int warn = ContextCompat.getColor(context, R.color.ui_active);
@@ -248,6 +268,24 @@ final class ChatConversationSheet {
                 onSearch.run();
             });
             body.addView(searchRow, rowLp(context));
+        }
+
+        View nameRow = null;
+        View pinRow = null;
+        if (labels != null) {
+            nameRow = row(context, R.drawable.ui_ic_edit, session.renamed ? "Your name for it" : "Name",
+                session.displayName(), muted, fg, muted, v -> {
+                    dialog.dismiss();
+                    labels.onRename();
+                });
+            body.addView(nameRow, rowLp(context));
+            pinRow = row(context, R.drawable.ui_ic_pin, session.pinned ? "Pinned" : "Pin",
+                session.pinned ? "Unpin it from the top of the list" : "Keep it at the top of the list",
+                session.pinned ? accent : muted, fg, muted, v -> {
+                    dialog.dismiss();
+                    labels.onPin(!session.pinned);
+                });
+            body.addView(pinRow, rowLp(context));
         }
 
         String modelValue = session.model != null && !session.model.isEmpty()
@@ -313,6 +351,8 @@ final class ChatConversationSheet {
         Content content = new Content(sheet, modelRow, modeRow, hooks, artifactsSection, usageSection, usage);
         content.closeRow = closeRow;
         content.searchRow = searchRow;
+        content.nameRow = nameRow;
+        content.pinRow = pinRow;
         content.artifactsFg = fg;
         content.artifactsMuted = muted;
         content.bindArtifacts(session.artifacts);
@@ -342,7 +382,7 @@ final class ChatConversationSheet {
                      @NonNull Consumer<Map<String, ChatClient.AgentUsage>> onFresh,
                      @NonNull Runnable onModel, @NonNull Runnable onMode, @Nullable LiveArtifacts live,
                      @Nullable Consumer<ChatModels.Session> onClose) {
-        show(context, session, accent, known, fetcher, onFresh, onModel, onMode, live, onClose, null);
+        show(context, session, accent, known, fetcher, onFresh, onModel, onMode, live, onClose, null, null);
     }
 
     /** Like the above; {@code onSearch} runs when "Search in conversation" is tapped. */
@@ -350,9 +390,10 @@ final class ChatConversationSheet {
                      @Nullable ChatClient.AgentUsage known, @NonNull ChatPaceSheet.Fetcher fetcher,
                      @NonNull Consumer<Map<String, ChatClient.AgentUsage>> onFresh,
                      @NonNull Runnable onModel, @NonNull Runnable onMode, @Nullable LiveArtifacts live,
-                     @Nullable Consumer<ChatModels.Session> onClose, @Nullable Runnable onSearch) {
+                     @Nullable Consumer<ChatModels.Session> onClose, @Nullable Runnable onSearch,
+                     @Nullable Labels labels) {
         BottomSheetDialog dialog = ChatSheets.create(context);
-        Content content = build(context, dialog, session, accent, known, onModel, onMode, onClose, onSearch);
+        Content content = build(context, dialog, session, accent, known, onModel, onMode, onClose, onSearch, labels);
         if (live != null) {
             List<ChatModels.Artifact> now = live.current();
             if (now != null) content.bindArtifacts(now);

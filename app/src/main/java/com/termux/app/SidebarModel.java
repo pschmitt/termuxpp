@@ -221,6 +221,10 @@ final class SidebarModel {
                 if (sameHost(order.get(i).host, s.host) && hasWindow(order.get(i), s.windowId)) terminal = order.get(i).handle;
             home.rows.add(conversation(s, terminal, shown));
         }
+        for (Group g : groups) {
+            java.util.Collections.sort(g.rows, (a, b) -> Boolean.compare(
+                b.chat != null && b.chat.pinned, a.chat != null && a.chat.pinned));
+        }
         Set<String> windows = new HashSet<>();
         for (ChatModels.Session s : agents) windows.add(DaemonAgentNotifications.hostKey(s.host) + "\n" + s.windowId);
         for (Terminal t : order) {

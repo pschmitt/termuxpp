@@ -1599,6 +1599,23 @@ public class ChatClient {
         });
     }
 
+    /** Names the conversation ({@code title}; empty takes the name away) or pins it; what is null stays. */
+    void labelSession(@NonNull String sessionId, @Nullable String title, @Nullable Boolean pinned,
+                      @NonNull Callback<ChatModels.Session> callback) {
+        pool.execute(() -> {
+            try {
+                JSONObject body = new JSONObject();
+                if (title != null) body.put("title", title);
+                if (pinned != null) body.put("pinned", pinned.booleanValue());
+                ChatModels.Session labelled = ChatModels.Session.fromJson(postJsonForObject(
+                    "/v1/sessions/" + URLEncoder.encode(sessionId, "UTF-8") + "/label", body));
+                main.post(() -> callback.onSuccess(labelled));
+            } catch (Exception e) {
+                postReason(callback, e);
+            }
+        });
+    }
+
     public void resumeSession(@NonNull String token, @NonNull Callback<ChatModels.Session> callback) {
         pool.execute(() -> {
             try {

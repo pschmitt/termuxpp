@@ -78,6 +78,9 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
 
         /** Go back to your prompt {@code itemId}: a new conversation up to it, with its text to change. */
         void onEdit(@NonNull String itemId, @NonNull String text);
+
+        /** Keep your prompt for the start of other conversations. */
+        default void onSavePrompt(@NonNull String text) { }
     }
 
     /** A tap on the line under a prompt that did not reach the agent. */
@@ -292,6 +295,17 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
             int old = positionOfRow(before);
             if (old >= 0) notifyItemChanged(old);
         }
+    }
+
+    /** The text of the last answer, or null when the conversation does not end with one. */
+    @Nullable
+    String lastAnswerText() {
+        for (int i = rawItems.size() - 1; i >= 0; i--) {
+            ChatModels.Item item = rawItems.get(i);
+            if (item.kind == ChatModels.Kind.ASSISTANT && !item.text.trim().isEmpty()) return item.text;
+            if (item.kind == ChatModels.Kind.USER && !item.id.startsWith("optimistic-")) return null;
+        }
+        return null;
     }
 
     void setFailedPromptListener(@Nullable FailedPromptListener listener) {
@@ -1513,7 +1527,11 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
             quoteSelection(tv);
             markSearch(tv, item);
             bubble.addView(tv);
-            bubble.setOnLongClickListener(v -> showMessageMenu(bubble, item));
+            // Anywhere on the prompt, its text too: nobody finds the menu at the bubble's edge. "Select text" in it
+            // opens the text on its own, where a long press selects.
+            View.OnLongClickListener menu = v -> showMessageMenu(bubble, item, () -> showSelectable(text));
+            tv.setOnLongClickListener(menu);
+            bubble.setOnLongClickListener(menu);
         }
         // Images shown inline as chips are not shown again below the bubble
         if (imagesOnly) {
@@ -1835,7 +1853,11 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                     lp.topMargin = dp(6);
                     lp.bottomMargin = dp(8);
-                    root.addView(buildCode(block, fg, muted, shelf, item), lp);
+                    root.addView(block.isMermaid() ? buildDiagram(block, fg, muted, shelf, item)
+                        : buildCode(block, fg, muted, shelf, item), lp);
+                } else if (block.isMath()) {
+                    root.addView(buildMath(block, fg, item), new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
                 } else if (!block.source.trim().isEmpty()) {
                     TextView prose = proseView(block.source, fg);
                     markSearch(prose, item);
@@ -1897,18 +1919,42 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
     }
 
     private boolean showMessageMenu(@NonNull View anchor, @NonNull ChatModels.Item item) {
+        return showMessageMenu(anchor, item, null);
+    }
+
+    private boolean showMessageMenu(@NonNull View anchor, @NonNull ChatModels.Item item, @Nullable Runnable onSelect) {
         String text = item.text;
         boolean editable = messageListener != null && item.kind == ChatModels.Kind.USER
             && !item.id.startsWith("optimistic-");
-        ChatMessageMenu.show(context, anchor, () -> copyToClipboard("message", text),
+        ChatMessageMenu.show(context, anchor, () -> copyToClipboard("message", text), onSelect,
             messageListener == null ? null : () -> messageListener.onQuote(text),
             messageListener == null ? null : () -> messageListener.onShare(text),
-            editable ? () -> messageListener.onEdit(item.id, text) : null);
+            editable ? () -> messageListener.onEdit(item.id, text) : null,
+            messageListener != null && item.kind == ChatModels.Kind.USER && !text.trim().isEmpty()
+                ? () -> messageListener.onSavePrompt(text) : null);
         return true;
     }
 
     /** Adds "Quote" to the toolbar of a selection in {@code tv}. */
     private void quoteSelection(@NonNull TextView tv) {
+        quoteSelection(tv, null);
+    }
+
+    /** A message's text in a dialog, to select a part of it. */
+    @androidx.annotation.VisibleForTesting
+    void showSelectable(@NonNull String text) {
+        androidx.appcompat.app.AlertDialog dialog = dev.pschmitt.termux.shared.interact.DialogUtils.builder(context)
+            .setTitle("Select text")
+            .setMessage(text)
+            .setPositiveButton("Done", null)
+            .show();
+        TextView message = dialog.findViewById(android.R.id.message);
+        if (message == null) return;
+        message.setTextIsSelectable(true);
+        quoteSelection(message, dialog::dismiss);
+    }
+
+    private void quoteSelection(@NonNull TextView tv, @Nullable Runnable onQuoted) {
         tv.setCustomSelectionActionModeCallback(new android.view.ActionMode.Callback() {
             @Override
             public boolean onCreateActionMode(android.view.ActionMode mode, android.view.Menu menu) {
@@ -1933,6 +1979,7 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
                     messageListener.onQuote(tv.getText().subSequence(a, b).toString());
                 }
                 mode.finish();
+                if (onQuoted != null) onQuoted.run();
                 return true;
             }
 
@@ -1984,6 +2031,89 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         return box;
     }
 
+    /** A Mermaid diagram: its picture once it is drawn, and the code behind a button; tap it to zoom. */
+    private View buildDiagram(ChatMarkdownTables.Block block, int fg, int muted, int shelf, ChatModels.Item item) {
+        LinearLayout box = (LinearLayout) buildCode(block, fg, muted, shelf, item);
+        LinearLayout head = (LinearLayout) box.getChildAt(0);
+        TextView label = (TextView) head.getChildAt(0);
+        View code = box.getChildAt(1);
+        int surface = ContextCompat.getColor(context, R.color.ui_surface);
+        boolean night = ColorUtils.calculateLuminance(surface) < 0.5;
+        int background = ColorUtils.compositeColors(ColorUtils.setAlphaComponent(shelf, 210), surface);
+        ChatMermaid.render(context, block.code, night, background, (diagram, error) -> {
+            if (diagram == null) {
+                label.setText("mermaid · not drawn: " + error);
+                label.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                return;
+            }
+            label.setText("diagram");
+            ImageView picture = new ImageView(context);
+            picture.setImageBitmap(diagram.bitmap);
+            picture.setAdjustViewBounds(true);
+            picture.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            // Not bigger than it was meant, nor taller than most of a screen
+            picture.setMaxWidth(dp(diagram.widthDp));
+            picture.setMaxHeight(dp(440));
+            picture.setContentDescription("Diagram. Tap to zoom");
+            picture.setOnClickListener(v -> ChatImageViewerDialog.showLocal(context,
+                java.util.Collections.singletonList(diagram.png), 0));
+            picture.setOnLongClickListener(v -> showMessageMenu(box, item));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.gravity = Gravity.CENTER_HORIZONTAL;
+            lp.setMargins(dp(4), 0, dp(4), dp(8));
+            box.addView(picture, lp);
+            code.setVisibility(View.GONE);
+            ImageView toggle = actionButton(R.drawable.ui_ic_tool_terminal, "Show the code", muted, dp(36));
+            toggle.setOnClickListener(v -> {
+                boolean toCode = code.getVisibility() != View.VISIBLE;
+                code.setVisibility(toCode ? View.VISIBLE : View.GONE);
+                picture.setVisibility(toCode ? View.GONE : View.VISIBLE);
+                label.setText(toCode ? block.language : "diagram");
+                toggle.setImageResource(toCode ? R.drawable.ui_ic_photo_library : R.drawable.ui_ic_tool_terminal);
+                toggle.setContentDescription(toCode ? "Show the diagram" : "Show the code");
+            });
+            head.addView(toggle, 1);
+        });
+        return box;
+    }
+
+    /** A formula on lines of its own; a wide one scrolls sideways. Until it is drawn its source stands there. */
+    private View buildMath(ChatMarkdownTables.Block block, int fg, ChatModels.Item item) {
+        android.widget.HorizontalScrollView scroller = new android.widget.HorizontalScrollView(context);
+        scroller.setHorizontalScrollBarEnabled(false);
+        scroller.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        scroller.setFillViewport(true);
+        scroller.setPadding(0, dp(6), 0, dp(8));
+        android.widget.FrameLayout frame = new android.widget.FrameLayout(context);
+        TextView source = new TextView(context);
+        source.setTypeface(Typeface.MONOSPACE);
+        source.setTextSize(Math.max(11f, fontSizeSp * 0.85f));
+        source.setTextColor(fg);
+        source.setTextIsSelectable(true);
+        source.setText(block.math, TextView.BufferType.SPANNABLE);
+        quoteSelection(source);
+        markSearch(source, item);
+        frame.addView(source, new android.widget.FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.START));
+        scroller.addView(frame, new android.widget.FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        float size = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP,
+            fontSizeSp * 1.1f, context.getResources().getDisplayMetrics());
+        ChatMath.render(context, block.math, true, size, fg, drawn -> {
+            if (drawn == null) return;
+            ImageView picture = new ImageView(context);
+            picture.setImageBitmap(drawn.bitmap);
+            picture.setScaleType(ImageView.ScaleType.CENTER);
+            picture.setContentDescription("Formula: " + block.math);
+            picture.setOnLongClickListener(v -> copyToClipboard("formula", block.math));
+            frame.removeView(source);
+            frame.addView(picture, new android.widget.FrameLayout.LayoutParams(
+                drawn.bitmap.getWidth(), drawn.bitmap.getHeight(), Gravity.CENTER_HORIZONTAL));
+        });
+        return scroller;
+    }
+
     private boolean copyToClipboard(String label, String text) {
         android.content.ClipboardManager cm =
             (android.content.ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
@@ -1999,13 +2129,21 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         if (proseTypeface != null) tv.setTypeface(proseTypeface);
         tv.setLineSpacing(0f, 1.38f);
         tv.setTextIsSelectable(true);
-        markwon.setMarkdown(tv, linkifyFilePaths(markdown));
+        setProse(tv, markdown, fg);
         quoteSelection(tv);
         // Selectable text gets a movement method that ignores link taps, and Markwon keeps a movement
         // method it finds: without this, file paths and URLs render as links but cannot be tapped.
         // Long-press selection still works with LinkMovementMethod.
         tv.setMovementMethod(android.text.method.LinkMovementMethod.getInstance());
         return tv;
+    }
+
+    /** Markdown with its links, file paths and formulas. */
+    private void setProse(@NonNull TextView tv, @NonNull String markdown, int fg) {
+        ChatMath.Extracted math = ChatMath.extract(markdown);
+        android.text.Spanned parsed = markwon.toMarkdown(linkifyFilePaths(math.markdown));
+        markwon.setParsedMarkdown(tv, ChatMath.restore(parsed, math.sources));
+        if (!math.sources.isEmpty()) ChatMath.draw(tv, fg);
     }
 
     /** A table as a grid in a horizontal scroller: wide tables scroll sideways instead of being squeezed. */
@@ -2052,7 +2190,7 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
             tv.setGravity(align[c] == ChatMarkdownTables.RIGHT ? Gravity.END
                 : align[c] == ChatMarkdownTables.CENTER ? Gravity.CENTER_HORIZONTAL : Gravity.START);
             tv.setTextIsSelectable(true);
-            tv.setText(markwon.toMarkdown(linkifyFilePaths(cells.get(c))));
+            setProse(tv, cells.get(c), fg);
             quoteSelection(tv);
             markSearch(tv, item);
             tv.setMovementMethod(android.text.method.LinkMovementMethod.getInstance());
