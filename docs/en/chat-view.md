@@ -362,7 +362,10 @@ all hosts.
 
 When the agent asks a question or needs an approval, a card at the end of the
 conversation shows it, with the command or diff it is about. All questions of
-one `AskUserQuestion` are on one card. Approvals have **Allow** and **Deny**
+one `AskUserQuestion` are on one card. A long command is folded; tap it to read
+all of it. For Claude the card also names the subagent that asks and ends the
+command with its description. Claude's own warnings about a command (that it
+could not be read safely) are only in the terminal. Approvals have **Allow** and **Deny**
 buttons; question options are buttons, and the composer answers with free text
 ("Or type another answer…"). The same buttons are in the notification. If you
 answer in the terminal first, the card goes away.
