@@ -38,6 +38,8 @@ public final class ChatSessionHub {
                                        @NonNull String paneId) { }
     }
 
+    /** The owner that is somebody at the screen. */
+    public static final String ON_SCREEN = "activity";
     private static final String EVENTS_PATH = "/v1/events?deltas=1";
     private static final String UNIX_PREFIX = "unix://";
     private static final long RESCAN_DEBOUNCE_MS = 250;
@@ -64,11 +66,35 @@ public final class ChatSessionHub {
         @Override
         public void run() {
             if (owners.isEmpty()) return;
-            reconcile();
+            reconcile(true);
         }
     };
 
-    private ChatSessionHub() { }
+    private ChatSessionHub() {
+        ChatGateway.get().setListener(new ChatGateway.Listener() {
+            @Override
+            public void onEndpoints() {
+                if (owners.isEmpty()) return;
+                reconcile(false);
+                notifyChanged();
+            }
+
+            @Override
+            public void onSessions() {
+                tellListeners();
+            }
+
+            @Override
+            public void onUsage(@NonNull String endpoint, @NonNull Map<String, ChatClient.AgentUsage> usage) {
+                putUsage(endpoint, usage);
+            }
+
+            @Override
+            public void onReplaced(@NonNull String endpoint, @NonNull HostSessionList.Replacement r) {
+                for (Listener l : listeners) l.onSessionReplaced(endpoint, r.oldId, r.newId, r.paneId);
+            }
+        });
+    }
 
     public void addListener(@NonNull Listener listener) {
         listeners.add(listener);
@@ -88,18 +114,30 @@ public final class ChatSessionHub {
         boolean first = owners.isEmpty();
         owners.add(owner);
         if (first) watchSockets();
-        reconcile();
+        reconcile(true);
+        startGateway();
     }
 
     /** Drops an owner; closes every stream when it was the last. Call on the main thread. */
     public void stop(@NonNull String owner) {
-        if (!owners.remove(owner) || !owners.isEmpty()) return;
+        if (!owners.remove(owner)) return;
+        if (!owners.isEmpty()) {
+            startGateway();
+            return;
+        }
+        ChatGateway.get().stop();
         main.removeCallbacks(rescan);
         FileObserver o = observer;
         observer = null;
         if (o != null) o.stopWatching();
         for (Feed feed : feeds.values()) feed.close();
         feeds.clear();
+    }
+
+    private void startGateway() {
+        boolean sshFirst = false;
+        for (Feed feed : feeds.values()) sshFirst |= feed.socketPath != null && !feed.list.isLive();
+        ChatGateway.get().start(owners.contains(ON_SCREEN), sshFirst);
     }
 
     /** Looks again at the sockets when one appears or vanishes: no timer, nothing runs while they stay as they are. */
@@ -123,10 +161,12 @@ public final class ChatSessionHub {
         return new HashSet<>(feeds.keySet());
     }
 
-    private void reconcile() {
+    /** {@code nudge}: a stream that waits for its next try takes it now. */
+    private void reconcile(boolean nudge) {
         Map<String, String> wanted = new LinkedHashMap<>();
         for (String url : ChatClient.discoverEndpoints(defaultUrl)) {
             if (url.startsWith(UNIX_PREFIX)) wanted.put(url, url.substring(UNIX_PREFIX.length()));
+            else if (url.startsWith(ChatGateway.ENDPOINT)) wanted.put(url, null);
         }
         boolean dropped = false;
         for (String url : new ArrayList<>(feeds.keySet())) {
@@ -144,7 +184,7 @@ public final class ChatSessionHub {
                 Feed feed = new Feed(e.getKey(), e.getValue());
                 feeds.put(e.getKey(), feed);
                 feed.connect();
-            } else {
+            } else if (nudge) {
                 existing.nudge();
             }
         }
@@ -152,6 +192,16 @@ public final class ChatSessionHub {
     }
 
     private void notifyChanged() {
+        Set<String> reached = new HashSet<>();
+        for (Feed feed : feeds.values()) {
+            String host = feed.socketPath != null && feed.list.isLive() ? feed.list.host() : null;
+            if (host != null) reached.add(host);
+        }
+        ChatGateway.get().setReached(reached);
+        tellListeners();
+    }
+
+    private void tellListeners() {
         for (Listener l : listeners) l.onSessionsChanged();
     }
 
@@ -181,10 +231,25 @@ public final class ChatSessionHub {
         List<ChatModels.Session> all = new ArrayList<>();
         for (Map.Entry<String, Feed> e : feeds.entrySet()) {
             List<ChatModels.Session> live = e.getValue().list.sessionsFor(e.getKey(), needSummaries);
-            if (live == null) return null;
+            if (live == null) {
+                if (isReplaced(e.getKey())) continue;
+                return null;
+            }
             all.addAll(live);
         }
         return all;
+    }
+
+    /** Whether this is a dead socket of a host that the gateway reaches: nobody needs to ask it. */
+    boolean isReplaced(@NonNull String endpointUrl) {
+        Feed feed = feeds.get(endpointUrl);
+        if (feed == null || feed.socketPath == null || feed.list.isLive()) return false;
+        String host = feed.list.host();
+        for (Feed other : feeds.values()) {
+            if (other.socketPath == null && other.list.isLive()
+                && TerminalFileOpener.sameHost(host, other.list.host())) return true;
+        }
+        return false;
     }
 
     /** The host name of a live endpoint, or null. */
@@ -234,20 +299,23 @@ public final class ChatSessionHub {
 
     private final class Feed {
         final String url;
-        final String socketPath;
-        final HostSessionList list = new HostSessionList();
+        /** Null for a host behind the {@link ChatGateway}, which keeps the list and the connection. */
+        @Nullable final String socketPath;
+        final HostSessionList list;
         @Nullable private ChatWebSocket ws;
         private boolean closed;
         private long backoffMs = BACKOFF_START_MS;
         private final Runnable reconnect = this::connect;
 
-        Feed(String url, String socketPath) {
+        Feed(String url, @Nullable String socketPath) {
             this.url = url;
             this.socketPath = socketPath;
+            HostSessionList known = socketPath == null ? ChatGateway.get().list(url) : null;
+            this.list = known != null ? known : new HostSessionList();
         }
 
         void connect() {
-            if (closed) return;
+            if (closed || socketPath == null) return;
             ChatWebSocket[] self = new ChatWebSocket[1];
             self[0] = new ChatWebSocket(url, socketPath, token, EVENTS_PATH, new ChatWebSocket.Listener() {
                 @Override
@@ -300,6 +368,7 @@ public final class ChatSessionHub {
 
         void close() {
             closed = true;
+            if (socketPath == null) return;
             main.removeCallbacks(reconnect);
             ChatWebSocket current = ws;
             ws = null;

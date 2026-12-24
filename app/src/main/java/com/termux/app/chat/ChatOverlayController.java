@@ -971,6 +971,11 @@ public final class ChatOverlayController {
     private void followPaneIfGone(@NonNull ChatClient.DiscoveryResult result) {
         ChatModels.Session active = activeSession;
         if (active == null || !visible) return;
+        ChatModels.Session anew = ChatSessionResolver.reachedAnew(result.sessions, active);
+        if (anew != null) {
+            loadSession(anew);
+            return;
+        }
         if (active.host != null && !active.host.isEmpty() && !result.connectedHosts.containsKey(active.host)) return;
         if (ChatSessionResolver.contains(result.sessions, active)) return;
         ChatModels.Session next = ChatSessionResolver.findByPane(result.sessions, active);

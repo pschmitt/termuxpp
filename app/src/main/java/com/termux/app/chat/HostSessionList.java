@@ -51,13 +51,31 @@ final class HostSessionList {
     }
 
     /** Applies one text frame; true if the list or the host changed. */
-    synchronized boolean apply(@NonNull String frame) {
+    boolean apply(@NonNull String frame) {
         JSONObject obj;
         try {
             obj = new JSONObject(frame);
         } catch (Exception e) {
             return false;
         }
+        return apply(obj);
+    }
+
+    /** The sessions as they came, for another snapshot. */
+    @NonNull
+    synchronized JSONArray raw() {
+        return new JSONArray(raw.values());
+    }
+
+    /** The id of the session in a pane, or null. */
+    @Nullable
+    synchronized String idOf(@NonNull String paneId) {
+        JSONObject session = raw.get(paneId);
+        return session == null ? null : session.optString("id", "");
+    }
+
+    /** Applies one frame, which the list keeps; true if the list or the host changed. */
+    synchronized boolean apply(@NonNull JSONObject obj) {
         switch (obj.optString("type", "")) {
             case "snapshot": {
                 Map<String, ChatModels.Session> fresh = new LinkedHashMap<>();

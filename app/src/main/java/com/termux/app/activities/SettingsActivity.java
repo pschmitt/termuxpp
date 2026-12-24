@@ -338,6 +338,9 @@ public class SettingsActivity extends AppCompatActivity
             if (context == null) return;
 
             setPreferencesFromResource(R.xml.root_preferences, rootKey);
+            Preference gateway = findPreference("chat_gateway");
+            if (gateway != null) gateway.setIntent(
+                new android.content.Intent(requireContext(), com.termux.app.ChatGatewayActivity.class));
         }
     }
 

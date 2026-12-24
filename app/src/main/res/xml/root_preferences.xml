@@ -28,6 +28,12 @@
             app:title="@string/nix_services_title"
             app:summary="@string/nix_services_summary"
             app:fragment="com.termux.app.fragments.settings.termux.ServicesPreferencesFragment" />
+
+        <com.termux.app.settings.SettingsNavigationPreference
+            app:key="chat_gateway"
+            app:icon="@drawable/ui_ic_link"
+            app:title="@string/chat_gateway_title"
+            app:summary="@string/chat_gateway_summary" />
     </PreferenceCategory>
 
     <PreferenceCategory app:title="@string/settings_section_app">

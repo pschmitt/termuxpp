@@ -59,7 +59,44 @@ final class DaemonAgentNotifications {
 
     /** The dialog that each pane's notification shows, by endpoint: another one needs other buttons. */
     private final Map<String, Map<String, String>> dialogs = new HashMap<>();
+    /** The host of each endpoint. */
+    private final Map<String, String> hosts = new HashMap<>();
+    /** What was last known of hosts whose endpoint is gone. */
+    private final Map<String, Past> left = new HashMap<>();
     private final AgentAlerts alerts;
+
+    private static final class Past {
+        final boolean gateway;
+        final Map<String, String> states;
+        /** The panes that had a notification. */
+        final Set<String> shown;
+
+        Past(String endpoint, Map<String, String> states, Set<String> shown) {
+            this.gateway = isGateway(endpoint);
+            this.states = states;
+            this.shown = shown;
+        }
+    }
+
+    private static boolean isGateway(String endpoint) {
+        return endpoint.startsWith("gateway://");
+    }
+
+    /**
+     * A host is reached over SSH or through the gateway, one after the other: what is known of it goes along, so
+     * that its notifications stay and what happened in between is news. Null when it was not reached before.
+     */
+    @Nullable
+    private Past takeOver(@NonNull String endpoint, @NonNull List<ChatModels.Session> sessions) {
+        String host = "";
+        for (ChatModels.Session session : sessions) if (host.isEmpty()) host = hostKey(session.host);
+        if (host.isEmpty()) return null;
+        hosts.put(endpoint, host);
+        for (String other : new ArrayList<>(states.keySet()))
+            if (isGateway(other) != isGateway(endpoint) && host.equals(hosts.get(other))) forget(other);
+        Past past = left.remove(host);
+        return past == null || past.gateway == isGateway(endpoint) ? null : past;
+    }
 
     DaemonAgentNotifications(Poster poster) {
         this(poster, new AgentAlerts());
@@ -106,7 +143,8 @@ final class DaemonAgentNotifications {
      */
     boolean update(@NonNull String endpoint, @NonNull List<ChatModels.Session> sessions, @NonNull Set<String> notify,
                    @NonNull Screen screen, @NonNull Predicate<ChatModels.Session> liveOwned) {
-        Map<String, String> before = states.get(endpoint);
+        Past past = states.containsKey(endpoint) ? null : takeOver(endpoint, sessions);
+        Map<String, String> before = past != null ? past.states : states.get(endpoint);
         Map<String, String> now = new HashMap<>();
         Map<String, String> shown = posted.get(endpoint);
         if (shown == null) posted.put(endpoint, shown = new HashMap<>());
@@ -120,6 +158,7 @@ final class DaemonAgentNotifications {
             String pane = session.paneId;
             String state = session.state == null ? "" : session.state;
             now.put(pane, state);
+            if (session.host != null && !hostKey(session.host).isEmpty()) hosts.put(endpoint, hostKey(session.host));
             if (session.host != null && !session.windowId.isEmpty())
                 windows.add(windowKey(session.host, session.windowId));
             String key = conversationKey(endpoint, session);
@@ -142,7 +181,7 @@ final class DaemonAgentNotifications {
                 if (live) suppressed.add(pane);
                 else suppressed.remove(pane);
             } else {
-                boolean released = suppressed.remove(pane);
+                boolean released = suppressed.remove(pane) | (past != null && past.shown.contains(pane));
                 if (released || changed || otherDialog) {
                     shown.put(pane, key);
                     owners.put(key, endpoint);
@@ -172,7 +211,11 @@ final class DaemonAgentNotifications {
 
     /** Drop an endpoint's notifications and states, when its socket or the notifications are gone. */
     boolean forget(@NonNull String endpoint) {
-        states.remove(endpoint);
+        Map<String, String> last = states.remove(endpoint);
+        String host = hosts.remove(endpoint);
+        Map<String, String> up = posted.get(endpoint);
+        if (last != null && host != null)
+            left.put(host, new Past(endpoint, last, up == null ? new HashSet<>() : new HashSet<>(up.keySet())));
         byLive.remove(endpoint);
         dialogs.remove(endpoint);
         Map<String, String> shown = posted.remove(endpoint);
@@ -184,6 +227,14 @@ final class DaemonAgentNotifications {
         }
         Set<String> old = covered.remove(endpoint);
         return old != null && !old.isEmpty();
+    }
+
+    /** Drop everything: notifications are off. */
+    boolean forgetAll() {
+        boolean changed = false;
+        for (String endpoint : endpoints()) changed |= forget(endpoint);
+        left.clear();
+        return changed;
     }
 
     /** The endpoints with states or notifications. */

@@ -48,6 +48,8 @@ public class TermuxApplication extends Application {
         // Set log config for the app
         setLogConfig(context);
 
+        com.termux.app.chat.ChatGateway.get().init(context);
+
         // Name this terminal to XTVERSION queries, from tmux among others.
         TerminalEmulator.setXtVersion("TermuxPP(" + BuildConfig.VERSION_NAME + ")");
 

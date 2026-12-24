@@ -63,6 +63,24 @@ final class ChatSessionResolver {
         return best;
     }
 
+    /**
+     * The conversation {@code active} where it is reached now, when its host changed between SSH and the
+     * {@link ChatGateway}; null when it is still reached the way it is shown, or not at all.
+     */
+    @Nullable
+    static ChatModels.Session reachedAnew(@NonNull List<ChatModels.Session> sessions,
+                                          @NonNull ChatModels.Session active) {
+        if (active.endpointUrl == null) return null;
+        ChatModels.Session other = null;
+        for (ChatModels.Session s : sessions) {
+            if (!s.id.equals(active.id) || !sameHost(active.host, s.host) || s.endpointUrl == null) continue;
+            if (s.endpointUrl.equals(active.endpointUrl)) return null;
+            if (s.endpointUrl.startsWith(ChatGateway.ENDPOINT) != active.endpointUrl.startsWith(ChatGateway.ENDPOINT))
+                other = s;
+        }
+        return other == null ? null : other.withEndpoint(active.host, other.endpointUrl);
+    }
+
     /** Whether {@code sessions} still has the conversation {@code active} (same id, same host). */
     static boolean contains(@NonNull List<ChatModels.Session> sessions, @NonNull ChatModels.Session active) {
         for (ChatModels.Session s : sessions) {

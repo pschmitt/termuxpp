@@ -319,6 +319,21 @@
             android:exported="false"
             android:excludeFromRecents="true" />
 
+        <!-- Pairs the Chat View with a tmux-harness-web through the link on its page, and shows how that goes. -->
+        <activity
+            android:name=".app.ChatGatewayActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.TermuxPP.ApiDialog">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="termuxpp" android:host="pair" />
+            </intent-filter>
+        </activity>
+
         <!-- tpp dialog (DialogAPI of the API component): an invisible host with the dialog look of the app. -->
         <activity
             android:name="dev.pschmitt.termux.api.apis.DialogAPI$DialogActivity"

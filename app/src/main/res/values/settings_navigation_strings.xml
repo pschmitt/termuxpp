@@ -1,6 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="settings_section_terminal">Terminal</string>
+    <string name="chat_gateway_title">Chat View over the web page</string>
+    <string name="chat_gateway_summary">Reach the agents of all hosts without SSH</string>
+    <string name="chat_gateway_ask_title">Connect to %1$s?</string>
+    <string name="chat_gateway_ask">The Chat View will show the agents of all its hosts and send it what you write there. Connect only to a page of your own.</string>
+    <string name="chat_gateway_connect">Connect</string>
+    <string name="chat_gateway_connecting">Connecting…</string>
+    <string name="chat_gateway_connected">Connected to %1$s</string>
+    <string name="chat_gateway_failed">Not connected: %1$s</string>
+    <string name="chat_gateway_bad_link">This link cannot be used. Get a new one on the page.</string>
+    <string name="chat_gateway_none">Open tmux-harness-web in the browser on this phone and choose Settings, then “Connect an app”.\n\nHosts that SSH reaches stay on SSH.</string>
+    <string name="chat_gateway_disconnect">Disconnect</string>
     <string name="settings_section_automation">Automation and services</string>
     <string name="settings_section_app">App and support</string>
     <string name="settings_display">Display</string>

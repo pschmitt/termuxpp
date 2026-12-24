@@ -23,18 +23,17 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import javax.net.ssl.HttpsURLConnection;
+import javax.net.ssl.SSLParameters;
+import javax.net.ssl.SSLSocket;
 import javax.net.ssl.SSLSocketFactory;
 
 /**
  * Minimal RFC 6455 WebSocket client supporting TCP, TLS, and Unix domain sockets
  * with strictly ordered asynchronous frame writes and automatic Pong replies.
  */
-final class ChatWebSocket {
-    interface Listener {
-        void onOpen();
-        void onText(@NonNull String text);
-        void onClosed(@NonNull String reason);
-    }
+final class ChatWebSocket implements ChatSocket {
+    interface Listener extends ChatSocket.Listener { }
 
     private static final int CONNECT_TIMEOUT_MS = 5000;
     /**
@@ -42,6 +41,10 @@ final class ChatWebSocket {
      * stay open with nobody at its other end.
      */
     static int idleTimeoutMs = 50_000;
+    /** How long this connection may be silent; read again before each message. */
+    private volatile int silenceMs = idleTimeoutMs;
+    /** When something last came, by {@link System#nanoTime}. */
+    private volatile long heardAt = System.nanoTime();
     private final SecureRandom random = new SecureRandom();
     private final AtomicBoolean closed = new AtomicBoolean(false);
     private final ExecutorService writeExec = Executors.newSingleThreadExecutor();
@@ -52,30 +55,56 @@ final class ChatWebSocket {
                   @Nullable String unixSocketPath,
                   @Nullable String token,
                   @NonNull String path,
-                  @NonNull Listener listener) {
+                  @NonNull ChatSocket.Listener listener) {
         Thread readerThread = new Thread(() -> runLoop(baseUrl, unixSocketPath, token, path, listener), "tpp-chat-ws");
         readerThread.setDaemon(true);
         readerThread.start();
     }
 
-    boolean isOpen() {
+    /** Sets how long the connection may be silent before it counts as dead. */
+    void setSilence(int ms) {
+        silenceMs = ms;
+    }
+
+    /** When something last came, by {@link System#nanoTime}. */
+    long heardAt() {
+        return heardAt;
+    }
+
+    /** Asks the other end for a sign of life; see {@link #heardAt}. */
+    void ping() {
+        write(0x9, new byte[0]);
+    }
+
+    @Override
+    public boolean isOpen() {
         return !closed.get() && out != null;
     }
 
-    void sendText(@NonNull String text) {
-        if (closed.get()) return;
-        writeExec.execute(() -> {
-            OutputStream os = out;
-            if (closed.get() || os == null) return;
-            try {
-                writeFrame(os, 0x1, text.getBytes(StandardCharsets.UTF_8));
-            } catch (IOException ignored) {
-                close();
-            }
-        });
+    @Override
+    public void sendText(@NonNull String text) {
+        write(0x1, text.getBytes(StandardCharsets.UTF_8));
     }
 
-    void close() {
+    private void write(int opcode, @NonNull byte[] payload) {
+        if (closed.get()) return;
+        try {
+            writeExec.execute(() -> {
+                OutputStream os = out;
+                if (closed.get() || os == null) return;
+                try {
+                    writeFrame(os, opcode, payload);
+                } catch (IOException ignored) {
+                    close();
+                }
+            });
+        } catch (java.util.concurrent.RejectedExecutionException ignored) {
+            // Closed in the meantime
+        }
+    }
+
+    @Override
+    public void close() {
         if (!closed.compareAndSet(false, true)) return;
         OutputStream os = out;
         if (os != null) {
@@ -84,14 +113,21 @@ final class ChatWebSocket {
             });
         }
         Closeable t = transport;
-        if (t != null) {
+        if (t instanceof SSLSocket) {
+            // TLS says goodbye over the network, which the main thread must not do
+            Thread closer = new Thread(() -> {
+                try { t.close(); } catch (IOException ignored) { }
+            }, "tpp-chat-ws-close");
+            closer.setDaemon(true);
+            closer.start();
+        } else if (t != null) {
             try { t.close(); } catch (IOException ignored) { }
         }
         writeExec.shutdown();
     }
 
     private void runLoop(String baseUrl, @Nullable String unixSocketPath, @Nullable String token,
-                         String path, Listener listener) {
+                         String path, ChatSocket.Listener listener) {
         try {
             InputStream rawIn;
             OutputStream rawOut;
@@ -110,16 +146,15 @@ final class ChatWebSocket {
                 String host = uri.getHost();
                 if (host == null || host.isEmpty()) throw new IOException("Invalid host");
                 int port = uri.getPort() > 0 ? uri.getPort() : (tls ? 443 : 80);
-                Socket sock;
-                if (tls) {
-                    sock = SSLSocketFactory.getDefault().createSocket();
-                } else {
-                    sock = new Socket();
-                }
+                Socket sock = new Socket();
+                transport = sock;
                 sock.connect(new InetSocketAddress(host, port), CONNECT_TIMEOUT_MS);
                 sock.setTcpNoDelay(true);
                 sock.setSoTimeout(idleTimeoutMs);
-                transport = sock;
+                if (tls) {
+                    sock = secure(sock, host, port);
+                    transport = sock;
+                }
                 rawIn = sock.getInputStream();
                 rawOut = sock.getOutputStream();
                 hostHeader = host + ":" + port;
@@ -154,12 +189,24 @@ final class ChatWebSocket {
             }
 
             out = rawOut;
+            heardAt = System.nanoTime();
+            Socket tcp = transport instanceof Socket ? (Socket) transport : null;
             listener.onOpen();
 
             ByteArrayOutputStream fragmented = new ByteArrayOutputStream();
+            boolean binary = false;
             while (!closed.get()) {
-                int b0 = in.read();
+                int b0;
+                if (tcp != null) tcp.setSoTimeout(silenceMs);
+                try {
+                    b0 = in.read();
+                } catch (java.net.SocketTimeoutException e) {
+                    // It may be silent for longer than when this wait began
+                    if (System.nanoTime() - heardAt < silenceMs * 1_000_000L) continue;
+                    throw e;
+                }
                 if (b0 < 0) break;
+                heardAt = System.nanoTime();
                 int b1 = in.read();
                 if (b1 < 0) break;
 
@@ -192,18 +239,15 @@ final class ChatWebSocket {
                     break;
                 } else if (opcode == 0x9) {
                     final byte[] pongPayload = payload;
-                    writeExec.execute(() -> {
-                        OutputStream os = out;
-                        if (!closed.get() && os != null) {
-                            try { writeFrame(os, 0xA, pongPayload); } catch (IOException ignored) { }
-                        }
-                    });
-                } else if (opcode == 0x1 || opcode == 0x0) {
+                    write(0xA, pongPayload);
+                } else if (opcode <= 0x2) {
+                    if (opcode != 0x0) binary = opcode == 0x2;
                     fragmented.write(payload);
                     if (fin) {
-                        String text = fragmented.toString(StandardCharsets.UTF_8.name());
+                        byte[] message = fragmented.toByteArray();
                         fragmented.reset();
-                        listener.onText(text);
+                        if (binary) listener.onBinary(message);
+                        else listener.onText(new String(message, StandardCharsets.UTF_8));
                     }
                 }
             }
@@ -218,6 +262,25 @@ final class ChatWebSocket {
                 listener.onClosed(msg);
             }
         }
+    }
+
+    /** TLS over a connected socket, with a certificate that is {@code host}'s: the factory alone does not look. */
+    private static Socket secure(Socket plain, String host, int port) throws IOException {
+        SSLSocket sock = (SSLSocket) ((SSLSocketFactory) SSLSocketFactory.getDefault())
+            .createSocket(plain, host, port, true);
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
+            SSLParameters parameters = sock.getSSLParameters();
+            parameters.setEndpointIdentificationAlgorithm("HTTPS");
+            sock.setSSLParameters(parameters);
+            sock.startHandshake();
+        } else {
+            sock.startHandshake();
+            if (!HttpsURLConnection.getDefaultHostnameVerifier().verify(host, sock.getSession())) {
+                sock.close();
+                throw new IOException("The certificate is not that of " + host);
+            }
+        }
+        return sock;
     }
 
     private void writeFrame(OutputStream os, int opcode, byte[] payload) throws IOException {

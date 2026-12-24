@@ -267,4 +267,35 @@ public class DaemonAgentNotificationsTest {
         assertEquals(Arrays.asList("post %1 waiting", "cancel %1"), events);
         assertFalse(notifications.shows("box", "@1", "waiting"));
     }
+
+    private boolean updateAt(String endpoint, ChatModels.Session... sessions) {
+        return notifications.update(endpoint, Arrays.asList(sessions), ATTENTION, s -> onScreen.contains(s.paneId));
+    }
+
+    @Test
+    public void aHostThatChangesToTheGatewayKeepsItsNotificationsAndMissesNothing() {
+        update(session("%1", "working"), session("%2", "working"), session("%3", "working"));
+        update(session("%1", "waiting"), session("%2", "working"), session("%3", "working"));
+        assertEquals(Collections.singletonList("post %1 waiting"), events);
+        events.clear();
+        // SSH is gone, and with it its socket; meanwhile %2 asks something
+        notifications.lost(ENDPOINT);
+        updateAt("gateway://box", session("%1", "waiting"), session("%2", "waiting"), session("%3", "working"));
+        assertEquals(Arrays.asList("cancel %1", "post %1 waiting silently", "post %2 waiting"), events);
+        assertEquals(Collections.singleton("gateway://box"), notifications.endpoints());
+        events.clear();
+        // And back, after the gateway stopped telling of the host
+        notifications.forget("gateway://box");
+        events.clear();
+        update(session("%1", "working"), session("%2", "waiting"), session("%3", "waiting"));
+        assertEquals(Arrays.asList("post %2 waiting silently", "post %3 waiting"), events);
+    }
+
+    @Test
+    public void nothingIsTakenOverOnceNotificationsWereOff() {
+        update(session("%1", "working"));
+        notifications.forgetAll();
+        updateAt("gateway://box", session("%1", "waiting"));
+        assertTrue(events.isEmpty());
+    }
 }

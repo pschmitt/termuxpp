@@ -132,4 +132,16 @@ public class ChatSessionResolverTest {
         assertNull(ChatSessionResolver.pickForWindow(all, null, "h1", null));
         assertSame(all.get(0), ChatSessionResolver.pickForWindow(all, "@1", null, null));
     }
+
+    @Test
+    public void aConversationMovesAlongWhenItsHostIsReachedAnotherWay() {
+        ChatModels.Session ssh = session("a", "h1", "%3");
+        ChatModels.Session web = session("a", "h1.lan", "%3").withEndpoint("h1.lan", "gateway://h1");
+        ChatModels.Session other = session("a", "h2", "%3").withEndpoint("h2", "gateway://h2");
+        ChatModels.Session now = ChatSessionResolver.reachedAnew(Arrays.asList(other, web), ssh);
+        assertEquals("gateway://h1 h1", now.endpointUrl + " " + now.host);
+        assertEquals("unix:///s", ChatSessionResolver.reachedAnew(Arrays.asList(other, ssh), web).endpointUrl);
+        assertNull(ChatSessionResolver.reachedAnew(Arrays.asList(web, ssh), ssh));
+        assertNull(ChatSessionResolver.reachedAnew(Collections.singletonList(other), ssh));
+    }
 }

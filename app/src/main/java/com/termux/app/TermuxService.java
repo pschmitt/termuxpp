@@ -1718,7 +1718,7 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
         if (notify.isEmpty()) {
             if (chatHubStarted) hub.stop(CHAT_HUB_OWNER);
             chatHubStarted = false;
-            for (String endpoint : daemonNotifications.endpoints()) changed |= daemonNotifications.forget(endpoint);
+            changed = daemonNotifications.forgetAll();
         } else {
             if (!chatHubStarted) {
                 chatHubStarted = true;

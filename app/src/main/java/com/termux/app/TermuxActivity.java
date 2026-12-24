@@ -367,7 +367,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         if (mTermuxService != null) mTermuxService.onAppVisibilityChanged(true);
         refreshDaemonNotifications();
         // The live agent session lists of the connected hosts, for the Chat View and the palette.
-        ChatSessionHub.get().start("activity",
+        ChatSessionHub.get().start(ChatSessionHub.ON_SCREEN,
             mProperties != null ? mProperties.getChatUrl() : TermuxPropertyConstants.DEFAULT_CHAT_URL,
             mProperties != null ? mProperties.getChatToken() : null);
         // Back on screen: the extra keys show and the inactivity timer starts over.
@@ -432,7 +432,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
 
         mIsVisible = false;
         if (mTermuxService != null) mTermuxService.onAppVisibilityChanged(false);
-        ChatSessionHub.get().stop("activity");
+        ChatSessionHub.get().stop(ChatSessionHub.ON_SCREEN);
         getWindow().getDecorView().removeCallbacks(mHideIdleExtraKeys);
 
         if (mTermuxTerminalSessionActivityClient != null)

@@ -114,6 +114,8 @@ public class ChatClient {
 
     private final String baseUrl;
     @Nullable private final String unixSocketPath;
+    /** The host behind the {@link ChatGateway}, empty for its own; null for every other endpoint. */
+    @Nullable private final String gatewayHost;
     @Nullable private final String token;
     /** Read timeout of this client's requests; {@link #READ_TIMEOUT_MS} unless {@link #setReadTimeoutMs}. */
     private volatile int readTimeoutMs = READ_TIMEOUT_MS;
@@ -123,7 +125,12 @@ public class ChatClient {
 
     public ChatClient(@NonNull String baseUrl, @Nullable String token) {
         String trimmed = baseUrl.trim();
-        if (trimmed.startsWith("unix://")) {
+        this.gatewayHost = trimmed.startsWith(ChatGateway.ENDPOINT)
+            ? trimmed.substring(ChatGateway.ENDPOINT.length()) : null;
+        if (gatewayHost != null) {
+            this.unixSocketPath = null;
+            this.baseUrl = trimmed;
+        } else if (trimmed.startsWith("unix://")) {
             this.unixSocketPath = trimmed.substring("unix://".length());
             this.baseUrl = trimmed;
         } else {
@@ -147,7 +154,7 @@ public class ChatClient {
 
     /**
      * Discovers all active {@code tpp-chatd} endpoints: per-host Unix sockets forwarded by SSH into
-     * {@code $PREFIX/tmp/tpp-chatd-*.sock}, plus the configured fallback URL (e.g. {@code http://127.0.0.1:7502}).
+     * {@code $PREFIX/tmp/tpp-chatd-*.sock}, the hosts of the {@link ChatGateway}, plus the configured fallback URL (e.g. {@code http://127.0.0.1:7502}).
      * Unix sockets come first so host-pinned sockets win over the shared TCP port when deduplicating.
      */
     @NonNull
@@ -161,6 +168,7 @@ public class ChatClient {
                 urls.add("unix://" + f.getAbsolutePath());
             }
         }
+        urls.addAll(ChatGateway.get().endpoints());
         String trimmed = defaultUrl.trim();
         if (!trimmed.isEmpty()) {
             urls.add(trimmed);
@@ -209,8 +217,8 @@ public class ChatClient {
         }
         List<String> remote = new ArrayList<>();
         for (String url : endpoints) {
-            if (perEndpoint.containsKey(url)) continue;
-            if (!perEndpoint.isEmpty() && !url.startsWith("unix://")) continue;
+            if (perEndpoint.containsKey(url) || hub.isReplaced(url)) continue;
+            if (!perEndpoint.isEmpty() && !url.startsWith("unix://") && !url.startsWith(ChatGateway.ENDPOINT)) continue;
             remote.add(url);
         }
         if (remote.isEmpty()) {
@@ -616,10 +624,10 @@ public class ChatClient {
     }
 
     public static final class SessionSocket {
-        private final ChatWebSocket ws;
+        private final ChatSocket ws;
         private final AtomicBoolean closed;
 
-        SessionSocket(ChatWebSocket ws, @NonNull AtomicBoolean closed) {
+        SessionSocket(ChatSocket ws, @NonNull AtomicBoolean closed) {
             this.closed = closed;
             this.ws = ws;
         }
@@ -700,9 +708,9 @@ public class ChatClient {
 
     /** The open stream of one panel; {@link #close} ends it. */
     public static final class PanelSocket {
-        private final ChatWebSocket ws;
+        private final ChatSocket ws;
 
-        PanelSocket(ChatWebSocket ws) {
+        PanelSocket(ChatSocket ws) {
             this.ws = ws;
         }
 
@@ -714,8 +722,8 @@ public class ChatClient {
     /** Streams a panel's lines ({@code GET /v1/panels/PANE/stream}); callbacks run on the main thread. */
     @NonNull
     public PanelSocket openPanelStream(@NonNull String paneId, @NonNull PanelListener listener) {
-        ChatWebSocket ws = new ChatWebSocket(baseUrl, unixSocketPath, token, panelPath(paneId, "stream"),
-            new ChatWebSocket.Listener() {
+        ChatSocket ws = openSocket(panelPath(paneId, "stream"),
+            new ChatSocket.Listener() {
                 @Override public void onOpen() { }
 
                 @Override public void onText(@NonNull String text) {
@@ -727,6 +735,12 @@ public class ChatClient {
                 }
             });
         return new PanelSocket(ws);
+    }
+
+    @NonNull
+    private ChatSocket openSocket(@NonNull String path, @NonNull ChatSocket.Listener listener) {
+        return gatewayHost != null ? ChatGateway.get().open(gatewayHost, path, listener)
+            : new ChatWebSocket(baseUrl, unixSocketPath, token, path, listener);
     }
 
     /** Kills a panel's pane, running or not ({@code POST /v1/panels/PANE/close}). */
@@ -766,7 +780,7 @@ public class ChatClient {
             if (!closed.get()) call.run();
         });
         ChatDeltas deltas = new ChatDeltas();
-        ChatWebSocket ws = new ChatWebSocket(baseUrl, unixSocketPath, token, path, new ChatWebSocket.Listener() {
+        ChatSocket ws = openSocket(path, new ChatSocket.Listener() {
             @Override
             public void onOpen() {
                 deliver.accept(listener::onOpen);
@@ -775,7 +789,13 @@ public class ChatClient {
             @Override
             public void onText(@NonNull String payload) {
                 try {
-                    JSONObject obj = new JSONObject(payload);
+                    onObject(new JSONObject(payload));
+                } catch (JSONException ignored) { }
+            }
+
+            @Override
+            public void onObject(@NonNull JSONObject obj) {
+                try {
                     String type = obj.optString("type", "");
                     String answered = obj.isNull("operationId") ? null : obj.optString("operationId", null);
                     if (answered != null) deliver.accept(() -> listener.onAnswered(answered));
@@ -1987,7 +2007,16 @@ public class ChatClient {
     }
 
     private HttpURLConnection open(String path, String method, int readTimeoutMs) throws IOException {
-        HttpURLConnection conn = (HttpURLConnection) new URL(baseUrl + path).openConnection();
+        String url = baseUrl;
+        String token = this.token;
+        if (gatewayHost != null) {
+            ChatGateway.Account account = ChatGateway.get().account();
+            if (account == null) throw new IOException("Not connected to the gateway");
+            url = account.url + ChatGateway.prefix(gatewayHost);
+            token = account.token;
+        }
+        HttpURLConnection conn = (HttpURLConnection) new URL(url + path).openConnection();
+        if (gatewayHost != null) conn.setInstanceFollowRedirects(false);
         conn.setRequestMethod(method);
         conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
         conn.setReadTimeout(readTimeoutMs);

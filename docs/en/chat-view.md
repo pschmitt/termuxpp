@@ -80,6 +80,37 @@ A host that is not connected can be connected from the Chat View: the
 `sessions.chat.connect-command` (default `ssh {host}`) or the host's bookmark
 in a new session.
 
+### Without SSH: through the web page
+
+[tmux-harness-web](https://github.com/pschmitt/tmux-harness/blob/main/docs/web.md)
+shows the agents of several hosts in the browser. The Chat View can use it as
+another way to them, beside SSH:
+
+1. Open the page in the browser on the phone and sign in.
+2. Choose *Settings* > *Connect TermuxPP* and confirm in the app. The link works
+   once, for five minutes.
+
+*Settings* > *Chat View over the web page* shows how the connection is and ends it;
+the page can end it too. It is off until you connect.
+
+- A host that SSH reaches stays on SSH, and the page sends nothing of it. When its
+  SSH connection has been gone for five seconds, the page takes over, and
+  notifications go along.
+- All hosts share one compressed connection, which also carries the open
+  conversation and panels. After an interruption only what is new comes. With the
+  app in the background, news are gathered for up to a minute, except that an
+  agent needs you, is done or has gone.
+- Terminals still need SSH.
+- The app has a token of its own, which is worth as much as a shell on those hosts.
+  It is kept in the app's private storage, outside backups; like all files of the
+  app, programs in its terminal can read it. It is sent over HTTPS only, to a host
+  whose certificate matches.
+
+The protocol is described in
+[app-api.md](https://github.com/pschmitt/tmux-harness/blob/main/docs/app-api.md);
+[`ChatGateway`](../../app/src/main/java/com/termux/app/chat/ChatGateway.java) holds
+the connection.
+
 ### In the app
 
 Open the Chat View with the `toggle-chat-view` action, with the **Chat** and
