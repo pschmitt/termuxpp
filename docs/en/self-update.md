@@ -82,8 +82,9 @@ made from a dirty tree is not, by design.
 - The archive must be the target's package, declare the shared user id `dev.pschmitt.termux`, be
   signed with the same certificate digests as both the installed copy and TermuxPP itself (or with a
   newer key whose rotation lineage includes them, see [Signing](signing.md)), and have
-  a version code that is not lower than the installed one (an equal one is allowed because rolling
-  builds share it).
+  a version code that is not lower than the installed one (an equal one is allowed because
+  the builds of one commit share it). The code is the number of commits up to the build
+  (`scripts/version-code.sh`), so F-Droid clients see every build as an update too.
 - Android's package installer enforces the signing rule again.
 - The update runs as a session of the Shizuku (shell) user with a normal replace; no verifier or
   other protection is disabled. The downloaded file stays in the app's private cache and is deleted

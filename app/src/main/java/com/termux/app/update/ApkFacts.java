@@ -51,7 +51,7 @@ public final class ApkFacts {
      * clearer. Signing key rotation is honoured: an archive signed with a newer key of a lineage
      * that includes the installed key may replace it (Android decides whether the old key granted
      * that); the other way round, an archive signed only with an older key never may. A same version code
-     * is allowed (rolling builds share one) when it is the same package signed by the same
+     * is allowed (builds of one commit share it) when it is the same package signed by the same
      * certificates; an older one is a downgrade.
      */
     @Nullable

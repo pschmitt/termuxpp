@@ -184,6 +184,9 @@
           JAVA_HOME = java.home;
           TERMUX_GIT_REVISION = "${gitHex}${gitSuffix}";
           TERMUX_APP_VERSION_NAME = appVersionName;
+          # The number of commits, as scripts/version-code.sh counts them. Unknown for an uncommitted
+          # tree or a source without history: empty, and app/build.gradle takes its lowest code.
+          TERMUX_APP_VERSION_CODE = lib.optionalString ((self.revCount or 0) > 1001) (toString self.revCount);
           TERMUX_SPLIT_APKS_FOR_DEBUG_BUILDS = "0";
           TERMUX_SPLIT_APKS_FOR_RELEASE_BUILDS = "1";
           TERMUX_APK_VERSION_TAG = tag;

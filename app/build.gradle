@@ -79,8 +79,7 @@ android {
         applicationId "dev.pschmitt.termux"
         minSdkVersion project.properties.minSdkVersion.toInteger()
         targetSdkVersion project.properties.targetSdkVersion.toInteger()
-        // 1001: first-start archives in the app's external files folder (nixpp archive push checks it)
-        versionCode 1001
+        versionCode appVersionCode()
         versionName "1.0.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
 
@@ -203,6 +202,28 @@ task versionName {
     doLast {
         print android.defaultConfig.versionName
     }
+}
+
+// The version code counts commits (scripts/version-code.sh), so that every build updates the one before
+// it, also through F-Droid. TERMUX_APP_VERSION_CODE wins, for builds from a tree without git (Nix).
+// Without either it is 1001, the code of all builds before; CI refuses to publish that
+// (scripts/check-apk-version.sh). It must not go below 1001: from there on the app installs first-start
+// archives from its external files folder, and nixpp archive push checks it.
+def appVersionCode() {
+    def given = (System.getenv("TERMUX_APP_VERSION_CODE") ?: "").trim()
+    if (!given) {
+        try {
+            def process = new ProcessBuilder([rootProject.file("scripts/version-code.sh").path])
+                .redirectError(ProcessBuilder.Redirect.DISCARD).start()
+            def output = process.inputStream.text.trim()
+            given = process.waitFor() == 0 ? output : "1001"
+        } catch (IOException ignored) {
+            given = "1001"
+        }
+    }
+    if (!given.isInteger() || given.toInteger() < 1001)
+        throw new GradleException("The version code must be a number from 1001: " + given)
+    return given.toInteger()
 }
 
 // The commit this build was made from, which the self updater compares with the published

@@ -361,7 +361,7 @@ public final class UpdateController {
                 return new UpdateChecker.Result(UpdateChecker.Kind.NOT_ELIGIBLE, null, null);
             }
             // Equal or unparseable version names remain an explicit reinstall offer: versionCode is
-            // fixed in these projects and cannot prove two APKs contain identical builds.
+            // the same for all builds of a commit and cannot prove two APKs contain identical builds.
             if (cancelRequested.get() || Thread.currentThread().isInterrupted()) {
                 return new UpdateChecker.Result(UpdateChecker.Kind.FAILED, null, "check cancelled");
             }
