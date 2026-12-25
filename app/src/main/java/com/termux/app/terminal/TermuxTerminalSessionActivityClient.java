@@ -420,6 +420,13 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
         updateBackgroundColor();
     }
 
+    /** Switch to {@code session} and bring its terminal to the front, also from under an open Chat View. */
+    public void showSession(TerminalSession session) {
+        if (session == null) return;
+        mActivity.hideChatView();
+        setCurrentSession(session);
+    }
+
     void notifyOfSessionChange() {
         if (!mActivity.isVisible()) return;
 

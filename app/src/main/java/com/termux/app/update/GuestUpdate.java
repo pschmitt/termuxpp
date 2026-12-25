@@ -147,12 +147,12 @@ public final class GuestUpdate {
         // Right after a start, the lock and the log may still be those of the previous upgrade.
         if (isRunning(runtime, proc)) {
             phase = Phase.RUNNING;
-            detail = ended ? "" : line;
+            detail = ended ? "" : readable(line);
         } else if (starting) {
             phase = Phase.RUNNING;
         } else if (lastFailure != null && lastFailedAt >= logTime) {
             phase = Phase.FAILED;
-            detail = lastFailure;
+            detail = readable(lastFailure);
             endedAt = lastFailedAt;
         } else if (line.startsWith(":: done")) {
             phase = Phase.DONE;
@@ -160,7 +160,7 @@ public final class GuestUpdate {
         } else if (!line.isEmpty()) {
             // No outcome line: the upgrade was killed.
             phase = Phase.FAILED;
-            detail = line.startsWith(":: failed: ") ? line.substring(":: failed: ".length()) : line;
+            detail = readable(line.startsWith(":: failed: ") ? line.substring(":: failed: ".length()) : line);
             endedAt = logTime;
         }
         return new State(true, current.substring(0, 7), published, build, phase, detail, endedAt);
@@ -201,6 +201,12 @@ public final class GuestUpdate {
             if (!line.isEmpty()) return line.length() > MAX_LINE ? line.substring(0, MAX_LINE) + "…" : line;
         }
         return "";
+    }
+
+    /** A log line for the card: without nixpp's step marker, and store paths by name only. */
+    @NonNull
+    private static String readable(@NonNull String line) {
+        return (line.startsWith(":: ") ? line.substring(3) : line).replaceAll("/nix/store/[a-z0-9]{32}-", "");
     }
 
     @NonNull

@@ -71,6 +71,7 @@
     <string name="termux_update_guest_running">Updating…</string>
     <string name="termux_update_guest_done">Last updated %1$s.</string>
     <string name="termux_update_guest_failed">Update failed %1$s: %2$s</string>
+    <string name="termux_update_guest_just_now">just now</string>
     <string name="termux_update_guest_show_log">Show log</string>
     <string name="termux_update_guest_confirm_message">nixpp installs the system in the background and switches to it. Open sessions keep running on the old one until you reopen them.</string>
     <string name="termux_update_guest_confirm_published">Update installs the system last published for this phone. It can be older than one built with Build latest or by a nightly job.</string>

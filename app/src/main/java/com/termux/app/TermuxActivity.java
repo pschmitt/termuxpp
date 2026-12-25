@@ -864,6 +864,11 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         });
     }
 
+    /** Show the terminal instead of the Chat View, if that is open. */
+    public void hideChatView() {
+        if (chatOverlay != null && chatOverlay.isVisible()) chatOverlay.hideWithoutFocusing();
+    }
+
     /** A new session on the phone, from the Chat View. */
     public void openTerminalOnPhone() {
         if (chatOverlay != null) chatOverlay.hideWithoutFocusing();

@@ -82,6 +82,8 @@ public class GuestUpdateTest {
         GuestUpdate.State state = read(false, null, 0);
         Assert.assertEquals(GuestUpdate.Phase.RUNNING, state.phase);
         Assert.assertEquals("copying the system", state.detail);
+        log(":: verified cache pin selects /nix/store/" + SYSTEM + "\n");
+        Assert.assertEquals("verified cache pin selects termuxpp-system-phone", read(false, null, 0).detail);
     }
 
     @Test

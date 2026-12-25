@@ -376,7 +376,9 @@ public class UpdatesPreferencesFragment extends GroupedPreferencesFragment imple
     }
 
     @NonNull
-    private static CharSequence ago(long time) {
+    private CharSequence ago(long time) {
+        if (System.currentTimeMillis() - time < DateUtils.MINUTE_IN_MILLIS)
+            return getString(R.string.termux_update_guest_just_now);
         return DateUtils.getRelativeTimeSpanString(time, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS);
     }
 
