@@ -62,6 +62,7 @@ import dev.pschmitt.termux.shared.shell.command.ExecutionCommand.ShellCreateMode
 import com.termux.terminal.TerminalEmulator;
 import com.termux.terminal.TerminalNotification;
 import com.termux.app.chat.ChatClient;
+import com.termux.app.chat.ChatHostProbe;
 import com.termux.terminal.TerminalSession;
 import com.termux.terminal.TerminalSessionClient;
 
@@ -82,6 +83,7 @@ import com.termux.app.chat.ChatSessionHub;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
 
@@ -391,15 +393,60 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
                     }
                 });
         };
-        ConnectionWatchdog.Killer killer = host -> {
-            List<Integer> shells = mBackgroundSessions.shellPids(host);
-            new Thread(() -> {
-                List<Integer> killed = SshProcesses.terminateSsh(shells);
-                Logger.logInfo(LOG_TAG, "Ended ssh " + killed + " of the sessions of " + host);
-            }, "termuxpp-ssh-watchdog").start();
+        ConnectionWatchdog.Killer killer = new ConnectionWatchdog.Killer() {
+            @Override
+            public void killSsh(@NonNull String host) {
+                endSsh(host);
+            }
+
+            @Override
+            public void reconnect(@NonNull String host) {
+                reconnectIfGivenUp(host);
+            }
         };
+        android.net.ConnectivityManager connectivity =
+            (android.net.ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
         return new ConnectionWatchdog(scheduler, sessions, prober, killer,
-            message -> Logger.logInfo(LOG_TAG, message));
+            message -> Logger.logInfo(LOG_TAG, message),
+            () -> android.os.Build.VERSION.SDK_INT < 23 || connectivity == null
+                || connectivity.getActiveNetwork() != null);
+    }
+
+    /** Ends the ssh of {@code host}'s sessions, so that their retry loop connects again. */
+    private void endSsh(@NonNull String host) {
+        Map<Integer, String> shells = mBackgroundSessions.shells(host);
+        // The retry loop must get rid of its messages, also with the app in the background
+        mBackgroundSessions.setReading(host, true);
+        mHandler.postDelayed(() -> mBackgroundSessions.setReading(host, false), ConnectionWatchdog.RECONNECT_MS);
+        new Thread(() -> {
+            java.util.Collection<Integer> ended = SshProcesses.terminateSsh(shells, hostSocket(host));
+            if (ended.isEmpty()) Logger.logWarn(LOG_TAG, "Found no ssh in the sessions of " + host);
+            else Logger.logInfo(LOG_TAG, "Ended ssh " + ended + " of the sessions of " + host);
+        }, "termuxpp-ssh-watchdog").start();
+    }
+
+    /**
+     * Connects {@code host} again when its {@code ssh::tmux} gave up, which it does after half a minute without a
+     * network. The Chat View does that as well, but only while it is open.
+     */
+    private void reconnectIfGivenUp(@NonNull String host) {
+        Map<Integer, String> shells = mBackgroundSessions.shells(host);
+        java.io.File socket = hostSocket(host);
+        new Thread(() -> {
+            if (!SshProcesses.commandsFailed(shells)) return;
+            ChatHostProbe.Result probe = ChatHostProbe.probe(socket, ConnectionWatchdog.PROBE_TIMEOUT_MS);
+            if (probe != ChatHostProbe.Result.REFUSED && probe != ChatHostProbe.Result.NO_FILE) return;
+            mHandler.post(() -> {
+                // Meanwhile replaced, closed, or connected by the Chat View
+                if (!mBackgroundSessions.shells(host).equals(shells)) return;
+                if (probe == ChatHostProbe.Result.REFUSED && !socket.delete())
+                    Logger.logDebug(LOG_TAG, "Could not remove stale chat socket " + socket);
+                if (!mBackgroundSessions.startAgain(host)) return;
+                Logger.logInfo(LOG_TAG, "The session of " + host + " had given up, connecting again");
+                mBackgroundSessions.setReading(host, true);
+                mHandler.postDelayed(() -> mBackgroundSessions.setReading(host, false), ConnectionWatchdog.RECONNECT_MS);
+            });
+        }, "termuxpp-ssh-reconnect").start();
     }
 
     /** Tells the watchdog when the default network changes: a new network or none (not every capability change). */
@@ -473,8 +520,12 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
     /** The client of {@code host}'s daemon, over the socket the phone's ssh forwards. */
     @NonNull
     private static ChatClient hostClient(@NonNull String host) {
-        return new ChatClient("unix://" + new java.io.File(TermuxConstants.TERMUX_TMP_PREFIX_DIR_PATH,
-            "tpp-chatd-" + host + ".sock").getAbsolutePath(), null);
+        return new ChatClient("unix://" + hostSocket(host).getAbsolutePath(), null);
+    }
+
+    @NonNull
+    private static java.io.File hostSocket(@NonNull String host) {
+        return new java.io.File(TermuxConstants.TERMUX_TMP_PREFIX_DIR_PATH, "tpp-chatd-" + host + ".sock");
     }
 
     /**
@@ -1165,6 +1216,18 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
                 @Override
                 public int shellPid() {
                     return terminal.getPid();
+                }
+
+                @Override
+                public void startAgain(@NonNull String host) {
+                    TermuxSession again = createStartupSession(command, workingDirectory, sessionName);
+                    if (again == null) return;
+                    TerminalSession started = again.getTerminalSession();
+                    registerChatHostSession(host, started);
+                    com.termux.terminal.TerminalEmulator size = terminal.getEmulator();
+                    // The process starts with its first size; no view may show it for a while
+                    if (started.getEmulator() == null)
+                        started.updateSize(size != null ? size.mColumns : 80, size != null ? size.mRows : 24, 0, 0);
                 }
             });
         }

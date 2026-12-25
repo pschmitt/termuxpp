@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 /**
@@ -14,7 +15,9 @@ import java.util.function.Consumer;
  * forwarded daemon socket. A probe that gets no connection (error or timeout, not an HTTP error) means the ssh
  * connection behind the forward is dead, and that host's ssh process is terminated, so the retry loop of
  * {@code ssh::tmux} reconnects at once. A host whose probe answers is left alone, and a host is never probed twice
- * at the same time. Runs on one thread (the main thread); probes and kills must not block it.
+ * at the same time. Without a network nothing is ended: the loop would only use up its attempts and give up.
+ * When the loop has given up already, there is no ssh to end: {@link Killer#reconnect} starts the session again.
+ * Runs on one thread (the main thread); probes and kills must not block it.
  */
 public final class ConnectionWatchdog {
 
@@ -22,6 +25,9 @@ public final class ConnectionWatchdog {
     static final long DEBOUNCE_MS = 2000;
     /** How long a probe may take before the connection counts as dead. */
     public static final int PROBE_TIMEOUT_MS = 4000;
+
+    /** How long opening the app does not end an ssh again that is only just connecting after the last time. */
+    static final long RECONNECT_MS = 30_000;
 
     /** Asks a host's daemon whether it answers; {@code alive} is false only for a connection error or timeout. */
     public interface Prober {
@@ -31,6 +37,9 @@ public final class ConnectionWatchdog {
     /** Terminates the ssh process of the sessions that connect a host. */
     public interface Killer {
         void killSsh(@NonNull String host);
+
+        /** Connects a host again whose retry loop gave up; does nothing while the loop runs or the host answers. */
+        default void reconnect(@NonNull String host) { }
     }
 
     /** What happened, for the log. */
@@ -43,21 +52,25 @@ public final class ConnectionWatchdog {
     private final Prober mProber;
     private final Killer mKiller;
     private final Log mLog;
+    private final BooleanSupplier mOnline;
     private final Set<String> mInFlight = new HashSet<>();
-    private final Runnable mCheck = this::checkAll;
+    private final Set<String> mReconnecting = new HashSet<>();
+    private final Runnable mCheck = () -> checkAll(true);
 
     public ConnectionWatchdog(@NonNull BackgroundSaver.Scheduler scheduler, @NonNull BackgroundSaver.Sessions sessions,
-                              @NonNull Prober prober, @NonNull Killer killer, @NonNull Log log) {
+                              @NonNull Prober prober, @NonNull Killer killer, @NonNull Log log,
+                              @NonNull BooleanSupplier online) {
         mScheduler = scheduler;
         mSessions = sessions;
         mProber = prober;
         mKiller = killer;
         mLog = log;
+        mOnline = online;
     }
 
     /** The app is visible again. */
     public void onVisible() {
-        checkAll();
+        checkAll(false);
     }
 
     /** The default network changed or was lost: probes once the changes stopped for {@link #DEBOUNCE_MS}. */
@@ -66,15 +79,26 @@ public final class ConnectionWatchdog {
         mScheduler.postDelayed(mCheck, DEBOUNCE_MS);
     }
 
-    private void checkAll() {
+    private void checkAll(boolean networkChanged) {
         mScheduler.cancel(mCheck);
+        // The next network runs this again
+        if (!mOnline.getAsBoolean()) return;
         for (String host : new ArrayList<>(mSessions.hosts())) {
+            // On a new network even an ssh that is still connecting starts over
+            if (!networkChanged && mReconnecting.contains(host)) continue;
             if (!mInFlight.add(host)) continue;
             mProber.probe(host, alive -> {
                 mInFlight.remove(host);
-                if (alive) return;
+                if (alive || !mOnline.getAsBoolean()) return;
                 mLog.info("No answer from the daemon of " + host + ": its ssh connection is dead, ending ssh");
                 mKiller.killSsh(host);
+                mKiller.reconnect(host);
+                if (mReconnecting.add(host))
+                    mScheduler.postDelayed(() -> {
+                        mReconnecting.remove(host);
+                        // The loop may have been at its last attempts when the network came back
+                        if (mOnline.getAsBoolean()) mKiller.reconnect(host);
+                    }, RECONNECT_MS);
             });
         }
     }
@@ -82,24 +106,5 @@ public final class ConnectionWatchdog {
     /** Whether a probe of {@code host} is out (for the tests). */
     boolean isProbing(@NonNull String host) {
         return mInFlight.contains(host);
-    }
-
-    /** The ssh processes below {@code root} in a process table of {@code pid -> {ppid, isSsh}}. */
-    @NonNull
-    static List<Integer> sshDescendants(int root, @NonNull java.util.Map<Integer, int[]> table) {
-        List<Integer> found = new ArrayList<>();
-        Set<Integer> seen = new HashSet<>();
-        List<Integer> queue = new ArrayList<>();
-        queue.add(root);
-        while (!queue.isEmpty()) {
-            int parent = queue.remove(queue.size() - 1);
-            for (java.util.Map.Entry<Integer, int[]> e : table.entrySet()) {
-                int pid = e.getKey();
-                if (e.getValue()[0] != parent || !seen.add(pid)) continue;
-                if (e.getValue()[1] == 1) found.add(pid);
-                queue.add(pid);
-            }
-        }
-        return found;
     }
 }

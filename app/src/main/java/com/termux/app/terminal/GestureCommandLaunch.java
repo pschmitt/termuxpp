@@ -102,9 +102,13 @@ public final class GestureCommandLaunch {
             nixIsProvisioned, nixppPath, prefixPath, nixUser);
     }
 
+    /** In the environment of the login shell that took over from a startup command that failed. */
+    public static final String STARTUP_FAILED_ENV = "TPP_STARTUP_COMMAND_FAILED=1";
+
     /**
      * The wrapper of {@link #createStartup}: the shell a plain session would get (the Nix profile's zsh, else
-     * {@code SHELL}, else {@code fallbackShell}).
+     * {@code SHELL}, else {@code fallbackShell}). After a command that failed, but not one that ended normally or
+     * with Ctrl+C, that shell has {@link #STARTUP_FAILED_ENV}.
      */
     @NonNull
     static String startupScript(@NonNull String command, @NonNull String fallbackShell) {
@@ -115,7 +119,9 @@ public final class GestureCommandLaunch {
             // A trap, not an ignored signal: Ctrl+C still reaches the command, and the wrapper goes on.
             + "trap : INT\n"
             + "\"$shell\" -l -i -c '" + command.replace("'", "'\\''") + "'\n"
+            + "status=$?\n"
             + "trap - INT\n"
+            + "case \"$status\" in 0|130) ;; *) export " + STARTUP_FAILED_ENV + " ;; esac\n"
             + "exec \"$shell\" -l\n";
     }
 

@@ -25,16 +25,21 @@ public final class BackgroundSessions {
         default int shellPid() {
             return 0;
         }
+
+        /** Starts a new session with the same command, connecting {@code host}. */
+        default void startAgain(@NonNull String host) { }
     }
 
     private static final Pattern TMUX_SSH = Pattern.compile("^\\s*ssh::tmux(\\s|$)");
 
     private static final class Entry {
         final Pausable session;
+        final String command;
         @Nullable String host;
 
-        Entry(Pausable session) {
+        Entry(Pausable session, String command) {
             this.session = session;
+            this.command = command;
         }
     }
 
@@ -49,7 +54,7 @@ public final class BackgroundSessions {
     /** Registers the session when its command is {@code ssh::tmux}; returns whether it was. */
     public synchronized boolean register(@NonNull String key, @Nullable String command, @NonNull Pausable session) {
         if (!isTmuxSshCommand(command)) return false;
-        mEntries.put(key, new Entry(session));
+        mEntries.put(key, new Entry(session, command));
         // Started while the output is paused: it joins the pause
         if (mPaused) session.setOutputPaused(true);
         return true;
@@ -80,15 +85,46 @@ public final class BackgroundSessions {
         return hosts;
     }
 
-    /** The shell pids of the registered sessions that connect {@code host}. */
+    /**
+     * Reads the output of {@code host}'s sessions although it is paused ({@code reading}), or pauses it again. A
+     * session whose ssh ended must be read: its retry loop writes a line first, and with the terminal full of the
+     * output held back until then it would wait for the app to be opened instead of reconnecting.
+     */
+    public synchronized void setReading(@NonNull String host, boolean reading) {
+        if (!mPaused) return;
+        for (Entry entry : mEntries.values())
+            if (host.equals(entry.host)) entry.session.setOutputPaused(!reading);
+    }
+
+    /** The registered sessions that connect {@code host}: the pid of the shell and the command. */
     @NonNull
-    public synchronized List<Integer> shellPids(@NonNull String host) {
-        List<Integer> pids = new ArrayList<>();
+    public synchronized Map<Integer, String> shells(@NonNull String host) {
+        Map<Integer, String> shells = new LinkedHashMap<>();
         for (Entry entry : mEntries.values()) {
             int pid = entry.session.shellPid();
-            if (host.equals(entry.host) && pid > 0) pids.add(pid);
+            if (host.equals(entry.host) && pid > 0) shells.put(pid, entry.command);
         }
-        return pids;
+        return shells;
+    }
+
+    /**
+     * Connects {@code host} with a new session in place of the registered ones, whose command gave up. Those stay
+     * open as the plain shells they are now, and are forgotten here. Returns whether there was one.
+     */
+    public boolean startAgain(@NonNull String host) {
+        Pausable first = null;
+        synchronized (this) {
+            for (java.util.Iterator<Entry> it = mEntries.values().iterator(); it.hasNext(); ) {
+                Entry entry = it.next();
+                if (!host.equals(entry.host)) continue;
+                if (first == null) first = entry.session;
+                if (mPaused) entry.session.setOutputPaused(false);
+                it.remove();
+            }
+        }
+        if (first == null) return false;
+        first.startAgain(host);
+        return true;
     }
 
     public synchronized int size() {

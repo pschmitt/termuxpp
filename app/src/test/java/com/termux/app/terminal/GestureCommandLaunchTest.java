@@ -117,6 +117,21 @@ public class GestureCommandLaunchTest {
     }
 
     @Test
+    public void onlyAFailedStartupCommandMarksTheShellAfterIt() throws Exception {
+        String[][] cases = {{"exit 255", "1"}, {"exit 0", "no"}, {"exit 130", "no"}};
+        for (String[] c : cases) {
+            Process process = new ProcessBuilder("/bin/sh", "-c",
+                "export SHELL=/bin/sh HOME=/nonexistent\n" + GestureCommandLaunch.startupScript(c[0], "/bin/sh"))
+                .redirectErrorStream(true).start();
+            process.getOutputStream().write("echo mark=${TPP_STARTUP_COMMAND_FAILED:-no}\nexit 0\n".getBytes());
+            process.getOutputStream().close();
+            String output = new String(readAll(process.getInputStream()));
+            assertTrue(process.waitFor(20, java.util.concurrent.TimeUnit.SECONDS));
+            assertTrue(c[0] + ": " + output, output.contains("mark=" + c[1]));
+        }
+    }
+
+    @Test
     public void shortcutCanFinishOrOpenAShell() throws Exception {
         GestureCommandLaunch finished = GestureCommandLaunch.createShortcut("printf done; exit 7",
             GestureCommandContext.OUTER, false, true, "/n", "/p", "g", false);

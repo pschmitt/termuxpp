@@ -1307,9 +1307,22 @@ forwarded daemon socket when the app becomes visible and when the default networ
 and back, debounced by two seconds): with the resume call while the host is suspended, else with a cheap
 `GET /v1/sessions?summary=1`, with a 4 second timeout and never more than one probe per host at a time. When the
 probe gets no connection at all (a connection error or the timeout, not an HTTP error such as 404), the
-ssh connection is dead: the app ends the `ssh` processes below that host's session with SIGTERM, and the
-retry loop of `ssh::tmux` reconnects at once. A host that answers is left alone, and so is every other host.
-What it does is in the app's log.
+ssh connection is dead: the app ends the `ssh` of that host's session with SIGTERM, and the
+retry loop of `ssh::tmux` reconnects at once, also with the app in the background: the session's output is read
+for the next 30 seconds even while it is paused, because the loop could not go on with a full terminal. A host
+that answers is left alone, and so is every other host. Without a network nothing is ended, since the loop would
+only use up its attempts; the next network runs the check again. What it does is in the app's log.
+
+`ssh::tmux` gives up after ten failed attempts, about half a minute without a network, and leaves a login shell.
+The app then connects the host again in a new session once a network is back, also in the background; the old
+session stays open as a plain shell. It does so only after a command that failed: one you ended yourself (detached
+or with Ctrl+C) is not started again. The shell after a failed command has `TPP_STARTUP_COMMAND_FAILED=1` in its
+environment.
+
+An `ssh` is recognised by its command line, since in the Nix guest every process is called `launcher`. It has to
+be in the host's session (below its shell or on its terminal), and to connect to a destination named in the
+session's command or to hold the host's forwarded socket. An `ssh` to another host in the same terminal, `sshd`,
+detached tunnels and other sessions are left alone.
 
 ## Where it is implemented
 

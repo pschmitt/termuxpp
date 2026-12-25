@@ -63,4 +63,44 @@ public class BackgroundSessionsTest {
         sessions.unregister("c");
         assertEquals(Arrays.asList("fnuc"), sessions.hosts());
     }
+
+    @Test
+    public void aHostsSessionsCanBeReadWhilePaused() {
+        BackgroundSessions sessions = new BackgroundSessions();
+        Fake fnuc = new Fake(), gk4 = new Fake();
+        sessions.register("a", "ssh::tmux fnuc", fnuc);
+        sessions.register("b", "ssh::tmux gk4", gk4);
+        sessions.setHost("a", "fnuc");
+        sessions.setHost("b", "gk4");
+        sessions.setOutputPaused(true);
+        sessions.setReading("fnuc", true);
+        assertFalse(fnuc.paused);
+        assertTrue(gk4.paused);
+        sessions.setReading("fnuc", false);
+        assertTrue(fnuc.paused);
+        // The app was opened meanwhile: not paused again
+        sessions.setReading("fnuc", true);
+        sessions.setOutputPaused(false);
+        sessions.setReading("fnuc", false);
+        assertFalse(fnuc.paused);
+    }
+
+    @Test
+    public void aHostThatGaveUpGetsANewSessionInPlaceOfTheOld() {
+        BackgroundSessions sessions = new BackgroundSessions();
+        java.util.List<String> events = new java.util.ArrayList<>();
+        for (String key : new String[] {"a", "b"}) {
+            sessions.register(key, "ssh::tmux " + key, new BackgroundSessions.Pausable() {
+                @Override public void setOutputPaused(boolean paused) { events.add(key + " paused " + paused); }
+                @Override public void startAgain(@androidx.annotation.NonNull String host) { events.add("start " + host); }
+            });
+            sessions.setHost(key, key);
+        }
+        sessions.setOutputPaused(true);
+        events.clear();
+        org.junit.Assert.assertTrue(sessions.startAgain("a"));
+        assertEquals(java.util.Arrays.asList("a paused false", "start a"), events);
+        assertEquals(java.util.Arrays.asList("b"), sessions.hosts());
+        org.junit.Assert.assertFalse(sessions.startAgain("a"));
+    }
 }

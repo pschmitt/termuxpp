@@ -41,7 +41,9 @@ public class ConnectionWatchdogTest {
     private final List<String> probes = new ArrayList<>();
     private final Map<String, Consumer<Boolean>> pending = new HashMap<>();
     private final List<String> killed = new ArrayList<>();
+    private final List<String> reconnected = new ArrayList<>();
     private final List<String> logged = new ArrayList<>();
+    private boolean online = true;
     private ConnectionWatchdog watchdog;
 
     @Before
@@ -53,7 +55,10 @@ public class ConnectionWatchdogTest {
         watchdog = new ConnectionWatchdog(scheduler, sessions, (host, alive) -> {
             probes.add(host);
             pending.put(host, alive);
-        }, killed::add, logged::add);
+        }, new ConnectionWatchdog.Killer() {
+            @Override public void killSsh(@NonNull String host) { killed.add(host); }
+            @Override public void reconnect(@NonNull String host) { reconnected.add(host); }
+        }, logged::add, () -> online);
     }
 
     @Test
@@ -105,27 +110,58 @@ public class ConnectionWatchdogTest {
     }
 
     @Test
-    public void sshProcessesBelowTheShellAreFound() {
-        Map<Integer, int[]> table = new HashMap<>();
-        table.put(10, new int[] {1, 0});    // the shell's parent
-        table.put(100, new int[] {10, 0});  // the session's shell
-        table.put(101, new int[] {100, 0}); // the ssh::tmux function's subshell
-        table.put(102, new int[] {101, 1}); // ssh
-        table.put(103, new int[] {102, 1}); // a ProxyCommand ssh below it
-        table.put(200, new int[] {10, 0});  // another session's shell
-        table.put(201, new int[] {200, 1}); // its ssh
-        table.put(300, new int[] {1, 1});   // a mux master that is nobody's child
-        List<Integer> found = ConnectionWatchdog.sshDescendants(100, table);
-        java.util.Collections.sort(found);
-        assertEquals(Arrays.asList(102, 103), found);
+    public void withoutANetworkNothingIsEndedAndTheNextNetworkChecks() {
+        online = false;
+        watchdog.onNetworkChanged();
+        scheduler.advance(2000);
+        watchdog.onVisible();
+        assertTrue(probes.isEmpty());
+        online = true;
+        watchdog.onNetworkChanged();
+        scheduler.advance(2000);
+        pending.get("fnuc").accept(false);
+        assertEquals(Arrays.asList("fnuc"), killed);
     }
 
     @Test
-    public void procStatIsParsedAroundACommandWithSpacesAndParentheses() {
-        assertEquals(22, SshProcesses.parseStat("4242 (ssh) S 22 4242 4242 34816 4242 4194304 0")[0]);
-        assertEquals(1, SshProcesses.parseStat("4242 (ssh) S 22 4242")[1]);
-        int[] odd = SshProcesses.parseStat("4243 (my (cmd) x) R 77 1 1");
-        assertEquals(77, odd[0]);
-        assertEquals(0, odd[1]);
+    public void aNetworkLostDuringTheProbeEndsNothing() {
+        watchdog.onVisible();
+        online = false;
+        pending.get("fnuc").accept(false);
+        assertTrue(killed.isEmpty());
+        assertFalse(watchdog.isProbing("fnuc"));
+    }
+
+    @Test
+    public void aLoopThatGaveUpIsLookedForAtOnceAndOnceMoreLater() {
+        watchdog.onVisible();
+        pending.get("fnuc").accept(false);
+        pending.get("gk4").accept(true);
+        assertEquals(Arrays.asList("fnuc"), reconnected);
+        scheduler.advance(ConnectionWatchdog.RECONNECT_MS);
+        assertEquals(Arrays.asList("fnuc", "fnuc"), reconnected);
+        scheduler.advance(10 * ConnectionWatchdog.RECONNECT_MS);
+        assertEquals(2, reconnected.size());
+    }
+
+    @Test
+    public void openingTheAppDoesNotEndAnSshThatIsJustReconnecting() {
+        watchdog.onVisible();
+        pending.get("fnuc").accept(false);
+        pending.get("gk4").accept(true);
+        probes.clear();
+        watchdog.onVisible();
+        assertEquals(Arrays.asList("gk4"), probes);
+        pending.get("gk4").accept(true);
+        // A new network breaks that attempt too
+        watchdog.onNetworkChanged();
+        scheduler.advance(2000);
+        assertEquals(Arrays.asList("gk4", "fnuc", "gk4"), probes);
+        pending.get("fnuc").accept(true);
+        pending.get("gk4").accept(true);
+        probes.clear();
+        scheduler.advance(ConnectionWatchdog.RECONNECT_MS);
+        watchdog.onVisible();
+        assertEquals(Arrays.asList("fnuc", "gk4"), probes);
     }
 }
