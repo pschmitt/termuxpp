@@ -8,6 +8,8 @@
 #   (the F-Droid publisher's app descriptions and icons, built from fdroid/).
 # - The release body names the full 40-digit commit; the updater compares that commit with the
 #   installed one, so the body must keep it.
+# - Started by hand on another branch, it publishes nothing: the signed APKs are in the run's artifacts, to try
+#   a branch over an installed app.
 # - Never cancelled midway and serial per ref: a half-uploaded release would offer a partial set.
 
 name: Latest Release
@@ -36,7 +38,7 @@ jobs:
       TERMUX_PACKAGE_VARIANT: apt-android-7
       TERMUX_SPLIT_APKS_FOR_RELEASE_BUILDS: "1"
       BUILD_TYPE: ${{ matrix.build_type }}
-      SENTRY_AUTH_TOKEN: ${{ matrix.build_type == 'release' && secrets.SENTRY_AUTH_TOKEN || '' }}
+      SENTRY_AUTH_TOKEN: ${{ matrix.build_type == 'release' && github.ref == 'refs/heads/main' && secrets.SENTRY_AUTH_TOKEN || '' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -124,6 +126,8 @@ jobs:
     # Serial per ref and never cancelled: the release's assets are replaced as a whole by one run at a time.
     name: GitHub release
     needs: build
+    # Started by hand on another branch, the workflow only signs that branch's APKs: they are in the run's artifacts.
+    if: ${{ github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     concurrency:
       group: latest-release-publish-${{ github.ref }}
