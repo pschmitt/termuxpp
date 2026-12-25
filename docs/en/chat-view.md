@@ -909,6 +909,9 @@ When the connection breaks off during a send, the app asks the daemon what becam
 of the prompt as soon as it is back. A prompt that never came is sent then, one that
 was typed is not typed again. A daemon from before this feature cannot tell; the
 line then stays until the conversation shows the prompt.
+It does not matter whether the host is reached over SSH or through the web page by
+then: a prompt belongs to its host, and goes the way that is there. An error of the
+page's server or of a proxy before it counts as a broken connection, not as a refusal.
 
 Prompts that have not arrived are kept on the phone with their attachments, in
 the app's private storage and outside of backups. When the app was closed or

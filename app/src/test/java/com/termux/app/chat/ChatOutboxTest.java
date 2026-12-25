@@ -43,6 +43,9 @@ public class ChatOutboxTest {
     private volatile String send = SENT;
     private long now = 1_000_000_000_000L;
     private boolean live = true;
+    /** Where the host is reached instead, null while it is where it was. */
+    @Nullable private String elsewhere;
+    private final List<String> used = new ArrayList<>();
     private boolean watched;
     private FakeDaemon daemon;
     private ChatClient client;
@@ -79,6 +82,7 @@ public class ChatOutboxTest {
             @Override
             public List<ChatModels.Session> sessions(@NonNull String endpoint) {
                 if (!live || process != processes) return null;
+                if (elsewhere != null && !endpoint.equals(elsewhere)) return null;
                 try {
                     List<ChatModels.Session> list = new ArrayList<>();
                     for (String id : new String[] {"claude:a", "claude:b", "claude:c"}) {
@@ -93,7 +97,14 @@ public class ChatOutboxTest {
             @NonNull
             @Override
             public ChatClient client(@NonNull String endpoint) {
+                used.add(endpoint);
                 return client;
+            }
+
+            @NonNull
+            @Override
+            public String reach(@NonNull String endpoint, @NonNull String host) {
+                return elsewhere != null && host.equals("desk") ? elsewhere : endpoint;
             }
 
             @Override
@@ -119,7 +130,7 @@ public class ChatOutboxTest {
     }
 
     private ChatOutbox.Prompt write(String session, String text, ChatPromptFile... files) {
-        return outbox.add(null, daemon.url(), session, text, text, java.util.Arrays.asList(files), false, null, view);
+        return outbox.add(null, daemon.url(), "desk", session, text, text, java.util.Arrays.asList(files), false, null, view);
     }
 
     private int stored() {
@@ -157,7 +168,7 @@ public class ChatOutboxTest {
         restart(1);
         assertTrue(daemon.requests.isEmpty());
         FakeDaemon.until(() -> heard.contains("WAITING look"));
-        ChatOutbox.Prompt again = outbox.of(daemon.url(), "claude:a").get(0);
+        ChatOutbox.Prompt again = outbox.of(daemon.url(), null, "claude:a").get(0);
         assertEquals(p.id, again.id);
         boolean[] read = new boolean[1];
         outbox.withFiles(again, () -> read[0] = true);
@@ -166,7 +177,7 @@ public class ChatOutboxTest {
         assertEquals("a.txt", again.files.get(0).filename);
 
         live = true;
-        outbox.setShown(view, null, null);
+        outbox.setShown(view, null, null, null);
         FakeDaemon.until(() -> heard.contains("sent look"));
         assertEquals(1, daemon.asked("POST /v1/sessions/claude%3Aa/upload").size());
         String body = daemon.asked("POST /v1/sessions/claude%3Aa/send").get(0);
@@ -221,7 +232,7 @@ public class ChatOutboxTest {
         FakeDaemon.until(() -> heard.contains("UNSURE late"));
         settle();
         assertEquals(1, daemon.asked("POST").size());
-        assertEquals(ChatOutbox.State.UNSURE, outbox.of(daemon.url(), "claude:a").get(0).state);
+        assertEquals(ChatOutbox.State.UNSURE, outbox.of(daemon.url(), null, "claude:a").get(0).state);
     }
 
     @Test
@@ -265,7 +276,7 @@ public class ChatOutboxTest {
         ChatOutbox.Prompt shown = write("claude:a", "shown");
         ChatOutbox.Prompt first = write("claude:b", "first");
         ChatOutbox.Prompt second = write("claude:b", "second");
-        outbox.setShown(view, daemon.url(), "claude:a");
+        outbox.setShown(view, daemon.url(), "desk", "claude:a");
         outbox.setWaiting(shown);
         outbox.setWaiting(second);
         settle();
@@ -276,7 +287,7 @@ public class ChatOutboxTest {
         settle();
         assertEquals(java.util.Arrays.asList("sent first", "sent second"), heard);
         // The conversation is left: now it is the outbox's
-        outbox.setShown(view, null, null);
+        outbox.setShown(view, null, null, null);
         FakeDaemon.until(() -> heard.contains("sent shown"));
         settle();
         assertEquals(3, daemon.asked("POST").size());
@@ -319,8 +330,8 @@ public class ChatOutboxTest {
         outbox.setWaiting(write("claude:b", "no"));
         FakeDaemon.until(() -> heard.contains("FAILED no"));
         restart(1);
-        FakeDaemon.until(() -> !outbox.of(daemon.url(), "claude:b").isEmpty());
-        ChatOutbox.Prompt p = outbox.of(daemon.url(), "claude:b").get(0);
+        FakeDaemon.until(() -> !outbox.of(daemon.url(), null, "claude:b").isEmpty());
+        ChatOutbox.Prompt p = outbox.of(daemon.url(), null, "claude:b").get(0);
         assertEquals("The terminal is gone", p.reason);
         settle();
         assertEquals(1, daemon.asked("POST").size());
@@ -334,7 +345,7 @@ public class ChatOutboxTest {
         restart(1);
         FakeDaemon.until(() -> heard.contains("WAITING follow"));
         live = true;
-        outbox.setShown(view, null, null);
+        outbox.setShown(view, null, null, null);
         FakeDaemon.until(() -> heard.contains("sent follow"));
         assertNotNull(daemon.asked("POST /v1/sessions/claude%3Ac/send").get(0));
     }
@@ -360,5 +371,68 @@ public class ChatOutboxTest {
         Files.write(new File(partial, "file-0").toPath(), new byte[] {1});
         outbox = open();
         FakeDaemon.until(() -> stored() == 0);
+    }
+
+    @Test
+    public void itGoesTheOtherWayWhenItsHostIsReachedThere() throws Exception {
+        live = false;
+        ChatOutbox.Prompt p = write("claude:a", "moved");
+        outbox.setWaiting(p);
+        restart(1);
+        FakeDaemon.until(() -> heard.contains("WAITING moved"));
+        // Written over SSH, shown and sent through the gateway
+        assertEquals(1, outbox.of("gateway://desk", "desk.lan", "claude:a").size());
+        assertTrue(outbox.of("gateway://other", "other", "claude:a").isEmpty());
+        assertTrue(outbox.of("gateway://", "", "claude:a").isEmpty());
+        outbox.setShown(view, "gateway://desk", "desk", "claude:a");
+        elsewhere = "gateway://desk";
+        live = true;
+        settle();
+        assertTrue(daemon.requests.isEmpty());
+        outbox.setShown(view, null, null, null);
+        FakeDaemon.until(() -> heard.contains("sent moved"));
+        assertEquals(Collections.singletonList("gateway://desk"), used);
+        assertEquals(1, daemon.asked("POST").size());
+    }
+
+    @Test
+    public void whatWentOutOneWayIsAskedForTheOtherWayAndNotSentAgain() throws Exception {
+        operation = "200 {\"state\":\"sent\",\"result\":{\"delivered\":true}}";
+        outbox.dispatch(write("claude:a", "asked"), () -> { });
+        elsewhere = "gateway://desk";
+        restart(1);
+        FakeDaemon.until(() -> heard.contains("sent asked"));
+        assertEquals(Collections.singletonList("gateway://desk"), used);
+        assertTrue(daemon.asked("POST").isEmpty());
+    }
+
+    @Test
+    public void aProxysErrorIsNoRefusal() throws Exception {
+        // It was typed, but the answer came to nothing on its way back
+        send = "504 <html>Gateway Time-out</html>";
+        operation = "200 {\"state\":\"sent\",\"result\":{\"delivered\":true}}";
+        outbox.setWaiting(write("claude:b", "slow"));
+        FakeDaemon.until(() -> heard.contains("DISPATCHED slow"));
+        for (int i = 0; i < 3 && !heard.contains("sent slow"); i++) {
+            shadowOf(Looper.getMainLooper()).idleFor(4, TimeUnit.SECONDS);
+            settle();
+        }
+        assertTrue(heard.toString(), heard.contains("sent slow"));
+        assertEquals(1, daemon.asked("POST").size());
+    }
+
+    @Test
+    public void aHostTheGatewayCannotReachIsWaitedFor() throws Exception {
+        send = "502 {\"code\":\"host_unreachable\",\"message\":\"desk does not answer: timeout\"}";
+        ChatOutbox.Prompt p = write("claude:b", "later");
+        outbox.setWaiting(p);
+        FakeDaemon.until(() -> heard.contains("WAITING later"));
+        send = SENT;
+        for (int i = 0; i < 3 && !heard.contains("sent later"); i++) {
+            shadowOf(Looper.getMainLooper()).idleFor(4, TimeUnit.SECONDS);
+            settle();
+        }
+        assertTrue(heard.toString(), heard.contains("sent later"));
+        for (String r : daemon.asked("POST")) assertTrue(r.contains(p.id));
     }
 }

@@ -969,7 +969,7 @@ public class ChatClient {
                 String[] result = {obj.getString("id"), obj.optString("path", "")};
                 main.post(() -> callback.onSuccess(result));
             } catch (Exception e) {
-                postError(callback, e);
+                postSendError(callback, e);
             }
         });
     }
@@ -996,7 +996,7 @@ public class ChatClient {
                 boolean found = has;
                 main.post(() -> callback.onSuccess(found));
             } catch (Exception e) {
-                postError(callback, e);
+                postSendError(callback, e);
             }
         });
     }
@@ -1053,7 +1053,7 @@ public class ChatClient {
                     callback.onSuccess(null);
                 });
             } catch (Exception e) {
-                postError(callback, e);
+                postSendError(callback, e);
             }
         });
     }
@@ -2093,6 +2093,19 @@ public class ChatClient {
             while ((n = stream.read(buf)) != -1) out.write(buf, 0, n);
             return out.toByteArray();
         }
+    }
+
+    /** Like {@link #postError}, for a prompt and its files: tells apart whether they may have arrived. */
+    private <T> void postSendError(Callback<T> callback, Exception e) {
+        int code = e instanceof HttpError ? ((HttpError) e).code : 0;
+        if (code == 0 || code == 404 || code == 410) {
+            postError(callback, e);
+            return;
+        }
+        HttpError h = (HttpError) e;
+        boolean told = code == 400 || code == 409 || code == 501;
+        String message = ChatSendTracking.httpError(code, h.body, told ? h.reason() : "HTTP " + code);
+        main.post(() -> callback.onError(message));
     }
 
     private <T> void postError(Callback<T> callback, Exception e) {

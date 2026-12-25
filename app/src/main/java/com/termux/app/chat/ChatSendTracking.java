@@ -95,6 +95,35 @@ final class ChatSendTracking {
     /** What a failed upload's message starts with. The prompt itself was not sent then. */
     static final String UPLOAD_FAILED = "File upload failed: ";
 
+    /** Nothing of a prompt got to its host. */
+    static final String NO_CONNECTION = "There is no connection to the host";
+    /** It may have. */
+    static final String NO_ANSWER = "The host did not answer";
+
+    /**
+     * What a prompt's or upload's refusal over HTTP means, in the words that {@link #neverLeft} and
+     * {@link #mayHaveArrived} know. Between the phone and the daemon there may be a gateway and a proxy: their 5xx
+     * says nothing about whether the daemon has the prompt, unless the gateway names the reason.
+     */
+    @NonNull
+    static String httpError(int status, @NonNull String body, @NonNull String otherwise) {
+        String code = "";
+        String message = "";
+        boolean risk = false;
+        try {
+            org.json.JSONObject answer = new org.json.JSONObject(body);
+            code = answer.optString("code", "");
+            message = answer.optString("message", "");
+            risk = answer.optBoolean("duplicateRisk", false);
+        } catch (org.json.JSONException ignored) {
+            // Plain text, or a proxy's page
+        }
+        if ("host_unreachable".equals(code)) return NO_CONNECTION;
+        if (risk || "daemon_unreachable".equals(code)) return NO_ANSWER;
+        if (!message.isEmpty()) return errorText(code, message);
+        return status >= 502 && status <= 504 ? NO_ANSWER : otherwise;
+    }
+
     /** The socket's read or write timeout: Android words it as the bare errno (EAGAIN). */
     private static boolean timedOut(@NonNull String message) {
         String m = message.toLowerCase(java.util.Locale.ROOT);
@@ -121,7 +150,11 @@ final class ChatSendTracking {
 
     private static boolean noConnection(@NonNull String message) {
         String m = message.toLowerCase(java.util.Locale.ROOT);
-        return m.contains("connection refused") || m.contains("no such file or directory");
+        return m.contains("connection refused") || m.contains("no such file or directory")
+            || m.contains("no connection to the host") || m.contains("not connected to the gateway")
+            // The platform's words for a host that is not reached over the network
+            || m.contains("failed to connect") || m.contains("unable to resolve host")
+            || m.contains("network is unreachable") || m.contains("no route to host");
     }
 
     private static boolean brokeOff(@NonNull String message) {

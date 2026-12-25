@@ -53,7 +53,10 @@ public final class ChatOutbox {
     static final class Prompt {
         /** The operation id it is sent with, each time: the daemon types it only once. */
         @NonNull final String id;
-        @NonNull final String endpoint;
+        /** Where its host is reached, which may change between SSH and the {@link ChatGateway}. */
+        @NonNull private String endpoint;
+        /** The name of its host, empty when it is not known. */
+        @NonNull final String host;
         @NonNull String sessionId;
         /** The bubble's text (agent syntax), and what goes to the daemon. */
         @NonNull final String shown;
@@ -73,10 +76,12 @@ public final class ChatOutbox {
         /** Not to be tried before this (uptime). */
         private long notBeforeMs;
 
-        private Prompt(@NonNull String id, @NonNull String endpoint, @NonNull String sessionId, @NonNull String shown,
-                       @NonNull String text, boolean clearFirst, @Nullable String replaces, long writtenAtMs) {
+        private Prompt(@NonNull String id, @NonNull String endpoint, @NonNull String host, @NonNull String sessionId,
+                       @NonNull String shown, @NonNull String text, boolean clearFirst, @Nullable String replaces,
+                       long writtenAtMs) {
             this.id = id;
             this.endpoint = endpoint;
+            this.host = host;
             this.sessionId = sessionId;
             this.shown = shown;
             this.text = text;
@@ -88,8 +93,8 @@ public final class ChatOutbox {
         @NonNull
         private JSONObject toJson() {
             try {
-                return new JSONObject().put("id", id).put("endpoint", endpoint).put("session", sessionId)
-                    .put("shown", shown).put("text", text).put("clearFirst", clearFirst).put("replaces", replaces)
+                return new JSONObject().put("id", id).put("endpoint", endpoint).put("host", host)
+                    .put("session", sessionId).put("shown", shown).put("text", text).put("clearFirst", clearFirst).put("replaces", replaces)
                     .put("writtenAt", writtenAtMs).put("dispatchedAt", dispatchedAtMs).put("state", state.name())
                     .put("reason", reason).put("files", described);
             } catch (JSONException e) {
@@ -100,8 +105,8 @@ public final class ChatOutbox {
         @Nullable
         private static Prompt fromJson(@NonNull JSONObject o) {
             try {
-                Prompt p = new Prompt(o.getString("id"), o.getString("endpoint"), o.getString("session"),
-                    o.getString("shown"), o.getString("text"), o.optBoolean("clearFirst"),
+                Prompt p = new Prompt(o.getString("id"), o.getString("endpoint"), o.optString("host"),
+                    o.getString("session"), o.getString("shown"), o.getString("text"), o.optBoolean("clearFirst"),
                     o.isNull("replaces") ? null : o.getString("replaces"), o.getLong("writtenAt"));
                 p.dispatchedAtMs = o.optLong("dispatchedAt");
                 p.state = State.valueOf(o.getString("state"));
@@ -130,6 +135,9 @@ public final class ChatOutbox {
         @Nullable List<ChatModels.Session> sessions(@NonNull String endpoint);
 
         @NonNull ChatClient client(@NonNull String endpoint);
+
+        /** Where {@code host} is reached now, when that is not at {@code endpoint} any more; else {@code endpoint}. */
+        @NonNull String reach(@NonNull String endpoint, @NonNull String host);
 
         /** Whether connections are to be kept up, also without the app on screen. */
         void keepWatch(boolean on);
@@ -195,6 +203,12 @@ public final class ChatOutbox {
             return client;
         }
 
+        @NonNull
+        @Override
+        public String reach(@NonNull String endpoint, @NonNull String host) {
+            return ChatSessionHub.get().reach(endpoint, host);
+        }
+
         @Override
         public void keepWatch(boolean on) {
             if (on) {
@@ -218,6 +232,7 @@ public final class ChatOutbox {
     /** The conversation on screen, whose waiting prompts the Chat View sends. */
     @Nullable private Object viewer;
     @Nullable private String shownEndpoint;
+    @Nullable private String shownHost;
     @Nullable private String shownSession;
     private boolean watching;
 
@@ -256,11 +271,11 @@ public final class ChatOutbox {
 
     /** A new prompt, on disk from now on; {@code owner} sends it. {@code id}: null for a new one. */
     @NonNull
-    Prompt add(@Nullable String id, @NonNull String endpoint, @NonNull String sessionId, @NonNull String shown,
-               @NonNull String text, @NonNull List<ChatPromptFile> files, boolean clearFirst,
+    Prompt add(@Nullable String id, @NonNull String endpoint, @Nullable String host, @NonNull String sessionId,
+               @NonNull String shown, @NonNull String text, @NonNull List<ChatPromptFile> files, boolean clearFirst,
                @Nullable String replaces, @NonNull Object owner) {
-        Prompt p = new Prompt(id != null ? id : UUID.randomUUID().toString(), endpoint, sessionId, shown, text,
-            clearFirst, replaces, clock.getAsLong());
+        Prompt p = new Prompt(id != null ? id : UUID.randomUUID().toString(), endpoint,
+            host != null ? host : "", sessionId, shown, text, clearFirst, replaces, clock.getAsLong());
         p.files = Collections.unmodifiableList(new ArrayList<>(files));
         try {
             p.described = ChatOutboxStore.describe(p.files);
@@ -288,19 +303,23 @@ public final class ChatOutbox {
 
     /** The prompts of a conversation, in the order written. */
     @NonNull
-    List<Prompt> of(@NonNull String endpoint, @NonNull String sessionId) {
+    List<Prompt> of(@NonNull String endpoint, @Nullable String host, @NonNull String sessionId) {
         List<Prompt> found = new ArrayList<>();
         for (Prompt p : prompts.values()) {
-            if (p.endpoint.equals(endpoint) && p.sessionId.equals(sessionId)) found.add(p);
+            if (p.sessionId.equals(sessionId) && isOn(p, endpoint, host)) found.add(p);
         }
         return found;
+    }
+
+    private static boolean isOn(@NonNull Prompt p, @Nullable String endpoint, @Nullable String host) {
+        return p.endpoint.equals(endpoint) || (!p.host.isEmpty() && ChatSessionResolver.sameHost(p.host, host));
     }
 
     /** Whether one written before {@code p} in its conversation is still on its way: {@code p} stays behind it. */
     boolean isBehindAnother(@NonNull Prompt p) {
         for (Prompt other : prompts.values()) {
             if (other == p) return false;
-            if (other.endpoint.equals(p.endpoint) && other.sessionId.equals(p.sessionId)
+            if (other.sessionId.equals(p.sessionId) && isOn(other, p.endpoint, p.host)
                 && (other.owner != null || other.state == State.DISPATCHED)) return true;
         }
         return false;
@@ -339,21 +358,23 @@ public final class ChatOutbox {
         if (viewer == owner) {
             viewer = null;
             shownEndpoint = null;
+            shownHost = null;
             shownSession = null;
         }
         schedule();
     }
 
     /** The conversation that {@code viewer} has on screen; null when it shows none. */
-    void setShown(@NonNull Object viewer, @Nullable String endpoint, @Nullable String sessionId) {
+    void setShown(@NonNull Object viewer, @Nullable String endpoint, @Nullable String host, @Nullable String sessionId) {
         this.viewer = viewer;
         shownEndpoint = endpoint;
+        shownHost = host;
         shownSession = sessionId;
         schedule();
     }
 
     private boolean isShown(@NonNull Prompt p) {
-        return p.endpoint.equals(shownEndpoint) && p.sessionId.equals(shownSession);
+        return p.sessionId.equals(shownSession) && isOn(p, shownEndpoint, shownHost);
     }
 
     /** Runs {@code send} once it is on disk that {@code p} is on its way, unless it was taken back by then. */
@@ -433,6 +454,13 @@ public final class ChatOutbox {
         Set<String> busyHosts = new HashSet<>();
         Set<String> busySessions = new HashSet<>();
         for (Prompt p : new ArrayList<>(prompts.values())) {
+            if (p.owner == null && (p.state == State.WAITING || p.state == State.DISPATCHED)) {
+                String endpoint = hosts.reach(p.endpoint, p.host);
+                if (!endpoint.equals(p.endpoint)) {
+                    p.endpoint = endpoint;
+                    store.update(p.id, p.toJson(), null);
+                }
+            }
             if (p.owner != null) {
                 if (p.owner == this) busyHosts.add(p.endpoint); else busySessions.add(p.sessionId);
                 wanted |= p.owner == this;

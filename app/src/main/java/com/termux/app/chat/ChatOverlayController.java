@@ -1494,7 +1494,7 @@ public final class ChatOverlayController {
         ChatModels.Session session = activeSession;
         if (session == null || adapter == null) return;
         boolean restored = false;
-        for (ChatOutbox.Prompt p : outbox.of(getClientFor(session.endpointUrl).endpoint(), session.id)) {
+        for (ChatOutbox.Prompt p : outbox.of(getClientFor(session.endpointUrl).endpoint(), session.host, session.id)) {
             SendAttempt a = attempts.get(p.id);
             if (a != null && (a.bubbleId == null || adapter.holds(a.bubbleId))) continue;
             if (p.files == null) {
@@ -1553,7 +1553,7 @@ public final class ChatOverlayController {
     private void leaveConversation() {
         if (activeSession == null) return;
         for (SendAttempt a : unanswered.of(activeSession.id)) if (!a.overHttp) outbox.release(a.prompt);
-        outbox.setShown(this, null, null);
+        outbox.setShown(this, null, null, null);
     }
 
     /** The prompt being sent now, until it is delivered or fails. */
@@ -1692,7 +1692,7 @@ public final class ChatOverlayController {
             clearPendingDelivery();
         }
         activeSession = session;
-        if (visible) outbox.setShown(this, targetClient.endpoint(), session.id);
+        if (visible) outbox.setShown(this, targetClient.endpoint(), session.host, session.id);
         // The composer is this conversation's from here on: what is typed while its page loads stays
         if (!sameConversation) {
             showDraft(sessionDrafts.get(session.id));
@@ -3671,8 +3671,8 @@ public final class ChatOverlayController {
     @NonNull
     private SendAttempt newAttempt(@Nullable String operationId, @NonNull String sessionId, @NonNull String shown,
                                    @NonNull SendPlan plan, @NonNull List<ChatPromptFile> files) {
-        SendAttempt a = new SendAttempt(outbox.add(operationId, client.endpoint(), sessionId, shown, plan.text, files,
-            plan.clearFirst, plan.replaces, this));
+        SendAttempt a = new SendAttempt(outbox.add(operationId, client.endpoint(),
+            activeSession != null ? activeSession.host : null, sessionId, shown, plan.text, files, plan.clearFirst, plan.replaces, this));
         a.client = client;
         attempts.put(a.prompt.id, a);
         return a;

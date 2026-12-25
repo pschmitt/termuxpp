@@ -266,6 +266,21 @@ public final class ChatSessionHub {
         return false;
     }
 
+    /**
+     * The endpoint at which {@code host} is reached now: {@code endpoint} itself while it is live or no other is, else
+     * the other way to the same daemon (SSH or the {@link ChatGateway}). Main thread.
+     */
+    @NonNull
+    String reach(@NonNull String endpoint, @NonNull String host) {
+        if (host.isEmpty() || isLive(endpoint)) return endpoint;
+        for (Map.Entry<String, Feed> e : feeds.entrySet()) {
+            if (e.getValue().list.isLive() && ChatSessionResolver.sameHost(host, e.getValue().list.host())) {
+                return e.getKey();
+            }
+        }
+        return endpoint;
+    }
+
     /** The host name of a live endpoint, or null. */
     @Nullable
     public String liveHost(@NonNull String endpointUrl) {
