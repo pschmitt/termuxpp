@@ -1211,29 +1211,70 @@ pub fn activate_system(
     {
         on_stage(Stage::ThoroughCheck);
     }
-    match manage_with_backup(socket, "switch", Some(&name), backup) {
-        Ok(_) => Ok(()),
-        // The controller restarts when the generation ships a new native
-        // nixpp, and a restart can cut this connection: ask the new controller
-        // whether the switch went through before reporting a failure.
-        Err(error) if lost_connection(&error) => {
-            match wait_for_current(socket, SWITCH_CONFIRM_TIMEOUT, || {
-                std::thread::sleep(Duration::from_secs(2))
-            }) {
+    switch_system(socket, &name, backup, &mut || {
+        std::thread::sleep(Duration::from_secs(2));
+    })
+    .map(|_| ())
+}
+
+/// Switch to the prepared candidate `name`, recovering once by itself from an
+/// interrupted activation: one an earlier switch left behind, or this one when
+/// the controller dies halfway (seen on a phone with its memory nearly full).
+/// Recovery restores the generation before the interruption, then the switch
+/// runs again. An activation that fails with an answer is not retried.
+pub fn switch_system(
+    socket: &Path,
+    name: &str,
+    backup: Option<&str>,
+    pause: &mut dyn FnMut(),
+) -> Result<Value> {
+    let mut recovered = false;
+    loop {
+        let error = match manage_with_backup(socket, "switch", Some(name), backup) {
+            Ok(response) => return Ok(response),
+            Err(error) => error,
+        };
+        if lost_connection(&error) {
+            // The controller restarts when the generation ships a new native
+            // nixpp, and a restart can cut this connection: ask the new
+            // controller whether the switch went through.
+            match wait_for_current(socket, SWITCH_CONFIRM_TIMEOUT, &mut *pause) {
                 Some(current) if current == name => {
                     eprintln!(
                         "nixpp: the controller restarted after the switch; the switch went through"
                     );
-                    Ok(())
+                    return Ok(serde_json::json!({ "status": 0 }));
                 }
-                _ => Err(error),
+                Some(_) => {}
+                None => return Err(error),
+            }
+        } else if !answered(&error, crate::controller::UNFINISHED_ACTIVATION) {
+            return Err(error);
+        }
+        if recovered {
+            return Err(error);
+        }
+        recovered = true;
+        eprintln!("nixpp: the activation was interrupted; recovering, then switching again");
+        match manage(socket, "recover", None) {
+            Ok(_) => {}
+            // It stopped before the journal was written: nothing to undo.
+            Err(recovery) if answered(&recovery, crate::controller::NOTHING_TO_RECOVER) => {}
+            Err(recovery) => {
+                return Err(Error::invalid(format!(
+                    "{error}; the automatic recovery failed too: {recovery}; run `nixpp recover`"
+                )));
             }
         }
-        Err(error) => Err(error),
     }
 }
 
-/// How long `activate_system` waits for a restarted controller to answer.
+/// Whether the controller answered with exactly `message`.
+fn answered(error: &Error, message: &str) -> bool {
+    matches!(error, Error::Invalid(text) if text == message)
+}
+
+/// How long `switch_system` waits for a restarted controller to answer.
 const SWITCH_CONFIRM_TIMEOUT: Duration = Duration::from_secs(180);
 
 /// Whether `error` means the controller connection broke, as opposed to an
@@ -2496,6 +2537,122 @@ mod tests {
         assert_eq!(
             wait_for_current(&socket, Duration::from_secs(5), || {}),
             Some(name)
+        );
+        server.join().unwrap();
+    }
+
+    /// A controller that answers one connection per script entry: the expected
+    /// command and its reply (`None` closes the connection without one).
+    fn scripted(
+        script: Vec<(&'static str, Option<Value>)>,
+    ) -> (tempfile::TempDir, PathBuf, JoinHandle<()>) {
+        use std::io::{BufRead, BufReader};
+        let dir = tempfile::tempdir().unwrap();
+        let socket = dir.path().join("nixpp.sock");
+        let listener = UnixListener::bind(&socket).unwrap();
+        let server = thread::spawn(move || {
+            for (command, reply) in script {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut request = String::new();
+                BufReader::new(&stream).read_line(&mut request).unwrap();
+                let request: Value = serde_json::from_str(&request).unwrap();
+                assert_eq!(request["command"], command);
+                if let Some(reply) = reply {
+                    stream
+                        .write_all((reply.to_string() + "\n").as_bytes())
+                        .unwrap();
+                }
+            }
+        });
+        (dir, socket, server)
+    }
+
+    fn switch_name() -> String {
+        format!("{}-termuxpp-system-test", "a".repeat(32))
+    }
+
+    fn done() -> Option<Value> {
+        Some(json!({"status": 0}))
+    }
+
+    fn refused(message: &str) -> Option<Value> {
+        Some(json!({"status": 1, "error": message}))
+    }
+
+    fn current(name: &str) -> Option<Value> {
+        Some(json!({"status": 0, "generations": [
+            {"number": 1, "date": null, "generation": name, "homeManager": "/nix/store/x", "current": true, "previous": false},
+        ]}))
+    }
+
+    #[test]
+    fn an_interrupted_switch_recovers_and_runs_again() {
+        let (_dir, socket, server) = scripted(vec![
+            ("switch", None),
+            ("list-generations", current("old")),
+            ("recover", done()),
+            ("switch", done()),
+        ]);
+        switch_system(&socket, &switch_name(), None, &mut || {}).unwrap();
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn a_switch_that_went_through_is_not_repeated() {
+        let name = switch_name();
+        let (_dir, socket, server) =
+            scripted(vec![("switch", None), ("list-generations", current(&name))]);
+        switch_system(&socket, &name, None, &mut || {}).unwrap();
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn a_left_over_activation_is_recovered_before_the_switch() {
+        for recovery in [done(), refused(crate::controller::NOTHING_TO_RECOVER)] {
+            let (_dir, socket, server) = scripted(vec![
+                ("switch", refused(crate::controller::UNFINISHED_ACTIVATION)),
+                ("recover", recovery),
+                ("switch", done()),
+            ]);
+            switch_system(&socket, &switch_name(), None, &mut || {}).unwrap();
+            server.join().unwrap();
+        }
+    }
+
+    #[test]
+    fn a_second_interruption_is_reported() {
+        let (_dir, socket, server) = scripted(vec![
+            ("switch", None),
+            ("list-generations", current("old")),
+            ("recover", done()),
+            ("switch", None),
+            ("list-generations", current("old")),
+        ]);
+        assert_eq!(
+            message(switch_system(&socket, &switch_name(), None, &mut || {})),
+            "invalid native controller response"
+        );
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn a_failed_recovery_names_both_errors() {
+        let (_dir, socket, server) = scripted(vec![
+            ("switch", refused(crate::controller::UNFINISHED_ACTIVATION)),
+            ("recover", refused("disk full")),
+        ]);
+        let error = message(switch_system(&socket, &switch_name(), None, &mut || {}));
+        assert!(error.contains("unfinished activation"), "{error}");
+        assert!(error.contains("disk full"), "{error}");
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn a_switch_that_fails_with_an_answer_is_not_retried() {
+        let (_dir, socket, server) = scripted(vec![("switch", refused("candidate check failed"))]);
+        assert_eq!(
+            message(switch_system(&socket, &switch_name(), None, &mut || {})),
+            "candidate check failed"
         );
         server.join().unwrap();
     }

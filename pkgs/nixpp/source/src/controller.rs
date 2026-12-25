@@ -353,6 +353,12 @@ fn publish_selection(runtime: &Path, state: &State) -> Result<()> {
     write_json(runtime, STATE_FILE, state)
 }
 
+/// Answer to an activation while an earlier one left its journal. The guest's
+/// nixpp recognises it (`guest::switch_system`), so keep the text stable.
+pub const UNFINISHED_ACTIVATION: &str = "an unfinished activation exists; run recover first";
+/// Answer to `recover` without a journal; recognised the same way.
+pub const NOTHING_TO_RECOVER: &str = "no unfinished activation to recover";
+
 /// Check, activate and select `name`.
 ///
 /// `previous_home` is the verified active Home Manager generation and is
@@ -384,9 +390,7 @@ pub fn switch_with_backup(
     let runtime = resolve(runtime)?;
     let _lock = FileLock::acquire(&runtime.join(CONTROL_LOCK))?;
     if pending_exists(&runtime)? {
-        return Err(Error::invalid(
-            "an unfinished activation exists; run recover first",
-        ));
+        return Err(Error::invalid(UNFINISHED_ACTIVATION));
     }
     let data = candidate_manifest(&runtime, name)?;
     // The candidate's checks and activation run through runtime/launcher: a
@@ -480,9 +484,7 @@ pub fn reapply(runtime: &Path, backup: Option<&str>, runner: &mut dyn Runner) ->
     let runtime = resolve(runtime)?;
     let _lock = FileLock::acquire(&runtime.join(CONTROL_LOCK))?;
     if pending_exists(&runtime)? {
-        return Err(Error::invalid(
-            "an unfinished activation exists; run recover first",
-        ));
+        return Err(Error::invalid(UNFINISHED_ACTIVATION));
     }
     let state =
         read_state(&runtime)?.ok_or_else(|| Error::invalid("no active system generation"))?;
@@ -552,7 +554,7 @@ pub fn recover(runtime: &Path, runner: &mut dyn Runner) -> Result<i32> {
     let runtime = resolve(runtime)?;
     let _lock = FileLock::acquire(&runtime.join(CONTROL_LOCK))?;
     let journal = read_state_value(&runtime, PENDING_FILE)?
-        .ok_or_else(|| Error::invalid("no unfinished activation to recover"))?;
+        .ok_or_else(|| Error::invalid(NOTHING_TO_RECOVER))?;
     let before = State::from_value(
         journal
             .get("before")
@@ -585,9 +587,7 @@ pub fn rollback(runtime: &Path, runner: &mut dyn Runner) -> Result<i32> {
     }
     let _lock = FileLock::acquire(&runtime.join(CONTROL_LOCK))?;
     if pending_exists(&runtime)? {
-        return Err(Error::invalid(
-            "an unfinished activation exists; run recover first",
-        ));
+        return Err(Error::invalid(UNFINISHED_ACTIVATION));
     }
     if read_state(&runtime)?.as_ref() != Some(&state) {
         return Err(Error::invalid("system state changed; retry rollback"));

@@ -89,7 +89,11 @@ an unsuccessful activation.
 
 Activation cannot make arbitrary Home Manager file changes atomic and there is
 no automatic rollback. Failure or interruption after journaling leaves the
-operation pending and blocks another switch. `nixpp recover` explicitly
+operation pending. The activating commands (`switch`, `upgrade`, `fetch latest`,
+`rebuild`) clear that once by themselves: when the controller dies during a
+switch, or an earlier activation was left unfinished, they recover and then run
+the switch again. A second interruption, or an activation that fails with an
+error, is reported and not retried. `nixpp recover` explicitly
 reactivates the journal's old Home Manager generation in its old system
 environment and restores the selection. A failed recovery retains the journal.
 If the guest cannot start, invoke the native controller from recovery

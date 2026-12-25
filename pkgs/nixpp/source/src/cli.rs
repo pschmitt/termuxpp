@@ -1039,7 +1039,9 @@ fn guest_command(
         Command::Switch { candidate, backup } => {
             let backup = backup_extension(backup)?;
             let response =
-                guest::manage_with_backup(&socket, "switch", Some(candidate), backup.as_deref())?;
+                guest::switch_system(&socket, candidate, backup.as_deref(), &mut || {
+                    std::thread::sleep(std::time::Duration::from_secs(2));
+                })?;
             ui.ok(&format!("switched to {candidate}"));
             print_response(ui, &response);
         }
