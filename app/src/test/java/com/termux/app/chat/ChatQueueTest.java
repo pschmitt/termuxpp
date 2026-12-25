@@ -130,6 +130,23 @@ public class ChatQueueTest {
     }
 
     @Test
+    public void aRecordedPromptIsNotShownAgainByOldNewsOfTheQueue() {
+        queue("and the docs", "then rest");
+        adapter.upsert(user("u2", "and the docs"));
+        List<String> once = Arrays.asList("go", "On it", "and the docs", "*then rest");
+        assertEquals(once, shown());
+        // Still from before the agent took it
+        queue("and the docs", "then rest");
+        queue("and the docs", "then rest");
+        assertEquals(once, shown());
+        queue("then rest");
+        assertEquals(once, shown());
+        // The same words once more are another prompt
+        queue("then rest", "and the docs");
+        assertEquals(Arrays.asList("go", "On it", "and the docs", "*then rest", "*and the docs"), shown());
+    }
+
+    @Test
     public void wholePromptsMatchBeforeEndings() {
         adapter.addOptimisticUser("go");
         queue("let's go", "go");

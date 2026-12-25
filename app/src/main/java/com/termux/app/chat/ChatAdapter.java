@@ -201,6 +201,11 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
      * records it (uptime). They stay at the end of the conversation.
      */
     private final Map<String, Long> inQueue = new java.util.HashMap<>();
+    /**
+     * Queued prompts that the agent's record replaced before the daemon told that they left the queue, with
+     * the time: until it does, its queue still names them, and they would show twice.
+     */
+    private final List<android.util.Pair<Long, ChatModels.Item>> takenEarly = new ArrayList<>();
     /** The daemon tells what is queued. Otherwise {@link #queued} stands for every bubble not recorded yet. */
     private boolean queueKnown;
     /** The last item of the conversation when a prompt was sent: what records it comes later. */
@@ -768,8 +773,24 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
                 }
             }
         }
+        long now = android.os.SystemClock.uptimeMillis();
+        List<android.util.Pair<Long, ChatModels.Item>> late = new ArrayList<>(takenEarly);
+        // Those that no news of the queue names any more are through
+        takenEarly.clear();
         for (int i = 0; i < bubbles.length; i++) {
             if (bubbles[i] == null) {
+                android.util.Pair<Long, ChatModels.Item> taken = null;
+                for (android.util.Pair<Long, ChatModels.Item> t : late) {
+                    if (now - t.first < QUEUE_GRACE_MS && ChatSendTracking.isQueued(t.second.text, texts.get(i), false)) {
+                        taken = t;
+                        break;
+                    }
+                }
+                if (taken != null) {
+                    late.remove(taken);
+                    takenEarly.add(taken);
+                    continue;
+                }
                 String id = FROM_QUEUE + System.nanoTime() + "-" + i;
                 bubbles[i] = new ChatModels.Item(id, ChatModels.Kind.USER, null, texts.get(i).trim(), null, null,
                     null, null, null, new ArrayList<>());
@@ -780,7 +801,6 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
             // It arrived after all
             changed |= failures.remove(bubbles[i].id) != null || before == null || before != 0;
         }
-        long now = android.os.SystemClock.uptimeMillis();
         for (ChatModels.Item gone : free) {
             Long goes = inQueue.get(gone.id);
             if (goes == null || goes != 0) continue;
@@ -794,7 +814,8 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
             inQueue.put(gone.id, now + QUEUE_GRACE_MS);
             queueHandler.postDelayed(() -> dropUnrecorded(gone), QUEUE_GRACE_MS);
         }
-        List<ChatModels.Item> waiting = java.util.Arrays.asList(bubbles);
+        List<ChatModels.Item> waiting = new ArrayList<>();
+        for (ChatModels.Item bubble : bubbles) if (bubble != null) waiting.add(bubble);
         pending.removeAll(waiting);
         pending.addAll(waiting);
         changed |= settleQueued();
@@ -910,6 +931,9 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
                 if (confirms(existing, item)) {
                     adoptImages(existing, item);
                     pending.remove(existing);
+                    Long goes = inQueue.get(existing.id);
+                    if (goes != null && goes == 0)
+                        takenEarly.add(new android.util.Pair<>(android.os.SystemClock.uptimeMillis(), existing));
                     // It arrived after all
                     forget(existing.id);
                     rawItems.set(i, item);
@@ -1175,6 +1199,7 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
             // Until its first state frame
             queueKnown = false;
             queued = false;
+            takenEarly.clear();
         }
         pending = nextPending;
         List<Summary> next = summariesBySession.get(sessionId);
