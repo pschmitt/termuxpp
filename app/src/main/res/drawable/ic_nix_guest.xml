@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Nix guest's icon: the snowflake keeps its own colors, so the circle is dark in every theme. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="oval">
+            <solid android:color="#FF14121A" />
+            <size android:width="@dimen/ui_icon_container" android:height="@dimen/ui_icon_container" />
+        </shape>
+    </item>
+    <item
+        android:bottom="8dp"
+        android:drawable="@drawable/ic_nix_snowflake"
+        android:left="8dp"
+        android:right="8dp"
+        android:top="8dp" />
+</layer-list>

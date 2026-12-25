@@ -346,7 +346,6 @@ public class UpdatesPreferencesFragment extends GroupedPreferencesFragment imple
         if (context == null || guest == null) return;
         guest.setVisible(state.installed);
         if (!state.installed) return;
-        if (guest.getIcon() == null) guest.setIcon(glyphIcon(context, R.drawable.ui_ic_layers));
 
         boolean running = state.phase == GuestUpdate.Phase.RUNNING;
         boolean configured = state.canInstallPublished || state.canBuild;

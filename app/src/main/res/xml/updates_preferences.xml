@@ -9,6 +9,7 @@
 
     <com.termux.app.fragments.settings.UpdateAppPreference
         android:layout="@layout/ui_preference_update_status"
+        app:icon="@drawable/ic_nix_guest"
         app:isPreferenceVisible="false"
         app:key="update_guest"
         app:selectable="false"

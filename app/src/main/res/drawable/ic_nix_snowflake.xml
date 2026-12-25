@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Nix snowflake in flat colors: Simon Frankau and Tim Cuthbertson, CC BY 4.0 (see LICENSE.md). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FF5277C3"
+        android:pathData="M7.33,12.26L13.17,22.39L10.49,22.41L8.93,19.69L7.35,22.40L6.02,22.40L5.34,21.21L7.58,17.36L5.99,14.60zM14.11,7.83L2.42,7.82L3.74,5.48L6.88,5.49L5.32,2.78L5.99,1.62L7.35,1.62L9.57,5.49L12.76,5.49zM14.56,15.92L20.41,5.79L21.77,8.10L20.20,10.82L23.33,10.83L23.99,11.98L23.31,13.16L18.86,13.15L17.26,15.91z" />
+    <path
+        android:fillColor="#FF7EBAE4"
+        android:pathData="M9.44,8.08L3.59,18.21L2.23,15.90L3.80,13.18L0.67,13.17L0.01,12.02L0.69,10.84L5.14,10.85L6.74,8.09zM16.67,11.74L10.83,1.61L13.51,1.59L15.07,4.31L16.65,1.60L17.98,1.60L18.66,2.79L16.42,6.64L18.01,9.40zM9.89,16.17L21.58,16.18L20.26,18.52L17.12,18.51L18.68,21.22L18.01,22.38L16.65,22.38L14.43,18.51L11.24,18.51z" />
+</vector>
