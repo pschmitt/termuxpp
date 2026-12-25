@@ -81,6 +81,8 @@ public class ChatPanelsScreenshotTest {
             String name = l.name().toLowerCase(java.util.Locale.ROOT);
             draw(dir, "panels-" + name + "-" + mode, 1);
             draw(dir, "panels-" + name + "-maximized-" + mode, 4);
+            draw(dir, "panels-" + name + "-running-" + mode, 7);
+            draw(dir, "panels-" + name + "-stop-" + mode, 8);
         }
     }
 
@@ -140,7 +142,12 @@ public class ChatPanelsScreenshotTest {
         ChatModels.Panel build = new ChatModels.Panel("%31", "gradle tests+build", scene != 1 && scene != 4, scene == 1 || scene == 4 ? 0 : null);
         ChatModels.Panel deploy = new ChatModels.Panel("%32", "deploy fnuc", false, 0);
         ChatModels.Panel failed = new ChatModels.Panel("%33", "nix flake check", false, 1);
-        if (scene == 1 || scene == 4) {
+        if (scene == 7 || scene == 8) {
+            panels.bind(Arrays.asList(failed, deploy, build), "a@x");
+            panels.open("%31");
+            panels.onStreamMessage(snapshot(true, null));
+            if (scene == 8) panels.endForTest().performClick();
+        } else if (scene == 1 || scene == 4) {
             panels.bind(Arrays.asList(failed, deploy, build), "a@x");
             panels.open("%31");
             panels.onStreamMessage(snapshot(false, 0));

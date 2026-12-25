@@ -86,6 +86,8 @@ final class ChatPanels {
     }
 
     static final long STOP_CONFIRM_MS = 3000;
+    /** How long Remove ignores taps after it took Stop's place. */
+    static final long END_TURNED_MS = 1000;
     private static final long RECONNECT_MS = 3000;
     private static final int DEFAULT_DRAWER_DP = 250;
     private static final int MIN_DRAWER_DP = 120;
@@ -408,10 +410,10 @@ final class ChatPanels {
         return dock.headerLine();
     }
 
-    /** The maximize button, which the chat's header shows with {@link Layout#TOP}. */
+    /** Maximize, Stop or Remove, and Hide, which the chat's header shows with {@link Layout#TOP}. */
     @NonNull
-    View maximizeButton() {
-        return dock.maximize;
+    View panelButtons() {
+        return dock.buttons;
     }
 
     /** The strip whose chips are on the screen now: the drawer's tabs or the status row's chips. */
@@ -732,6 +734,32 @@ final class ChatPanels {
         fold.start();
     }
 
+    /** What Stop does for a pane; the default is the daemon's stop route, tests replace it. */
+    @Nullable private CloseAction stopAction;
+
+    void setStopActionForTest(@Nullable CloseAction action) {
+        stopAction = action;
+    }
+
+    /** Ctrl-C to the panel's command; its output stays until the panel is removed. */
+    private void sendStop(@NonNull String paneId) {
+        if (stopAction != null) {
+            stopAction.close(paneId);
+            return;
+        }
+        ChatClient c = clients.client();
+        if (c == null) return;
+        c.stopPanel(paneId, new ChatClient.Callback<Void>() {
+            @Override public void onSuccess(Void result) {
+                // The stream reports the end
+            }
+
+            @Override public void onError(@NonNull String message) {
+                Toast.makeText(context, "Stop failed: " + message, Toast.LENGTH_SHORT).show();
+            }
+        });
+    }
+
     private void sendClose(@NonNull String paneId) {
         if (closeAction != null) {
             closeAction.close(paneId);
@@ -804,6 +832,7 @@ final class ChatPanels {
         dock.setMaximized(false);
         dock.setVisibility(View.GONE);
         dock.reset();
+        dock.bindEnd(false);
         dock.showLog();
         stateChanged();
     }
@@ -928,7 +957,7 @@ final class ChatPanels {
 
         if (armed) {
             ImageView stopIcon = new ImageView(context);
-            stopIcon.setImageResource(R.drawable.ui_ic_close);
+            stopIcon.setImageResource(R.drawable.ui_ic_delete);
             stopIcon.setImageTintList(ColorStateList.valueOf(ink));
             body.addView(stopIcon, new LinearLayout.LayoutParams(dp(16), dp(16)));
         } else if (progress) {
@@ -975,7 +1004,7 @@ final class ChatPanels {
         wrap.setClickable(true);
         wrap.setFocusable(true);
         wrap.setSelected(open);
-        wrap.setContentDescription(armed ? "Close panel " + p.title + ", tap again to confirm" : describe(p));
+        wrap.setContentDescription(armed ? "Remove panel " + p.title + ", tap again to confirm" : describe(p));
         wrap.setOnClickListener(v -> onChipTapped(p.paneId));
         wrap.setOnLongClickListener(v -> onChipLongPressed(p.paneId));
         return wrap;
@@ -1185,7 +1214,13 @@ final class ChatPanels {
         private final StatusDot dot;
         private final TextView title;
         private final TextView exit;
+        /** {@link #maximize}, {@link #end} and Hide: they go together, also into the chat's header. */
+        private final LinearLayout buttons;
         private final ImageView maximize;
+        /** Ends something: Stop while the log's command runs, else Remove. */
+        private final LinearLayout end;
+        private final ImageView endIcon;
+        private final TextView endAsk;
         private final ImageView write;
         private final FrameLayout topGrip;
         private final FrameLayout bottomGrip;
@@ -1242,6 +1277,33 @@ final class ChatPanels {
                 setMaximized(!maximized);
                 growFrom(from);
             });
+            end = new LinearLayout(c);
+            end.setGravity(Gravity.CENTER);
+            end.setMinimumWidth(dp(44));
+            end.setClickable(true);
+            end.setFocusable(true);
+            endIcon = new ImageView(c);
+            endIcon.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            end.addView(endIcon, new LinearLayout.LayoutParams(dp(18), dp(18)));
+            endAsk = new TextView(c);
+            endAsk.setText("Stop it?");
+            endAsk.setTextColor(RED);
+            endAsk.setTextSize(TypedValue.COMPLEX_UNIT_SP, chipSp);
+            endAsk.setTypeface(Typeface.DEFAULT_BOLD);
+            endAsk.setSingleLine(true);
+            endAsk.setPadding(dp(6), 0, 0, 0);
+            end.addView(endAsk);
+            end.setOnClickListener(v -> onEnd());
+            ImageView hide = barButton();
+            hide.setImageResource(R.drawable.ui_ic_close);
+            hide.setContentDescription("Hide the panel");
+            hide.setOnClickListener(v -> ChatPanels.this.close());
+            buttons = new LinearLayout(c);
+            buttons.setGravity(Gravity.CENTER_VERTICAL);
+            buttons.addView(maximize, new LinearLayout.LayoutParams(dp(44), dp(44)));
+            buttons.addView(end, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)));
+            buttons.addView(hide, new LinearLayout.LayoutParams(dp(44), dp(44)));
+            showEnd();
             write = barButton();
             write.setImageResource(R.drawable.ui_ic_chat);
             write.setImageTintList(ColorStateList.valueOf(accent));
@@ -1265,8 +1327,8 @@ final class ChatPanels {
             bodyHost = new RevealHost(c);
             bodyContent = bodyHost.content();
             bodyContent.addView(list, new FrameLayout.LayoutParams(-1, -1));
-            // The swipes and the hidden Close panel are also actions for screen readers
-            ViewCompat.addAccessibilityAction(this, "Close panel", (v, args) -> {
+            // The swipes and the hidden Remove panel are also actions for screen readers
+            ViewCompat.addAccessibilityAction(this, "Remove panel", (v, args) -> {
                 if (dockedId == null) return false;
                 closeFromReveal();
                 return true;
@@ -1284,6 +1346,67 @@ final class ChatPanels {
             setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.round(userDp * density)));
             arrange();
             setMaximized(false);
+        }
+
+        /** The open panel's command runs, so {@link #end} is Stop. */
+        private boolean endStops;
+        private boolean endArmed;
+        @Nullable private String endPane;
+        private final Runnable disarmEnd = () -> endArmed(false);
+        private final Runnable enableEnd = this::enableEnd;
+
+        private void enableEnd() {
+            end.setEnabled(true);
+        }
+
+        /** {@code running}: the open panel is a log whose command runs. */
+        void bindEnd(boolean running) {
+            boolean same = Objects.equals(endPane, dockedId);
+            if (same && running == endStops) return;
+            // Stop has become Remove in the same place: a tap meant for Stop must not throw the output away
+            boolean turned = same && dockedId != null && endStops;
+            endPane = dockedId;
+            endStops = running;
+            handler.removeCallbacks(enableEnd);
+            end.setEnabled(!turned);
+            if (turned) handler.postDelayed(enableEnd, END_TURNED_MS);
+            endArmed(false);
+        }
+
+        private void endArmed(boolean armed) {
+            handler.removeCallbacks(disarmEnd);
+            endArmed = armed;
+            if (armed) handler.postDelayed(disarmEnd, STOP_CONFIRM_MS);
+            showEnd();
+        }
+
+        private void showEnd() {
+            endIcon.setImageResource(endStops ? R.drawable.ui_ic_stop : R.drawable.ui_ic_delete);
+            endIcon.setImageTintList(ColorStateList.valueOf(endStops ? RED : muted));
+            endAsk.setVisibility(endArmed ? VISIBLE : GONE);
+            GradientDrawable pill = new GradientDrawable();
+            pill.setCornerRadius(dp(16));
+            pill.setColor(endArmed ? ColorUtils.setAlphaComponent(RED, dark ? 56 : 40) : Color.TRANSPARENT);
+            // As tall as a chip in the 44dp target
+            end.setBackground(new RippleDrawable(ColorStateList.valueOf(ColorUtils.setAlphaComponent(muted, 60)),
+                new android.graphics.drawable.InsetDrawable(pill, 0, dp(6), 0, dp(6)), new GradientDrawable()));
+            // After the background, whose insets become the padding
+            end.setPadding(endArmed ? dp(10) : dp(4), 0, endArmed ? dp(10) : dp(4), 0);
+            end.setContentDescription(!endStops ? "Remove the panel"
+                : endArmed ? "Stop the command, tap again to confirm" : "Stop the command");
+        }
+
+        private void onEnd() {
+            String id = dockedId;
+            if (id == null || closing) return;
+            if (!endStops) {
+                closeFromReveal();
+            } else if (!endArmed) {
+                endArmed(true);
+            } else {
+                endArmed(false);
+                sendStop(id);
+            }
         }
 
         private ImageView barButton() {
@@ -1321,7 +1444,9 @@ final class ChatPanels {
             detach(titleBox);
             tabs.removeAllViews();
             bar.removeAllViews();
-            detach(maximize);
+            detach(buttons);
+            // The pill has to leave room for its buttons
+            title.setMaxWidth(dp(layout == Layout.FLOATING ? 110 : 180));
             bar.setAlpha(1f);
             // Partly out, the drawer shows the end it leads with: its top, or its bottom when it comes from the header
             ((LayoutParams) column.getLayoutParams()).gravity = layout == Layout.TOP ? Gravity.BOTTOM : Gravity.TOP;
@@ -1340,7 +1465,6 @@ final class ChatPanels {
 
             LinearLayout.LayoutParams rest = new LinearLayout.LayoutParams(-1, 0, 1f);
             LinearLayout.LayoutParams row = new LinearLayout.LayoutParams(-1, dp(44));
-            LinearLayout.LayoutParams button = new LinearLayout.LayoutParams(dp(44), dp(44));
             if (layout == Layout.TOP) {
                 column.addView(bodyHost, rest);
                 column.addView(bottomGrip, new LinearLayout.LayoutParams(-1, dp(22)));
@@ -1361,7 +1485,7 @@ final class ChatPanels {
                     ViewGroup.LayoutParams.WRAP_CONTENT);
                 elp.setMarginStart(dp(8));
                 bar.addView(exit, elp);
-                bar.addView(maximize, button);
+                bar.addView(buttons, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)));
                 if (layout == Layout.TABS) column.addView(bar, row);
                 column.addView(bodyHost, rest);
                 if (layout == Layout.READING) {
@@ -1792,6 +1916,7 @@ final class ChatPanels {
         void setTextSize(float sp) {
             title.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
             exit.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
+            endAsk.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
         }
 
         /** The most the drawer may be: what the header, the input and a bit of the chat leave. */
@@ -1882,6 +2007,7 @@ final class ChatPanels {
         void bindOtherTitle(@NonNull String text, @Nullable CharSequence meta) {
             if (!text.contentEquals(title.getText())) title.setText(text);
             dot.setVisibility(GONE);
+            bindEnd(false);
             if (meta == null) {
                 exit.setVisibility(GONE);
             } else {
@@ -1895,6 +2021,7 @@ final class ChatPanels {
         void bindTitle(@NonNull String text, boolean running, @Nullable Integer exitStatus) {
             if (!text.contentEquals(title.getText())) title.setText(text);
             dot.setStatus(running, exitStatus);
+            bindEnd(running);
             if (running) {
                 exit.setVisibility(GONE);
             } else {
@@ -1972,7 +2099,7 @@ final class ChatPanels {
     }
 
     /**
-     * The drawer's body with a hidden "Close panel" below it. Dragging up past the end of the content (it cannot
+     * The drawer's body with a hidden "Remove panel" below it. Dragging up past the end of the content (it cannot
      * scroll further down, or does not scroll) slides the button in as the content moves up with the finger;
      * released past the button's height it stays {@link #HOLD_MS}, else it slides back. The list, a diff, a file
      * and the others know nothing of it, so the log's tail-follow is untouched. Touches are watched in
@@ -2018,12 +2145,12 @@ final class ChatPanels {
             button.setClickable(true);
             button.setFocusable(true);
             ImageView icon = new ImageView(c);
-            icon.setImageResource(R.drawable.ui_ic_close);
+            icon.setImageResource(R.drawable.ui_ic_delete);
             icon.setImageTintList(ColorStateList.valueOf(RED));
             icon.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             button.addView(icon, new LinearLayout.LayoutParams(dp(18), dp(18)));
             TextView label = new TextView(c);
-            label.setText("Close panel");
+            label.setText("Remove panel");
             label.setTextColor(RED);
             label.setTextSize(TypedValue.COMPLEX_UNIT_SP, chipSp);
             label.setTypeface(Typeface.DEFAULT_BOLD);
@@ -2031,7 +2158,7 @@ final class ChatPanels {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             llp.setMarginStart(dp(8));
             button.addView(label, llp);
-            button.setContentDescription("Close panel");
+            button.setContentDescription("Remove panel");
             button.setOnClickListener(v -> closeFromReveal());
             LayoutParams blp = new LayoutParams(-1, buttonH, Gravity.BOTTOM);
             blp.setMargins(dp(8), 0, dp(8), dp(6));
@@ -2311,6 +2438,12 @@ final class ChatPanels {
     @NonNull
     View barForTest() {
         return dock.bar;
+    }
+
+    /** Stop or Remove. */
+    @NonNull
+    View endForTest() {
+        return dock.end;
     }
 
     /** The drawer's own tab of a panel; null without one. */

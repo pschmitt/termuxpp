@@ -132,7 +132,7 @@ final class ChatPanelPlace {
         }
         fold(folded, settled && awayAnim == null);
         panels.setInputFold(reading ? away : 0f);
-        header.setPanel(shown && top ? panels.headerLine() : null, shown && top ? panels.maximizeButton() : null);
+        header.setPanel(shown && top ? panels.headerLine() : null, shown && top ? panels.panelButtons() : null);
         updating = false;
         // The unfolded input may have left the drawer no room
         if (panels.isDrawerShown() != shown) update();

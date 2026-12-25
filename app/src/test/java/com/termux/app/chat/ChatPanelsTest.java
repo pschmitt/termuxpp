@@ -313,7 +313,7 @@ public class ChatPanelsTest {
         panels.bind(Arrays.asList(DIFF, DEPLOY), "a@x");
         panels.open("%41");
         panels.tabForTest("%32").performLongClick();
-        assertEquals("Close panel deploy fnuc, tap again to confirm", panels.tabForTest("%32").getContentDescription());
+        assertEquals("Remove panel deploy fnuc, tap again to confirm", panels.tabForTest("%32").getContentDescription());
         panels.tabForTest("%32").performClick();
         assertEquals(Collections.singletonList("%32"), stopped);
         settle();
@@ -453,12 +453,72 @@ public class ChatPanelsTest {
         assertTrue(chip("%31").performLongClick());
         assertTrue(panels.isStopArmed());
         assertTrue(stopped.isEmpty());
-        assertEquals("Close panel gradle tests+build, tap again to confirm", chip("%31").getContentDescription());
+        assertEquals("Remove panel gradle tests+build, tap again to confirm", chip("%31").getContentDescription());
         chip("%31").performClick();
         assertEquals(Collections.singletonList("%31"), stopped);
         assertFalse(panels.isStopArmed());
         // It did not open the drawer
         assertNull(panels.openPaneId());
+    }
+
+    @Test
+    public void aRunningLogIsStoppedOnTheSecondTapAndKeepsItsOutput() throws Exception {
+        List<String> interrupted = new ArrayList<>();
+        panels.setStopActionForTest(interrupted::add);
+        panels.bind(Collections.singletonList(BUILD), "a@x");
+        panels.open("%31");
+        panels.onStreamMessage(snapshot(3, true, null));
+        View end = panels.endForTest();
+        assertEquals("Stop the command", end.getContentDescription());
+        end.performClick();
+        assertEquals("Stop the command, tap again to confirm", end.getContentDescription());
+        assertTrue(interrupted.isEmpty());
+        end.performClick();
+        assertEquals(Collections.singletonList("%31"), interrupted);
+        assertTrue("the pane stays", stopped.isEmpty());
+
+        panels.onStreamMessage("{\"type\":\"status\",\"running\":false,\"exitStatus\":130}");
+        assertEquals("%31", panels.openPaneId());
+        assertEquals("Remove the panel", end.getContentDescription());
+        assertFalse("a tap meant for Stop does not remove", end.isEnabled());
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(ChatPanels.END_TURNED_MS + 100,
+            TimeUnit.MILLISECONDS);
+        assertTrue(end.isEnabled());
+        end.performClick();
+        assertEquals(Collections.singletonList("%31"), stopped);
+        settle();
+        assertNull(panels.openPaneId());
+    }
+
+    @Test
+    public void anArmedStopIsForgottenAfterAWhileAndWithAnotherPanel() {
+        List<String> interrupted = new ArrayList<>();
+        panels.setStopActionForTest(interrupted::add);
+        panels.bind(Arrays.asList(BUILD, DIFF), "a@x");
+        panels.open("%31");
+        View end = panels.endForTest();
+        end.performClick();
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(ChatPanels.STOP_CONFIRM_MS + 100,
+            TimeUnit.MILLISECONDS);
+        assertEquals("Stop the command", end.getContentDescription());
+        end.performClick();
+        panels.open("%41");
+        assertEquals("Remove the panel", end.getContentDescription());
+        assertTrue("another panel's Remove works at once", end.isEnabled());
+        panels.open("%31");
+        assertEquals("Stop the command", end.getContentDescription());
+        assertTrue(interrupted.isEmpty());
+    }
+
+    @Test
+    public void theXOnlyHidesThePanel() {
+        panels.bind(Collections.singletonList(BUILD), "a@x");
+        panels.open("%31");
+        findByDescription(panels.drawerView(), "Hide the panel").performClick();
+        settle();
+        assertNull(panels.openPaneId());
+        assertTrue(stopped.isEmpty());
+        assertNotNull(chip("%31"));
     }
 
     @Test
@@ -966,6 +1026,8 @@ public class ChatPanelsTest {
         assertTrue(allText(header.view()), allText(header.view()).contains("deploy fnuc  exit 0"));
         View maximize = findByDescription(header.view(), "Maximize the panel");
         assertNotNull(maximize);
+        assertNotNull(findByDescription(header.view(), "Remove the panel"));
+        assertNotNull(findByDescription(header.view(), "Hide the panel"));
         int before = panels.drawerHeightPx();
         maximize.performClick();
         assertTrue(panels.drawerHeightPx() > before);
@@ -988,6 +1050,8 @@ public class ChatPanelsTest {
             assertEquals(l.name(), 80, panels.shownLines());
             assertTrue(l.name(), allText(chat).contains("gradle tests+build"));
             assertNotNull(l.name(), findByDescription(chat, "Maximize the panel"));
+            assertNotNull(l.name(), findByDescription(chat, "Stop the command"));
+            assertNotNull(l.name(), findByDescription(chat, "Hide the panel"));
         }
     }
 
@@ -1142,7 +1206,7 @@ public class ChatPanelsTest {
         boolean has = false;
         for (androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat a
             : info.getActionList()) {
-            if ("Close panel".contentEquals(a.getLabel())) has = true;
+            if ("Remove panel".contentEquals(a.getLabel())) has = true;
         }
         assertTrue(has);
     }
@@ -1188,7 +1252,7 @@ public class ChatPanelsTest {
         assertTrue(list.canScrollHorizontally(1));
         assertFalse(list.canScrollHorizontally(-1));
         int top = list.computeVerticalScrollOffset();
-        // Drifting up on the way neither scrolls the log nor reveals Close panel
+        // Drifting up on the way neither scrolls the log nor reveals Remove panel
         drag(-500, -150);
         int at = list.sidewaysOffset();
         assertTrue("moved " + at, at > 300);

@@ -755,6 +755,18 @@ public class ChatClient {
         });
     }
 
+    /** Sends Ctrl-C to a panel's running command ({@code POST /v1/panels/PANE/stop}); the pane stays. */
+    public void stopPanel(@NonNull String paneId, @NonNull Callback<Void> callback) {
+        pool.execute(() -> {
+            try {
+                postJson(panelPath(paneId, "stop"), new JSONObject());
+                main.post(() -> callback.onSuccess(null));
+            } catch (Exception e) {
+                postError(callback, e);
+            }
+        });
+    }
+
     /** {@code /v1/panels/PANE/ACTION} with the pane id URL-encoded like the other pane routes. */
     @NonNull
     static String panelPath(@NonNull String paneId, @NonNull String action) {

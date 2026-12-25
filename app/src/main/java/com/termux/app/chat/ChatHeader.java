@@ -213,7 +213,8 @@ final class ChatHeader {
             if (panelAction != null) topBar.removeView(panelAction);
             panelAction = action;
             if (action != null) {
-                topBar.addView(action, topBar.getChildCount() - 1, new LinearLayout.LayoutParams(dp(44), dp(44)));
+                topBar.addView(action, topBar.getChildCount() - 1,
+                    new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)));
             }
         }
         panelLine = line;

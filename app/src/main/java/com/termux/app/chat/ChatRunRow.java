@@ -74,7 +74,7 @@ final class ChatRunRow extends LinearLayout {
     }
 
     /** The step line while its panel's Close is armed. */
-    static final String CLOSE_STEP_TEXT = "Tap again to close";
+    static final String CLOSE_STEP_TEXT = "Tap again to remove";
 
     /** The time left is shown from this many seconds. */
     static final long MIN_ETA_SECS = 5;
@@ -657,7 +657,7 @@ final class ChatRunRow extends LinearLayout {
             line.setSpan(new android.text.style.ForegroundColorSpan(color), 0, armed ? shown.length() : 1,
                 android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             done.setText(line);
-            done.setContentDescription(armed ? "Close panel " + p.title + ", tap again to confirm" : text);
+            done.setContentDescription(armed ? "Remove panel " + p.title + ", tap again to confirm" : text);
         }
         showFlags(foregroundShown, backButtonShown(), backgroundShown);
         refreshVisibility();
@@ -709,7 +709,7 @@ final class ChatRunRow extends LinearLayout {
             ((LinearLayout.LayoutParams) stepRest.getLayoutParams()).weight = Math.max(0, total - finished);
             stepBar.requestLayout();
         }
-        String desc = stepArmed ? "Close the progress panel, tap again to confirm"
+        String desc = stepArmed ? "Remove the progress panel, tap again to confirm"
             : stepDescription(p.current + 1, total, name, eta >= MIN_ETA_SECS ? eta : -1);
         if (!desc.contentEquals(stepBox.getContentDescription() == null ? "" : stepBox.getContentDescription())) {
             stepBox.setContentDescription(desc);

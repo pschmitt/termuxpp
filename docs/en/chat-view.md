@@ -578,7 +578,7 @@ only once a step has finished), and under it a thin rounded bar of the finished
 steps over all steps. With several progress panels it follows the one whose step
 started last. A running command takes the left part back; when the progress ends
 or its panel closes, the line goes (and the row, too, if nothing else is in it). Tapping it opens that panel's drawer, like its chip; a long
-press arms closing the panel (the line turns red, `Tap again to close`) and a tap
+press arms closing the panel (the line turns red, `Tap again to remove`) and a tap
 within 3 s closes it in tmux, again like its chip. Swiping the line sideways
 (either way) does the same as the long press: it follows the finger and fades, and
 released past about a third of its width (or flung) it springs back and arms
@@ -588,15 +588,19 @@ unaffected. A screen reader hears `Step 3 of 5, Evaluate importer, about 5 minut
 left is refreshed when the panel changes and at most every 30 s while a step
 runs; that timer stops when the row is hidden or detached.
 
-* **Close panel.** Dragging up past the end of an open drawer's content (a log at its
+* **Buttons.** Beside maximize an open panel has the same two buttons as in tmux-harness's web UI.
+  **X** hides the panel and ends nothing. The other one is **Stop** while a log's command runs: a
+  second tap within 3 s confirms, it sends Ctrl-C and the output stays. Otherwise it is **Remove**, which
+  closes the panel's pane in tmux with one tap. When Stop turns into Remove, it ignores taps for a second.
+* **Remove panel.** Dragging up past the end of an open drawer's content (a log at its
   tail, a diff, file, image or progress view scrolled to its end, or content that does
-  not scroll at all) pulls a full-width `Close panel` button (red, 48 dp) up from the
+  not scroll at all) pulls a full-width `Remove panel` button (red, 48 dp) up from the
   bottom edge, the content moving up with the finger. Released past the button's
   height it stays about 4 s and then slides away again; released earlier it slides
   back at once. Tapping it closes the panel in tmux like a confirmed chip close, with
   no second tap: revealing it was deliberate. The button is not part of the log, so
   following the tail is unchanged; nothing is drawn or measured while it is hidden.
-  For screen readers the drawer has a `Close panel` action, since the drag alone is
+  For screen readers the drawer has a `Remove panel` action, since the drag alone is
   not accessible.
 * **Chips.** The open chip is shown selected (a tonal accent fill). Screen readers hear
   `Panel gradle tests, running`, `Panel deploy, exit 0` or, for progress, `Progress Deploy, step 3
@@ -608,10 +612,10 @@ runs; that timer stops when the row is hidden or detached.
 
   | Layout | Where | Its controls |
   | --- | --- | --- |
-  | `tabs` (default) | edge to edge above the input | one row above the content: a tab per panel (the open one with its name), the exit status or counts, maximize |
+  | `tabs` (default) | edge to edge above the input | one row above the content: a tab per panel (the open one with its name), the exit status or counts, maximize, Stop or Remove, X |
   | `floating` | edge to edge above the input | a small pill over the content's top right corner; it fades while you scroll. Swipe it sideways for the next or previous panel |
   | `reading` | edge to edge down to the bottom | the row of tabs is below the content and the input is folded away. The message button in the row shows it and folds it again; a draft or a staged file keeps it shown, sending folds it. A grip at the top edge resizes |
-  | `top` | under the chat's header, the messages and the composer stay below | the header shows the panel's name and status in place of its meta line, and maximize; a grip at the panel's bottom edge resizes; the chips stay in the status row |
+  | `top` | under the chat's header, the messages and the composer stay below | the header shows the panel's name and status in place of its meta line, and the three buttons; a grip at the panel's bottom edge resizes; the chips stay in the status row |
 
   With all but `top` the status row (the running command, `Send to background`, the background
   tasks, the current step) is away while a panel is open and comes back when it closes.
@@ -634,7 +638,7 @@ runs; that timer stops when the row is hidden or detached.
   the input stays on screen: it is capped at what is left once the header, the status row and
   the input have their space. When the keyboard leaves it less than 72 dp it is hidden
   (the panel stays open and its chip selected) and comes back when the keyboard goes.
-* **Long press** on any chip arms Close: the chip turns red and shows a close icon (`Close panel gradle tests, tap again to confirm` for screen readers); a second
+* **Long press** on any chip arms Remove: the chip turns red and shows a trash icon (`Remove panel gradle tests, tap again to confirm` for screen readers); a second
   tap within a moment closes the panel's pane in tmux too, running or not
   (`POST /v1/panels/PANE/close`, what the agent's `tmux-harness panel close` does),
   otherwise it disarms. The chip pops and folds away while the others slide in, an open
