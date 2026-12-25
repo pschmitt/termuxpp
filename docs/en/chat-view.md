@@ -128,7 +128,7 @@ the section named in the first column.
 | `sessions.chat.connect-command` | `ssh {host}` | What a new session runs to connect a host that is not connected. |
 | `sessions.chat.font` | `sans` | Font of the prose: `sans`, `serif`, `mono`, `terminal` (the terminal font) or the path of a `.ttf` or `.otf` file. |
 | `sessions.chat.font-size` | `16` | Prose size in sp, 11 to 28. Code, tables and the composer follow it. |
-| `sessions.chat.panels.layout` | `tabs` | Where an open [panel](#panels) sits: `tabs`, `floating`, `reading` or `top`. See [Layouts](#panel-layouts). |
+| `sessions.chat.panels.layout` | `sheet` | Where an open [panel](#panels) sits: `sheet`, `tabs`, `floating`, `reading` or `top`. See [Layouts](#panel-layouts). |
 | `sessions.chat.panels.font` | `terminal` | Font of the log, diff and file [panels](#panels): `terminal` (the font the terminal uses), `mono`, `sans`, `serif` or the path of a `.ttf` or `.otf` file. |
 | `sessions.chat.panels.font-size` | `12` | Text size of those panels in sp, 6 to 28. |
 | `sessions.background.pause-output-after`, `sessions.background.suspend-tmux-after` | `30`, `120` | Seconds in the background before the `ssh::tmux` sessions stop reading output and before the phone's tmux clients are suspended on the hosts; 0 is off. See [Battery](#battery). |
@@ -588,7 +588,7 @@ unaffected. A screen reader hears `Step 3 of 5, Evaluate importer, about 5 minut
 left is refreshed when the panel changes and at most every 30 s while a step
 runs; that timer stops when the row is hidden or detached.
 
-* **Buttons.** Beside maximize an open panel has the same two buttons as in tmux-harness's web UI.
+* **Buttons.** Beside maximize an open panel (but a `sheet`, which has only the second) has the same two buttons as in tmux-harness's web UI.
   **X** hides the panel and ends nothing. The other one is **Stop** while a log's command runs: a
   second tap within 3 s confirms, it sends Ctrl-C and the output stays. Otherwise it is **Remove**, which
   closes the panel's pane in tmux with one tap. When Stop turns into Remove, it ignores taps for a second.
@@ -612,19 +612,25 @@ runs; that timer stops when the row is hidden or detached.
 
   | Layout | Where | Its controls |
   | --- | --- | --- |
-  | `tabs` (default) | edge to edge above the input | one row above the content: a tab per panel (the open one with its name), the exit status or counts, maximize, Stop or Remove, X |
+  | `sheet` (default) | a bottom sheet over the chat, which is dimmed | a grip and one row on top: a tab per panel, the exit status or counts, Stop or Remove. No maximize and no X: see below |
+  | `tabs` | edge to edge above the input | one row above the content: a tab per panel (the open one with its name), the exit status or counts, maximize, Stop or Remove, X |
   | `floating` | edge to edge above the input | a small pill over the content's top right corner; it fades while you scroll. Swipe it sideways for the next or previous panel |
   | `reading` | edge to edge down to the bottom | the row of tabs is below the content and the input is folded away. The message button in the row shows it and folds it again; a draft or a staged file keeps it shown, sending folds it. A grip at the top edge resizes |
   | `top` | under the chat's header, the messages and the composer stay below | the header shows the panel's name and status in place of its meta line, and the three buttons; a grip at the panel's bottom edge resizes; the chips stay in the status row |
 
-  With all but `top` the status row (the running command, `Send to background`, the background
+  The **sheet** opens at a bit more than half the chat's height. Pull its grip or row up for all of it, down to
+  go back to half or to hide it; a quick swipe does the same with less way. A tap beside it and Back hide it, too.
+  It lies over the message field, so hide it to write (the other layouts keep the field in reach, or a button for it). When
+  the agent asks something the sheet hides by itself. It has the same shape and swipes in tmux-harness's web UI.
+
+  With all but `sheet` and `top` the status row (the running command, `Send to background`, the background
   tasks, the current step) is away while a panel is open and comes back when it closes.
 * **Drawer.** The body sits on the code background, 250 dp high by default. **Swipe up** on the status row to
   bring out a panel: the one whose chip the swipe starts on, else the one that was open last. The
   drawer follows the finger and goes on by itself when it lifts; a short, slow pull goes back. With `top` the
   swipe up opens the panel, too, and a swipe down on the chat's header pulls it out. **Swipe** its row, pill or grip
   quickly towards the edge it hangs from (down; up for `top`) to close it, or tap the open panel's tab
-  or chip. Drag the row, pill or grip slowly to resize it (120 dp up to what the header, the input and
+  or chip (not with `sheet`). Drag the row, pill or grip slowly to resize it (120 dp up to what the header, the input and
   a few lines of the chat leave; dragged well below the smallest height it closes, too); the app remembers the
   height. Swipes on the content itself only scroll it. Maximize puts the drawer over the messages and
   restores it; dragging or closing it ends that, too. Screen readers have `Hide the panel` and `Next panel`

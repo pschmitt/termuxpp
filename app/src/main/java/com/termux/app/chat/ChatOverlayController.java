@@ -93,7 +93,7 @@ public final class ChatOverlayController {
     private int backgroundTaskCount;
     @Nullable private ChatPanels panels;
     @Nullable private ChatPanelPlace panelPlace;
-    @NonNull private ChatPanels.Layout panelLayout = ChatPanels.Layout.TABS;
+    @NonNull private ChatPanels.Layout panelLayout = ChatPanels.Layout.SHEET;
     @Nullable private EditText composerInput;
     /** The @ file and / command suggestions above the field, and Codex's /skill to $skill translation. */
     @Nullable private ChatCompletionController completion;
@@ -546,10 +546,11 @@ public final class ChatOverlayController {
     }
 
     /**
-     * The Back button or gesture: closes an open completion list, else does what the setting says
+     * The Back button or gesture: closes an open panel's sheet or completion list, else does what the setting says
      * (TermuxPropertyConstants.KEY_CHAT_BACK_BUTTON).
      */
     public void back(@NonNull String action) {
+        if (panels != null && panels.hideSheet()) return;
         if (dismissCompletion() || closeSearch()) return;
         if (TermuxPropertyConstants.CHAT_BACK_LEAVE.equals(action)) {
             leaveApp();
@@ -2973,6 +2974,8 @@ public final class ChatOverlayController {
         String key = configuredFontSizeSp + " " + message;
         if (approvalBar.getChildCount() > 0 && key.equals(approvalShown)) return;
         approvalShown = key;
+        // A panel's sheet would hide it
+        if (panels != null) panels.hideSheet();
         approvalBar.removeAllViews();
         ChatQuestionCard card = adapter.newQuestionCard(approvalBar);
         card.bindUnread(message, this::sendApproval);
@@ -3003,6 +3006,11 @@ public final class ChatOverlayController {
         boolean atBottom = followsEnd();
         ChatQuestionModel before = adapter.questionCard();
         if (!adapter.setQuestionCard(next)) return;
+        // A panel's sheet would hide the question
+        if (next != null && panels != null
+            && (before == null || !before.text.equals(next.text) || !before.command.equals(next.command))) {
+            panels.hideSheet();
+        }
         // Not again when only its warning came later
         if (next != null && stateFresh && activeSession != null
             && (before == null || !before.text.equals(next.text) || !before.command.equals(next.command))) {

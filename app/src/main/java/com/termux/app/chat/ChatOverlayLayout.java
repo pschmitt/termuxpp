@@ -19,6 +19,8 @@ import androidx.annotation.Nullable;
 final class ChatOverlayLayout extends LinearLayout {
     @Nullable private FrameLayout messages;
     @Nullable private View list;
+    /** Covers all of this layout and takes no room in it. */
+    @Nullable private View sheet;
     private int gap;
     private boolean behind = true;
     /** The messages' own share of the height, and how far they run on below it. */
@@ -39,6 +41,12 @@ final class ChatOverlayLayout extends LinearLayout {
         list.setPadding(list.getPaddingLeft(), list.getPaddingTop(), list.getPaddingRight(), gap);
     }
 
+    /** Adds a layer over the whole column. */
+    void addSheet(@NonNull View sheet) {
+        this.sheet = sheet;
+        addView(sheet, new LayoutParams(LayoutParams.MATCH_PARENT, 0));
+    }
+
     /** False while something opaque covers all of the room below the messages: nothing is drawn behind it then. */
     void setMessagesBehind(boolean behind) {
         if (this.behind == behind) return;
@@ -48,6 +56,12 @@ final class ChatOverlayLayout extends LinearLayout {
 
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+        if (sheet != null) {
+            // Its margin takes back the room its height takes
+            LayoutParams lp = (LayoutParams) sheet.getLayoutParams();
+            lp.height = Math.max(0, MeasureSpec.getSize(heightMeasureSpec) - getPaddingTop() - getPaddingBottom());
+            lp.topMargin = -lp.height;
+        }
         super.onMeasure(widthMeasureSpec, heightMeasureSpec);
         if (messages == null || list == null) return;
         share = messages.getMeasuredHeight();
@@ -77,6 +91,11 @@ final class ChatOverlayLayout extends LinearLayout {
         for (int i = 0; i < getChildCount(); i++) {
             View child = getChildAt(i);
             if (child.getVisibility() == GONE) continue;
+            if (child == sheet) {
+                child.layout(getPaddingLeft(), getPaddingTop(), getPaddingLeft() + child.getMeasuredWidth(),
+                    getPaddingTop() + child.getMeasuredHeight());
+                continue;
+            }
             LayoutParams lp = (LayoutParams) child.getLayoutParams();
             int x = getPaddingLeft() + lp.leftMargin;
             y += lp.topMargin;

@@ -98,8 +98,7 @@ public class ChatPanelsScreenshotTest {
         float d = c.getResources().getDisplayMetrics().density;
         ChatPanels panels = new ChatPanels(c, surface, fg, muted, 0xFFD97757, () -> null);
 
-        LinearLayout root = new LinearLayout(c);
-        root.setOrientation(LinearLayout.VERTICAL);
+        ChatOverlayLayout root = new ChatOverlayLayout(c);
         root.setBackgroundColor(surface);
         ChatHeader header = new ChatHeader(c, surface, 0xFFD97757, new ChatHeader.Listener() {
             @Override public void onMenu() { }

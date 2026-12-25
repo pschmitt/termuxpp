@@ -2,10 +2,13 @@ package com.termux.app.chat;
 
 import android.animation.ValueAnimator;
 import android.content.Context;
+import android.graphics.Color;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 
 import androidx.annotation.NonNull;
@@ -13,14 +16,18 @@ import androidx.annotation.Nullable;
 import androidx.core.graphics.ColorUtils;
 
 /**
- * Puts the panels' drawer where its {@link ChatPanels.Layout} wants it in the chat, and fits what is around it: with
+ * Puts the panels' drawer where its {@link ChatPanels.Layout} wants it in the chat, and fits what is around it: a
+ * sheet lies over the whole chat, which it dims and which stays as it is; with
  * a drawer that stands on the composer the status row is away and the composer runs from edge to edge; while
  * reading the composer is folded away until the message button, a draft or a staged file brings it back; a drawer
  * at the top has its name and maximize button in the chat's header. All of it follows how far the drawer is out
  * ({@link ChatPanels#openFraction}), so that it moves with the drawer, or with the finger that drags it.
  */
 final class ChatPanelPlace {
-    private final LinearLayout overlay;
+    private final ChatOverlayLayout overlay;
+    /** The layer of {@link ChatPanels.Layout#SHEET}: what dims the chat, and the drawer. */
+    private final FrameLayout sheet;
+    private final View scrim;
     private final ChatHeader header;
     private final View messages;
     private final LinearLayout composer;
@@ -39,7 +46,7 @@ final class ChatPanelPlace {
     private boolean updating;
 
     /** {@code messages}: the chat's list; the drawer goes right below it (or below the header). */
-    ChatPanelPlace(@NonNull LinearLayout overlay, @NonNull ChatHeader header, @NonNull View messages,
+    ChatPanelPlace(@NonNull ChatOverlayLayout overlay, @NonNull ChatHeader header, @NonNull View messages,
                    @NonNull LinearLayout composer, @NonNull ChatComposerBar bar, @NonNull ChatPanels panels) {
         this.overlay = overlay;
         this.header = header;
@@ -47,6 +54,16 @@ final class ChatPanelPlace {
         this.composer = composer;
         this.bar = bar;
         this.panels = panels;
+        sheet = new FrameLayout(overlay.getContext());
+        // Over the pill's and the header's shadows, too
+        sheet.setTranslationZ(dp(24));
+        sheet.setVisibility(View.GONE);
+        scrim = new View(overlay.getContext());
+        scrim.setBackgroundColor(ColorUtils.setAlphaComponent(Color.BLACK, 140));
+        scrim.setContentDescription("Hide the panel");
+        scrim.setOnClickListener(v -> panels.close());
+        sheet.addView(scrim, new FrameLayout.LayoutParams(-1, -1));
+        overlay.addSheet(sheet);
         bar.attachPanels(panels.chipRow());
         panels.setWriteAction(() -> {
             if (writing) fold();
@@ -70,10 +87,14 @@ final class ChatPanelPlace {
 
     private void place() {
         View drawer = panels.drawerView();
-        ViewGroup.LayoutParams lp = drawer.getLayoutParams();
+        int height = drawer.getLayoutParams().height;
         if (drawer.getParent() instanceof ViewGroup) ((ViewGroup) drawer.getParent()).removeView(drawer);
+        if (panels.layout() == ChatPanels.Layout.SHEET) {
+            sheet.addView(drawer, new FrameLayout.LayoutParams(-1, height, Gravity.BOTTOM));
+            return;
+        }
         View above = panels.layout() == ChatPanels.Layout.TOP ? header.view() : messages;
-        overlay.addView(drawer, overlay.indexOfChild(above) + 1, lp);
+        overlay.addView(drawer, overlay.indexOfChild(above) + 1, new LinearLayout.LayoutParams(-1, height));
     }
 
     /** The composer has text or a staged file: it is shown while there is something in it. */
@@ -84,8 +105,9 @@ final class ChatPanelPlace {
         update();
     }
 
-    /** Shows the input under the panel. */
+    /** Shows the input under the panel; a sheet lies over it and goes. */
     void showInput() {
+        if (panels.hideSheet()) return;
         writing = true;
         update();
     }
@@ -119,16 +141,15 @@ final class ChatPanelPlace {
         boolean shown = panels.isDrawerShown();
         boolean top = layout == ChatPanels.Layout.TOP;
         boolean settled = !panels.isMoving();
-        dock(shown && !top ? panels.openFraction() : 0f, settled);
+        boolean over = layout == ChatPanels.Layout.SHEET;
+        showSheet(shown && over);
+        dock(shown && !top && !over ? panels.openFraction() : 0f, settled);
 
         boolean reading = shown && layout == ChatPanels.Layout.READING;
         aimAway(writing ? 0f : 1f, reading && settled);
         float folded = reading ? docked * away : 0f;
         if (reading && awayTarget == 1f && bar.input.hasFocus()) {
-            InputMethodManager imm = (InputMethodManager) overlay.getContext()
-                .getSystemService(Context.INPUT_METHOD_SERVICE);
-            if (imm != null) imm.hideSoftInputFromWindow(bar.input.getWindowToken(), 0);
-            bar.input.clearFocus();
+            stopTyping();
         }
         fold(folded, settled && awayAnim == null);
         panels.setInputFold(reading ? away : 0f);
@@ -136,6 +157,26 @@ final class ChatPanelPlace {
         updating = false;
         // The unfolded input may have left the drawer no room
         if (panels.isDrawerShown() != shown) update();
+    }
+
+    private void stopTyping() {
+        InputMethodManager imm = (InputMethodManager) overlay.getContext()
+            .getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (imm != null) imm.hideSoftInputFromWindow(bar.input.getWindowToken(), 0);
+        bar.input.clearFocus();
+    }
+
+    /** The layer over the chat; while it is there, the chat is out of reach for the keyboard and screen readers. */
+    private void showSheet(boolean on) {
+        if (on) scrim.setAlpha(panels.openFraction());
+        if (on == (sheet.getVisibility() == View.VISIBLE)) return;
+        if (on && bar.input.hasFocus()) stopTyping();
+        sheet.setVisibility(on ? View.VISIBLE : View.GONE);
+        for (int i = 0; i < overlay.getChildCount(); i++) {
+            View child = overlay.getChildAt(i);
+            if (child != sheet) child.setImportantForAccessibility(on
+                ? View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS : View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+        }
     }
 
     /** Moves {@link #away} to {@code to}, at once unless {@code animate} (the drawer stands still and is seen). */
@@ -188,9 +229,7 @@ final class ChatPanelPlace {
         bar.setDocked(f, settled);
         // Around the pill the messages show; the drawer's base is solid
         composer.setBackgroundColor(ColorUtils.setAlphaComponent(bar.pillColor, Math.round(255 * f)));
-        if (overlay instanceof ChatOverlayLayout) {
-            ((ChatOverlayLayout) overlay).setMessagesBehind(f < 1f || !settled);
-        }
+        overlay.setMessagesBehind(f < 1f || !settled);
         int side = Math.round(dp(12) + (dp(6) - dp(12)) * f);
         composer.setPadding(side, Math.round(dp(8) * (1f - f)), side, dp(14));
     }

@@ -338,7 +338,8 @@ public abstract class TermuxSharedProperties {
                 }
                 return TermuxPropertyConstants.DEFAULT_CHAT_BACK_BUTTON;
             case TermuxPropertyConstants.KEY_CHAT_PANEL_LAYOUT:
-                for (String layout : new String[] {TermuxPropertyConstants.CHAT_PANEL_LAYOUT_TABS,
+                for (String layout : new String[] {TermuxPropertyConstants.CHAT_PANEL_LAYOUT_SHEET,
+                    TermuxPropertyConstants.CHAT_PANEL_LAYOUT_TABS,
                     TermuxPropertyConstants.CHAT_PANEL_LAYOUT_FLOATING, TermuxPropertyConstants.CHAT_PANEL_LAYOUT_READING,
                     TermuxPropertyConstants.CHAT_PANEL_LAYOUT_TOP}) {
                     if (value != null && layout.equalsIgnoreCase(value.trim())) return layout;

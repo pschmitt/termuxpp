@@ -64,6 +64,8 @@ final class ChatPanels {
 
     /** Where the drawer sits and what surrounds it ({@code sessions.chat.panels.layout}). */
     enum Layout {
+        /** A bottom sheet over the whole chat: half its height or nearly all of it; the row of tabs is on top. */
+        SHEET,
         /** Edge to edge above the input; one row on top has every panel's tab and maximize. */
         TABS,
         /** Edge to edge above the input; a small pill floats over the content. */
@@ -76,12 +78,12 @@ final class ChatPanels {
         @NonNull
         static Layout of(@Nullable String value) {
             for (Layout l : values()) if (l.name().equalsIgnoreCase(value)) return l;
-            return TABS;
+            return SHEET;
         }
 
         /** The panels are tabs in the drawer's own row while it is open. */
         boolean hasTabs() {
-            return this == TABS || this == READING;
+            return this == SHEET || this == TABS || this == READING;
         }
     }
 
@@ -108,6 +110,11 @@ final class ChatPanels {
     /** Quick to start, long to settle. */
     private static final android.view.animation.Interpolator EASE =
         new android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f);
+    /** The open sheet's share of the chat, and what a full one leaves of it at the top. */
+    private static final float SHEET_HALF = 0.55f;
+    private static final int SHEET_TOP_DP = 56;
+    /** A swipe goes on this long (s) in thought when it lifts: the sheet goes to what is nearest there. */
+    private static final float SHEET_COAST_S = 0.2f;
     private static final int AMBER = 0xFFE0A43A;
     private static final int RED = 0xFFE5534B;
 
@@ -251,6 +258,13 @@ final class ChatPanels {
     /** How far the drawer is out: 0 closed, 1 open, between while it slides or follows a finger. */
     float openFraction() {
         return isDrawerShown() ? dock.open : 0f;
+    }
+
+    /** Slides an open bottom sheet away (Back, a question of the agent behind it); false: there is none. */
+    boolean hideSheet() {
+        if (layout != Layout.SHEET || !isDrawerShown() || dock.closing) return false;
+        close();
+        return true;
     }
 
     /** The drawer slides or a finger holds it. */
@@ -593,8 +607,9 @@ final class ChatPanels {
             closePane(paneId);
             return;
         }
-        if (paneId.equals(dockedId) && !dock.closing) close();
-        else open(paneId);
+        if (!paneId.equals(dockedId) || dock.closing) open(paneId);
+        // The tab of a sheet is its title: a swipe, Back or a tap beside it closes it
+        else if (layout != Layout.SHEET) close();
     }
 
     /**
@@ -1217,6 +1232,7 @@ final class ChatPanels {
         /** {@link #maximize}, {@link #end} and Hide: they go together, also into the chat's header. */
         private final LinearLayout buttons;
         private final ImageView maximize;
+        private final ImageView hide;
         /** Ends something: Stop while the log's command runs, else Remove. */
         private final LinearLayout end;
         private final ImageView endIcon;
@@ -1294,7 +1310,7 @@ final class ChatPanels {
             endAsk.setPadding(dp(6), 0, 0, 0);
             end.addView(endAsk);
             end.setOnClickListener(v -> onEnd());
-            ImageView hide = barButton();
+            hide = barButton();
             hide.setImageResource(R.drawable.ui_ic_close);
             hide.setContentDescription("Hide the panel");
             hide.setOnClickListener(v -> ChatPanels.this.close());
@@ -1336,6 +1352,11 @@ final class ChatPanels {
             ViewCompat.addAccessibilityAction(this, "Hide the panel", (v, args) -> {
                 if (dockedId == null) return false;
                 ChatPanels.this.close();
+                return true;
+            });
+            ViewCompat.addAccessibilityAction(this, "Change the panel's height", (v, args) -> {
+                if (dockedId == null) return false;
+                maximize.performClick();
                 return true;
             });
             ViewCompat.addAccessibilityAction(this, "Next panel", (v, args) -> {
@@ -1451,6 +1472,10 @@ final class ChatPanels {
             // Partly out, the drawer shows the end it leads with: its top, or its bottom when it comes from the header
             ((LayoutParams) column.getLayoutParams()).gravity = layout == Layout.TOP ? Gravity.BOTTOM : Gravity.TOP;
             boolean floating = layout == Layout.FLOATING;
+            boolean sheet = layout == Layout.SHEET;
+            // A sheet is pulled up for its full height and swiped away
+            maximize.setVisibility(sheet ? GONE : VISIBLE);
+            hide.setVisibility(sheet ? GONE : VISIBLE);
             bar.drag = new Drag(layout != Layout.READING, floating);
 
             GradientDrawable shape = new GradientDrawable();
@@ -1458,10 +1483,18 @@ final class ChatPanels {
             if (layout == Layout.TOP) {
                 float r = dp(18);
                 shape.setCornerRadii(new float[] {0, 0, 0, 0, r, r, r, r});
+            } else if (sheet) {
+                float r = dp(28);
+                shape.setCornerRadii(new float[] {r, r, r, r, 0, 0, 0, 0});
+                // The header is lighter than the code below it, or in the dark the sheet would not stand out
+                shape.setColor(ColorUtils.blendARGB(surface, fg, dark ? 0.08f : 0f));
+                shape.setStroke(Math.max(1, dp(1)), divider);
             } else {
                 addView(edge, new LayoutParams(-1, Math.max(1, dp(1)), Gravity.TOP));
             }
             setBackground(shape);
+            bodyHost.setBackgroundColor(sheet ? codeBg : Color.TRANSPARENT);
+            bodyHost.setPadding(0, 0, 0, sheet ? dp(14) : 0);
 
             LinearLayout.LayoutParams rest = new LinearLayout.LayoutParams(-1, 0, 1f);
             LinearLayout.LayoutParams row = new LinearLayout.LayoutParams(-1, dp(44));
@@ -1479,14 +1512,15 @@ final class ChatPanels {
                 } else {
                     bar.addView(tabScroller, new LinearLayout.LayoutParams(0, dp(44), 1f));
                     bar.setBackground(null);
-                    bar.setPadding(dp(4), 0, 0, 0);
+                    bar.setPadding(dp(sheet ? 10 : 4), 0, sheet ? dp(10) : 0, 0);
                 }
                 LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT);
                 elp.setMarginStart(dp(8));
                 bar.addView(exit, elp);
                 bar.addView(buttons, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)));
-                if (layout == Layout.TABS) column.addView(bar, row);
+                if (sheet) column.addView(topGrip, new LinearLayout.LayoutParams(-1, dp(24)));
+                if (sheet || layout == Layout.TABS) column.addView(bar, row);
                 column.addView(bodyHost, rest);
                 if (layout == Layout.READING) {
                     bar.addView(write, new LinearLayout.LayoutParams(dp(48), dp(44)));
@@ -1507,7 +1541,8 @@ final class ChatPanels {
         /** Folded, the row of tabs is the last thing on the screen: it keeps the input's distance to the edge. */
         void foldChanged() {
             // Reading: the grip has a strip of its own above the first line
-            int bottom = layout == Layout.TOP ? 0 : layout == Layout.READING ? Math.round(dp(14) * inputFold) : dp(6);
+            int bottom = layout == Layout.TOP ? 0 : layout == Layout.READING ? Math.round(dp(14) * inputFold)
+                : layout == Layout.SHEET ? 0 : dp(6);
             column.setPadding(0, layout == Layout.READING ? dp(10) : 0, 0, bottom);
         }
 
@@ -1685,6 +1720,16 @@ final class ChatPanels {
                 if (axis != 1) return;
                 float moved = towardsEdge(e.getRawY());
                 float speed = speed(tracker, layout == Layout.TOP);
+                if (layout == Layout.SHEET) {
+                    float end = startH - moved - speed * SHEET_COAST_S;
+                    if (end < sheetHalfPx() / 2f) {
+                        slide(false, speed);
+                        rebuildChips();
+                    } else {
+                        settleSheet(end >= (sheetHalfPx() + maxHeightPx()) / 2f);
+                    }
+                    return;
+                }
                 boolean flung = moved > dp(24) && speed > FLING_DP_PER_S * density;
                 boolean far = resizes ? startH - moved < dp(MIN_DRAWER_DP - 40) : moved > dp(72);
                 if (flung || far) {
@@ -1699,6 +1744,10 @@ final class ChatPanels {
 
             /** Let go without closing: what is partly in comes out again, a new height is kept. */
             private void stay() {
+                if (layout == Layout.SHEET) {
+                    settleSheet(maximized);
+                    return;
+                }
                 slide(true, 0f);
                 if (resizes) save();
             }
@@ -1735,6 +1784,26 @@ final class ChatPanels {
             maximize.setImageResource(on ? R.drawable.ui_ic_restore_size : R.drawable.ui_ic_maximize);
             maximize.setContentDescription(on ? "Restore the panel's size" : "Maximize the panel");
             applyHeight();
+        }
+
+        /** The sheet's height while a finger pulls it up; 0: half or full. */
+        private int sheetPx;
+
+        private int sheetHalfPx() {
+            return Math.min(maxHeightPx(), Math.round(chatHeightPx() * SHEET_HALF));
+        }
+
+        /** The finger let go of the sheet: it goes to half or {@code full} height from where it is. */
+        private void settleSheet(boolean full) {
+            int from = getHeight();
+            stopMotion();
+            held = false;
+            closing = false;
+            sheetPx = 0;
+            open = 1f;
+            setMaximized(full);
+            growFrom(from);
+            stateChanged();
         }
 
         private float userDp = Math.max(MIN_DRAWER_DP, prefs.getInt("drawer_dp", DEFAULT_DRAWER_DP));
@@ -1777,6 +1846,7 @@ final class ChatPanels {
         void comeOut(boolean pulled) {
             stopMotion();
             closing = false;
+            sheetPx = 0;
             restoreHeight();
             if (pulled) {
                 held = true;
@@ -1807,6 +1877,12 @@ final class ChatPanels {
 
         /** A drag on the bar or grip wants the drawer {@code px} high; below the smallest height it slides in. */
         private void dragTo(float px, boolean resizes) {
+            if (layout == Layout.SHEET) {
+                int rest = maximized ? maxHeightPx() : sheetHalfPx();
+                sheetPx = px > rest ? Math.round(Math.min(maxHeightPx(), px)) : 0;
+                setOpen(px / Math.max(1, rest));
+                return;
+            }
             if (resizes) {
                 if (maximized && px < getHeight()) setMaximized(false);
                 userDp = Math.max(MIN_DRAWER_DP, Math.min(maxHeightPx(), px) / density);
@@ -1867,6 +1943,7 @@ final class ChatPanels {
             held = false;
             closing = false;
             open = 1f;
+            sheetPx = 0;
             restoreHeight();
         }
 
@@ -1909,6 +1986,7 @@ final class ChatPanels {
         /** The height of the open drawer: the user's, clamped to 120dp..max. */
         private int fullHeight() {
             int max = maxHeightPx();
+            if (layout == Layout.SHEET) return sheetPx > 0 ? Math.min(max, sheetPx) : maximized ? max : sheetHalfPx();
             return Math.max(Math.min(dp(MIN_DRAWER_DP), max),
                 Math.min(max, maximized ? max : Math.round(userDp * density)));
         }
@@ -1919,9 +1997,14 @@ final class ChatPanels {
             endAsk.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
         }
 
+        private int chatHeightPx() {
+            return overlayHeightPx > 0 ? overlayHeightPx : getResources().getDisplayMetrics().heightPixels;
+        }
+
         /** The most the drawer may be: what the header, the input and a bit of the chat leave. */
         int maxHeightPx() {
-            int h = overlayHeightPx > 0 ? overlayHeightPx : getResources().getDisplayMetrics().heightPixels;
+            int h = chatHeightPx();
+            if (layout == Layout.SHEET) return h - dp(SHEET_TOP_DP);
             return h - dp(RESERVED_DP - (maximized ? MESSAGES_DP : 0)
                 + (layout == Layout.TOP ? STATUS_ROW_DP : 0)) + Math.round(dp(INPUT_DP) * inputFold);
         }
@@ -2444,6 +2527,10 @@ final class ChatPanels {
     @NonNull
     View endForTest() {
         return dock.end;
+    }
+
+    boolean maximizedForTest() {
+        return dock.maximized;
     }
 
     /** The drawer's own tab of a panel; null without one. */

@@ -697,7 +697,7 @@ public class ChatPanelsTest {
     private ChatHeader header;
     private ChatComposerBar composerBar;
     private LinearLayout composer;
-    private LinearLayout chat;
+    private ChatOverlayLayout chat;
     private FrameLayout messages;
     private ChatPanelPlace place;
 
@@ -705,8 +705,7 @@ public class ChatPanelsTest {
     private void chat(ChatPanels.Layout layout) {
         host.removeAllViews();
         int surface = ContextCompat.getColor(c, R.color.ui_surface);
-        chat = new LinearLayout(c);
-        chat.setOrientation(LinearLayout.VERTICAL);
+        chat = new ChatOverlayLayout(c);
         header = new ChatHeader(c, surface, 0xFF5E81AC, new ChatHeader.Listener() {
             @Override public void onMenu() { }
             @Override public void onDetails() { }
@@ -746,6 +745,8 @@ public class ChatPanelsTest {
     @Test
     public void inEveryLayoutTheDrawerRunsEdgeToEdgeAndASwipeToItsEdgeClosesIt() throws Exception {
         for (ChatPanels.Layout l : ChatPanels.Layout.values()) {
+            // It lies over the chat: see the tests of the sheet
+            if (l == ChatPanels.Layout.SHEET) continue;
             setUp();
             chat(l);
             assertEquals(l.name(), View.VISIBLE, composerBar.runRow.getVisibility());
@@ -792,6 +793,107 @@ public class ChatPanelsTest {
         settle();
         // Where the finger was is the first tab, of the other panel
         assertNotNull(panels.openPaneId());
+    }
+
+    // ---- The bottom sheet
+
+    private static final int SHEET_HALF_DP = 429;
+    private static final int SHEET_FULL_DP = 724;
+
+    @Test
+    public void theSheetLiesOverTheChatWhichStaysAsItIs() throws Exception {
+        assertEquals(ChatPanels.Layout.SHEET, ChatPanels.Layout.of("nonsense"));
+        chat(ChatPanels.Layout.SHEET);
+        float d = c.getResources().getDisplayMetrics().density;
+        View layer = (View) panels.drawerView().getParent();
+        assertEquals(View.GONE, layer.getVisibility());
+        int composerTop = composer.getTop();
+        int messagesHeight = messages.getHeight();
+        composerBar.input.requestFocus();
+
+        panels.open("%31");
+        panels.onStreamMessage(snapshot(80, true, null));
+        layoutChat();
+        assertEquals(View.VISIBLE, layer.getVisibility());
+        assertEquals(0, layer.getTop());
+        assertEquals(chat.getHeight(), layer.getHeight());
+        assertEquals(1080, panels.drawerView().getWidth());
+        assertEquals(chat.getHeight(), panels.drawerView().getBottom());
+        assertEquals(Math.round(SHEET_HALF_DP * d), panels.drawerHeightPx(), 1f);
+        assertEquals(composerTop, composer.getTop());
+        assertEquals(messagesHeight, messages.getHeight());
+        assertEquals(View.VISIBLE, composerBar.runRow.getVisibility());
+        assertFalse(composerBar.input.hasFocus());
+        // Swiped away, not pressed away: only Stop is a button
+        assertEquals(View.GONE, findByDescription(panels.drawerView(), "Maximize the panel").getVisibility());
+        assertEquals(View.GONE, findByDescription(panels.drawerView(), "Hide the panel").getVisibility());
+        assertNotNull(findByDescription(panels.drawerView(), "Stop the command"));
+
+        // Its tabs switch, the open one stays
+        panels.tabForTest("%31").performClick();
+        assertEquals("%31", panels.openPaneId());
+        panels.tabForTest("%32").performClick();
+        assertEquals("%32", panels.openPaneId());
+
+        // A tap beside it
+        findByDescription(layer, "Hide the panel").performClick();
+        settle();
+        assertNull(panels.openPaneId());
+        assertEquals(View.GONE, layer.getVisibility());
+        assertFalse(panels.hideSheet());
+    }
+
+    @Test
+    public void theSheetGoesToFullHeightAndBackAndAway() {
+        float d = onScreen(ChatPanels.Layout.SHEET);
+        int half = Math.round(SHEET_HALF_DP * d);
+        int full = Math.round(SHEET_FULL_DP * d);
+        panels.open("%31");
+        after(700);
+        assertEquals(half, panels.drawerHeightPx(), 1f);
+
+        slowly(panels.barForTest(), -200 * d);
+        assertTrue(panels.maximizedForTest());
+        assertEquals(full, panels.drawerHeightPx(), 1f);
+        slowly(panels.barForTest(), 200 * d);
+        assertFalse(panels.maximizedForTest());
+        assertEquals(half, panels.drawerHeightPx(), 1f);
+        // A short one springs back
+        slowly(panels.barForTest(), 60 * d);
+        assertEquals("%31", panels.openPaneId());
+        assertEquals(half, panels.drawerHeightPx(), 1f);
+        slowly(panels.barForTest(), 260 * d);
+        assertNull(panels.openPaneId());
+
+        // The next one opens at half height
+        panels.open("%32");
+        after(700);
+        assertEquals(half, panels.drawerHeightPx(), 1f);
+        swipe(panels.barForTest(), 0, 90 * d);
+        after(700);
+        assertNull(panels.openPaneId());
+
+        panels.open("%31");
+        after(700);
+        assertTrue("Back, or a question behind it", panels.hideSheet());
+        assertFalse("already on its way", panels.hideSheet());
+        after(700);
+        assertNull(panels.openPaneId());
+    }
+
+    @Test
+    public void aSwipeUpOnTheStatusRowPullsTheSheetOut() {
+        float d = onScreen(ChatPanels.Layout.SHEET);
+        swipe(composerBar.runRow, 0, -90 * d);
+        after(700);
+        assertEquals("%31", panels.openPaneId());
+        assertEquals(SHEET_HALF_DP * d, panels.drawerHeightPx(), 1f);
+    }
+
+    /** A drag that stands still before it lifts. */
+    private void slowly(View v, float dy) {
+        send(v, 0, dy, 700);
+        after(700);
     }
 
     // ---- Motion
@@ -1043,7 +1145,7 @@ public class ChatPanelsTest {
         panels.open("%31");
         panels.onStreamMessage(snapshot(80, true, null));
         for (ChatPanels.Layout l : new ChatPanels.Layout[] {ChatPanels.Layout.READING, ChatPanels.Layout.FLOATING,
-            ChatPanels.Layout.TOP, ChatPanels.Layout.TABS}) {
+            ChatPanels.Layout.TOP, ChatPanels.Layout.SHEET, ChatPanels.Layout.TABS}) {
             place.setLayout(l);
             layoutChat();
             assertEquals(l.name(), "%31", panels.openPaneId());

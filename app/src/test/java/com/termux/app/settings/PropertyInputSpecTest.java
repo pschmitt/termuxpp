@@ -428,8 +428,8 @@ public class PropertyInputSpecTest {
         valid(lastPromptKey, "top", "BOTTOM", "off");
         invalid(lastPromptKey, "left", "none");
         String panelLayoutKey = TermuxPropertyConstants.KEY_CHAT_PANEL_LAYOUT;
-        assertArrayEquals(new String[]{"tabs", "floating", "reading", "top"}, PropertyInputSpec.choices(panelLayoutKey));
-        valid(panelLayoutKey, "tabs", "FLOATING", "reading", "top");
+        assertArrayEquals(new String[]{"sheet", "tabs", "floating", "reading", "top"}, PropertyInputSpec.choices(panelLayoutKey));
+        valid(panelLayoutKey, "sheet", "tabs", "FLOATING", "reading", "top");
         invalid(panelLayoutKey, "bottom", "none");
         java.util.List<String> sidebarKeys = java.util.Arrays.asList(
             TermuxPropertyConstants.KEY_SIDEBAR_TERMINAL_LEFT, TermuxPropertyConstants.KEY_SIDEBAR_TERMINAL_RIGHT,
