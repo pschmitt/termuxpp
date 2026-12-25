@@ -42,6 +42,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v6
+        with:
+          # The version code counts the commits (scripts/version-code.sh)
+          fetch-depth: 0
 
       - uses: pschmitt/ci-workflows/.github/actions/setup-jdk-gradle@main
 
@@ -112,6 +115,8 @@ jobs:
               grep -E '^(V3\.1 )?Signer:? \(minSdkVersion=33.*certificate SHA-256 digest: 318e83efde162e677d06bcc747e2d430b40091d60f03e6ec6711dc08118e983e$'
             [[ "$("$analyzer" manifest debuggable "$apk")" == "$expected" ]]
           done
+          # Every build must update the one before it, in F-Droid too
+          scripts/check-apk-version.sh "$out"/*.apk
           ls -la "$out"
 
       - name: Upload the APKs

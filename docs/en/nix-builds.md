@@ -183,7 +183,9 @@ just update-deps          # regenerate nix/deps.json after a dependency change (
 
 `just apk` is `nix build .#apk`; `just apk-release` is `nix build .#apk-release`.
 Both set the version name to `<versionName of app/build.gradle>+<commit>` like
-the CI release build (`-dirty` is appended for an uncommitted tree) and check in
+the CI release build (`-dirty` is appended for an uncommitted tree), and the version
+code to the number of commits. An uncommitted tree has no such number and gets 1001,
+which Android refuses over a newer build: commit first. They check in
 the derivation that the APKs have that version name and are debuggable exactly
 for the debug build. The Nix outputs never contain a private key: `apk-release`
 is unsigned, and the justfile signs the APKs with the release key from rbw

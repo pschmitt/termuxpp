@@ -24,6 +24,8 @@ jobs:
         uses: actions/checkout@v6
         with:
           ref: ${{ github.ref }}
+          # The version code counts the commits (scripts/version-code.sh)
+          fetch-depth: 0
 
       - uses: pschmitt/ci-workflows/.github/actions/setup-jdk-gradle@main
 
