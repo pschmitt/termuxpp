@@ -143,7 +143,7 @@ public final class TermuxNix {
     }
 
     @NonNull
-    static File resolveGuestPath(@NonNull File path, @NonNull File guestRoot) {
+    public static File resolveGuestPath(@NonNull File path, @NonNull File guestRoot) {
         String root = guestRoot.getAbsolutePath();
         String remaining = path.getAbsolutePath();
         if (!remaining.startsWith(root + "/")) return path;
@@ -175,6 +175,12 @@ public final class TermuxNix {
             if (target.startsWith("/")) resolved = guestRoot;
         }
         return resolved;
+    }
+
+    /** The guest user's home as the app can read it, {@code null} until the guest is ready. */
+    @Nullable
+    public static File guestHome() {
+        return guestHome(new File(RUNTIME_DIR_PATH));
     }
 
     @Nullable

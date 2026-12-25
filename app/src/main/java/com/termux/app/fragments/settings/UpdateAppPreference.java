@@ -19,6 +19,10 @@ public class UpdateAppPreference extends Preference {
     private UpdateState updateState = UpdateState.IDLE;
     private int actionTitle;
     private Runnable action;
+    private int track = R.string.termux_update_track;
+    private boolean indeterminate;
+    private int secondaryTitle;
+    private Runnable secondaryAction;
 
     public UpdateAppPreference(Context context, AttributeSet attrs) {
         super(context, attrs);
@@ -31,6 +35,16 @@ public class UpdateAppPreference extends Preference {
         notifyChanged();
     }
 
+    /** A card without download states: {@code running} shows a bar without a value. */
+    void renderTask(@StringRes int track, boolean running, @StringRes int title, Runnable action,
+                    @StringRes int secondaryTitle, Runnable secondaryAction) {
+        this.track = track;
+        indeterminate = running;
+        this.secondaryTitle = secondaryTitle;
+        this.secondaryAction = secondaryAction;
+        render(UpdateState.IDLE, title, action);
+    }
+
     @Override
     public void onBindViewHolder(@NonNull PreferenceViewHolder holder) {
         super.onBindViewHolder(holder);
@@ -39,12 +53,21 @@ public class UpdateAppPreference extends Preference {
         if (actionTitle != 0) button.setText(actionTitle);
         button.setOnClickListener(action == null ? null : view -> action.run());
 
+        ((android.widget.TextView) holder.findViewById(R.id.update_track)).setText(track);
+        MaterialButton secondary = (MaterialButton) holder.findViewById(R.id.update_secondary_action);
+        secondary.setVisibility(secondaryTitle == 0 ? android.view.View.GONE : android.view.View.VISIBLE);
+        if (secondaryTitle != 0) secondary.setText(secondaryTitle);
+        secondary.setOnClickListener(secondaryAction == null ? null : view -> secondaryAction.run());
+
         LinearProgressIndicator progress = (LinearProgressIndicator) holder.findViewById(R.id.update_progress);
         if (progress == null) return;
         boolean downloading = updateState.phase == UpdateState.Phase.DOWNLOADING
                 || updateState.phase == UpdateState.Phase.VERIFYING;
-        progress.setVisibility(downloading ? android.view.View.VISIBLE : android.view.View.GONE);
-        if (!downloading) return;
+        progress.setVisibility(downloading || indeterminate ? android.view.View.VISIBLE : android.view.View.GONE);
+        if (!downloading) {
+            if (indeterminate) progress.setIndeterminate(true);
+            return;
+        }
         if (updateState.phase == UpdateState.Phase.DOWNLOADING && updateState.total > 0) {
             progress.setIndeterminate(false);
             progress.setMax(1000);

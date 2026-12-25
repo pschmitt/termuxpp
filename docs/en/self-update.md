@@ -22,6 +22,23 @@ which, updates cannot be started and nothing is changed on the device.
 Updating the APK ends its processes. Open terminal sessions and running Tasker actions stop.
 See [Migrating from standalone companions](integrations.md#migrating-from-standalone-companions).
 
+## The Nix guest
+
+On a phone with a Nix guest system, a second card on the same screen updates that system. It needs neither
+Shizuku nor a new APK, and it is hidden when no guest system is installed.
+
+**Update** asks for confirmation, then runs [`nixpp upgrade`](nixpp-cli.md#upgrade) in the background, which
+installs the system last published for the phone in its signed cache; that one can be older than a system built on a
+worker, which it then replaces. **Build latest** in the same dialog runs
+`nixpp upgrade --rworker`, which builds the newest revision on a leased worker. Each choice appears only when the
+running system configures it (`cache` and `lease` in
+[`/etc/nixpp/upgrade.json`](nixpp-cli.md#etcnixppupgradejson)).
+
+The card shows the running generation, the current step of an upgrade and how the last one ended, also for upgrades
+started from a shell or by a scheduled job. **Show log** follows nixpp's log in a new terminal session. The upgrade
+continues when you leave the screen; nixpp's own notification shows its progress. Open sessions keep the old
+system until you reopen them. The card does not check for a newer system beforehand.
+
 ## Notices
 
 About once a day TermuxPP asks GitHub whether a newer build exists, a request of a few kilobytes, and

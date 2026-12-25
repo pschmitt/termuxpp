@@ -85,6 +85,12 @@ public class UpdatesPreferencesIconsTest {
     }
 
     @Test
+    public void theGuestCardIsHiddenWithoutANixGuest() {
+        SettingsActivity activity = Robolectric.buildActivity(SettingsActivity.class).setup().get();
+        Assert.assertFalse(open(activity).findPreference("update_guest").isVisible());
+    }
+
+    @Test
     public void installedCoreShowsItsOwnIconAndMissingOneAStandIn() {
         SettingsActivity activity = Robolectric.buildActivity(SettingsActivity.class).setup().get();
         install(activity, UpdateTarget.CORE);

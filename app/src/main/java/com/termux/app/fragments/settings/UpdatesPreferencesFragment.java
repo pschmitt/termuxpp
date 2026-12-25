@@ -9,8 +9,10 @@ import android.content.pm.PackageManager;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.LayerDrawable;
 import android.os.Bundle;
+import android.os.FileObserver;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.format.DateUtils;
 import android.text.format.Formatter;
 
 import androidx.annotation.Keep;
@@ -26,6 +28,7 @@ import com.termux.BuildConfig;
 import com.google.android.material.color.MaterialColors;
 import com.termux.R;
 import com.termux.app.settings.GroupedPreferencesFragment;
+import com.termux.app.update.GuestUpdate;
 import com.termux.app.update.InstalledBuild;
 import com.termux.app.update.ShizukuInstaller;
 import com.termux.app.update.ShizukuState;
@@ -38,10 +41,14 @@ import com.termux.app.update.UpdateTarget;
 import dev.pschmitt.termux.shared.interact.DialogUtils;
 import dev.pschmitt.termux.shared.logger.Logger;
 
+import java.io.File;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
 import rikka.shizuku.Shizuku;
 
 /**
- * Updates the integrated TermuxPP APK. Opening this screen only reads local state, except after a notice about a
+ * Updates the integrated TermuxPP APK and the Nix guest system ({@link GuestUpdate}). Opening this screen only reads local state, except after a notice about a
  * newer build: then it checks again, because the result may be gone with the process.
  */
 @Keep
@@ -65,6 +72,14 @@ public class UpdatesPreferencesFragment extends GroupedPreferencesFragment imple
     /** Shizuku may be installed while this screen is open. */
     @Nullable private Boolean shizukuIconInstalled;
     private boolean appIconSet;
+
+    /** The least time between two reads of a running guest update's log. */
+    private static final long GUEST_REFRESH_MS = 1000;
+    private final Runnable guestRefresh = this::refreshGuest;
+    /** Watches nixpp's upgrade log while the screen is visible. */
+    @Nullable private FileObserver guestLog;
+    @Nullable private ExecutorService guestExecutor;
+    private boolean guestRefreshPending;
 
     @Override
     public void onCreatePreferences(Bundle savedInstanceState, String rootKey) {
@@ -129,6 +144,9 @@ public class UpdatesPreferencesFragment extends GroupedPreferencesFragment imple
         } catch (Throwable t) {
             Logger.logError(LOG_TAG, "Could not listen to Shizuku: " + t);
         }
+        guestExecutor = Executors.newSingleThreadExecutor();
+        GuestUpdate.setListener(() -> mainHandler.post(guestRefresh));
+        refreshGuest();
         controller.refreshInstalled();
         refreshShizuku();
         Context context = getContext();
@@ -153,6 +171,13 @@ public class UpdatesPreferencesFragment extends GroupedPreferencesFragment imple
     @Override
     public void onStop() {
         controller.removeListener(this);
+        GuestUpdate.setListener(null);
+        mainHandler.removeCallbacks(guestRefresh);
+        guestRefreshPending = false;
+        if (guestLog != null) guestLog.stopWatching();
+        guestLog = null;
+        if (guestExecutor != null) guestExecutor.shutdown();
+        guestExecutor = null;
         if (shizukuListening) {
             try {
                 Shizuku.removeBinderReceivedListener(binderReceived);
@@ -280,6 +305,116 @@ public class UpdatesPreferencesFragment extends GroupedPreferencesFragment imple
         }
     }
 
+    private void refreshGuest() {
+        guestRefreshPending = false;
+        ExecutorService executor = guestExecutor;
+        if (executor == null) return;
+        watchGuestLog();
+        executor.execute(() -> {
+            GuestUpdate.State state = GuestUpdate.read();
+            mainHandler.post(() -> {
+                if (guestExecutor == executor) renderGuest(state);
+            });
+        });
+    }
+
+    /** nixpp creates the log's directory with the first upgrade, so this is tried again on every refresh. */
+    @SuppressWarnings("deprecation") // The File constructor needs API 29.
+    private void watchGuestLog() {
+        if (guestLog != null) return;
+        File directory = GuestUpdate.logDirectory();
+        if (directory == null || !directory.isDirectory()) return;
+        guestLog = new FileObserver(directory.getPath(),
+                FileObserver.MODIFY | FileObserver.CLOSE_WRITE | FileObserver.CREATE) {
+            @Override
+            public void onEvent(int event, @Nullable String path) {
+                mainHandler.post(UpdatesPreferencesFragment.this::scheduleGuestRefresh);
+            }
+        };
+        guestLog.startWatching();
+    }
+
+    private void scheduleGuestRefresh() {
+        if (guestRefreshPending || guestExecutor == null) return;
+        guestRefreshPending = true;
+        mainHandler.postDelayed(guestRefresh, GUEST_REFRESH_MS);
+    }
+
+    void renderGuest(@NonNull GuestUpdate.State state) {
+        Context context = getContext();
+        UpdateAppPreference guest = findPreference("update_guest");
+        if (context == null || guest == null) return;
+        guest.setVisible(state.installed);
+        if (!state.installed) return;
+        if (guest.getIcon() == null) guest.setIcon(glyphIcon(context, R.drawable.ui_ic_layers));
+
+        boolean running = state.phase == GuestUpdate.Phase.RUNNING;
+        boolean configured = state.canInstallPublished || state.canBuild;
+        String status;
+        switch (state.phase) {
+            case RUNNING:
+                status = getString(R.string.termux_update_guest_running)
+                        + (state.detail.isEmpty() ? "" : "\n" + state.detail);
+                break;
+            case DONE:
+                status = getString(R.string.termux_update_guest_done, ago(state.endedAt));
+                break;
+            case FAILED:
+                status = getString(R.string.termux_update_guest_failed, ago(state.endedAt), state.detail);
+                break;
+            default:
+                status = getString(R.string.termux_update_guest_idle);
+        }
+        if (!running && !configured) status = getString(R.string.termux_update_guest_not_configured);
+        guest.setSummary(getString(R.string.termux_update_guest_installed, state.generation) + "\n" + status);
+
+        boolean offer = !running && configured;
+        boolean log = running || state.phase == GuestUpdate.Phase.FAILED;
+        guest.renderTask(R.string.termux_update_guest_track, running,
+                offer ? R.string.termux_update_confirm_positive : 0, offer ? () -> confirmGuestUpdate(state) : null,
+                log ? R.string.termux_update_guest_show_log : 0, log ? () -> GuestUpdate.showLog(context) : null);
+    }
+
+    @NonNull
+    private static CharSequence ago(long time) {
+        return DateUtils.getRelativeTimeSpanString(time, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS);
+    }
+
+    private void confirmGuestUpdate(@NonNull GuestUpdate.State state) {
+        Context context = getContext();
+        if (context == null) return;
+        StringBuilder message = new StringBuilder();
+        if (UpdateNotice.isMetered(context))
+            message.append(getString(R.string.termux_update_guest_metered)).append("\n\n");
+        message.append(getString(R.string.termux_update_guest_confirm_message));
+        if (state.canInstallPublished)
+            message.append("\n\n").append(getString(R.string.termux_update_guest_confirm_published));
+        if (state.canBuild)
+            message.append("\n\n").append(getString(R.string.termux_update_guest_confirm_build));
+        androidx.appcompat.app.AlertDialog.Builder dialog =
+            DialogUtils.builder(context, R.drawable.ui_ic_system_update, false)
+                .setTitle(getString(R.string.termux_update_confirm_title, getString(R.string.termux_update_guest)))
+                .setMessage(message)
+                .setNegativeButton(android.R.string.cancel, null);
+        if (state.canInstallPublished)
+            dialog.setPositiveButton(R.string.termux_update_confirm_positive,
+                    (d, which) -> startGuestUpdate(GuestUpdate.Source.PUBLISHED));
+        if (state.canBuild) {
+            android.content.DialogInterface.OnClickListener build =
+                    (d, which) -> startGuestUpdate(GuestUpdate.Source.BUILD);
+            if (state.canInstallPublished) dialog.setNeutralButton(R.string.termux_update_guest_build, build);
+            else dialog.setPositiveButton(R.string.termux_update_guest_build, build);
+        }
+        dialog.show();
+    }
+
+    private void startGuestUpdate(@NonNull GuestUpdate.Source source) {
+        Context context = getContext();
+        if (context == null) return;
+        GuestUpdate.start(context, source);
+        refreshGuest();
+    }
+
     /** The Shizuku row shows the Shizuku manager's own icon when it is installed. */
     private void updateShizukuIcon(@NonNull Context context, @NonNull Preference shizuku) {
         boolean installed = isInstalled(context, ShizukuInstaller.MANAGER_PACKAGE);
@@ -319,6 +454,14 @@ public class UpdatesPreferencesFragment extends GroupedPreferencesFragment imple
 
     @NonNull
     private static Drawable standInIcon(@NonNull Context context, @DrawableRes int glyphRes) {
+        Drawable icon = glyphIcon(context, glyphRes);
+        // Dimmed: the app is missing.
+        icon.setAlpha(128);
+        return icon;
+    }
+
+    @NonNull
+    private static Drawable glyphIcon(@NonNull Context context, @DrawableRes int glyphRes) {
         Drawable container = ContextCompat.getDrawable(context, R.drawable.ui_icon_container);
         Drawable glyph = ContextCompat.getDrawable(context, glyphRes);
         if (container == null || glyph == null) throw new IllegalStateException("Missing bundled icon");
@@ -327,8 +470,6 @@ public class UpdatesPreferencesFragment extends GroupedPreferencesFragment imple
         LayerDrawable layers = new LayerDrawable(new Drawable[]{container.mutate(), glyph});
         int inset = Math.round(8 * context.getResources().getDisplayMetrics().density);
         layers.setLayerInset(1, inset, inset, inset, inset);
-        // Dimmed: the app is missing.
-        layers.setAlpha(128);
         return layers;
     }
 

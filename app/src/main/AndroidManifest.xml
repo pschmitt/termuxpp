@@ -304,6 +304,10 @@
             android:name=".app.timers.TimerResultReceiver"
             android:exported="false" />
 
+        <receiver
+            android:name=".app.update.GuestUpdateResultReceiver"
+            android:exported="false" />
+
         <service
             android:name=".app.update.UpdateNoticeJobService"
             android:exported="false"

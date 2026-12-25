@@ -2,7 +2,7 @@
 <resources>
 
     <string name="termux_updates_title">Updates</string>
-    <string name="termux_updates_summary">Check for and install new TermuxPP builds</string>
+    <string name="termux_updates_summary">Update TermuxPP and the Nix guest</string>
 
     <string name="termux_update_track">Latest builds</string>
     <string name="termux_update_installation">Installation</string>
@@ -61,6 +61,22 @@
     <string name="termux_update_status_installing">Installing. Android will close TermuxPP.</string>
     <string name="termux_update_status_failed">Update failed: %1$s</string>
     <string name="termux_update_status_failed_detail">%1$s (%2$s)</string>
+
+    <!-- The Nix guest system, updated with nixpp upgrade -->
+    <string name="termux_update_guest">Nix guest</string>
+    <string name="termux_update_guest_track">System and packages</string>
+    <string name="termux_update_guest_installed">Installed: %1$s</string>
+    <string name="termux_update_guest_not_configured">No update source is configured (nixpp.upgrade).</string>
+    <string name="termux_update_guest_idle">Not updated yet.</string>
+    <string name="termux_update_guest_running">Updating…</string>
+    <string name="termux_update_guest_done">Last updated %1$s.</string>
+    <string name="termux_update_guest_failed">Update failed %1$s: %2$s</string>
+    <string name="termux_update_guest_show_log">Show log</string>
+    <string name="termux_update_guest_confirm_message">nixpp installs the system in the background and switches to it. Open sessions keep running on the old one until you reopen them.</string>
+    <string name="termux_update_guest_confirm_published">Update installs the system last published for this phone. It can be older than one built with Build latest or by a nightly job.</string>
+    <string name="termux_update_guest_confirm_build">Build latest builds the newest revision on a remote worker, which takes longer.</string>
+    <string name="termux_update_guest_build">Build latest</string>
+    <string name="termux_update_guest_metered">You are on mobile data or a metered Wi-Fi. A system update can download several hundred megabytes.</string>
 
     <string name="termux_update_check">Check for updates</string>
     <string name="termux_update_check_summary">Checks installed apps and compatible add-on releases. Contacts GitHub only when you tap.</string>
