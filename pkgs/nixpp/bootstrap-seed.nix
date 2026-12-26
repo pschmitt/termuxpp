@@ -21,7 +21,25 @@ let
 
   # Static aarch64 binaries, cross-compiled against musl; cache.nixos.org has
   # no static aarch64 nix.
-  static = pkgs.pkgsCross.aarch64-multiplatform-musl.pkgsStatic;
+  static = pkgs.pkgsCross.aarch64-multiplatform-musl.pkgsStatic.extend (
+    _: prev: {
+      # GOFLAGS made the build platform's Go link with the target compiler
+      # ("unrecognized command-line option '-m64'"), so set it only for the
+      # tests. Remove when https://github.com/NixOS/nixpkgs/pull/604408 (merged
+      # to staging on 2026-12-21) is in our and nixos-config's Nixpkgs.
+      aws-lc =
+        if prev.stdenv.hostPlatform.isStatic then
+          prev.aws-lc.overrideAttrs (old: {
+            env = removeAttrs (old.env or { }) [ "GOFLAGS" ];
+            preCheck = ''
+              ${old.preCheck or ""}
+              export GOFLAGS="-ldflags=-linkmode=external"
+            '';
+          })
+        else
+          prev.aws-lc;
+    }
+  );
 
   # The nix command alone: nix-everything also pulls in nix-nswrapper, which
   # the runtime cannot use (no user namespaces, sandbox = false).
