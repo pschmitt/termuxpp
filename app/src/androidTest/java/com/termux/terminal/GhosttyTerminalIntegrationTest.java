@@ -54,6 +54,31 @@ public class GhosttyTerminalIntegrationTest {
         });
     }
 
+    @Test
+    public void bothEnginesReportFocus() {
+        assumeTrue(Arrays.asList(Build.SUPPORTED_64_BIT_ABIS).contains("arm64-v8a"));
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+            for (boolean useLibghostty : new boolean[]{false, true}) {
+                TerminalOutputRecorder output = new TerminalOutputRecorder();
+                TerminalEmulator emulator = new TerminalEmulator(output, 30, 12, 12, 24, 2000, null);
+                try {
+                    if (useLibghostty) assertTrue(emulator.enableLibghostty(2000));
+                    emulator.reportFocusChange(true);
+                    assertEquals("", output.text());
+                    append(emulator, "\033[?1004h");
+                    emulator.reportFocusChange(false);
+                    emulator.reportFocusChange(true);
+                    assertEquals("\033[O\033[I", output.text());
+                    append(emulator, "\033[?1004l");
+                    emulator.reportFocusChange(false);
+                    assertEquals("\033[O\033[I", output.text());
+                } finally {
+                    emulator.close();
+                }
+            }
+        });
+    }
+
     private void verifyEngine(boolean useLibghostty) {
         TerminalOutputRecorder output = new TerminalOutputRecorder();
         TerminalEmulator emulator = new TerminalEmulator(output, 30, 12, 12, 24, 2000, null);

@@ -11,6 +11,7 @@ final class GhosttyTerminalNative {
     static native long terminalNew(int columns, int rows, int scrollbackRows);
     static native void terminalFree(long handle);
     static native void terminalReset(long handle);
+    static native boolean terminalReportsFocus(long handle);
     static native byte[] terminalFeed(long handle, byte[] data, int length);
     static native int terminalEvents(long handle);
     static native String terminalTitle(long handle);

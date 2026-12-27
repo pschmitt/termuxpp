@@ -842,6 +842,9 @@ window can have the phone's size for a moment, until the flag is set. An older
 daemon does not know the request, and a terminal over mosh is not found; there,
 the window can still change size.
 
+A program that asked for focus reports (DECSET 1004) is told that it lost the
+focus while the chat covers its terminal.
+
 ## Data use
 
 Made for a phone on a poor connection:

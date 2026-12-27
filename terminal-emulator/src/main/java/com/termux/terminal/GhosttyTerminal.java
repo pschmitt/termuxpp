@@ -92,6 +92,11 @@ final class GhosttyTerminal {
             (column - 0.5f) * cellWidth, (row - 0.5f) * cellHeight, pressed || action == 2));
     }
 
+    /** Whether the program asked for focus reports (DECSET 1004). */
+    boolean reportsFocus() {
+        return terminalReportsFocus(handle);
+    }
+
     boolean mode(int mask) {
         return (metadata[14] & mask) != 0;
     }

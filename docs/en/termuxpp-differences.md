@@ -14,6 +14,7 @@ source-code change. Recheck both implementations when updating this page.
 | Area | Upstream Termux | TermuxPP | Compatibility or impact |
 | --- | --- | --- | --- |
 | Terminal rendering | Upstream currently lacks DECSET 2026 synchronized output; [PR #5441](https://github.com/termux/termux-app/pull/5441) proposes support. | TermuxPP supports mode queries and synchronized frames, coalesces screen notifications, and releases a stalled frame after 100 ms. Reset and process exit flush immediately. | Adapted from upstream PR #5441 to the fork's existing mode handling. Sources: [`TerminalEmulator`](../../terminal-emulator/src/main/java/com/termux/terminal/TerminalEmulator.java) and [`TerminalSession`](../../terminal-emulator/src/main/java/com/termux/terminal/TerminalSession.java). |
+| Focus reporting and clipboard queries | Upstream ignores DECSET 1004, and an OSC 52 query (`?`) empties the clipboard; [PR #5526](https://github.com/termux/termux-app/pull/5526) proposes both fixes. | Programs that enable DECSET 1004 get `CSI I` and `CSI O` when their terminal gains or loses the focus. An OSC 52 query is ignored and leaves the clipboard alone. See [Focus reporting](#focus-reporting). | Adapted from upstream PR #5526, extended to the Chat View and the libghostty engine. Sources: [`TerminalView`](../../terminal-view/src/main/java/com/termux/view/TerminalView.java) and [`TerminalEmulator`](../../terminal-emulator/src/main/java/com/termux/terminal/TerminalEmulator.java). |
 | Desktop notifications | Upstream does not handle OSC 9, 99 or 777; programs that notify the terminal show nothing. | Programs can notify with OSC 99 (kitty's protocol), OSC 9 (iTerm2) and OSC 777 (`notify`), also from inside tmux through DCS passthrough. They become Android notifications; see [Desktop notifications](#desktop-notifications). | TermuxPP-only. `terminal.desktop-notifications: false` turns them off. Source: [`TerminalNotification`](../../terminal-emulator/src/main/java/com/termux/terminal/TerminalNotification.java), [`TermuxService#onDesktopNotification`](../../app/src/main/java/com/termux/app/TermuxService.java). |
 | Android identity and companions | The core uses the `com.termux` application ID and shared user ID; API, Tasker, Boot, Styling, Widget, and Float are separate apps. | The core application ID and shared user ID are `dev.pschmitt.termux`; the Java namespace remains `com.termux`. API, Tasker, Boot, Styling, and Widget are bundled into the core APK. | Intentional fork identity and packaging. Existing standalone companion packages can remain installed while the core APK is updated; the API share provider has its own `.api.sharedfiles` authority to avoid colliding with the old API provider. |
 | `RUN_COMMAND` permission | The core declares `com.termux.permission.RUN_COMMAND`. | The core service requires `dev.pschmitt.termux.permission.RUN_COMMAND`. A `com.termux.permission.RUN_COMMAND` alias is also declared for Tasker/Locale hosts that only request the stock name. | Compatibility alias, with a co-install limitation: Android rejects the duplicate permission declaration if stock Termux and TermuxPP core are installed together. The alias does not replace the fork-specific service permission. |
@@ -816,6 +817,16 @@ outside tmux.
 
 Sessions using the `libghostty` engine do not report notifications yet.
 `terminal.desktop-notifications: false` in `config.yaml` turns them off.
+
+## Focus reporting
+
+A program that enables focus reporting (DECSET 1004), such as Vim or Neovim,
+is told when its terminal gains or loses the focus: when the app's window does
+(leaving the app, a dialog, the notification shade), when another session is
+shown, and when the Chat View covers the terminal or goes away. Both terminal
+engines support it.
+
+Inside tmux, programs only get the reports with `set -g focus-events on`.
 
 ## Terminal session CLI
 

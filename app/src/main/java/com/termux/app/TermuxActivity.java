@@ -2507,6 +2507,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         applyTerminalToolbarVisibility();
         if (mTerminalView != null) {
             mTerminalView.setSizeUpdatesSuspended(visible);
+            mTerminalView.setCovered(visible);
             mTerminalView.setFocusable(!visible);
             mTerminalView.setFocusableInTouchMode(!visible);
             if (visible) {

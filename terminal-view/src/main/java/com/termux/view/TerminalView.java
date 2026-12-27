@@ -349,6 +349,8 @@ public final class TerminalView extends View {
         setTopRow(0, false);
 
         updateSize();
+        // The window keeps its focus when switching sessions, the old session loses it.
+        updateFocusReport();
 
         // Wait with enabling the scrollbar until we have a terminal to get scroll position from.
         setVerticalScrollBarEnabled(true);
@@ -1208,6 +1210,33 @@ public final class TerminalView extends View {
 
     private boolean mSizeUpdatesSuspended;
 
+    /** Something in the same window (the Chat View) covers this view: its program has no focus meanwhile. */
+    public void setCovered(boolean covered) {
+        mCovered = covered;
+        updateFocusReport();
+    }
+
+    private boolean mCovered;
+    private boolean mWindowFocused;
+    /** The emulator whose program was last told that it has the focus, or null. */
+    private TerminalEmulator mFocusedEmulator;
+
+    /** Tell the programs that asked for it (DECSET 1004) which terminal has the focus, if that changed. */
+    private void updateFocusReport() {
+        TerminalEmulator focused = mWindowFocused && !mCovered ? mEmulator : null;
+        if (focused == mFocusedEmulator) return;
+        if (mFocusedEmulator != null) mFocusedEmulator.reportFocusChange(false);
+        mFocusedEmulator = focused;
+        if (focused != null) focused.reportFocusChange(true);
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasWindowFocus) {
+        super.onWindowFocusChanged(hasWindowFocus);
+        mWindowFocused = hasWindowFocus;
+        updateFocusReport();
+    }
+
     /** Check if the terminal size in rows and columns should be updated. */
     public void updateSize() {
         int viewWidth = getWidth();
@@ -1222,6 +1251,7 @@ public final class TerminalView extends View {
         if (mEmulator == null || (newColumns != mEmulator.mColumns || newRows != mEmulator.mRows)) {
             mTermSession.updateSize(newColumns, newRows, (int) mRenderer.getFontWidth(), mRenderer.getFontLineSpacing());
             mEmulator = mTermSession.getEmulator();
+            updateFocusReport();
             mClient.onEmulatorSet();
 
             // Update mTerminalCursorBlinkerRunnable inner class mEmulator on session change
@@ -1696,6 +1726,9 @@ public final class TerminalView extends View {
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
+
+        mWindowFocused = false;
+        updateFocusReport();
 
         mTapActionResolver.cancel();
 

@@ -25,6 +25,17 @@ Java_com_termux_terminal_GhosttyTerminalNative_terminalReset(
     ghostty_terminal_reset(ctx->term);
 }
 
+JNIEXPORT jboolean JNICALL
+Java_com_termux_terminal_GhosttyTerminalNative_terminalReportsFocus(
+    JNIEnv *env, jclass clazz, jlong handle) {
+    (void)env;
+    (void)clazz;
+    TermCtx *ctx = (TermCtx *)(intptr_t)handle;
+    bool enabled = false;
+    return ghostty_terminal_mode_get(ctx->term, GHOSTTY_MODE_FOCUS_EVENT, &enabled)
+        == GHOSTTY_SUCCESS && enabled ? JNI_TRUE : JNI_FALSE;
+}
+
 /* These Bionic wrappers were added after TermuxPP's minimum Android API.
  * The 64-bit Android kernels supported by this module have both syscalls. */
 #if __ANDROID_API__ < 24
