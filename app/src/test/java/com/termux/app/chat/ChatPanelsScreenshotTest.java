@@ -126,7 +126,7 @@ public class ChatPanelsScreenshotTest {
         panels.setBackAction(() -> { });
         // The status row: the running command and "Send to background"; the panels are behind the header's button
         if (scene != 0 && scene < 5) bar.setRunning("Run the tests and the debug build", false,
-            System.currentTimeMillis() - 103_000, true);
+            true);
         bar.update(false, false, 0xFFD97757);
         LinearLayout composer = new LinearLayout(c);
         composer.addView(bar.pill, new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT));

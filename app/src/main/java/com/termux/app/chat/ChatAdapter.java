@@ -1310,28 +1310,17 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         if (canBackground == can) return;
         canBackground = can;
         if (runListener != null) runListener.run();
-        syncWorkingRow(false);
     }
 
     /** True while the working row is in the list. */
     private boolean workingShown;
 
-    /**
-     * The working row is in the list unless the composer's run row shows the same foreground command (it does
-     * while a command runs or can move to the background); with prompts queued it stays, with the queue note only.
-     */
-    private boolean shouldShowWorking() {
-        if (working == null) return false;
-        return !ChatWorkingIndicator.inComposer(working, canBackground) || queueSize > 0;
-    }
-
-    /** Adds, removes or (with {@code rebind}) redraws the working row to match {@link #shouldShowWorking()}. */
+    /** Adds, removes or (with {@code rebind}) redraws the working row to match {@link #working}. */
     private void syncWorkingRow(boolean rebind) {
-        boolean next = shouldShowWorking();
+        boolean next = working != null;
         boolean prev = workingShown;
         if (prev == next) {
             if (!next) return;
-            if (workingRow != null) workingRow.setQueueOnly(ChatWorkingIndicator.inComposer(working, canBackground));
             if (!rebind) return;
             if (workingRow != null) workingRow.bind(working);
             else notifyItemChanged(workingPosition());
@@ -1365,7 +1354,6 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         if (queueSize == size) return;
         queueSize = size;
         if (workingRow != null) workingRow.setQueueSize(size);
-        syncWorkingRow(false);
     }
 
     /** True while the "working" row is the last row of the list. */
@@ -1528,9 +1516,8 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         root.setPadding(dp(18), dp(6), dp(18), dp(6));
         if (working == null) return;
         int muted = ContextCompat.getColor(context, R.color.ui_on_surface_variant);
-        ChatWorkingIndicator.Row indicator = new ChatWorkingIndicator.Row(context, muted);
+        ChatWorkingIndicator.Row indicator = new ChatWorkingIndicator.Row(context, muted, fontSizeSp);
         indicator.bind(working);
-        indicator.setQueueOnly(ChatWorkingIndicator.inComposer(working, canBackground));
         indicator.setQueueSize(queueSize);
         workingRow = indicator;
         root.addView(indicator, new LinearLayout.LayoutParams(
@@ -1894,25 +1881,36 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
     }
 
-    /** A background task's notice: a dot in its outcome's colour and the summary, like Claude's own line. */
+    /**
+     * A background task's notice: a dot in its outcome's colour and the summary, like Claude's own line. The dot
+     * stands on the summary's first line, however many it wraps to.
+     */
     private void bindTaskNotice(LinearLayout root, ChatModels.Item item, int muted) {
         root.setGravity(Gravity.START);
         LinearLayout row = new LinearLayout(context);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(0, dp(2), dp(8), dp(2));
-        View dot = new View(context);
-        GradientDrawable d = new GradientDrawable();
-        d.setShape(GradientDrawable.OVAL);
-        d.setColor(taskNoticeColor(item.status, muted));
-        dot.setBackground(d);
-        LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dp(8), dp(8));
-        dotLp.setMarginEnd(dp(10));
-        row.addView(dot, dotLp);
         TextView tv = new TextView(context);
         tv.setText(item.text);
         tv.setTextColor(ColorUtils.setAlphaComponent(muted, 220));
         tv.setTextSize(Math.max(12f, fontSizeSp * 0.78f));
+        // Aligned by baseline: the dot's is where its middle lands in the middle of the first line's glyphs
+        android.graphics.Paint.FontMetricsInt line = tv.getPaint().getFontMetricsInt();
+        int size = dp(8);
+        int baseline = Math.round(size / 2f - (line.ascent + line.descent) / 2f);
+        View dot = new View(context) {
+            @Override
+            public int getBaseline() {
+                return baseline;
+            }
+        };
+        GradientDrawable d = new GradientDrawable();
+        d.setShape(GradientDrawable.OVAL);
+        d.setColor(taskNoticeColor(item.status, muted));
+        dot.setBackground(d);
+        LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(size, size);
+        dotLp.setMarginEnd(dp(10));
+        row.addView(dot, dotLp);
         row.addView(tv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         root.addView(row, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));

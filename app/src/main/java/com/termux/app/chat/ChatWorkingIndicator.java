@@ -6,10 +6,13 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.os.Build;
 import android.text.TextUtils;
+import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.animation.Interpolator;
 import android.view.animation.LinearInterpolator;
+import android.view.animation.PathInterpolator;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -24,9 +27,9 @@ import java.util.Objects;
 import java.util.TimeZone;
 
 /**
- * The "agent is working" row at the end of a conversation in Chat View: three animated dots and a muted status
- * (the running tool, or "Thinking…") with the time since the turn started. {@link #compute} decides whether the
- * row shows and what it says; it is pure, so it is unit tested. {@link Row} draws it.
+ * The "agent is working" row at the end of a conversation in Chat View, as tmux-harness's web UI draws it: three
+ * typing dots and "Working for 55 s" ("Compacting for …"). {@link #compute} decides whether the row shows and
+ * what runs (the composer's run row reads that); it is pure, so it is unit tested. {@link Row} draws it.
  */
 final class ChatWorkingIndicator {
     private ChatWorkingIndicator() { }
@@ -171,12 +174,13 @@ final class ChatWorkingIndicator {
             : "Running " + name + " · " + detail.replaceAll("\\s+", " ");
     }
 
-    /** {@code 0:08}, {@code 1:05}, {@code 2:03:09}. */
+    /** {@code 55 s}, {@code 2 min 5 s}, {@code 1 h 12 min}: the web UI's {@code lasting}. */
     @NonNull
-    static String elapsed(long ms) {
+    static String lasting(long ms) {
         long s = Math.max(0, ms) / 1000;
-        if (s < 3600) return String.format(Locale.ROOT, "%d:%02d", s / 60, s % 60);
-        return String.format(Locale.ROOT, "%d:%02d:%02d", s / 3600, (s / 60) % 60, s % 60);
+        if (s < 60) return s + " s";
+        if (s < 3600) return (s / 60) + " min " + (s % 60) + " s";
+        return (s / 3600) + " h " + (s % 3600) / 60 + " min";
     }
 
     /** Unix milliseconds of an ISO-8601 instant ({@code 2026-01-02T03:04:05.678Z}) or of epoch milliseconds; 0 if neither. */
@@ -209,36 +213,48 @@ final class ChatWorkingIndicator {
         return Build.VERSION.SDK_INT < 26 || ValueAnimator.areAnimatorsEnabled();
     }
 
-    /** Opacity of dot {@code index} (0..2) at {@code phase} (0..1 of the cycle): a staggered, smooth pulse. */
-    static float dotWave(int index, float phase) {
-        float p = phase - index * 0.18f;
-        p -= (float) Math.floor(p);
-        // One pulse over the first 60% of the cycle, then rest
-        if (p > 0.6f) return 0f;
-        return 0.5f - 0.5f * (float) Math.cos(2 * Math.PI * (p / 0.6f));
+    /**
+     * How far dot {@code index} (0..2) is into its hop at {@code timeMs} of the animation, from 0 (at rest) to
+     * 1 (at the top): the web UI's {@code hop} keyframes, 1.2 s long, the dots 0.15 s apart, up over the first
+     * 30%, down by 60%, each leg eased in and out, then rest.
+     */
+    static float dotHop(int index, long timeMs) {
+        long t = timeMs - index * 150L;
+        if (t < 0) return 0f;
+        float p = (t % Dots.CYCLE_MS) / (float) Dots.CYCLE_MS;
+        if (p >= 0.6f) return 0f;
+        return HOP_EASE.getInterpolation(p < 0.3f ? p / 0.3f : (0.6f - p) / 0.3f);
     }
 
-    /** Three dots that pulse one after the other; static when the system's animations are off. */
+    /** CSS {@code ease-in-out}. */
+    private static final Interpolator HOP_EASE = new PathInterpolator(0.42f, 0f, 0.58f, 1f);
+
+    /** Three typing dots that hop one after the other; they stand still when the system's animations are off. */
     static final class Dots extends View {
-        private static final float CYCLE_MS = 1200f;
-        private static final float STATIC_ALPHA = 0.6f;
+        static final long CYCLE_MS = 1200;
+        private static final float REST_ALPHA = 0.45f;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final float radius;
         private final float gap;
-        private float phase = 0.3f;
+        private final float hop;
+        /** Milliseconds since the animation began. */
+        private long time;
         @Nullable private ValueAnimator animator;
 
         Dots(@NonNull Context context, int color) {
             super(context);
             float d = context.getResources().getDisplayMetrics().density;
-            radius = 3f * d;
-            gap = 6f * d;
+            // The web's sizes: 0.4rem dots, 0.25rem apart, hopping 0.3rem
+            radius = 3.2f * d;
+            gap = 4f * d;
+            hop = 4.8f * d;
             paint.setColor(color);
         }
 
         @Override
         protected void onMeasure(int w, int h) {
-            setMeasuredDimension(Math.round(6 * radius + 2 * gap), Math.round(2 * radius));
+            // Room for the hop above, and as much below so that the dots rest in the middle of the line
+            setMeasuredDimension((int) Math.ceil(6 * radius + 2 * gap), (int) Math.ceil(2 * radius + 2 * hop));
         }
 
         @Override
@@ -246,29 +262,34 @@ final class ChatWorkingIndicator {
             boolean animated = animator != null;
             float cy = getHeight() / 2f;
             for (int i = 0; i < 3; i++) {
-                // Only the opacity pulses; the dots keep their 6dp size
-                float alpha = animated ? 0.25f + 0.75f * dotWave(i, phase) : STATIC_ALPHA;
-                paint.setAlpha(Math.round(255 * alpha));
-                canvas.drawCircle(radius + i * (2 * radius + gap), cy, radius, paint);
+                float up = animated ? dotHop(i, time) : 0f;
+                paint.setAlpha(Math.round(255 * (animated ? REST_ALPHA + (1 - REST_ALPHA) * up : 1f)));
+                canvas.drawCircle(radius + i * (2 * radius + gap), cy - hop * up, radius, paint);
             }
+        }
+
+        boolean isAnimating() {
+            return animator != null;
         }
 
         /** Animates only while the dots are on screen: attached, shown and in a visible window. */
         private void updateAnimation() {
             boolean run = isAttachedToWindow() && isShown() && getWindowVisibility() == VISIBLE && animationsEnabled();
             if (run && animator == null) {
-                animator = ValueAnimator.ofFloat(0f, 1f);
-                animator.setDuration((long) CYCLE_MS);
+                // Ten cycles a round, so that the staggered start of the dots does not come again each cycle
+                animator = ValueAnimator.ofInt(0, (int) (10 * CYCLE_MS));
+                animator.setDuration(10 * CYCLE_MS);
                 animator.setInterpolator(new LinearInterpolator());
                 animator.setRepeatCount(ValueAnimator.INFINITE);
                 animator.addUpdateListener(a -> {
-                    phase = (float) a.getAnimatedValue();
+                    time = (int) a.getAnimatedValue();
                     invalidate();
                 });
                 animator.start();
             } else if (!run && animator != null) {
                 animator.cancel();
                 animator = null;
+                invalidate();
             }
         }
 
@@ -300,22 +321,20 @@ final class ChatWorkingIndicator {
         }
     }
 
-    /**
-     * The row: no background, bubble or border. Three dots, a 10dp gap and the status with the elapsed time,
-     * in muted colours, left-aligned with the assistant's text column (the adapter supplies the 18dp margin and
-     * the vertical padding).
-     */
     /** {@code · 2 queued}: prompts sent while the agent works, held until its turn ends. */
     @NonNull
     static String queuedLabel(int size) {
         return "\u00b7 " + size + " queued";
     }
 
+    /**
+     * The row: no background, bubble or border. Three dots in the working colour, 8dp, and "Working for 55 s" in
+     * the muted colour at the chat's font size, left-aligned with the assistant's text column (the adapter
+     * supplies the 18dp margin and the vertical padding).
+     */
     static final class Row extends LinearLayout {
         private final TextView text;
         private final Dots dots;
-        /** The composer's run row shows the command: this row only says what is queued. */
-        private boolean queueOnly;
         private int queueSize;
         /** "· 2 queued", next to the status; gone while nothing is queued. */
         @Nullable private TextView queued;
@@ -329,21 +348,22 @@ final class ChatWorkingIndicator {
             }
         };
 
-        Row(@NonNull Context context, int mutedColor) {
+        Row(@NonNull Context context, int mutedColor, float textSizeSp) {
             super(context);
             float d = context.getResources().getDisplayMetrics().density;
             setOrientation(HORIZONTAL);
             setGravity(Gravity.CENTER_VERTICAL);
             setBackground(null);
-            dots = new Dots(context, mutedColor);
+            dots = new Dots(context, ChatStateColors.working(context));
             addView(dots);
             text = new TextView(context);
             text.setTextColor(mutedColor);
-            text.setTextSize(13f);
+            text.setTextSize(textSizeSp);
+            text.setFontFeatureSettings("tnum");
             text.setSingleLine(true);
             text.setEllipsize(TextUtils.TruncateAt.END);
             LayoutParams lp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
-            lp.setMarginStart(Math.round(10 * d));
+            lp.setMarginStart(Math.round(8 * d));
             addView(text, lp);
             // Read by TalkBack as one thing; the seconds ticking by are not announced
             setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
@@ -356,18 +376,9 @@ final class ChatWorkingIndicator {
             refreshText();
         }
 
-        /** Whether the composer shows what runs, so that this row leaves it out and keeps only the queue note. */
-        void setQueueOnly(boolean only) {
-            if (queueOnly == only) return;
-            queueOnly = only;
-            dots.setVisibility(only ? GONE : VISIBLE);
-            text.setVisibility(only ? GONE : VISIBLE);
-            setQueueSize(queueSize);
-        }
-
         private void refreshDescription() {
             if (model == null) return;
-            setContentDescription(queueOnly ? queueSize + " queued" : "Agent is working. " + model.status);
+            setContentDescription("Agent is working. " + model.status);
         }
 
         /** The prompts the agent holds in its queue ({@code queueSize}); 0 hides the note. */
@@ -380,14 +391,14 @@ final class ChatWorkingIndicator {
                 float d = getResources().getDisplayMetrics().density;
                 queued = new TextView(getContext());
                 queued.setTextColor(text.getCurrentTextColor());
-                queued.setTextSize(13f);
+                queued.setTextSize(TypedValue.COMPLEX_UNIT_PX, text.getTextSize());
                 queued.setSingleLine(true);
                 LayoutParams qlp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
-                qlp.setMarginStart(Math.round(6 * d));
+                qlp.setMarginStart(Math.round(5 * d));
                 addView(queued, qlp);
             }
             queued.setVisibility(size > 0 ? VISIBLE : GONE);
-            queued.setText(size <= 0 ? "" : queueOnly ? size + " queued" : queuedLabel(size));
+            queued.setText(size <= 0 ? "" : queuedLabel(size));
         }
 
         /** The queue note as shown ({@code · 2 queued}), empty while hidden. */
@@ -396,7 +407,7 @@ final class ChatWorkingIndicator {
             return queued == null ? "" : queued.getText().toString();
         }
 
-        /** The label as shown: {@code Running Bash · cargo test · 0:42}. */
+        /** The label as shown: {@code Working for 42 s}. */
         @NonNull
         String label() {
             return text.getText().toString();
@@ -404,7 +415,8 @@ final class ChatWorkingIndicator {
 
         private void refreshText() {
             if (model == null) return;
-            String next = model.status + " · " + elapsed(System.currentTimeMillis() - model.sinceMs);
+            String next = (COMPACTING_STATUS.equals(model.status) ? "Compacting for " : "Working for ")
+                + lasting(System.currentTimeMillis() - model.sinceMs);
             if (next.equals(shown)) return;
             shown = next;
             text.setText(next);

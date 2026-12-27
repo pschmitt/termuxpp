@@ -288,7 +288,8 @@ with its output. Images show as thumbnails that open a zoomable viewer.
 When a background command or subagent of Claude's finishes, its notice
 (`Background command "…" completed (exit code 0)`) shows as a quiet line
 with a dot in its outcome's colour: green when it succeeded, red when it
-failed, grey when it was stopped.
+failed, grey when it was stopped. The dot stands on the notice's first line,
+however many it wraps to.
 
 What the agent did between two messages is one plain line, as in tmux-harness's
 web page: `Ran 5 commands, edited 2 files (1 failed) +37 −4`. While it works, the
@@ -320,17 +321,20 @@ buttons; × closes it. A provider error the agent retries by itself (`Retry
 due · attempt 8 · …` in OpenCode, `Retrying in 12s · attempt 3/10` in Claude,
 `Reconnecting... 2/5` in Codex) shows as an amber "Retrying" card.
 
-While the agent works, a row at the end of the conversation shows three
-animated dots and its status (`Thinking…` or, say, `Running Bash · cargo
-test`) with the time since the turn started. The row goes away while
-the connection to the host is lost (after the first failed retry): what the
-agent does is not known then. A connection without a sign of life for 50 seconds
-counts as lost.
+While the agent works, a row at the end of the conversation shows three typing
+dots in the working colour, hopping one after the other, and `Working for 55 s`
+(then `1 min 5 s`, `1 h 12 min`), counted from when the turn started, as in
+tmux-harness's web page; queued prompts follow as `· 2 queued`. The text follows
+the chat font size. With Android's animations off the dots stand still. They
+move, and the time counts, only while the row is on screen. The row goes away
+while the connection to the host is lost (after the first failed retry): what
+the agent does is not known then. A connection without a sign of life for 50
+seconds counts as lost.
 
 While a command runs in the foreground, the composer grows a row on top, inside
 the same rounded surface and above the input, with a thin divider between them:
-three animated dots, the command in a monospace font on one line (cut in the
-middle when it is long) and the time it has been running. When the agent offers
+a terminal icon and the command in a monospace font on one line (cut in the
+middle when it is long). When the agent offers
 to move the command to the background (Claude's `ctrl+b to run in background`
 hint is on its screen), a "Send to background" button (a down arrow) sits at
 the end of the row. Tapping it makes the host press Ctrl+B for you (twice when
@@ -338,8 +342,8 @@ the agent asks to press again); the button goes when the hint is gone, and a
 toast says why when the command stays in the foreground. See "Run row" below
 for the rest of the row.
 
-When the agent compacts the conversation, the working row reads `Compacting
-conversation…` with the time since it began, and the header shows working. When
+When the agent compacts the conversation, the working row reads `Compacting for
+1 min 5 s`, counted from when it began, and the header shows working. When
 it is done, a divider line with thin rules left and right and a muted text, for
 example `Conversation compacted · auto · 168k tokens`, marks the break in the
 conversation (the trigger and the token count before the compaction are there
@@ -516,16 +520,14 @@ sheet can show it. A closed conversation goes away.
 ### Run row
 
 The status row at the top of the composer is there only while a foreground
-command runs; else it is gone and takes no space. It holds the command with its
-time and, where the agent can move it, the "Send to background" button. It shows
-the command's title (the agent's description, such as `Commit, bump, deploy,
+command runs; else it is gone and takes no space. It holds the command and,
+where the agent can move it, the "Send to background" button. It shows the
+command's title (the agent's description, such as `Commit, bump, deploy,
 verify`) and the command line itself only when there is no title. Tapping it
 scrolls the conversation to that command's entry and opens it (and the group it
-sits in), so you see the full command and its output. While it shows, the list
-has no separate "Running …" row; with prompts queued it only says how many
-(`2 queued`). Thinking and compaction show only in the list. The time is the only
-thing that changes every second; it ticks only while the row is on screen, and
-the dots animate only then, too. Text follows the chat font size. "Send to
+sits in), so you see the full command and its output. Nothing in it moves or
+counts: that the agent works, and for how long, is the working row at the end of
+the conversation, which stays. Text follows the chat font size. "Send to
 background" exists only for agents that report it (Claude today, see the table
 below).
 

@@ -108,30 +108,34 @@ public class ChatWorkingIndicatorTest {
     }
 
     @Test
-    public void formatsElapsedTime() {
-        assertEquals("0:00", ChatWorkingIndicator.elapsed(-5));
-        assertEquals("0:08", ChatWorkingIndicator.elapsed(8999));
-        assertEquals("0:42", ChatWorkingIndicator.elapsed(42_000));
-        assertEquals("1:05", ChatWorkingIndicator.elapsed(65_000));
-        assertEquals("2:03:09", ChatWorkingIndicator.elapsed(2 * 3600_000L + 3 * 60_000L + 9_000));
+    public void formatsElapsedTimeAsTheWebDoes() {
+        assertEquals("0 s", ChatWorkingIndicator.lasting(-5));
+        assertEquals("8 s", ChatWorkingIndicator.lasting(8999));
+        assertEquals("55 s", ChatWorkingIndicator.lasting(55_000));
+        assertEquals("1 min 5 s", ChatWorkingIndicator.lasting(65_000));
+        assertEquals("2 h 3 min", ChatWorkingIndicator.lasting(2 * 3600_000L + 3 * 60_000L + 9_000));
     }
 
     @Test
-    public void dotsPulseOneAfterTheOther() {
-        // At any time the dots are in different stages, and each one rests part of the cycle
-        assertTrue(ChatWorkingIndicator.dotWave(0, 0.15f) > ChatWorkingIndicator.dotWave(1, 0.15f));
-        assertTrue(ChatWorkingIndicator.dotWave(1, 0.5f) > ChatWorkingIndicator.dotWave(0, 0.5f));
-        assertEquals(0f, ChatWorkingIndicator.dotWave(0, 0.8f), 0f);
-        for (float p = 0; p < 1; p += 0.05f) {
-            float w = ChatWorkingIndicator.dotWave(2, p);
-            assertTrue(w >= 0f && w <= 1f);
+    public void dotsHopOneAfterTheOther() {
+        // The top of the hop is 30% of 1.2 s, 0.15 s later for each next dot
+        assertEquals(1f, ChatWorkingIndicator.dotHop(0, 360), 0.01f);
+        assertEquals(1f, ChatWorkingIndicator.dotHop(1, 510), 0.01f);
+        assertEquals(1f, ChatWorkingIndicator.dotHop(2, 660), 0.01f);
+        assertEquals(1f, ChatWorkingIndicator.dotHop(0, 1200 + 360), 0.01f);
+        // At rest before its start and for the last 40% of the cycle
+        assertEquals(0f, ChatWorkingIndicator.dotHop(2, 100), 0f);
+        assertEquals(0f, ChatWorkingIndicator.dotHop(0, 900), 0f);
+        for (int ms = 0; ms < 2400; ms += 40) {
+            float up = ChatWorkingIndicator.dotHop(1, ms);
+            assertTrue(up >= 0f && up <= 1f);
         }
     }
 
     @Test
     public void rowDescribesItselfToAccessibility() {
         Context c = org.robolectric.RuntimeEnvironment.getApplication();
-        ChatWorkingIndicator.Row row = new ChatWorkingIndicator.Row(c, Color.DKGRAY);
+        ChatWorkingIndicator.Row row = new ChatWorkingIndicator.Row(c, Color.DKGRAY, 15f);
         row.bind(new ChatWorkingIndicator.Model("Running Bash · ls", System.currentTimeMillis() - 12_000));
         assertEquals("Agent is working. Running Bash · ls", row.getContentDescription().toString());
     }
@@ -140,25 +144,47 @@ public class ChatWorkingIndicatorTest {
     public void rowIsAPlainLineOfDotsAndLabelWithoutBackground() {
         Context c = org.robolectric.RuntimeEnvironment.getApplication();
         float d = c.getResources().getDisplayMetrics().density;
-        ChatWorkingIndicator.Row row = new ChatWorkingIndicator.Row(c, Color.DKGRAY);
-        row.bind(new ChatWorkingIndicator.Model("Running Bash · cargo test", System.currentTimeMillis() - 42_000));
+        ChatWorkingIndicator.Row row = new ChatWorkingIndicator.Row(c, Color.DKGRAY, 17f);
+        row.bind(new ChatWorkingIndicator.Model("Running Bash · cargo test", System.currentTimeMillis() - 55_000));
         assertNull(row.getBackground());
         assertEquals(0, row.getPaddingLeft() + row.getPaddingTop() + row.getPaddingRight() + row.getPaddingBottom());
         assertEquals(2, row.getChildCount());
         View dots = row.getChildAt(0);
         assertTrue(dots instanceof ChatWorkingIndicator.Dots);
         android.widget.TextView label = (android.widget.TextView) row.getChildAt(1);
-        assertEquals("Running Bash · cargo test · 0:42", label.getText().toString());
-        assertEquals("Running Bash · cargo test · 0:42", row.label());
-        assertEquals(13f, label.getTextSize() / c.getResources().getDisplayMetrics().scaledDensity, 0.01f);
+        assertEquals("Working for 55 s", label.getText().toString());
+        assertEquals("Working for 55 s", row.label());
+        assertEquals(17f, label.getTextSize() / c.getResources().getDisplayMetrics().scaledDensity, 0.01f);
         assertEquals(Color.DKGRAY, label.getCurrentTextColor());
         assertNull(label.getBackground());
-        // Three 6dp dots with a 6dp gap: 30dp wide, 6dp high; the label starts 10dp after them
+        // Three 6.4dp dots 4dp apart, with room to hop 4.8dp; the label starts 8dp after them
         dots.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
-        assertEquals(Math.round(3 * 6 * d + 2 * 6 * d), dots.getMeasuredWidth(), 1);
-        assertEquals(Math.round(6 * d), dots.getMeasuredHeight(), 1);
-        assertEquals(Math.round(10 * d),
+        assertEquals(3 * 6.4f * d + 2 * 4 * d, dots.getMeasuredWidth(), 1);
+        assertEquals((6.4f + 2 * 4.8f) * d, dots.getMeasuredHeight(), 1);
+        assertEquals(Math.round(8 * d),
             ((android.widget.LinearLayout.LayoutParams) label.getLayoutParams()).getMarginStart());
+        row.bind(new ChatWorkingIndicator.Model(
+            ChatWorkingIndicator.COMPACTING_STATUS, System.currentTimeMillis() - 65_000));
+        assertEquals("Compacting for 1 min 5 s", row.label());
+    }
+
+    @Test
+    public void dotsMoveOnlyOnScreen() {
+        android.app.Activity activity =
+            org.robolectric.Robolectric.buildActivity(android.app.Activity.class).setup().visible().get();
+        ChatWorkingIndicator.Dots dots = new ChatWorkingIndicator.Dots(activity, Color.DKGRAY);
+        assertEquals(false, dots.isAnimating());
+        android.widget.FrameLayout root = new android.widget.FrameLayout(activity);
+        activity.setContentView(root);
+        root.addView(dots);
+        ChatPanelsTest.setWindowVisibility(dots, View.VISIBLE);
+        assertTrue(dots.isAnimating());
+        root.setVisibility(View.GONE);
+        assertEquals(false, dots.isAnimating());
+        root.setVisibility(View.VISIBLE);
+        assertTrue(dots.isAnimating());
+        root.removeView(dots);
+        assertEquals(false, dots.isAnimating());
     }
 
     @Test

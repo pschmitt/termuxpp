@@ -516,8 +516,8 @@ final class ChatComposerBar {
      * What runs, for the row above the input: the foreground command (or its status; null with none), when it
      * started (0 if unknown) and whether it can move to the background. With nothing running the row is gone.
      */
-    void setRunning(@Nullable String command, long sinceMs, boolean canBackground) {
-        runRow.bind(command, sinceMs, canBackground);
+    void setRunning(@Nullable String command, boolean canBackground) {
+        runRow.bind(command, canBackground);
     }
 
     /** The upload row: see {@link ChatUploadRow#bind}; a negative {@code sent} hides it. */
@@ -526,8 +526,8 @@ final class ChatComposerBar {
     }
 
     /** {@code code}: the text is the command itself (monospace), else the command's title. */
-    void setRunning(@Nullable String text, boolean code, long sinceMs, boolean canBackground) {
-        runRow.bind(text, code, sinceMs, canBackground);
+    void setRunning(@Nullable String text, boolean code, boolean canBackground) {
+        runRow.bind(text, code, canBackground);
     }
 
     /** A question card is open: the field answers it, and says so. */

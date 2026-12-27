@@ -2700,7 +2700,7 @@ public final class ChatOverlayController {
                 code = true;
             }
         }
-        composerBar.setRunning(text, code, model != null ? model.sinceMs : 0, text != null && canBackground);
+        composerBar.setRunning(text, code, text != null && canBackground);
     }
 
     /** The usage limit the agent hit, while it holds: an amber card above the composer; closing it is for this limit only. */

@@ -721,7 +721,7 @@ public class ChatPanelsTest {
         place = new ChatPanelPlace(chat, header, messages, composer, composerBar, panels);
         place.setLayout(layout);
         // The status row is there while a command runs
-        composerBar.setRunning("make", System.currentTimeMillis() - 1_000, true);
+        composerBar.setRunning("make", true);
         panels.bind(Arrays.asList(DEPLOY, BUILD), "a@x");
         layoutChat();
     }

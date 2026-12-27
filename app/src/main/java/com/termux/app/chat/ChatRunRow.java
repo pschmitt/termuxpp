@@ -29,11 +29,10 @@ import com.termux.R;
  * above the input row, 44dp high. It is only as wide as what it shows and sits at the right end, a tab on top of
  * the input row's surface ({@link #tabWidth}, drawn by {@link ChatComposerBar}); when that is nearly the whole
  * width it takes all of it, with a 1dp divider below. It is there while a foreground command runs and gone (no
- * space) otherwise: three dots, the command in a monospace font on one line (tapping it opens the command's entry
- * in the conversation), its elapsed time and, while the daemon says the agent can, a "Send to background" button.
- * Background tasks and panels are behind the header's button. The elapsed time is the only thing that changes
- * every second: it ticks only while the row is shown, attached and in a visible window, and writes the text only
- * when it changed.
+ * space) otherwise: a terminal icon, the command in a monospace font on one line (tapping it opens the command's
+ * entry in the conversation) and, while the daemon says the agent can, a "Send to background" button. Nothing
+ * here moves or counts: that the agent works, and for how long, is the working row at the end of the
+ * conversation ({@link ChatWorkingIndicator.Row}). Background tasks and panels are behind the header's button.
  */
 final class ChatRunRow extends LinearLayout {
     /** The left text (command or label) keeps at least this much width next to the chips. */
@@ -54,23 +53,10 @@ final class ChatRunRow extends LinearLayout {
     private final android.graphics.Paint divider = new android.graphics.Paint();
     @Nullable private ChatPanels.Pull pull;
     private boolean hasRun;
-    private final ChatWorkingIndicator.Dots dots;
+    private final ImageView icon;
     private final TextView command;
-    private final TextView time;
     private final ImageButton backgroundBtn;
     @Nullable private Listener listener;
-    private long sinceMs;
-    @Nullable private String shownTime;
-    private boolean ticking;
-
-    private final Runnable tick = new Runnable() {
-        @Override
-        public void run() {
-            ticking = false;
-            refreshTime();
-            schedule();
-        }
-    };
 
     ChatRunRow(@NonNull Context context, int surface, int fg, int muted, int accent) {
         super(context);
@@ -106,9 +92,12 @@ final class ChatRunRow extends LinearLayout {
         boolean dark = ColorUtils.calculateLuminance(surface) < 0.5;
         int tonal = ColorUtils.blendARGB(surface, accent, dark ? 0.24f : 0.14f);
 
-        dots = new ChatWorkingIndicator.Dots(context, muted);
-        content.addView(dots, new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT));
+        // Static: the working row at the end of the conversation is the one that moves
+        icon = new ImageView(context);
+        icon.setImageResource(R.drawable.ui_ic_terminal);
+        icon.setImageTintList(ColorStateList.valueOf(muted));
+        icon.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        content.addView(icon, new LayoutParams(dp(18), dp(18)));
 
         command = new TextView(context);
         command.setTextColor(fg);
@@ -132,14 +121,6 @@ final class ChatRunRow extends LinearLayout {
             if (listener != null) listener.onOpenRunning();
         });
         content.addView(command, cmdLp);
-
-        time = new TextView(context);
-        time.setTextColor(muted);
-        time.setSingleLine(true);
-        LayoutParams timeLp = new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT);
-        timeLp.setMarginEnd(dp(4));
-        content.addView(time, timeLp);
 
         // 40dp of button inside a 44dp touch area
         backgroundBtn = new ImageButton(context);
@@ -209,11 +190,9 @@ final class ChatRunRow extends LinearLayout {
     void refreshVisibility() {
         if (suppressed || !hasRun) {
             if (getVisibility() != GONE) setVisibility(GONE);
-            stopTicking();
             return;
         }
         if (getVisibility() != VISIBLE) setVisibility(VISIBLE);
-        startTicking();
     }
 
     /** The open drawer has the panels' tabs in place of this row: it is away until the drawer closes. */
@@ -233,22 +212,18 @@ final class ChatRunRow extends LinearLayout {
     void setTypography(float sizeSp) {
         float sp = Math.max(11f, Math.min(28f, sizeSp));
         command.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp * 0.8f);
-        time.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp * 0.8f);
-        // The time column keeps its width while the digits change: no relayout per second
-        time.setMinWidth((int) Math.ceil(time.getPaint().measureText("0:00")));
     }
 
     /**
      * Shows what runs. {@code commandText}: the foreground command (or its status), null with none;
-     * {@code sinceMs}: when it started, 0 if unknown; {@code canBackground}: the daemon says it can move to the
-     * background.
+     * {@code canBackground}: the daemon says it can move to the background.
      */
-    void bind(@Nullable String commandText, long sinceMs, boolean canBackground) {
-        bind(commandText, true, sinceMs, canBackground);
+    void bind(@Nullable String commandText, boolean canBackground) {
+        bind(commandText, true, canBackground);
     }
 
-    /** Like {@link #bind(String, long, boolean)}; {@code code}: the text is the command (monospace), else a title. */
-    void bind(@Nullable String commandText, boolean code, long sinceMs, boolean canBackground) {
+    /** Like {@link #bind(String, boolean)}; {@code code}: the text is the command (monospace), else a title. */
+    void bind(@Nullable String commandText, boolean code, boolean canBackground) {
         Typeface face = code ? Typeface.MONOSPACE : Typeface.DEFAULT;
         if (command.getTypeface() != face) command.setTypeface(face);
         command.setEllipsize(code ? TextUtils.TruncateAt.MIDDLE : TextUtils.TruncateAt.END);
@@ -259,7 +234,6 @@ final class ChatRunRow extends LinearLayout {
             refreshVisibility();
             return;
         }
-        this.sinceMs = sinceMs;
         if (!commandText.contentEquals(command.getText())) {
             command.setText(commandText);
             // Its width is a weight, so a new text alone would keep the old command's width
@@ -267,14 +241,11 @@ final class ChatRunRow extends LinearLayout {
         }
         showFlags(true, canBackground);
         if (!suppressed && getVisibility() != VISIBLE) setVisibility(VISIBLE);
-        refreshTime();
-        startTicking();
     }
 
     private void showFlags(boolean foreground, boolean canBackground) {
-        setShown(dots, foreground);
+        setShown(icon, foreground);
         setShown(command, foreground);
-        setShown(time, foreground && sinceMs > 0);
         setShown(backgroundBtn, canBackground);
     }
 
@@ -291,23 +262,8 @@ final class ChatRunRow extends LinearLayout {
         return command.getText().toString();
     }
 
-    /** The elapsed time as shown ({@code 1:43}), empty while there is none. */
-    @NonNull
-    String timeText() {
-        return time.getVisibility() == VISIBLE ? time.getText().toString() : "";
-    }
-
     boolean showsBackgroundButton() {
         return backgroundBtn.getVisibility() == VISIBLE;
-    }
-
-    @NonNull
-    TextView timeView() {
-        return time;
-    }
-
-    boolean isTicking() {
-        return ticking;
     }
 
     @NonNull
@@ -317,74 +273,6 @@ final class ChatRunRow extends LinearLayout {
 
     View commandView() {
         return command;
-    }
-
-    // ---- The once-a-second time
-
-    private void refreshTime() {
-        if (sinceMs <= 0) {
-            setShown(time, false);
-            return;
-        }
-        setShown(time, command.getVisibility() == VISIBLE);
-        String next = ChatWorkingIndicator.elapsed(System.currentTimeMillis() - sinceMs);
-        if (next.equals(shownTime)) return;
-        shownTime = next;
-        time.setText(next);
-    }
-
-    private boolean mayTick() {
-        return isShown() && isAttachedToWindow() && getWindowVisibility() == VISIBLE
-            && command.getVisibility() == VISIBLE && sinceMs > 0;
-    }
-
-    private void schedule() {
-        if (ticking || !mayTick()) return;
-        ticking = true;
-        postDelayed(tick, 1000);
-    }
-
-    private void startTicking() {
-        stopTicking();
-        schedule();
-    }
-
-    private void stopTicking() {
-        removeCallbacks(tick);
-        ticking = false;
-    }
-
-    @Override
-    protected void onAttachedToWindow() {
-        super.onAttachedToWindow();
-        if (command.getVisibility() == VISIBLE) {
-            refreshTime();
-            startTicking();
-        }
-    }
-
-    @Override
-    protected void onDetachedFromWindow() {
-        stopTicking();
-        super.onDetachedFromWindow();
-    }
-
-    @Override
-    protected void onWindowVisibilityChanged(int visibility) {
-        super.onWindowVisibilityChanged(visibility);
-        if (visibility == VISIBLE && command.getVisibility() == VISIBLE) {
-            refreshTime();
-            startTicking();
-        } else {
-            stopTicking();
-        }
-    }
-
-    @Override
-    protected void onVisibilityChanged(@NonNull View changed, int visibility) {
-        super.onVisibilityChanged(changed, visibility);
-        if (visibility != VISIBLE) stopTicking();
-        else if (command.getVisibility() == VISIBLE) startTicking();
     }
 
     private int dp(int v) {
