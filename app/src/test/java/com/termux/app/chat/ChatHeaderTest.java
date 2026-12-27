@@ -49,7 +49,7 @@ public class ChatHeaderTest {
     }
 
     private static ChatModels.Session hosted(String extra) throws Exception {
-        return session(extra).withEndpoint("fnuc", "http://fnuc");
+        return session(extra).withEndpoint("devbox", "http://devbox");
     }
 
     private static List<TextView> texts(View v, List<TextView> out) {
@@ -85,7 +85,7 @@ public class ChatHeaderTest {
         ChatHeader h = new ChatHeader(themed(), Color.WHITE, Color.BLUE, NONE);
         h.bind(hosted(",\"model\":\"claude-opus-4-7\",\"effort\":\"xhigh\",\"tmuxSessionName\":\"main\""), "idle");
         h.setPace(12.0);
-        assertEquals("fnuc 3 Opus 4.7 Extra high +12% pace", metaText(h));
+        assertEquals("devbox 3 Opus 4.7 Extra high +12% pace", metaText(h));
         assertNotNull(find(h, "refactor"));
     }
 
@@ -93,9 +93,9 @@ public class ChatHeaderTest {
     public void theTmuxSessionIsNamedOnlyWhenItIsNotMain() throws Exception {
         ChatHeader h = new ChatHeader(themed(), Color.WHITE, Color.BLUE, NONE);
         h.bind(hosted(",\"tmuxSessionName\":\"work\""), "idle");
-        assertEquals("fnuc work:3", metaText(h));
+        assertEquals("devbox work:3", metaText(h));
         h.bind(hosted(",\"tmuxSessionName\":\"main\""), "idle");
-        assertEquals("fnuc 3", metaText(h));
+        assertEquals("devbox 3", metaText(h));
         h.bind(session(",\"tmuxSessionName\":\"main\""), "idle");
         assertEquals("3", metaText(h));
     }
@@ -106,9 +106,9 @@ public class ChatHeaderTest {
         h.bind(hosted(",\"model\":\"claude-opus-4-7\",\"effort\":\"high\""), "idle");
         h.setPace(12.0);
         layout(h, 900);
-        assertEquals("fnuc m:3 Opus 4.7 High +12% pace", metaText(h));
+        assertEquals("devbox m:3 Opus 4.7 High +12% pace", metaText(h));
         layout(h, 240);
-        assertTrue(metaText(h), metaText(h).startsWith("fnuc m:3"));
+        assertTrue(metaText(h), metaText(h).startsWith("devbox m:3"));
         assertFalse(metaText(h), metaText(h).contains("High"));
     }
 
@@ -147,7 +147,7 @@ public class ChatHeaderTest {
         h.setStatus("Reconnecting…");
         assertEquals("Reconnecting…", metaText(h));
         h.setStatus(null);
-        assertEquals("fnuc m:3 Opus 4.7", metaText(h));
+        assertEquals("devbox m:3 Opus 4.7", metaText(h));
     }
 
     @Test

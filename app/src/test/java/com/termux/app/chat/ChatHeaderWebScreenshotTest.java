@@ -68,13 +68,13 @@ public class ChatHeaderWebScreenshotTest {
             System.currentTimeMillis(), null);
         String longName = "Migrate the conversation list to the new sheet and keep every entry point";
         Object[][] cases = {
-            {"claude", "Web header", "main", "fnuc", "working", 12.0, "none", 0},
-            {"codex", "Fix the flaky test", "main", "fnuc", "waiting", -6.0, "failed", 2},
+            {"claude", "Web header", "main", "devbox", "working", 12.0, "none", 0},
+            {"codex", "Fix the flaky test", "main", "devbox", "waiting", -6.0, "failed", 2},
             {"claude", longName, "work", "a-rather-long-hostname", "working", 22.0, "progress", 12},
-            {"opencode", "Release notes", "main", "fnuc", "done", null, "ended", 0},
-            {"claude", "Error case", "dev", "fnuc", "error", null, "panel", 0},
-            {"claude", "Idle", "main", "fnuc", "idle", null, "none", 0},
-            {"claude", "Compacting case", "main", "fnuc", "compacting", null, "none", 0}};
+            {"opencode", "Release notes", "main", "devbox", "done", null, "ended", 0},
+            {"claude", "Error case", "dev", "devbox", "error", null, "panel", 0},
+            {"claude", "Idle", "main", "devbox", "idle", null, "none", 0},
+            {"claude", "Compacting case", "main", "devbox", "compacting", null, "none", 0}};
         for (Object[] cs : cases) {
             ChatHeader h = new ChatHeader(c, surface, 0xFF5E81AC, new ChatHeader.Listener() {
                 @Override public void onMenu() { }
