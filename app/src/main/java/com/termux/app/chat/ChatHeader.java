@@ -459,9 +459,18 @@ final class ChatHeader {
         refreshExtras();
     }
 
+    private boolean showsModel = true;
+
+    /** Whether the second line has the model and the effort: not when the composer has them. */
+    void setShowsModel(boolean shows) {
+        if (shows == showsModel) return;
+        showsModel = shows;
+        refreshExtras();
+    }
+
     private void refreshExtras() {
         int color = paceLevel == ChatUsagePace.Level.BAD ? bad : paceLevel == ChatUsagePace.Level.WARN ? warn : good;
-        meta.setExtras(model, effort, paceText, color);
+        meta.setExtras(showsModel ? model : null, showsModel ? effort : null, paceText, color);
     }
 
     @NonNull

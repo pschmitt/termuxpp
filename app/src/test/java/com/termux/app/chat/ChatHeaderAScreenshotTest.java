@@ -149,7 +149,7 @@ public class ChatHeaderAScreenshotTest {
         dialogShot(activity, "headerA-sheet-" + suffix + ".png");
     }
 
-    private void composer(String night, String suffix) throws Exception {
+    private void composer(String night, String suffix, ChatComposerBar.Layout layout, float sp) throws Exception {
         Context c = themed(night);
         int surface = ContextCompat.getColor(c, R.color.ui_surface);
         int fg = ContextCompat.getColor(c, R.color.ui_on_surface);
@@ -171,9 +171,14 @@ public class ChatHeaderAScreenshotTest {
                 @Override public void onStop() { }
             });
             bar.setAgentLabel("Claude");
+            bar.setLayout(layout);
+            bar.setTypography(null, sp);
+            bar.bindAgent(session("refactor", i == 1 ? ",\"effort\":\"medium\",\"permissionMode\":\"bypassPermissions\""
+                : ",\"effort\":\"xhigh\",\"permissionMode\":\"acceptEdits\""));
             boolean stop = i == texts.length;
             if (!stop) bar.input.setText(texts[i]);
             bar.update(!stop && !texts[i].isEmpty(), stop, 0xFFD97757);
+            if (stop) bar.setRunning("Run the tests", false, true);
             LinearLayout wrap = new LinearLayout(c);
             wrap.setPadding(Math.round(12 * d), Math.round(8 * d), Math.round(12 * d), Math.round(14 * d));
             wrap.addView(bar.pill, new LinearLayout.LayoutParams(
@@ -182,7 +187,7 @@ public class ChatHeaderAScreenshotTest {
         }
         FrameLayout stack = new FrameLayout(c);
         stack.addView(col);
-        save(stack, w, 4000, "headerA-composer-" + suffix + ".png");
+        save(stack, w, 4000, "headerA-composer-" + layout + "-" + suffix + ".png");
     }
 
     private void menu(String night, String suffix) throws Exception {
@@ -210,6 +215,9 @@ public class ChatHeaderAScreenshotTest {
     @Test public void sheetDark() throws Exception { sheet("+night", "dark"); }
     @Test public void artifactsSheetLight() throws Exception { sheetWithArtifacts("+notnight", "light"); }
     @Test public void artifactsSheetDark() throws Exception { sheetWithArtifacts("+night", "dark"); }
-    @Test public void composerLight() throws Exception { composer("+notnight", "light"); }
-    @Test public void composerDark() throws Exception { composer("+night", "dark"); }
+    @Test public void composerLight() throws Exception { composer("+notnight", "light", ChatComposerBar.Layout.TRADITIONAL, 16f); }
+    @Test public void composerDark() throws Exception { composer("+night", "dark", ChatComposerBar.Layout.TRADITIONAL, 16f); }
+    @Test public void composerLarge() throws Exception { composer("+night", "large", ChatComposerBar.Layout.TRADITIONAL, 28f); }
+    @Test public void composerCompactLight() throws Exception { composer("+notnight", "light", ChatComposerBar.Layout.COMPACT, 16f); }
+    @Test public void composerCompactDark() throws Exception { composer("+night", "dark", ChatComposerBar.Layout.COMPACT, 16f); }
 }

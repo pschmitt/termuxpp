@@ -321,6 +321,10 @@ public final class PropertyInputSpec {
                     + TermuxPropertyConstants.DEFAULT_IVALUE_BACKGROUND_SUSPEND_TMUX_AFTER + ", 0 turns it off.";
             case TermuxPropertyConstants.KEY_CHAT_FONT_SIZE:
                 return "Base prose font size in sp for Chat View (11 to 28). Default: 16.";
+            case TermuxPropertyConstants.KEY_CHAT_COMPOSER_LAYOUT:
+                return "How Chat View's message field is laid out: traditional (default, the field over the whole"
+                    + " width and below it a row with attach, model, effort, permission mode, voice and send), or"
+                    + " compact (one row, the buttons beside the field).";
             case TermuxPropertyConstants.KEY_CHAT_PANEL_LAYOUT:
                 return "Where an open panel sits in Chat View: sheet (default, a bottom sheet over the chat),"
                     + " tabs (above the message field, one row of tabs on top),"
@@ -675,6 +679,11 @@ public final class PropertyInputSpec {
                     if (place.equalsIgnoreCase(value)) return null;
                 }
                 return "Expected center, left, right or off";
+            case TermuxPropertyConstants.KEY_CHAT_COMPOSER_LAYOUT:
+                for (String layout : choices(key)) {
+                    if (layout.equalsIgnoreCase(value)) return null;
+                }
+                return "Expected traditional or compact";
             case TermuxPropertyConstants.KEY_CHAT_PANEL_LAYOUT:
                 for (String layout : choices(key)) {
                     if (layout.equalsIgnoreCase(value)) return null;
@@ -968,6 +977,9 @@ public final class PropertyInputSpec {
             return new String[] {TermuxPropertyConstants.CHAT_SCROLL_TO_BOTTOM_CENTER,
                 TermuxPropertyConstants.CHAT_SCROLL_TO_BOTTOM_LEFT, TermuxPropertyConstants.CHAT_SCROLL_TO_BOTTOM_RIGHT,
                 TermuxPropertyConstants.CHAT_SCROLL_TO_BOTTOM_OFF};
+        if (TermuxPropertyConstants.KEY_CHAT_COMPOSER_LAYOUT.equals(key))
+            return new String[] {TermuxPropertyConstants.CHAT_COMPOSER_LAYOUT_TRADITIONAL,
+                TermuxPropertyConstants.CHAT_COMPOSER_LAYOUT_COMPACT};
         if (TermuxPropertyConstants.KEY_CHAT_PANEL_LAYOUT.equals(key))
             return new String[] {TermuxPropertyConstants.CHAT_PANEL_LAYOUT_SHEET,
                 TermuxPropertyConstants.CHAT_PANEL_LAYOUT_TABS,

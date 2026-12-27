@@ -427,6 +427,10 @@ public class PropertyInputSpecTest {
         assertArrayEquals(new String[]{"top", "bottom", "off"}, PropertyInputSpec.choices(lastPromptKey));
         valid(lastPromptKey, "top", "BOTTOM", "off");
         invalid(lastPromptKey, "left", "none");
+        String composerLayoutKey = TermuxPropertyConstants.KEY_CHAT_COMPOSER_LAYOUT;
+        assertArrayEquals(new String[]{"traditional", "compact"}, PropertyInputSpec.choices(composerLayoutKey));
+        valid(composerLayoutKey, "traditional", "COMPACT");
+        invalid(composerLayoutKey, "small", "none");
         String panelLayoutKey = TermuxPropertyConstants.KEY_CHAT_PANEL_LAYOUT;
         assertArrayEquals(new String[]{"sheet", "tabs", "floating", "reading", "top"}, PropertyInputSpec.choices(panelLayoutKey));
         valid(panelLayoutKey, "sheet", "tabs", "FLOATING", "reading", "top");
@@ -451,7 +455,8 @@ public class PropertyInputSpecTest {
                 || key.equals(gesturePositionKey) || key.equals(tmuxKey) || key.equals(tmuxStyle)
                 || key.equals(pickerKey) || key.equals(fontKey) || key.equals(animationKey) || key.equals(themeKey)
                 || key.equals(TermuxPropertyConstants.KEY_EXTRA_KEYS_COMPACT)
-                || key.equals(startupViewKey) || key.equals(lastPromptKey) || key.equals(panelLayoutKey) || sidebarKeys.contains(key) || key.equals(scrollKey)
+                || key.equals(startupViewKey) || key.equals(lastPromptKey) || key.equals(panelLayoutKey)
+                || key.equals(composerLayoutKey) || sidebarKeys.contains(key) || key.equals(scrollKey)
                 || key.equals(backKey)
                 || TermuxPropertyConstants.PICKER_FULLSCREEN_OVERRIDES.contains(key)) continue;
             assertEquals(key, 0, PropertyInputSpec.choices(key).length);

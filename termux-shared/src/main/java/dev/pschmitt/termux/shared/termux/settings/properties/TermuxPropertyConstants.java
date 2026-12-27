@@ -558,6 +558,12 @@ public final class TermuxPropertyConstants {
     public static final String KEY_CHAT_FONT_SIZE = "chat-font-size";
     public static final int DEFAULT_CHAT_FONT_SIZE = 16;
 
+    /** How the Chat View's message field is laid out: traditional (the buttons below the field) or compact (beside it). */
+    public static final String KEY_CHAT_COMPOSER_LAYOUT = "chat-composer-layout";
+    public static final String CHAT_COMPOSER_LAYOUT_TRADITIONAL = "traditional";
+    public static final String CHAT_COMPOSER_LAYOUT_COMPACT = "compact";
+    public static final String DEFAULT_CHAT_COMPOSER_LAYOUT = CHAT_COMPOSER_LAYOUT_TRADITIONAL;
+
     /** Where an open panel sits in the Chat View and what surrounds it: sheet, tabs, floating, reading or top. */
     public static final String KEY_CHAT_PANEL_LAYOUT = "chat-panel-layout";
     public static final String CHAT_PANEL_LAYOUT_SHEET = "sheet";
@@ -1047,6 +1053,7 @@ public final class TermuxPropertyConstants {
         KEY_CHAT_TOKEN,
         KEY_CHAT_FONT,
         KEY_CHAT_FONT_SIZE,
+        KEY_CHAT_COMPOSER_LAYOUT,
         KEY_CHAT_PANEL_LAYOUT,
         KEY_CHAT_PANEL_FONT,
         KEY_CHAT_PANEL_FONT_SIZE,

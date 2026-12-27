@@ -305,6 +305,19 @@ public final class ChatOverlayController {
         if (panelPlace != null) panelPlace.setLayout(panelLayout);
     }
 
+    private ChatComposerBar.Layout composerLayout = ChatComposerBar.Layout.TRADITIONAL;
+
+    /** Where the composer's buttons are ({@code sessions.chat.composer.layout}). */
+    public void applyComposerLayout(@NonNull String layout) {
+        composerLayout = ChatComposerBar.Layout.of(layout);
+        arrangeComposer();
+    }
+
+    private void arrangeComposer() {
+        if (composerBar != null) composerBar.setLayout(composerLayout);
+        if (header != null) header.setShowsModel(composerLayout == ChatComposerBar.Layout.COMPACT);
+    }
+
     private void applyPanelFont() {
         if (panels != null) {
             panels.setCodeFont(panelTypeface != null ? panelTypeface : terminalTypeface(), panelFontSizeSp);
@@ -2648,6 +2661,7 @@ public final class ChatOverlayController {
         updateComposerMode();
         if (header != null) {
             header.bind(session, state);
+            if (composerBar != null) composerBar.bindAgent(session);
             header.setCompacting(compacting);
             updateAsking();
             updateRunRow();
@@ -2714,6 +2728,7 @@ public final class ChatOverlayController {
 
     private void bindActivity(@NonNull ChatModels.Session session) {
         if (header != null) header.bindActivity(session);
+        if (composerBar != null) composerBar.bindAgent(session);
         updateRunRow();
         bindPanels(session);
         bindLimit(session);
@@ -4831,7 +4846,10 @@ public final class ChatOverlayController {
                 if (panelPlace != null) panelPlace.fold();
             }
             @Override public void onStop() { stopActiveAgent(); }
+            @Override public void onModel() { openModelSheet(); }
+            @Override public void onMode() { openModeSheet(); }
         });
+        arrangeComposer();
         composerInput = composerBar.input;
         composerBar.setRunListener(new ChatRunRow.Listener() {
             @Override public void onSendToBackground() { runInBackground(); }

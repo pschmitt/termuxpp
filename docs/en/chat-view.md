@@ -128,6 +128,7 @@ the section named in the first column.
 | `sessions.chat.connect-command` | `ssh {host}` | What a new session runs to connect a host that is not connected. |
 | `sessions.chat.font` | `sans` | Font of the prose: `sans`, `serif`, `mono`, `terminal` (the terminal font) or the path of a `.ttf` or `.otf` file. |
 | `sessions.chat.font-size` | `16` | Prose size in sp, 11 to 28. Code, tables and the composer follow it. |
+| `sessions.chat.composer.layout` | `traditional` | How the [message field](#composer) is laid out: `traditional` (the field over the whole width, the buttons in a row below it) or `compact` (one row, the buttons beside the field). |
 | `sessions.chat.panels.layout` | `sheet` | Where an open [panel](#panels) sits: `sheet`, `tabs`, `floating`, `reading` or `top`. See [Layouts](#panel-layouts). |
 | `sessions.chat.panels.font` | `terminal` | Font of the log, diff and file [panels](#panels): `terminal` (the font the terminal uses), `mono`, `sans`, `serif` or the path of a `.ttf` or `.otf` file. |
 | `sessions.chat.panels.font-size` | `12` | Text size of those panels in sp, 6 to 28. |
@@ -169,9 +170,10 @@ phone. From left to right:
   off so that the state stays. Nothing moves while the header is not on screen
   or when Android's animations are off.
 - Under the name the computer and the window number (`host-a  7`), with the tmux
-  session's name only when it is not `main` (`work:7`), then the model, the
-  reasoning effort and the usage pace as far as they fit whole (the pace goes
-  last). Model and effort are written out: `Opus 5.6 (1M)`, `GPT-6.3 Astra`,
+  session's name only when it is not `main` (`work:7`), then the usage pace. With
+  the compact [composer](#composer) the model and the reasoning effort are here
+  too, as far as they fit whole (the pace goes last); the traditional one has
+  them itself. They are written out: `Opus 5.6 (1M)`, `GPT-6.3 Astra`,
   `Extra high`. A connection or error text takes the place of this line. A tap
   on the logo or the text opens the info sheet.
 - The button for [panels and background tasks](#panels-and-background-tasks),
@@ -464,7 +466,21 @@ composer shows the agent's message with **Deny**, **Allow** and **Esc**.
 The composer sits at the bottom, over the messages: the conversation shows
 around it and scrolls behind it, and the last message stops above it.
 Its hint names the agent
-(`Message Claude…`) or the question it answers. Buttons:
+(`Message Claude…`) or the question it answers.
+
+`sessions.chat.composer.layout` chooses between two layouts:
+
+- `traditional` (the default): the field has the whole width, and below it, on
+  the same rounded surface, is a row with **+**, the model (a tap switches it),
+  the reasoning effort, the permission mode's icon (a tap switches it, for
+  Claude), the microphone and the send button. What the agent does not report is
+  left out. With little room the model's name is cut off, and the effort goes
+  before that gets unreadable.
+- `compact`: one row, **+** before the field, the microphone and the send button
+  after it. The model and the effort are in the header, the mode in the
+  [info sheet](#info-sheet).
+
+Buttons:
 
 - **+** (a round button) opens a small menu with Camera, Photos and Files.
   Press and hold it for the [new conversation sheet](#new-conversation-or-terminal).
@@ -493,11 +509,10 @@ Its hint names the agent
 Send a prompt that starts with `!` to run a shell command in the agent, where
 the agent supports it.
 
-The composer has at most two rows: one **status row** at the top and the input
-row. The status row (the "run row") holds the command that runs (see [Run
+The composer has at most one more row on top of these: the **status row**. The status row (the "run row") holds the command that runs (see [Run
 row](#run-row)); it is 44 dp high and only as wide as what it shows: a tab at the
 right end of the input's rounded surface. When it needs nearly the whole width it
-takes all of it. Only the upload row may add a transient row between the two.
+takes all of it. Only the upload row may add a transient row between it and the input.
 
 #### Sharing from other apps
 

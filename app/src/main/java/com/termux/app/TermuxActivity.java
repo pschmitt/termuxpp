@@ -2340,6 +2340,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
     private void applyChatAppearance() {
         if (chatOverlay == null || mProperties == null) return;
         chatOverlay.applyTypography(mProperties.getChatFont(), mProperties.getChatFontSize());
+        chatOverlay.applyComposerLayout(mProperties.getChatComposerLayout());
         chatOverlay.applyPanelLayout(mProperties.getChatPanelLayout());
         chatOverlay.applyPanelTypography(mProperties.getChatPanelFont(), mProperties.getChatPanelFontSize());
         chatOverlay.applyColors(mProperties.getChatAccentColor(),

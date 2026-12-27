@@ -337,6 +337,10 @@ public abstract class TermuxSharedProperties {
                     if (value != null && action.equalsIgnoreCase(value.trim())) return action;
                 }
                 return TermuxPropertyConstants.DEFAULT_CHAT_BACK_BUTTON;
+            case TermuxPropertyConstants.KEY_CHAT_COMPOSER_LAYOUT:
+                return value != null && TermuxPropertyConstants.CHAT_COMPOSER_LAYOUT_COMPACT.equalsIgnoreCase(value.trim())
+                    ? TermuxPropertyConstants.CHAT_COMPOSER_LAYOUT_COMPACT
+                    : TermuxPropertyConstants.DEFAULT_CHAT_COMPOSER_LAYOUT;
             case TermuxPropertyConstants.KEY_CHAT_PANEL_LAYOUT:
                 for (String layout : new String[] {TermuxPropertyConstants.CHAT_PANEL_LAYOUT_SHEET,
                     TermuxPropertyConstants.CHAT_PANEL_LAYOUT_TABS,
@@ -1202,6 +1206,13 @@ public abstract class TermuxSharedProperties {
     /** Base prose font size in sp for Chat View (clamped to 11..28, default 16). */
     public float getChatFontSize() {
         return fontSize(TermuxPropertyConstants.KEY_CHAT_FONT_SIZE, 11f, TermuxPropertyConstants.DEFAULT_CHAT_FONT_SIZE);
+    }
+
+    /** How the Chat View's message field is laid out: traditional or compact. */
+    @NonNull
+    public String getChatComposerLayout() {
+        Object value = getInternalPropertyValue(TermuxPropertyConstants.KEY_CHAT_COMPOSER_LAYOUT, true);
+        return value instanceof String ? (String) value : TermuxPropertyConstants.DEFAULT_CHAT_COMPOSER_LAYOUT;
     }
 
     /** Where an open panel sits in the Chat View: tabs, floating, reading or top. */

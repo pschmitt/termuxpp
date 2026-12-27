@@ -42,7 +42,8 @@ import java.util.List;
  * send button in the agent's colour (a red stop square while the agent works and there is nothing to send). The
  * stop needs a confirmation: the first tap widens the square into a red "Stop" pill, a second tap within
  * {@link #STOP_CONFIRM_MS} stops the agent, otherwise it shrinks back. The controller owns what the buttons do;
- * this class is the look and the states.
+ * this class is the look and the states. The buttons stand beside the field ({@link Layout#COMPACT}) or in a row of
+ * their own below it, with the model, the effort and the permission mode ({@link Layout#TRADITIONAL}).
  */
 final class ChatComposerBar {
     interface Listener {
@@ -52,6 +53,20 @@ final class ChatComposerBar {
         void onVoice();
         void onSend();
         void onStop();
+        /** The model's name was tapped. */
+        default void onModel() { }
+        /** The permission mode's icon was tapped. */
+        default void onMode() { }
+    }
+
+    /** How the buttons and the field are arranged ({@code sessions.chat.composer.layout}). */
+    enum Layout {
+        TRADITIONAL, COMPACT;
+
+        @NonNull
+        static Layout of(@Nullable String name) {
+            return "compact".equalsIgnoreCase(name) ? COMPACT : TRADITIONAL;
+        }
     }
 
     /**
@@ -60,8 +75,11 @@ final class ChatComposerBar {
      */
     final LinearLayout pill;
     final int pillColor;
-    /** The row with the attach button, the field, voice and send. */
+    /** The row with the field and, in the compact layout, the attach button, voice and send around it. */
     final LinearLayout inputRow;
+    /** The traditional layout's row below the field: attach, what is known of the agent, voice and send. */
+    final LinearLayout actionRow;
+    final ChatComposerInfo info;
     /**
      * The status row above the input: the command and "Send to background".
      */
@@ -261,6 +279,17 @@ final class ChatComposerBar {
         pill.addView(inputRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT));
 
+        actionRow = new LinearLayout(context);
+        actionRow.setGravity(Gravity.CENTER_VERTICAL);
+        actionRow.setPadding(dp(4), 0, dp(4), dp(2));
+        actionRow.setVisibility(View.GONE);
+        pill.addView(actionRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT));
+        info = new ChatComposerInfo(context, fg, muted, accent,
+            androidx.core.content.ContextCompat.getColor(context, R.color.ui_active));
+        info.model.setOnClickListener(v -> listener.onModel());
+        info.mode.setOnClickListener(v -> listener.onMode());
+
         attachBtn = iconButton(R.drawable.ui_ic_add, fg, "Attach", 13);
         // A filled round chip, so the "+" reads as a button and not as text
         GradientDrawable attachChip = new GradientDrawable();
@@ -282,7 +311,6 @@ final class ChatComposerBar {
         ViewCompat.replaceAccessibilityAction(attachBtn,
             androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_LONG_CLICK,
             context.getString(com.termux.R.string.ui_sidebar_new_conversation), null);
-        inputRow.addView(attachBtn, new LinearLayout.LayoutParams(dp(44), dp(44)));
 
         input = new ComposerEditText(context);
         input.setHint("Message…");
@@ -293,35 +321,24 @@ final class ChatComposerBar {
         input.setBackground(null);
         input.setMinHeight(dp(44));
         input.setGravity(Gravity.CENTER_VERTICAL);
-        input.setPadding(dp(2), dp(10), dp(6), dp(10));
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
             | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
-        inputRow.addView(input, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         // Images from the keyboard (Gboard clipboard, stickers, GIFs) and a pasted image clipboard item
         ViewCompat.setOnReceiveContentListener(input, IMAGE_MIME_TYPES, (view, payload) -> receiveContent(payload));
 
         // Voice input stays one tap away while the field is empty; the camera is in the attach sheet
         micBtn = iconButton(R.drawable.ui_ic_mic, muted, "Voice input", 10);
         micBtn.setOnClickListener(v -> listener.onVoice());
-        LinearLayout.LayoutParams micLp = new LinearLayout.LayoutParams(dp(40), dp(40));
-        micLp.bottomMargin = dp(2);
-        inputRow.addView(micBtn, micLp);
 
         sendBtn = new ImageButton(context);
         sendBtn.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        sendBtn.setPadding(dp(10), dp(10), dp(10), dp(10));
         sendIcon = new SendStopIcon(context);
         sendBtn.setImageDrawable(sendIcon);
         sendBg.setShape(GradientDrawable.OVAL);
-        sendBtn.setBackground(sendBg);
         sendBtn.setOnClickListener(v -> {
             if (this.composing) listener.onSend();
             else if (this.working) armStop();
         });
-        LinearLayout.LayoutParams sendLp = new LinearLayout.LayoutParams(dp(40), dp(40));
-        sendLp.bottomMargin = dp(2);
-        sendLp.setMarginStart(dp(2));
-        inputRow.addView(sendBtn, sendLp);
 
         stopConfirm = new TextView(context);
         stopConfirm.setText("Stop");
@@ -345,11 +362,73 @@ final class ChatComposerBar {
             if (this.working && !this.composing) listener.onStop();
         });
         stopConfirm.setVisibility(View.GONE);
-        LinearLayout.LayoutParams confirmLp = new LinearLayout.LayoutParams(dp(40), dp(40));
-        confirmLp.bottomMargin = dp(2);
-        confirmLp.setMarginStart(dp(2));
-        inputRow.addView(stopConfirm, confirmLp);
+        inputRow.addView(input);
+        arrange(Layout.COMPACT);
         update(false, false, 0xFF5E81AC);
+    }
+
+    @Nullable private Layout layout;
+
+    @NonNull
+    Layout layout() {
+        return layout == null ? Layout.COMPACT : layout;
+    }
+
+    void setLayout(@NonNull Layout next) {
+        if (next == layout) return;
+        // Its width belongs to the row it is in
+        disarmStop();
+        arrange(next);
+    }
+
+    /** Puts the buttons where {@code next} has them. The field stays in its row, and so keeps the focus. */
+    private void arrange(@NonNull Layout next) {
+        layout = next;
+        boolean below = next == Layout.TRADITIONAL;
+        for (int i = inputRow.getChildCount() - 1; i >= 0; i--) {
+            if (inputRow.getChildAt(i) != input) inputRow.removeViewAt(i);
+        }
+        actionRow.removeAllViews();
+        actionRow.setVisibility(below ? View.VISIBLE : View.GONE);
+        inputRow.setPadding(dp(below ? 14 : 6), dp(4), dp(below ? 12 : 4), dp(below ? 0 : 4));
+        input.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        input.setPadding(dp(2), dp(10), dp(6), dp(below ? 6 : 10));
+        // Below the field everything is 48dp to the finger, and looks as large as beside it
+        int inset = below ? 4 : 0;
+        micBtn.setPadding(dp(10 + inset), dp(10 + inset), dp(10 + inset), dp(10 + inset));
+        sendBtn.setBackground(below ? new android.graphics.drawable.InsetDrawable(sendBg, dp(inset)) : sendBg);
+        sendBtn.setPadding(dp(10 + inset), dp(10 + inset), dp(10 + inset), dp(10 + inset));
+        if (below) {
+            actionRow.addView(attachBtn, new LinearLayout.LayoutParams(dp(48), dp(48)));
+            actionRow.addView(info, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            actionRow.addView(micBtn, new LinearLayout.LayoutParams(dp(48), dp(48)));
+            actionRow.addView(sendBtn, new LinearLayout.LayoutParams(dp(48), dp(48)));
+            LinearLayout.LayoutParams confirm = new LinearLayout.LayoutParams(dp(40), dp(40));
+            confirm.setMargins(dp(4), dp(4), dp(4), dp(4));
+            actionRow.addView(stopConfirm, confirm);
+        } else {
+            inputRow.addView(attachBtn, 0, new LinearLayout.LayoutParams(dp(44), dp(44)));
+            inputRow.addView(micBtn, beside(0));
+            inputRow.addView(sendBtn, beside(2));
+            inputRow.addView(stopConfirm, beside(2));
+        }
+    }
+
+    @NonNull
+    private LinearLayout.LayoutParams beside(int start) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(40), dp(40));
+        lp.bottomMargin = dp(2);
+        lp.setMarginStart(dp(start));
+        return lp;
+    }
+
+    /** What the traditional layout's row says of the agent; the compact one leaves that to the header. */
+    void bindAgent(@NonNull ChatModels.Session session) {
+        info.bind(session.model != null && !session.model.isEmpty()
+                ? ChatHeader.modelLabel(session.model, session.effort) : null,
+            session.effort != null && !session.effort.isEmpty() ? ChatHeader.effortLabel(session.effort) : null,
+            // Only Claude has a mode to switch, as in the conversation's sheet
+            ChatPermissionMode.fromId(session.permissionMode), "claude".equals(session.agent));
     }
 
     /**
@@ -362,6 +441,7 @@ final class ChatComposerBar {
         if (typeface != null) input.setTypeface(typeface);
         uploadRow.setTextSize(sp);
         runRow.setTypography(sp);
+        info.setTextSize(sp);
     }
 
     /** 0: a pill of its own; 1: a panel's drawer stands on the composer from edge to edge. */
