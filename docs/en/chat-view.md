@@ -162,12 +162,12 @@ phone. From left to right:
 
 - The button that opens the conversation list, with the number of *other* agents
   that wait for you in a red badge.
-- The agent's logo in its colour and, next to it, the conversation's name with
-  the state right after it: a yellow hourglass while the agent works (it turns
-  over every five seconds; with the word `Compacting` while it compacts), a red
-  bell while it waits for you (it rings every four), a green check when it is
-  done, a red mark after an error, a quiet one while idle. A long name is cut
-  off so that the state stays. Nothing moves while the header is not on screen
+- The agent's logo in its colour with the state as a small badge at its lower
+  right corner: a yellow hourglass while the agent works (it turns over every
+  five seconds), a red bell while it waits for you (it rings every four), a
+  green check when it is done, a red mark after an error, and none while idle.
+  Next to it the conversation's name, with the word `Compacting` after it while
+  the agent compacts. Nothing moves while the header is not on screen
   or when Android's animations are off.
 - Under the name the computer and the window number (`host-a  7`), with the tmux
   session's name only when it is not `main` (`work:7`), then the usage pace. With

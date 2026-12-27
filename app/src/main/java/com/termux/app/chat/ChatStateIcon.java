@@ -19,7 +19,7 @@ import com.termux.app.terminal.TmuxAgentStateIcon;
 import java.util.Objects;
 
 /**
- * The state of the agent after the conversation's name, with the symbols and the motion of tmux-harness's web UI:
+ * The state of the agent on its logo in the header, with the symbols and the motion of tmux-harness's web UI:
  * the hourglass of a working agent turns over every five seconds, the bell of a waiting one rings every four.
  * In between nothing animates: the next move is one delayed message, and there is none while the icon is not on
  * the screen or the system's animations are off.

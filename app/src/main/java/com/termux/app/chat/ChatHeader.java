@@ -38,7 +38,7 @@ import java.util.Objects;
 /**
  * The Chat View header, built in code and laid out like the one of tmux-harness's web UI on a phone: one quiet row
  * on the chat background with a hairline under it. The conversations button (with how many other agents need you),
- * the agent's logo in its colour, the conversation's name with its state right after it and under it the computer
+ * the agent's logo in its colour with the state as a badge, the conversation's name and under it the computer
  * and the window ({@link ChatHeaderMeta}), the one button for panels and background tasks
  * ({@link ChatBackgroundButton}) and the button to the terminal. Tapping the logo or the text opens the
  * conversation sheet; the model, the permission mode and the usage are in it.
@@ -72,6 +72,8 @@ final class ChatHeader {
     private final ImageView avatar;
     private final TextView title;
     private final ChatStateIcon stateIcon;
+    /** The round spot under the state icon, cut out of the logo. */
+    private final FrameLayout badge;
     private final TextView stateWord;
     private final ChatHeaderMeta meta;
     private final ChatBackgroundButton background;
@@ -165,7 +167,19 @@ final class ChatHeader {
         avatar.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
         int inset = dp(7);
         avatar.setPadding(inset, inset, inset, inset);
-        area.addView(avatar, new LinearLayout.LayoutParams(dp(32), dp(32)));
+        // The badge stands out of the logo's lower right corner by 4dp
+        FrameLayout mark = new FrameLayout(context);
+        mark.addView(avatar, new FrameLayout.LayoutParams(dp(32), dp(32), Gravity.START | Gravity.CENTER_VERTICAL));
+        stateIcon = new ChatStateIcon(context);
+        badge = new FrameLayout(context);
+        GradientDrawable spot = new GradientDrawable();
+        spot.setShape(GradientDrawable.OVAL);
+        spot.setColor(surface);
+        badge.setBackground(spot);
+        badge.setVisibility(View.GONE);
+        badge.addView(stateIcon, new FrameLayout.LayoutParams(dp(13), dp(13), Gravity.CENTER));
+        mark.addView(badge, new FrameLayout.LayoutParams(dp(17), dp(17), Gravity.END | Gravity.BOTTOM));
+        area.addView(mark, new LinearLayout.LayoutParams(dp(36), dp(40)));
 
         LinearLayout col = new LinearLayout(context);
         col.setOrientation(LinearLayout.VERTICAL);
@@ -178,7 +192,6 @@ final class ChatHeader {
         title.setTypeface(semibold());
         title.setSingleLine();
         title.setEllipsize(TextUtils.TruncateAt.END);
-        stateIcon = new ChatStateIcon(context);
         stateWord = new TextView(context);
         stateWord.setText("Compacting");
         stateWord.setTextColor(warn);
@@ -186,18 +199,16 @@ final class ChatHeader {
         stateWord.setTypeface(semibold());
         stateWord.setSingleLine();
         stateWord.setVisibility(View.GONE);
-        // The state stands right after the name, which gives way to it
+        // "Compacting" stands right after the name, which gives way to it
         LinearLayout name = new LinearLayout(context) {
             @Override protected void onMeasure(int widthSpec, int heightSpec) {
                 if (MeasureSpec.getMode(widthSpec) != MeasureSpec.UNSPECIFIED) {
                     int taken = 0;
-                    for (View v : new View[] {stateIcon, stateWord}) {
-                        if (v.getVisibility() == GONE) continue;
-                        LayoutParams lp = (LayoutParams) v.getLayoutParams();
+                    if (stateWord.getVisibility() != GONE) {
                         int free = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED);
-                        v.measure(lp.width > 0 ? MeasureSpec.makeMeasureSpec(lp.width, MeasureSpec.EXACTLY) : free,
-                            free);
-                        taken += v.getMeasuredWidth() + lp.getMarginStart();
+                        stateWord.measure(free, free);
+                        taken = stateWord.getMeasuredWidth()
+                            + ((LayoutParams) stateWord.getLayoutParams()).getMarginStart();
                     }
                     int max = Math.max(0, MeasureSpec.getSize(widthSpec) - taken);
                     if (title.getMaxWidth() != max) title.setMaxWidth(max);
@@ -208,12 +219,9 @@ final class ChatHeader {
         name.setGravity(Gravity.CENTER_VERTICAL);
         name.addView(title, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(dp(17), dp(17));
-        iconLp.setMarginStart(dp(6));
-        name.addView(stateIcon, iconLp);
         LinearLayout.LayoutParams wordLp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        wordLp.setMarginStart(dp(4));
+        wordLp.setMarginStart(dp(6));
         name.addView(stateWord, wordLp);
         col.addView(name, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -225,7 +233,7 @@ final class ChatHeader {
         metaLp.topMargin = dp(1);
         col.addView(meta, metaLp);
         LinearLayout.LayoutParams colLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
-        colLp.setMarginStart(dp(8));
+        colLp.setMarginStart(dp(6));
         area.addView(col, colLp);
         area.setContentDescription("Conversation details");
         topBar.addView(area, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
@@ -385,8 +393,11 @@ final class ChatHeader {
         mark.setColor(ColorUtils.blendARGB(surface, tint, dark ? 0.24f : 0.18f));
         avatar.setBackground(mark);
 
-        stateIcon.setState(state);
         TmuxAgentStateIcon known = TmuxAgentStateIcon.forState(state);
+        // Nothing to say of an idle agent
+        boolean shown = known != null && !"idle".equals(state);
+        badge.setVisibility(shown ? View.VISIBLE : View.GONE);
+        stateIcon.setState(shown ? state : null);
         detailsArea.setContentDescription(known != null ? name + ", " + context.getString(known.label) : name);
         bindActivity(session);
     }

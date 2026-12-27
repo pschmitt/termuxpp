@@ -151,13 +151,24 @@ public class ChatHeaderTest {
     }
 
     @Test
-    public void theStateStandsAfterTheNameAndAnimatesOnlyOnScreen() throws Exception {
+    public void theStateIsABadgeOnTheLogoAndAnimatesOnlyOnScreen() throws Exception {
         ChatHeader h = new ChatHeader(themed(), Color.WHITE, Color.BLUE, NONE);
         h.bind(hosted(""), "working");
         assertEquals(View.VISIBLE, h.stateIcon().getVisibility());
         assertFalse("not attached", h.stateIcon().isAnimating());
-        ViewGroup name = (ViewGroup) h.stateIcon().getParent();
-        assertEquals(1, name.indexOfChild(h.stateIcon()));
+        View badge = (View) h.stateIcon().getParent();
+        ViewGroup mark = (ViewGroup) badge.getParent();
+        assertEquals(1, mark.indexOfChild(badge));
+        layout(h, 400);
+        View logo = mark.getChildAt(0);
+        assertTrue(badge.getLeft() < logo.getRight() && badge.getRight() > logo.getRight());
+        assertTrue(badge.getTop() < logo.getBottom() && badge.getBottom() > logo.getBottom());
+        // None for an idle agent, but TalkBack says it
+        h.bind(hosted(""), "idle");
+        assertEquals(View.GONE, badge.getVisibility());
+        assertEquals(View.GONE, h.stateIcon().getVisibility());
+        assertTrue(descendant(h.view(), "refactor, " + h.view().getContext().getString(
+            com.termux.app.terminal.TmuxAgentStateIcon.forState("idle").label)) != null);
         Activity activity = Robolectric.buildActivity(Activity.class).setup().visible().get();
         activity.setTheme(R.style.Theme_TermuxApp_DayNight_NoActionBar);
         FrameLayout root = new FrameLayout(activity);
