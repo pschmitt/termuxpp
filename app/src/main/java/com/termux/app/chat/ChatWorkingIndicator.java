@@ -322,12 +322,6 @@ final class ChatWorkingIndicator {
         }
     }
 
-    /** {@code · 2 queued}: prompts sent while the agent works, held until its turn ends. */
-    @NonNull
-    static String queuedLabel(int size) {
-        return "\u00b7 " + size + " queued";
-    }
-
     /** What the working row's command and button do. */
     interface RunListener {
         /** The foreground command moves to the background. */
@@ -341,8 +335,9 @@ final class ChatWorkingIndicator {
      * The row: no background, bubble or border. Three dots in the working colour, 8dp, and "Working for 55 s" in
      * the muted colour at the chat's font size, left-aligned with the assistant's text column (the adapter
      * supplies the 18dp margin and the vertical padding). Then the queued prompts, the name of the command that
-     * runs, as far as it fits, and "Background" while the agent can move it there. The button is always whole: with
-     * no room for it, it goes to a second line, with the command before it.
+     * runs, as far as it fits, and "Background" while the agent can move it there. The time, the queue and the button
+     * are always whole: what has no room goes to the next line, with all that follows it. The command's name is the
+     * first to be cut, or left out.
      */
     static final class Row extends ViewGroup {
         /** With less room than this the command is not named. */
@@ -358,10 +353,14 @@ final class ChatWorkingIndicator {
         private int accent = 0xFF5E81AC;
         private boolean canBackground;
         @Nullable private RunListener runListener;
-        /** The button is on a second line, and stays there until what the row says changes (not with each second). */
-        private boolean wrapped;
-        private int wrappedFor;
-        private int firstLine;
+        /**
+         * The lines the queue and the button are on, the command being beside the button. They stay there until what
+         * the row says changes (not with each second).
+         */
+        private int queuedLine;
+        private int runLine;
+        private int linesFor;
+        private final int[] lineHeights = new int[3];
         @Nullable private Model model;
         @Nullable private String shown;
         private final Runnable tick = new Runnable() {
@@ -380,6 +379,10 @@ final class ChatWorkingIndicator {
             text = line(mutedColor);
             text.setTextSize(textSizeSp);
             text.setFontFeatureSettings("tnum");
+            // Never cut: on a very narrow screen it breaks
+            text.setSingleLine(false);
+            text.setEllipsize(null);
+            text.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_BALANCED);
             // Read by TalkBack as one thing; the seconds ticking by are not announced
             setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
         }
@@ -493,13 +496,13 @@ final class ChatWorkingIndicator {
                 queued.setTextSize(TypedValue.COMPLEX_UNIT_PX, text.getTextSize());
             }
             queued.setVisibility(size > 0 ? VISIBLE : GONE);
-            queued.setText(size <= 0 ? "" : queuedLabel(size));
+            queued.setText(size <= 0 ? "" : size + " queued");
         }
 
         /** The queue note as shown ({@code · 2 queued}), empty while hidden. */
         @NonNull
         String queuedNote() {
-            return queued == null ? "" : queued.getText().toString();
+            return queued == null || queued.getVisibility() == GONE ? "" : "\u00b7 " + queued.getText();
         }
 
         /** The label as shown: {@code Working for 42 s}. */
@@ -544,21 +547,22 @@ final class ChatWorkingIndicator {
             int queuedW = width(queued);
             int commandW = width(command);
             int buttonW = width(button);
-            int status = start + textW + (queuedW > 0 ? dp(5) + queuedW : 0);
-            int now = java.util.Arrays.hashCode(new int[] {room, queuedW, buttonW, commandW,
-                shown == null ? 0 : shown.length() > 0 ? shown.charAt(0) : 0});
-            if (now != wrappedFor) wrapped = false;
-            wrappedFor = now;
-            if (buttonW > 0 && status + dp(4) + buttonW > room) wrapped = true;
-            if (buttonW == 0) wrapped = false;
-            // The status gives way last: the note goes with it, the command before both
-            int statusRoom = room - start - (queuedW > 0 ? dp(5) + queuedW : 0);
-            if (textW > statusRoom) {
-                textW = Math.max(0, statusRoom);
-                narrow(text, textW);
+            int now = java.util.Arrays.hashCode(new int[] {room, queuedW, buttonW, commandW});
+            if (now != linesFor) queuedLine = runLine = 0;
+            linesFor = now;
+            if (textW > room - start) {
+                textW = Math.max(0, room - start);
+                text.measure(MeasureSpec.makeMeasureSpec(textW, MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
             }
-            status = start + textW + (queuedW > 0 ? dp(5) + queuedW : 0);
-            int before = wrapped ? start : status + separator();
+            int width = start + textW;
+            if (queuedW > 0 && width + separator() + queuedW > room) queuedLine = 1;
+            // Where the queue's line ends: the command and the button go on there, or start the next line
+            int end = queuedW == 0 ? width : queuedLine == 0 ? width + separator() + queuedW : start + queuedW;
+            runLine = Math.max(runLine, queuedLine);
+            if (buttonW > 0 && end + dp(4) + buttonW > room) runLine = queuedLine + 1;
+            boolean first = runLine > queuedLine;
+            int before = first ? start : end + separator();
             int commandRoom = room - before - (buttonW > 0 ? dp(4) + buttonW : 0);
             if (commandW > commandRoom) {
                 commandW = commandRoom < dp(LEAST_COMMAND_DP) ? 0 : commandRoom;
@@ -569,52 +573,68 @@ final class ChatWorkingIndicator {
                 command.measure(MeasureSpec.makeMeasureSpec(commandW, MeasureSpec.EXACTLY),
                     MeasureSpec.makeMeasureSpec(Math.max(dp(44), command.getMeasuredHeight()), MeasureSpec.EXACTLY));
             }
-            int run = Math.max(commandW > 0 ? height(command) : 0, height(button));
-            firstLine = Math.max(Math.max(height(dots), height(text)), Math.max(height(queued), wrapped ? 0 : run));
-            int width = wrapped ? Math.max(status, start + (commandW > 0 ? commandW + dp(4) : 0) + buttonW)
-                : status + (commandW > 0 ? separator() + commandW : 0) + (buttonW > 0 ? dp(4) + buttonW : 0);
+            java.util.Arrays.fill(lineHeights, 0);
+            lineHeights[0] = Math.max(height(dots), height(text));
+            lineHeights[queuedLine] = Math.max(lineHeights[queuedLine], height(queued));
+            lineHeights[runLine] = Math.max(lineHeights[runLine],
+                Math.max(commandW > 0 ? height(command) : 0, height(button)));
+            int run = commandW > 0 ? before + commandW : first ? start : end;
+            width = Math.max(Math.max(width, end), buttonW > 0 ? run + dp(4) + buttonW : run);
             setMeasuredDimension(resolveSize(width, widthSpec),
-                resolveSize(firstLine + (wrapped ? run : 0), heightSpec));
+                resolveSize(lineHeights[0] + lineHeights[1] + lineHeights[2], heightSpec));
         }
 
-        /** Lays {@code v} out at {@code x} from the start, in the middle of the line from {@code top}; its end. */
-        private int put(@Nullable View v, int x, int gap, int top, int height) {
-            if (v == null || v.getVisibility() == GONE || v.getMeasuredWidth() == 0) {
+        private static boolean isShownIn(@Nullable View v) {
+            return v != null && v.getVisibility() != GONE && v.getMeasuredWidth() > 0;
+        }
+
+        /** Lays {@code v} out {@code gap} after {@code x} (from the start), in the middle of {@code line}; its end. */
+        private int put(@Nullable View v, int x, int gap, int line) {
+            if (!isShownIn(v)) {
                 if (v != null) v.layout(0, 0, 0, 0);
                 return x;
             }
+            int top = 0;
+            for (int i = 0; i < line; i++) top += lineHeights[i];
             x += gap;
             int left = getLayoutDirection() == LAYOUT_DIRECTION_RTL ? getWidth() - x - v.getMeasuredWidth() : x;
-            int y = top + (height - v.getMeasuredHeight()) / 2;
+            int in = lineHeights[line];
+            // The dots stay at the first line of a status that breaks
+            if (v == dots && text.getLineCount() > 1) in = text.getMeasuredHeight() / text.getLineCount();
+            int y = top + (in - v.getMeasuredHeight()) / 2;
             v.layout(left, y, left + v.getMeasuredWidth(), y + v.getMeasuredHeight());
             return x + v.getMeasuredWidth();
         }
 
         @Override
         protected void onLayout(boolean changed, int l, int t, int r, int b) {
-            int x = put(dots, 0, 0, 0, firstLine);
+            int x = put(dots, 0, 0, 0);
             int start = x + dp(8);
-            x = put(text, x, dp(8), 0, firstLine);
-            x = put(queued, x, dp(5), 0, firstLine);
-            int top = wrapped ? firstLine : 0;
-            int height = wrapped ? b - t - firstLine : firstLine;
-            int before = wrapped ? start : x;
-            x = put(command, before, wrapped ? 0 : separator(), top, height);
-            put(button, x, wrapped && x == start ? 0 : dp(4), top, height);
+            x = put(text, x, dp(8), 0);
+            x = queuedLine > 0 ? put(queued, start, 0, queuedLine) : put(queued, x, separator(), 0);
+            boolean first = runLine > queuedLine;
+            x = first ? put(command, start, 0, runLine) : put(command, x, separator(), runLine);
+            put(button, x, first && x == start ? 0 : dp(4), runLine);
         }
 
-        /** The room of the dot between the status and the command beside it. */
+        /** The room of the dot between two things on a line. */
         private int separator() {
             return Math.round(text.getPaint().measureText("\u00b7")) + 2 * dp(5);
+        }
+
+        /** The dot before {@code v}, unless it is the first on its line. */
+        private void drawSeparator(@NonNull Canvas canvas, @Nullable TextView v, boolean first) {
+            if (v == null || first || !isShownIn(v)) return;
+            boolean rtl = getLayoutDirection() == LAYOUT_DIRECTION_RTL;
+            canvas.drawText("\u00b7", rtl ? v.getRight() + dp(5) : v.getLeft() - separator() + dp(5),
+                v.getTop() + v.getBaseline(), text.getPaint());
         }
 
         @Override
         protected void dispatchDraw(@NonNull Canvas canvas) {
             super.dispatchDraw(canvas);
-            if (wrapped || command == null || command.getVisibility() == GONE || command.getWidth() == 0) return;
-            boolean rtl = getLayoutDirection() == LAYOUT_DIRECTION_RTL;
-            canvas.drawText("\u00b7", rtl ? command.getRight() + dp(5) : command.getLeft() - separator() + dp(5),
-                text.getTop() + text.getBaseline(), text.getPaint());
+            drawSeparator(canvas, queued, queuedLine > 0);
+            drawSeparator(canvas, command, runLine > queuedLine);
         }
 
         private int dp(int v) {

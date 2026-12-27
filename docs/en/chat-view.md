@@ -530,14 +530,16 @@ when there is little room, and left out when there is hardly any. Tapping it
 scrolls the conversation to that command's entry and opens it (and the group it
 sits in), so you see the full command and its output.
 
-When the agent offers to move the command to the background (Claude's `ctrl+b to
-run in background` hint is on its screen), a **Background** button is at the end
-of the row; without room for it beside the status it goes to a second line, with
-the command's name before it. Tapping it makes the host press Ctrl+B for you
-(twice when the agent asks to press again); the button goes when the hint is
-gone, and a toast says why when the command stays in the foreground. It exists
-only for agents that report it (Claude today, see the table below). The row is
-part of the conversation: scrolled up, it is out of view.
+When the agent offers to move the command to the background (Claude's `ctrl+b
+to run in background` hint is on its screen), a **Background** button is at the
+end of the row; without room for it beside the status it goes to the next line,
+with the command's name before it. The time, the queued prompts and the button
+are never cut; with a large font the queued prompts go to the next line, too.
+Tapping it makes the host press Ctrl+B for you (twice when the agent asks to
+press again); the button goes when the hint is gone, and a toast says why when
+the command stays in the foreground. It exists only for agents that report it
+(Claude today, see the table below). The row is part of the conversation:
+scrolled up, it is out of view.
 
 ### Panels and background tasks
 

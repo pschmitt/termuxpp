@@ -139,6 +139,51 @@ public class ChatWorkingRowTest {
         }
     }
 
+    /** The time and the queue are whole; the command's name is what gets cut or goes. */
+    @Test
+    public void theTimeIsNeverCut() {
+        float d = context().getResources().getDisplayMetrics().density;
+        // 360dp and a narrower screen, less the margins of the row
+        for (int dp : new int[] {324, 250}) {
+            for (float sp : new float[] {16f, 22f, 28f}) {
+                for (long seconds : new long[] {5, 103, 3599, 40_000}) {
+                    for (boolean can : new boolean[] {true, false}) {
+                        String at = sp + " sp, " + dp + " dp, " + seconds + " s, " + can;
+                        ChatWorkingIndicator.Row row = row(sp, seconds, "cargo test --workspace --all-features");
+                        row.setRun(can, ACCENT, listener);
+                        row.setQueueSize(2);
+                        int width = Math.round(dp * d);
+                        lay(row, width);
+                        android.widget.TextView time = (android.widget.TextView) row.getChildAt(1);
+                        assertEquals(at, row.label(), time.getText().toString());
+                        assertEquals(at, null, time.getEllipsize());
+                        if (dp == 324 && seconds == 103) assertEquals(at, 1, time.getLineCount());
+                        android.widget.TextView queued = null;
+                        for (int i = 0; i < row.getChildCount(); i++) {
+                            View v = row.getChildAt(i);
+                            assertTrue(at, v.getRight() <= width && v.getBottom() <= row.getHeight());
+                            if (v instanceof android.widget.TextView
+                                && "2 queued".contentEquals(((android.widget.TextView) v).getText())) {
+                                queued = (android.widget.TextView) v;
+                            }
+                        }
+                        assertEquals(at, 0, queued.getLayout().getEllipsisCount(0));
+                        assertTrue(at, queued.getWidth() > 0);
+                        if (dp == 324 && sp >= 22f && seconds == 103) {
+                            assertTrue(at, queued.getTop() >= time.getBottom());
+                            assertEquals(at, time.getLeft(), queued.getLeft());
+                        }
+                        if (can) {
+                            assertEquals(at, 0, row.backgroundButton().getLayout().getEllipsisCount(0));
+                            assertTrue(at, row.backgroundButton().getTop() >= queued.getTop()
+                                || row.backgroundButton().getLeft() >= queued.getRight());
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     /** The conversation's end stays where it is when the row gets its button. */
     @Test
     public void theListStaysAtItsEndWhenTheButtonComes() {
@@ -249,7 +294,7 @@ public class ChatWorkingRowTest {
         String dir = System.getenv("TPP_SCREENSHOTS");
         if (dir == null || dir.isEmpty()) return;
         new File(dir).mkdirs();
-        String[] names = {"foreground", "queued", "titled", "idle"};
+        String[] names = {"foreground", "queued", "long", "titled", "idle"};
         for (float sp : new float[] {14f, 16f, 22f, 28f}) {
             for (String name : names) {
                 Context c = context();
@@ -266,9 +311,10 @@ public class ChatWorkingRowTest {
                 shown.add(0, notice("ok"));
                 adapter.submitList(shown);
                 if (!name.equals("idle")) {
-                    adapter.setAgentState("working", false, System.currentTimeMillis() - 103_000);
+                    adapter.setAgentState("working", false,
+                        System.currentTimeMillis() - (name.equals("long") ? 3_599_000 : 103_000));
                     adapter.setCanBackground(!name.equals("titled"));
-                    if (name.equals("queued")) adapter.setQueueSize(2);
+                    if (name.equals("queued") || name.equals("long")) adapter.setQueueSize(2);
                 }
                 RecyclerView rv = new RecyclerView(c);
                 rv.setLayoutManager(new LinearLayoutManager(c));
