@@ -71,6 +71,27 @@
         <item quantity="one">%1$d terminal</item>
         <item quantity="other">%1$d terminals</item>
     </plurals>
+    <plurals name="ui_shelf">
+        <item quantity="one">Shelf, %1$d conversation</item>
+        <item quantity="other">Shelf, %1$d conversations</item>
+    </plurals>
+    <string name="ui_shelf_title">Shelf · %1$d</string>
+    <string name="ui_shelf_shelve">Shelve</string>
+    <string name="ui_shelf_shelve_detail">Close its window and keep it at hand</string>
+    <string name="ui_shelf_close">Close</string>
+    <string name="ui_shelf_unshelve">Unshelve</string>
+    <string name="ui_shelf_opening">Opening…</string>
+    <string name="ui_shelf_remove">Remove from the shelf</string>
+    <string name="ui_shelf_remove_title">Remove it from the shelf?</string>
+    <string name="ui_shelf_remove_text">\"%1$s\" stays among the recorded conversations and can be resumed from there.</string>
+    <string name="ui_shelf_remove_button">Remove</string>
+    <string name="ui_shelf_ask_title">Shelve this conversation?</string>
+    <string name="ui_shelf_ask_working">The agent is working. Shelving stops it.</string>
+    <string name="ui_shelf_ask_waiting">The agent waits for your answer. Shelving leaves it without one.</string>
+    <string name="ui_shelf_ask_tasks">It has background tasks running. Shelving stops them.</string>
+    <string name="ui_shelf_failed">Not shelved: %1$s</string>
+    <string name="ui_shelf_open_failed">Not opened: %1$s</string>
+    <string name="ui_shelf_remove_failed">Not removed: %1$s</string>
     <string name="ui_conversations_switch_terminal">Switch terminal</string>
     <string name="ui_sidebar_now">now</string>
     <string name="ui_sidebar_minutes">%1$d min</string>

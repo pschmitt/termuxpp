@@ -27,6 +27,7 @@ import androidx.core.graphics.ColorUtils;
 
 import com.termux.R;
 import com.termux.app.chat.ChatModels;
+import com.termux.app.chat.ChatShelf;
 import com.termux.app.terminal.TmuxAgentStateIcon;
 import com.termux.app.terminal.TmuxProgramIcon;
 
@@ -65,12 +66,18 @@ final class SidebarView extends FrameLayout {
 
         void onNewConversation();
 
+        /** Open a conversation of the shelf; {@code failed} runs when that did not work. */
+        void onUnshelve(@NonNull ChatShelf.Item item, @NonNull Runnable failed);
+
+        /** Take a conversation off the shelf without opening it. */
+        void onRemoveShelved(@NonNull ChatShelf.Item item);
+
         void onSettings();
 
         void onShowChat(boolean chat);
     }
 
-    private enum Kind { CARD, LABEL, ROW, CHAT, MORE, NOTE }
+    private enum Kind { CARD, LABEL, ROW, CHAT, MORE, NOTE, SHELF, SHELVED }
 
     /** One line of the list, in the order shown. */
     private static final class Item {
@@ -82,6 +89,8 @@ final class SidebarView extends FrameLayout {
         @Nullable final String terminal;
         final int height;
         final boolean line;
+        /** The conversation of a {@link Kind#SHELVED} row. */
+        @Nullable ChatShelf.Item shelved;
 
         Item(Kind kind, String key, @Nullable SidebarModel.Row row, @Nullable String text, @Nullable String terminal,
              int height, boolean line) {
@@ -142,6 +151,8 @@ final class SidebarView extends FrameLayout {
     @Nullable private String chosen;
     /** Whether the Chat View's list shows the windows without an agent. */
     private boolean othersOpen;
+    /** Conversations of the shelf that are being opened. */
+    private final Set<String> opening = new HashSet<>();
     /** Questions already answered from here, until the agent moves on. */
     private final Set<String> answered = new HashSet<>();
 
@@ -324,6 +335,9 @@ final class SidebarView extends FrameLayout {
         Set<String> open = new HashSet<>();
         for (SidebarModel.Row row : next.waiting()) open.add(row.question());
         answered.retainAll(open);
+        Set<String> shelved = new HashSet<>();
+        for (ChatShelf.Item item : next.shelf) shelved.add(item.key());
+        opening.retainAll(shelved);
         if (rail) bindTiles(next);
         bindItems(rail ? railItems(next) : listItems(next));
     }
@@ -362,12 +376,38 @@ final class SidebarView extends FrameLayout {
                 : new Item(Kind.CHAT, "chat:" + row.id, row, host, row.terminal, 64, true));
         }
         if (items.isEmpty()) items.add(note());
+        addShelf(items, groups, severalHosts);
         if (!others.isEmpty()) {
             items.add(new Item(Kind.MORE, "more", null, getContext().getResources().getQuantityString(
                 R.plurals.ui_sidebar_terminal_windows, others.size(), others.size()), null, 0, othersOpen));
             if (othersOpen) for (SidebarModel.Row row : others) items.add(row(row, 44, false));
         }
         return items;
+    }
+
+    /** What is on the shelves of the hosts of {@code groups}, folded at first. */
+    private void addShelf(List<Item> items, List<SidebarModel.Group> groups, boolean severalHosts) {
+        if (model == null) return;
+        Set<String> ids = new HashSet<>();
+        for (SidebarModel.Group g : groups) ids.add(g.id);
+        List<ChatShelf.Item> shelf = new ArrayList<>();
+        Set<String> hosts = new HashSet<>();
+        for (ChatShelf.Item item : model.shelf) {
+            if (!ids.contains(SidebarModel.shelfGroup(item))) continue;
+            shelf.add(item);
+            hosts.add(SidebarModel.shelfGroup(item));
+        }
+        if (shelf.isEmpty()) return;
+        boolean open = ChatShelf.isOpen(getContext());
+        items.add(new Item(Kind.SHELF, "shelf", null, getContext().getString(R.string.ui_shelf_title, shelf.size()),
+            null, shelf.size(), open));
+        if (!open) return;
+        for (ChatShelf.Item item : shelf) {
+            Item row = new Item(Kind.SHELVED, "shelved:" + item.key(), null,
+                severalHosts || hosts.size() > 1 ? item.host : null, null, 64, true);
+            row.shelved = item;
+            items.add(row);
+        }
     }
 
     private static long since(SidebarModel.Row row) {
@@ -439,7 +479,8 @@ final class SidebarView extends FrameLayout {
                     if (old.get(i).item.sameView(item)) holder = old.remove(i);
                 if (holder == null) {
                     holder = item.kind == Kind.CARD ? new CardHolder() : item.kind == Kind.ROW ? new RowHolder(item)
-                        : item.kind == Kind.CHAT ? new ChatHolder() : item.kind == Kind.MORE ? new MoreHolder()
+                        : item.kind == Kind.CHAT ? new ChatHolder() : item.kind == Kind.SHELVED ? new ShelvedHolder()
+                        : item.kind == Kind.MORE || item.kind == Kind.SHELF ? new MoreHolder()
                         : new TextHolder(item.kind);
                 }
                 holders.add(holder);
@@ -479,7 +520,7 @@ final class SidebarView extends FrameLayout {
         }
     }
 
-    /** Folds the windows without an agent out and in. */
+    /** Folds the shelf, or the windows without an agent, out and in. */
     private final class MoreHolder extends Holder {
         MoreHolder() {
             TextView more = text(14, muted, false);
@@ -488,7 +529,8 @@ final class SidebarView extends FrameLayout {
             more.setPadding(dp(14), 0, dp(14), 0);
             more.setBackground(pressable(Color.TRANSPARENT, dp(16)));
             more.setOnClickListener(v -> {
-                othersOpen = !othersOpen;
+                if (item.kind == Kind.SHELF) ChatShelf.setOpen(getContext(), !ChatShelf.isOpen(getContext()));
+                else othersOpen = !othersOpen;
                 bindAfterTouch();
             });
             view = more;
@@ -498,6 +540,8 @@ final class SidebarView extends FrameLayout {
         void bind() {
             TextView more = (TextView) view;
             setText(more, item.text);
+            if (item.kind == Kind.SHELF) more.setContentDescription(
+                getResources().getQuantityString(R.plurals.ui_shelf, item.height, item.height));
             Drawable arrow = ContextCompat.getDrawable(getContext(),
                 item.line ? R.drawable.ui_ic_menu_chevron_down : R.drawable.ui_ic_chevron_end);
             if (arrow == null) return;
@@ -523,6 +567,35 @@ final class SidebarView extends FrameLayout {
             line.setPinned(row.chat != null && row.chat.pinned);
             line.bind(row.name, row.program, row.chat != null ? row.chat.agentColor() : null, row.state, row.line,
                 since(row), item.text, row.current);
+        }
+    }
+
+    /** A conversation on the shelf: a tap opens it again. */
+    private final class ShelvedHolder extends Holder {
+        private final ConversationRow line = new ConversationRow(getContext(), look, Color.TRANSPARENT);
+
+        ShelvedHolder() {
+            view = line;
+            line.setOnClickListener(v -> unshelve());
+            line.setOnLongClickListener(v -> {
+                ChatShelf.Item shelved = item.shelved;
+                if (shelved != null) ChatShelf.itemMenu(v, this::unshelve, () -> listener.onRemoveShelved(shelved));
+                return true;
+            });
+        }
+
+        private void unshelve() {
+            ChatShelf.Item shelved = item.shelved;
+            if (shelved == null || !opening.add(shelved.key())) return;
+            bind();
+            listener.onUnshelve(shelved, () -> {
+                if (opening.remove(shelved.key()) && model != null) SidebarView.this.bind(model);
+            });
+        }
+
+        @Override
+        void bind() {
+            if (item.shelved != null) line.bind(item.shelved, item.text, opening.contains(item.shelved.key()));
         }
     }
 

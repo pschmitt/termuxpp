@@ -77,6 +77,12 @@ final class ChatSwipeRow extends FrameLayout {
     @Nullable private Runnable onSwipeEnd;
     private final Runnable longPress = this::lift;
     private boolean lifted;
+    /** The finger that lifted the row has not moved since. */
+    private boolean still;
+    private float liftRawX;
+    private float liftRawY;
+    private float lastRawX;
+    @Nullable private Runnable onHeld;
     private float lastRawY;
     @Nullable private VelocityTracker velocity;
     private float downX;
@@ -128,6 +134,16 @@ final class ChatSwipeRow extends FrameLayout {
         this.listener = listener;
     }
 
+    /** Called when the row was held and let go where it was, without reordering it. */
+    void setOnHeld(@Nullable Runnable listener) {
+        this.onHeld = listener;
+    }
+
+    /** Closes the row the way a swipe does. */
+    void close() {
+        if (!closing) animateOut(1);
+    }
+
     boolean isClosing() {
         return closing;
     }
@@ -172,6 +188,9 @@ final class ChatSwipeRow extends FrameLayout {
     private void lift() {
         if (dragListener == null || closing || dragging || lifted) return;
         lifted = true;
+        still = true;
+        liftRawX = lastRawX;
+        liftRawY = lastRawY;
         if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
         content.setPressed(false);
         content.cancelPendingInputEvents();
@@ -183,6 +202,9 @@ final class ChatSwipeRow extends FrameLayout {
     private boolean handleLifted(@NonNull MotionEvent ev) {
         switch (ev.getActionMasked()) {
             case MotionEvent.ACTION_MOVE:
+                if (Math.abs(ev.getRawX() - liftRawX) > touchSlop || Math.abs(ev.getRawY() - liftRawY) > touchSlop) {
+                    still = false;
+                }
                 if (dragListener != null) dragListener.onDragMove(this, ev.getRawY());
                 break;
             case MotionEvent.ACTION_UP:
@@ -191,6 +213,7 @@ final class ChatSwipeRow extends FrameLayout {
                 if (dragListener != null) {
                     dragListener.onDragEnd(this, ev.getActionMasked() == MotionEvent.ACTION_CANCEL);
                 }
+                if (still && ev.getActionMasked() == MotionEvent.ACTION_UP && onHeld != null) onHeld.run();
                 break;
             default:
                 break;
@@ -228,6 +251,7 @@ final class ChatSwipeRow extends FrameLayout {
     @Override
     public boolean onInterceptTouchEvent(MotionEvent ev) {
         if (closing) return true;
+        lastRawX = ev.getRawX();
         lastRawY = ev.getRawY();
         if (lifted) return handleLifted(ev);
         switch (ev.getActionMasked()) {
@@ -274,6 +298,7 @@ final class ChatSwipeRow extends FrameLayout {
     @Override
     public boolean onTouchEvent(MotionEvent ev) {
         if (closing) return true;
+        lastRawX = ev.getRawX();
         lastRawY = ev.getRawY();
         if (lifted) return handleLifted(ev);
         if (ev.getActionMasked() == MotionEvent.ACTION_UP || ev.getActionMasked() == MotionEvent.ACTION_CANCEL) {

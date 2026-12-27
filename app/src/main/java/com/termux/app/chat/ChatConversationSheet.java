@@ -124,6 +124,14 @@ final class ChatConversationSheet {
 
         /** The "Reasoning effort" row. */
         default void onEffort() { }
+
+        /** Whether the conversation's host has a shelf. */
+        default boolean canShelve() {
+            return false;
+        }
+
+        /** The "Shelve" row. */
+        default void onShelve() { }
     }
 
     /** The views of the sheet, kept for tests. */
@@ -139,6 +147,8 @@ final class ChatConversationSheet {
         @Nullable final View hooksNote;
         /** The "Close conversation" action; null when the sheet was built without one. */
         @Nullable View closeRow;
+        /** The "Shelve" row; null when the host has no shelf. */
+        @Nullable View shelveRow;
         /** The "Search in conversation" row; null when the sheet was built without one. */
         @Nullable View searchRow;
         /** The "Artifacts" section; hidden while there are none. */
@@ -361,6 +371,17 @@ final class ChatConversationSheet {
             hooks = ChatModeSheet.hooksNote(context, muted, warn);
             body.addView(hooks);
         }
+        View shelveRow = null;
+        if (labels != null && labels.canShelve()) {
+            shelveRow = row(context, R.drawable.ui_ic_archive, context.getString(R.string.ui_shelf_shelve),
+                context.getString(R.string.ui_shelf_shelve_detail), muted, fg, muted, v -> {
+                    dialog.dismiss();
+                    labels.onShelve();
+                });
+            LinearLayout.LayoutParams lp = rowLp(context);
+            lp.topMargin = dp(context, 16);
+            body.addView(shelveRow, lp);
+        }
         View closeRow = null;
         if (onClose != null) {
             closeRow = closeRow(context, v -> {
@@ -368,11 +389,12 @@ final class ChatConversationSheet {
                 onClose.accept(session);
             });
             LinearLayout.LayoutParams lp = rowLp(context);
-            lp.topMargin = dp(context, 16);
+            if (shelveRow == null) lp.topMargin = dp(context, 16);
             body.addView(closeRow, lp);
         }
         Content content = new Content(sheet, modelRow, modeRow, hooks, artifactsSection, usageSection, usage);
         content.closeRow = closeRow;
+        content.shelveRow = shelveRow;
         content.searchRow = searchRow;
         content.nameRow = nameRow;
         content.pinRow = pinRow;

@@ -125,6 +125,22 @@ public class ChatConversationSheetTest {
         assertNull(withLabels(session("agy", ""), labels).effortRow);
     }
 
+    @Test
+    public void shelvingIsOfferedWhereTheHostHasAShelf() throws Exception {
+        boolean[] can = {false};
+        int[] shelved = {0};
+        ChatConversationSheet.Labels labels = new ChatConversationSheet.Labels() {
+            @Override public void onRename() { }
+            @Override public void onPin(boolean pin) { }
+            @Override public boolean canShelve() { return can[0]; }
+            @Override public void onShelve() { shelved[0]++; }
+        };
+        assertNull(withLabels(session("claude", ""), labels).shelveRow);
+        can[0] = true;
+        withLabels(session("claude", ""), labels).shelveRow.performClick();
+        assertEquals(1, shelved[0]);
+    }
+
     private static ChatConversationSheet.Content withLabels(ChatModels.Session s, ChatConversationSheet.Labels labels) {
         Context c = themed();
         return ChatConversationSheet.build(c, new BottomSheetDialog(c), s, 0xFFD97757, null, () -> { }, () -> { },

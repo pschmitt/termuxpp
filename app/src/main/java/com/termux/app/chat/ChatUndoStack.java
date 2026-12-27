@@ -15,10 +15,12 @@ final class ChatUndoStack<T> {
     private static final class Entry<T> {
         final String name;
         @Nullable final T item;
+        final boolean shelved;
 
-        Entry(@NonNull String name, @Nullable T item) {
+        Entry(@NonNull String name, @Nullable T item, boolean shelved) {
             this.name = name;
             this.item = item;
+            this.shelved = shelved;
         }
     }
 
@@ -26,7 +28,12 @@ final class ChatUndoStack<T> {
 
     /** Records a close. {@code item} is null when the conversation cannot be resumed: it counts, but has no Undo. */
     void push(@NonNull String name, @Nullable T item) {
-        entries.add(new Entry<>(name, item));
+        entries.add(new Entry<>(name, item, false));
+    }
+
+    /** Records a conversation that went to the shelf. */
+    void pushShelved(@NonNull String name, @NonNull T item) {
+        entries.add(new Entry<>(name, item, true));
     }
 
     boolean isEmpty() {
@@ -45,11 +52,14 @@ final class ChatUndoStack<T> {
         return false;
     }
 
-    /** "Closed NAME" for one close, "Closed N conversations" for more. */
+    /** "Closed NAME" (or "Shelved NAME") for one, "Closed N conversations" for more. */
     @NonNull
     String message() {
-        if (entries.size() == 1) return "Closed " + entries.get(0).name;
-        return "Closed " + entries.size() + " conversations";
+        int shelved = 0;
+        for (Entry<T> e : entries) if (e.shelved) shelved++;
+        String what = shelved == 0 ? "Closed " : shelved == entries.size() ? "Shelved " : "Closed or shelved ";
+        if (entries.size() == 1) return what + entries.get(0).name;
+        return what + entries.size() + " conversations";
     }
 
     /** The undoable items, last close first. */

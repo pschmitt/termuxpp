@@ -254,6 +254,24 @@ public final class ChatSessionHub {
         return all;
     }
 
+    /** What is on the shelf of an endpoint's host; null when it is not live or its daemon has no shelf. */
+    @Nullable
+    public List<ChatShelf.Item> shelf(@Nullable String endpointUrl) {
+        Feed feed = endpointUrl == null ? null : feeds.get(endpointUrl);
+        return feed == null ? null : feed.list.shelf(endpointUrl);
+    }
+
+    /** What is on the shelves of the connected hosts, newest first. */
+    @NonNull
+    public List<ChatShelf.Item> shelves() {
+        List<List<ChatShelf.Item>> all = new ArrayList<>();
+        for (Map.Entry<String, Feed> e : feeds.entrySet()) {
+            List<ChatShelf.Item> shelf = e.getValue().list.shelf(e.getKey());
+            if (shelf != null) all.add(shelf);
+        }
+        return ChatShelf.merge(all);
+    }
+
     /** Whether this is a dead socket of a host that the gateway reaches: nobody needs to ask it. */
     boolean isReplaced(@NonNull String endpointUrl) {
         Feed feed = feeds.get(endpointUrl);

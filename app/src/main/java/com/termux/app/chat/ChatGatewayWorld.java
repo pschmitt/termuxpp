@@ -81,8 +81,12 @@ final class ChatGatewayWorld {
         // A change of something we do not have: all of it is on its way
         if (!full && !host.list.isLive()) return;
         boolean changed = full || !label.equals(host.label);
+        // The shelf is only told when it changed; a host without one has a daemon that knows no shelf
+        JSONArray shelf = told.optJSONArray("shelf");
         if (changed) changed = host.list.apply(new JSONObject().put("type", "snapshot").put("summaries", true)
-            .put("host", host.label).put("sessions", full ? new JSONArray() : host.list.raw()));
+            .put("host", host.label).put("sessions", full ? new JSONArray() : host.list.raw())
+            .putOpt("shelf", full || shelf != null ? shelf : host.list.rawShelf()));
+        else if (shelf != null) changed = host.list.apply(new JSONObject().put("type", "shelf.changed").put("shelf", shelf));
         JSONArray sessions = told.optJSONArray("sessions");
         for (int i = 0; sessions != null && i < sessions.length(); i++) {
             JSONObject session = sessions.optJSONObject(i);

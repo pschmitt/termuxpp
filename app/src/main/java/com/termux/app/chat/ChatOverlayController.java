@@ -2867,6 +2867,8 @@ public final class ChatOverlayController {
                 @Override public void onPin(boolean pin) { labelConversation(session, null, pin); }
                 @Override public boolean hasEfforts() { return !effortLevels(session).isEmpty(); }
                 @Override public void onEffort() { openEffortSheet(); }
+                @Override public boolean canShelve() { return ChatOverlayController.canShelve(session); }
+                @Override public void onShelve() { shelveFromInfoSheet(session); }
             });
     }
 
@@ -3396,6 +3398,28 @@ public final class ChatOverlayController {
                 }
 
                 @Override
+                public boolean canShelve(@NonNull ChatModels.Session session) {
+                    return ChatOverlayController.canShelve(session);
+                }
+
+                @Override
+                public void onShelveSession(@NonNull ChatModels.Session session,
+                                            @NonNull java.util.function.Consumer<ChatShelf.Item> done) {
+                    shelveConversation(session, done);
+                }
+
+                @Override
+                public void onUnshelve(@NonNull ChatShelf.Item item,
+                                       @NonNull ChatConversationsSheet.ResumeCallback callback) {
+                    unshelve(item, callback);
+                }
+
+                @Override
+                public void onRemoveShelved(@NonNull ChatShelf.Item item) {
+                    removeFromShelf(item);
+                }
+
+                @Override
                 public void onMoveSession(@NonNull ChatReorder.Result move,
                                           @NonNull ChatConversationsSheet.MoveCallback callback) {
                     moveConversation(move, callback);
@@ -3457,6 +3481,12 @@ public final class ChatOverlayController {
 
         @NonNull
         @Override
+        public List<ChatShelf.Item> shelf() {
+            return ChatSessionHub.get().shelves();
+        }
+
+        @NonNull
+        @Override
         public Runnable subscribe(@NonNull Runnable onChanged) {
             ChatSessionHub.Listener l = new ChatSessionHub.Listener() {
                 @Override
@@ -3485,21 +3515,7 @@ public final class ChatOverlayController {
         getClientFor(session.endpointUrl).closeSession(session.id, new ChatClient.Callback<ChatClient.CloseResult>() {
             @Override
             public void onSuccess(ChatClient.CloseResult result) {
-                List<ChatModels.Session> remaining = new ArrayList<>();
-                int index = -1;
-                for (ChatModels.Session s : knownConversations) {
-                    if (isSameConversation(session, s)) {
-                        index = remaining.size();
-                    } else {
-                        remaining.add(s);
-                    }
-                }
-                knownConversations = remaining;
-                ChatShortcuts.closed(activity, session);
-                if (wasActive) {
-                    if (result.token != null) closedActiveTokens.add(result.token);
-                    switchAwayFromClosed(remaining, Math.max(0, index));
-                }
+                goneFromList(session, wasActive, result.token);
                 callback.onClosed(result);
             }
 
@@ -3509,6 +3525,157 @@ public final class ChatOverlayController {
                 callback.onFailed(message);
             }
         });
+    }
+
+    /** The conversation has no window any more: the list and the view go on without it. */
+    private void goneFromList(@NonNull ChatModels.Session session, boolean wasActive, @Nullable String undoKey) {
+        List<ChatModels.Session> remaining = new ArrayList<>();
+        int index = -1;
+        for (ChatModels.Session s : knownConversations) {
+            if (isSameConversation(session, s)) {
+                index = remaining.size();
+            } else {
+                remaining.add(s);
+            }
+        }
+        knownConversations = remaining;
+        ChatShortcuts.closed(activity, session);
+        if (!wasActive) return;
+        if (undoKey != null) closedActiveTokens.add(undoKey);
+        switchAwayFromClosed(remaining, Math.max(0, index));
+    }
+
+    private static boolean canShelve(@NonNull ChatModels.Session session) {
+        return ChatSessionHub.get().shelf(session.endpointUrl) != null;
+    }
+
+    /**
+     * Closes a conversation like {@link #closeConversation} and keeps it on its host's shelf. Asks first when the
+     * agent is busy, waits for an answer or has something running, as its host tells it now.
+     */
+    private void shelveConversation(@NonNull ChatModels.Session session,
+                                    @NonNull java.util.function.Consumer<ChatShelf.Item> done) {
+        ChatModels.Session now = session;
+        List<ChatModels.Session> live = session.endpointUrl == null ? null
+            : ChatSessionHub.get().liveSessions(session.endpointUrl);
+        if (live != null) for (ChatModels.Session s : live) if (s.id.equals(session.id)) now = s;
+        ChatShelf.Doubt doubt = ChatShelf.doubt(now);
+        if (doubt == ChatShelf.Doubt.NONE) {
+            shelveNow(session, done);
+            return;
+        }
+        dev.pschmitt.termux.shared.interact.DialogUtils.builder(activity)
+            .setTitle(R.string.ui_shelf_ask_title)
+            .setMessage(ChatShelf.question(doubt))
+            .setPositiveButton(R.string.ui_shelf_shelve, (d, w) -> shelveNow(session, done))
+            .setNegativeButton(android.R.string.cancel, null)
+            .show();
+    }
+
+    private void shelveNow(@NonNull ChatModels.Session session,
+                           @NonNull java.util.function.Consumer<ChatShelf.Item> done) {
+        boolean wasActive = isSameConversation(activeSession, session);
+        getClientFor(session.endpointUrl).shelveSession(session.id, new ChatClient.Callback<ChatShelf.Item>() {
+            @Override
+            public void onSuccess(ChatShelf.Item answered) {
+                ChatShelf.Item item = answered.withEndpoint(session.host, session.endpointUrl);
+                goneFromList(session, wasActive, item.key());
+                done.accept(item);
+            }
+
+            @Override
+            public void onError(@NonNull String message) {
+                Toast.makeText(activity, activity.getString(R.string.ui_shelf_failed, message), Toast.LENGTH_LONG).show();
+            }
+        });
+    }
+
+    /** "Shelve" of the info sheet; the undo shows on the overlay because the sheet is gone. */
+    private void shelveFromInfoSheet(@NonNull ChatModels.Session session) {
+        shelveConversation(session, item -> {
+            undoStack.pushShelved(ChatConversationsSheet.rowTitle(session),
+                new ChatConversationsSheet.UndoItem(session, item, null));
+            showUndoOnOverlay();
+        });
+    }
+
+    /** Conversations of the shelf that are being opened, by {@link ChatShelf.Item#key}. */
+    private final java.util.Set<String> unshelving = new java.util.HashSet<>();
+
+    /** Opens a conversation of the shelf and shows it; {@code opened} or {@code failed} runs then. */
+    public void unshelve(@NonNull ChatShelf.Item item, @NonNull Runnable opened, @NonNull Runnable failed) {
+        unshelve(item, new ChatConversationsSheet.ResumeCallback() {
+            @Override
+            public void onResumed(@NonNull ChatModels.Session session) {
+                opened.run();
+            }
+
+            @Override
+            public void onFailed(@NonNull String message) {
+                failed.run();
+            }
+        });
+    }
+
+    private void unshelve(@NonNull ChatShelf.Item item, @NonNull ChatConversationsSheet.ResumeCallback callback) {
+        // Two lists can show the same shelf: it is opened once
+        if (!unshelving.add(item.key())) return;
+        getClientFor(item.endpointUrl).resumeShelved(item.id, new ChatClient.Callback<ChatModels.Session>() {
+            @Override
+            public void onSuccess(ChatModels.Session created) {
+                unshelving.remove(item.key());
+                closedActiveTokens.remove(item.key());
+                ChatModels.Session resumed = created.withEndpoint(item.host, item.endpointUrl);
+                callback.onResumed(resumed);
+                if (visible) loadSession(resumed);
+                refreshKnownConversations();
+            }
+
+            @Override
+            public void onError(@NonNull String message) {
+                unshelving.remove(item.key());
+                Toast.makeText(activity, activity.getString(R.string.ui_shelf_open_failed, message),
+                    Toast.LENGTH_LONG).show();
+                callback.onFailed(message);
+            }
+        });
+    }
+
+    /** Asks, and takes a conversation off the shelf without opening it. The lists follow their host. */
+    public void removeFromShelf(@NonNull ChatShelf.Item item) {
+        dev.pschmitt.termux.shared.interact.DialogUtils.builder(activity)
+            .setTitle(R.string.ui_shelf_remove_title)
+            .setMessage(activity.getString(R.string.ui_shelf_remove_text, item.title))
+            .setPositiveButton(R.string.ui_shelf_remove_button, (d, w) ->
+                getClientFor(item.endpointUrl).removeShelved(item.id, new ChatClient.Callback<Void>() {
+                    @Override
+                    public void onSuccess(Void nothing) {
+                    }
+
+                    @Override
+                    public void onError(@NonNull String message) {
+                        Toast.makeText(activity, activity.getString(R.string.ui_shelf_remove_failed, message),
+                            Toast.LENGTH_LONG).show();
+                    }
+                }))
+            .setNegativeButton(android.R.string.cancel, null)
+            .show();
+    }
+
+    /** Asks the hosts for their conversations again. */
+    private void refreshKnownConversations() {
+        if (configuredUrl == null) return;
+        ChatClient.discoverAllSessions(configuredUrl, configuredToken, false,
+            new ChatClient.Callback<ChatClient.DiscoveryResult>() {
+                @Override
+                public void onSuccess(ChatClient.DiscoveryResult result) {
+                    recordConnectedHosts(result);
+                }
+
+                @Override
+                public void onError(@NonNull String message) {
+                }
+            });
     }
 
     /**
@@ -3621,7 +3788,7 @@ public final class ChatOverlayController {
             return;
         }
         ChatConversationsSheet.UndoItem item = items.get(index);
-        resumeConversation(item.session, item.closed, item.callback, new ChatClient.Callback<ChatModels.Session>() {
+        resumeConversation(item, new ChatClient.Callback<ChatModels.Session>() {
             @Override
             public void onSuccess(ChatModels.Session resumed) {
                 // Without a sheet there is no row coming back, so the toast says it.
@@ -3638,44 +3805,35 @@ public final class ChatOverlayController {
         });
     }
 
-    /** Reopens a closed conversation; the conversation shown when it was closed comes back to the screen. */
-    private void resumeConversation(@NonNull ChatModels.Session session, @NonNull ChatClient.CloseResult closed,
-                                    @Nullable ChatConversationsSheet.ResumeCallback callback,
+    /** Reopens a closed or shelved conversation; the one shown when it was closed comes back to the screen. */
+    private void resumeConversation(@NonNull ChatConversationsSheet.UndoItem item,
                                     @NonNull ChatClient.Callback<ChatModels.Session> done) {
-        String token = closed.token;
-        if (token == null) {
+        ChatModels.Session session = item.session;
+        String key = item.shelved != null ? item.shelved.key() : item.closed != null ? item.closed.token : null;
+        if (key == null) {
             done.onError("not resumable");
             return;
         }
-        getClientFor(session.endpointUrl).resumeSession(token, new ChatClient.Callback<ChatModels.Session>() {
+        ChatClient.Callback<ChatModels.Session> opened = new ChatClient.Callback<ChatModels.Session>() {
             @Override
             public void onSuccess(ChatModels.Session created) {
                 ChatModels.Session resumed = created.withEndpoint(session.host, session.endpointUrl);
-                boolean wasActive = closedActiveTokens.remove(token);
-                if (callback != null) callback.onResumed(resumed);
+                boolean wasActive = closedActiveTokens.remove(key);
+                if (item.callback != null) item.callback.onResumed(resumed);
                 if (wasActive) loadSession(resumed);
                 done.onSuccess(resumed);
-                if (configuredUrl != null) {
-                    ChatClient.discoverAllSessions(configuredUrl, configuredToken, false,
-                        new ChatClient.Callback<ChatClient.DiscoveryResult>() {
-                            @Override
-                            public void onSuccess(ChatClient.DiscoveryResult result) {
-                                recordConnectedHosts(result);
-                            }
-
-                            @Override
-                            public void onError(@NonNull String message) {
-                            }
-                        });
-                }
+                refreshKnownConversations();
             }
 
             @Override
             public void onError(@NonNull String message) {
-                if (callback != null) callback.onFailed(message);
+                if (item.callback != null) item.callback.onFailed(message);
                 done.onError(message);
             }
-        });
+        };
+        ChatClient host = getClientFor(session.endpointUrl);
+        if (item.shelved != null) host.resumeShelved(item.shelved.id, opened);
+        else host.resumeSession(key, opened);
     }
 
     /**

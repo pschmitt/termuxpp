@@ -200,6 +200,8 @@ project and model are in the conversation's details.
 - Swipe a row sideways to close the conversation. A snackbar offers **Undo**
   for five seconds and reopens the agent with its resume command. Several
   closes in a row share one snackbar.
+- Press and hold a row and let go for its menu: **Shelve** (see [Shelf](#shelf))
+  and **Close**.
 - Press and hold a row, then drag it to reorder. The order is the order of the
   tmux windows on that host, so the real windows move.
 - Pinned conversations stand first, under **Pinned**, each with a pin; they are
@@ -212,6 +214,31 @@ project and model are in the conversation's details.
   **Terminal** beside it returns to the terminal.
 - With `sessions.chat.merge-sessions`, the terminal sessions are there too,
   folded into one line at the end. Without it, a button switches the terminal.
+
+#### Shelf
+
+**Shelve**, in the menu of a held row and in the [info sheet](#info-sheet),
+closes the tmux window of a conversation and keeps the conversation at hand.
+The app asks first when the agent is working, waits for an answer or has
+background tasks running, since those end; otherwise it happens at once. The
+snackbar's **Undo** opens the conversation again.
+
+What is on the shelf stands below the conversations, in the list and in the
+[sidebars](terminal-settings.md#sidebars), under **Shelf** with its count. The
+section is folded at first, and the app remembers whether you opened it. A row
+shows the folder and how long the conversation has been there, and the host when
+there are several.
+
+- Tap a row to unshelve: the agent resumes the conversation in a new tmux window,
+  and the Chat View shows it.
+- Press and hold a row for **Unshelve** and **Remove from the shelf**. A removed
+  conversation is not deleted: it is still among the recorded ones, see
+  [Resume a conversation](#new-conversation-or-terminal).
+
+Every host keeps its own shelf, so all devices and the web page show the same; a
+host that is not connected shows none. Nothing is closed when the host cannot say
+for certain which conversation a window shows. Shelves need a current
+`tmux-harnessd`; with an older one there is no **Shelve**.
 
 The protocol details of closing and reordering are in
 [Terminal settings](terminal-settings.md#closing-conversations).
@@ -263,7 +290,8 @@ shown in local time: the time only when the window resets today (`Resets
 18:00`), else with the day (`Resets Fri 25 Dec, 14:00`). When the agent runs
 without its hooks, the sheet says so.
 
-At the bottom, a red **Close conversation** button does what swiping the
+At the bottom, **Shelve** puts the conversation on its host's [shelf](#shelf),
+and a red **Close conversation** button does what swiping the
 conversation away in the list does, for every agent: it closes the tmux window
 on the host, the Chat View moves on to another conversation, and the same
 **Undo** snackbar appears at the bottom to reopen the agent with its resume
@@ -833,6 +861,7 @@ The daemon declares what each agent supports. "Partial" says why.
 | Image chips | yes | no | no | no |
 | `!` shell cards | yes | not verified | not verified | not verified |
 | Resume after close | yes | yes | partial: only when the session id is certain | yes |
+| [Shelf](#shelf) | yes | yes | only when the session id is certain | yes |
 | [Edit an earlier prompt](#edit-an-earlier-prompt) in a new chat | yes | yes, a prompt that started a turn | yes, through the server | no |
 | [Name and pin](#info-sheet) | yes | yes | yes | yes |
 | Warning on the approval card | yes, from the prompt in the terminal | none reported | none reported | none reported |

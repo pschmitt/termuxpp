@@ -1592,7 +1592,48 @@ public class ChatClient {
         });
     }
 
-    /** Reopens a closed conversation in a new tmux window with the agent's resume command. */
+    /**
+     * Closes a conversation and puts it on the host's shelf. The daemon answers 409 when it is not certain which
+     * conversation the pane shows: nothing is closed then.
+     */
+    void shelveSession(@NonNull String sessionId, @NonNull Callback<ChatShelf.Item> callback) {
+        pool.execute(() -> {
+            try {
+                ChatShelf.Item item = ChatShelf.Item.parse(postJsonForObject(
+                    "/v1/sessions/" + URLEncoder.encode(sessionId, "UTF-8") + "/shelve", new JSONObject()));
+                if (item == null) throw new IOException("unexpected answer");
+                main.post(() -> callback.onSuccess(item));
+            } catch (Exception e) {
+                postReason(callback, e);
+            }
+        });
+    }
+
+    /** Opens a conversation of the shelf in a new tmux window, which takes it off the shelf. */
+    void resumeShelved(@NonNull String id, @NonNull Callback<ChatModels.Session> callback) {
+        pool.execute(() -> {
+            try {
+                ChatModels.Session resumed = ChatModels.Session.fromJson(postJsonForObject(
+                    "/v1/shelf/" + URLEncoder.encode(id, "UTF-8") + "/resume", new JSONObject()));
+                main.post(() -> callback.onSuccess(resumed));
+            } catch (Exception e) {
+                postReason(callback, e);
+            }
+        });
+    }
+
+    /** Takes a conversation off the shelf without opening it; it stays among the recorded ones. */
+    void removeShelved(@NonNull String id, @NonNull Callback<Void> callback) {
+        pool.execute(() -> {
+            try {
+                requestBytes("/v1/shelf/" + URLEncoder.encode(id, "UTF-8"), "DELETE", null, null);
+                main.post(() -> callback.onSuccess(null));
+            } catch (Exception e) {
+                postReason(callback, e);
+            }
+        });
+    }
+
     /** The recorded conversations of the host, the latest first; {@link Callback#onNotFound}: an older daemon. */
     void listHistory(@NonNull ChatRecorded.Query query, @NonNull Callback<ChatRecorded.Page> callback) {
         pool.execute(() -> {
@@ -1695,6 +1736,7 @@ public class ChatClient {
         });
     }
 
+    /** Reopens a closed conversation in a new tmux window with the agent's resume command. */
     public void resumeSession(@NonNull String token, @NonNull Callback<ChatModels.Session> callback) {
         pool.execute(() -> {
             try {

@@ -21,6 +21,7 @@ import androidx.appcompat.view.ContextThemeWrapper;
 
 import com.termux.R;
 import com.termux.app.chat.ChatModels;
+import com.termux.app.chat.ChatShelf;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -55,6 +56,11 @@ public class SidebarViewTest {
         @Override public void onNewSession(boolean named) { events.add("session"); }
         @Override public void onNewWindow(@NonNull String handle) { events.add("window " + handle); }
         @Override public void onNewConversation() { events.add("conversation"); }
+        @Override public void onUnshelve(@NonNull ChatShelf.Item item, @NonNull Runnable onFailed) {
+            events.add("unshelve " + item.title);
+            failed = onFailed;
+        }
+        @Override public void onRemoveShelved(@NonNull ChatShelf.Item item) { events.add("remove " + item.title); }
         @Override public void onSettings() { events.add("settings"); }
         @Override public void onShowChat(boolean chat) { events.add("chat " + chat); }
     };
@@ -204,6 +210,53 @@ public class SidebarViewTest {
             ((TextView) find(view, "Chat")).getCurrentTextColor());
     }
 
+    private static List<ChatShelf.Item> shelf() throws Exception {
+        List<ChatShelf.Item> items = new ArrayList<>();
+        String[] hosts = {"devbox", "attic"};
+        for (ChatShelf.Item item : ChatShelf.parse(new org.json.JSONArray("[{'id':'claude:s1','agent':'claude',"
+            + "'title':'Rework the login page','cwd':'/home/me/projects/shop','shelvedAt':" + (NOW / 1000 - 7200) + "},"
+            + "{'id':'codex:s2','agent':'codex','title':'Import the old photos','cwd':'/home/me/photos','shelvedAt':"
+            + (NOW / 1000 - 200000) + "}]"))) {
+            items.add(item.withEndpoint(hosts[items.size()], "e"));
+        }
+        return items;
+    }
+
+    @Test
+    public void theShelfIsAfterTheConversationsAndFolded() throws Exception {
+        SidebarView view = view(false, false, true);
+        assertNull("empty: no section", find(view, "Shelf,"));
+        view.bind(model(true, SidebarModelTest.agents()).withShelf(shelf()));
+        lay(view, false);
+        View header = find(view, "Shelf, 2 conversations");
+        assertTrue(header.getTop() > find(view, "backup-check, pi, ").getTop());
+        assertTrue(header.getTop() < find(view, "4 terminal windows").getTop());
+        assertNull(find(view, "Rework the login page"));
+        header.performClick();
+        assertNotNull(find(view, "Rework the login page, devbox, ~/projects/shop"));
+        find(view, "Rework the login page").performClick();
+        find(view, "Rework the login page").performClick();
+        assertEquals(java.util.Collections.singletonList("unshelve Rework the login page"), events);
+        assertNotNull(find(view, "Rework the login page, devbox, Opening"));
+        failed.run();
+        assertNotNull(find(view, "Rework the login page, devbox, ~/projects/shop"));
+        view.bind(model(false, SidebarModelTest.agents()).withShelf(shelf()));
+        assertNull("not among the terminals", find(view, "Shelf,"));
+    }
+
+    @Test
+    public void theRailShowsTheShelfOfTheChosenHost() throws Exception {
+        ChatShelf.setOpen(RuntimeEnvironment.getApplication(), true);
+        SidebarView view = new SidebarView(context(), true, false, null, listener);
+        view.bind(model(true, SidebarModelTest.agents()).withShelf(shelf()));
+        lay(view, true);
+        assertNotNull(find(view, "Rework the login page"));
+        assertNull(find(view, "Import the old photos"));
+        find(view, "attic").performClick();
+        assertNull(find(view, "Rework the login page"));
+        assertNotNull("a host with nothing but a shelf", find(view, "Import the old photos"));
+    }
+
     @Test public void screenshotsDark() throws Exception { screenshots("dark"); }
 
     @Test
@@ -220,6 +273,14 @@ public class SidebarViewTest {
         find(open, "4 terminal windows").performClick();
         lay(open, false);
         draw(open, false, dir, "open-chat-" + theme);
+        SidebarView shelved = view(false, false, true);
+        for (boolean unfolded : new boolean[] {false, true}) {
+            ChatShelf.setOpen(RuntimeEnvironment.getApplication(), unfolded);
+            shelved.bind(model(true, SidebarModelTest.agents()).withShelf(shelf()));
+            lay(shelved, false);
+            draw(shelved, false, dir, "shelf-" + (unfolded ? "open-" : "folded-") + theme);
+        }
+        ChatShelf.setOpen(RuntimeEnvironment.getApplication(), false);
         draw(view(true, true, true), true, dir, "rail-right-chat-" + theme);
     }
 

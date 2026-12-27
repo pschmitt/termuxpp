@@ -14,6 +14,7 @@ import androidx.annotation.Nullable;
 
 import com.termux.R;
 import com.termux.app.chat.ChatModels;
+import com.termux.app.chat.ChatShelf;
 import com.termux.app.terminal.TmuxAgentStateIcon;
 import com.termux.app.terminal.TmuxProgramIcon;
 
@@ -95,6 +96,15 @@ public final class ConversationRow extends LinearLayout {
         setPinned(session.pinned);
         bind(session.displayName(), session.agent, session.agentColor(), session.state, SidebarModel.snippetOf(session),
             session.stateSinceMs, hostName, shown);
+    }
+
+    /** Shows a conversation on the shelf: its folder and since when it is there, or that it is being opened. */
+    public void bind(@NonNull ChatShelf.Item item, @Nullable String hostName, boolean opening) {
+        setPinned(item.pinned);
+        bind(item.title, item.agent, null, null,
+            opening ? getContext().getString(R.string.ui_shelf_opening) : item.folder(), item.shelvedAtMs, hostName, false);
+        setEnabled(!opening);
+        setAlpha(opening ? 0.6f : 1f);
     }
 
     /** Whether the conversation has a pin; before {@code bind}, which describes the row. */

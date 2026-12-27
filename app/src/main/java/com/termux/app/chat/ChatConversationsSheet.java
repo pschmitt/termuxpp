@@ -81,6 +81,24 @@ public final class ChatConversationsSheet {
          */
         void onMoveSession(@NonNull ChatReorder.Result move, @NonNull MoveCallback callback);
 
+        /** Whether the conversation's host has a shelf to put it on. */
+        default boolean canShelve(@NonNull ChatModels.Session session) {
+            return false;
+        }
+
+        /**
+         * Close the conversation and keep it on its host's shelf; the listener asks first when that stops something,
+         * and tells the user why it failed. {@code done} runs on the main thread once it is on the shelf.
+         */
+        default void onShelveSession(@NonNull ChatModels.Session session,
+                                     @NonNull java.util.function.Consumer<ChatShelf.Item> done) { }
+
+        /** Open a conversation of the shelf and show it. */
+        default void onUnshelve(@NonNull ChatShelf.Item item, @NonNull ResumeCallback callback) { }
+
+        /** Take a conversation off the shelf without opening it; the listener asks first. */
+        default void onRemoveShelved(@NonNull ChatShelf.Item item) { }
+
         /** The closes the snackbar can still undo. The stack lives on the host, so that it outlives the sheet. */
         @NonNull
         ChatUndoStack<UndoItem> undoStack();
@@ -110,6 +128,12 @@ public final class ChatConversationsSheet {
         /** Calls {@code onChanged} (main thread) whenever the lists changed; the result stops it. */
         @NonNull
         Runnable subscribe(@NonNull Runnable onChanged);
+
+        /** What is on the shelves of the hosts, newest first; empty for hosts without one. */
+        @NonNull
+        default List<ChatShelf.Item> shelf() {
+            return Collections.emptyList();
+        }
 
         /** Hosts are still being asked: an empty list says so. {@code onChanged} runs when that ends. */
         default boolean isLoading() {
@@ -165,13 +189,24 @@ public final class ChatConversationsSheet {
     /** A closed conversation the snackbar can reopen. {@code callback} is null once the sheet is gone. */
     static final class UndoItem {
         final ChatModels.Session session;
-        final ChatClient.CloseResult closed;
+        /** How to reopen it: what the close answered, or its place on the shelf. One of the two is set. */
+        @Nullable final ChatClient.CloseResult closed;
+        @Nullable final ChatShelf.Item shelved;
         @Nullable ResumeCallback callback;
+
+        UndoItem(@NonNull ChatModels.Session session, @NonNull ChatShelf.Item shelved,
+                 @Nullable ResumeCallback callback) {
+            this.session = session;
+            this.closed = null;
+            this.shelved = shelved;
+            this.callback = callback;
+        }
 
         UndoItem(@NonNull ChatModels.Session session, @NonNull ChatClient.CloseResult closed,
                  @Nullable ResumeCallback callback) {
             this.session = session;
             this.closed = closed;
+            this.shelved = null;
             this.callback = callback;
         }
     }
@@ -474,6 +509,40 @@ public final class ChatConversationsSheet {
             swipe.setOnSwipeEnd(() -> {
                 if (liveApply[0] != null) liveApply[0].run();
             });
+            // What an undo does: the row comes back, unless the live list brought one already.
+            java.util.function.Function<String, ResumeCallback> restoring = closingKey -> new ResumeCallback() {
+                @Override
+                public void onResumed(@NonNull ChatModels.Session resumed) {
+                    suppressed.remove(closingKey);
+                    suppressed.remove(keyOf(resumed));
+                    if (!sheetOpen[0] || findLive(rows, keyOf(resumed)) != null) return;
+                    current[0] = resumed;
+                    row.undoing = true;
+                    open[0]++;
+                    refreshOpen.run();
+                    swipe.restore();
+                    swipe.postDelayed(() -> {
+                        row.undoing = false;
+                        reorder.rowsChanged();
+                    }, 300);
+                }
+
+                @Override
+                public void onFailed(@NonNull String message) {
+                    // The listener tells the user why.
+                }
+            };
+            Runnable offerUndo = () -> {
+                if (!sheetOpen[0]) {
+                    // Closed on a host while the sheet went away: the snackbar moves to the overlay.
+                    listener.onUndoHandoff();
+                    return;
+                }
+                CoordinatorLayout host = coordinatorOf(dialog, ownCoordinator[0]);
+                if (host == null) return;
+                undoBar[0] = ChatUndoSnackbar.show(host, undoStack,
+                    () -> listener.onUndoAll(undoStack.undoAll()), fg, accent, shelf);
+            };
             swipe.setOnSwipeClose(swiped -> {
                 ChatModels.Session closing = current[0];
                 String closingKey = keyOf(closing);
@@ -485,39 +554,9 @@ public final class ChatConversationsSheet {
                 listener.onCloseSession(closing, new CloseCallback() {
                     @Override
                     public void onClosed(@NonNull ChatClient.CloseResult result) {
-                        ResumeCallback restore = new ResumeCallback() {
-                            @Override
-                            public void onResumed(@NonNull ChatModels.Session resumed) {
-                                current[0] = resumed;
-                                suppressed.remove(closingKey);
-                                suppressed.remove(keyOf(resumed));
-                                if (!sheetOpen[0]) return;
-                                row.undoing = true;
-                                open[0]++;
-                                refreshOpen.run();
-                                swipe.restore();
-                                swipe.postDelayed(() -> {
-                                    row.undoing = false;
-                                    reorder.rowsChanged();
-                                }, 300);
-                            }
-
-                            @Override
-                            public void onFailed(@NonNull String message) {
-                                // The listener tells the user why.
-                            }
-                        };
                         undoStack.push(name, result.resumable
-                            ? new UndoItem(closing, result, sheetOpen[0] ? restore : null) : null);
-                        if (!sheetOpen[0]) {
-                            // Closed on a host while the sheet went away: the snackbar moves to the overlay.
-                            listener.onUndoHandoff();
-                            return;
-                        }
-                        CoordinatorLayout host = coordinatorOf(dialog, ownCoordinator[0]);
-                        if (host == null) return;
-                        undoBar[0] = ChatUndoSnackbar.show(host, undoStack,
-                            () -> listener.onUndoAll(undoStack.undoAll()), fg, accent, shelf);
+                            ? new UndoItem(closing, result, sheetOpen[0] ? restoring.apply(closingKey) : null) : null);
+                        offerUndo.run();
                     }
 
                     @Override
@@ -532,6 +571,41 @@ public final class ChatConversationsSheet {
                     }
                 });
             });
+            Runnable shelve = () -> {
+                ChatModels.Session going = current[0];
+                String goingKey = keyOf(going);
+                listener.onShelveSession(going, item -> {
+                    if (sheetOpen[0]) {
+                        // Until the host's list says so too; the row is gone already when that was faster
+                        if (seen.containsKey(goingKey)) suppressed.add(goingKey);
+                        if (row.entry.isOpen()) {
+                            swipe.dismiss();
+                            open[0]--;
+                            refreshOpen.run();
+                            reorder.rowsChanged();
+                        }
+                    }
+                    undoStack.pushShelved(rowTitle(going),
+                        new UndoItem(going, item, sheetOpen[0] ? restoring.apply(goingKey) : null));
+                    offerUndo.run();
+                });
+            };
+            swipe.setOnHeld(() -> {
+                List<ChatShelf.Choice> choices = new ArrayList<>();
+                if (listener.canShelve(current[0])) {
+                    choices.add(new ChatShelf.Choice(R.drawable.ui_ic_archive, R.string.ui_shelf_shelve, shelve));
+                }
+                choices.add(new ChatShelf.Choice(R.drawable.ui_ic_close, R.string.ui_shelf_close, swipe::close));
+                ChatShelf.menu(swipe, choices);
+            });
+            if (listener.canShelve(s)) {
+                androidx.core.view.ViewCompat.addAccessibilityAction(swipe,
+                    context.getString(R.string.ui_shelf_shelve), (v, args) -> {
+                        if (!row.entry.isOpen()) return false;
+                        shelve.run();
+                        return true;
+                    });
+            }
             return row;
         };
         for (ChatModels.Session s : sessions) {
@@ -586,6 +660,77 @@ public final class ChatConversationsSheet {
         };
         syncHeaders.run();
 
+        // The shelf, below the conversations: folded at first, and remembered. A search shows what matches on it.
+        TextView shelfHeader = foldHeader(look);
+        shelfHeader.setTag("shelf");
+        LinearLayout shelfRows = look.column();
+        Map<String, ConversationRow> shelfViews = new LinkedHashMap<>();
+        Set<String> opening = new HashSet<>();
+        boolean[] shelfOpen = {ChatShelf.isOpen(context)};
+        int[] shelfShown = {0};
+        Runnable[] syncShelf = {null};
+        syncShelf[0] = () -> {
+            String query = search.getVisibility() == View.VISIBLE ? search.getText().toString().trim() : "";
+            Set<String> hosts = new HashSet<>();
+            for (Row row : rows) if (row.entry.isOpen()) hosts.add(String.valueOf(row.current[0].host));
+            List<ChatShelf.Item> items = new ArrayList<>();
+            Set<String> keys = new HashSet<>();
+            for (ChatShelf.Item item : source != null ? source.shelf() : Collections.<ChatShelf.Item>emptyList()) {
+                keys.add(item.key());
+                hosts.add(String.valueOf(item.host));
+                if (query.isEmpty() || item.matches(query)) items.add(item);
+            }
+            opening.retainAll(keys);
+            shelfShown[0] = items.size();
+            boolean unfolded = shelfOpen[0] || !query.isEmpty();
+            PanelLook.setText(shelfHeader, context.getString(R.string.ui_shelf_title, items.size()));
+            shelfHeader.setContentDescription(
+                context.getResources().getQuantityString(R.plurals.ui_shelf, items.size(), items.size()));
+            setFolded(shelfHeader, look, unfolded);
+            PanelLook.show(shelfHeader, !items.isEmpty());
+            PanelLook.show(shelfRows, unfolded && !items.isEmpty());
+            List<ConversationRow> wanted = new ArrayList<>();
+            for (ChatShelf.Item item : items) {
+                ConversationRow view = shelfViews.computeIfAbsent(item.key(),
+                    k -> new ConversationRow(context, look, look.panel));
+                view.bind(item, hosts.size() > 1 ? item.host : null, opening.contains(item.key()));
+                Runnable unshelve = () -> {
+                    if (!opening.add(item.key())) return;
+                    syncShelf[0].run();
+                    listener.onUnshelve(item, new ResumeCallback() {
+                        @Override
+                        public void onResumed(@NonNull ChatModels.Session session) {
+                            if (sheetOpen[0]) dialog.dismiss();
+                        }
+
+                        @Override
+                        public void onFailed(@NonNull String message) {
+                            opening.remove(item.key());
+                            if (sheetOpen[0]) syncShelf[0].run();
+                        }
+                    });
+                };
+                view.setOnClickListener(v -> unshelve.run());
+                view.setOnLongClickListener(v -> {
+                    ChatShelf.itemMenu(v, unshelve, () -> listener.onRemoveShelved(item));
+                    return true;
+                });
+                wanted.add(view);
+            }
+            shelfViews.keySet().retainAll(keys);
+            boolean same = shelfRows.getChildCount() == wanted.size();
+            for (int i = 0; same && i < wanted.size(); i++) same = shelfRows.getChildAt(i) == wanted.get(i);
+            if (same) return;
+            shelfRows.removeAllViews();
+            for (ConversationRow view : wanted) shelfRows.addView(view);
+        };
+        shelfHeader.setOnClickListener(v -> {
+            shelfOpen[0] = !shelfOpen[0];
+            ChatShelf.setOpen(context, shelfOpen[0]);
+            syncShelf[0].run();
+        });
+        syncShelf[0].run();
+
         // The search hides the rows that do not match; the live updates go on under it
         Runnable applyFilter = () -> {
             String query = search.getVisibility() == View.VISIBLE ? search.getText().toString() : "";
@@ -601,7 +746,9 @@ public final class ChatConversationsSheet {
                 }
                 if (!hide) matching++;
             }
-            noMatch.setVisibility(filtering && matching == 0 && open[0] > 0 ? View.VISIBLE : View.GONE);
+            syncShelf[0].run();
+            noMatch.setVisibility(filtering && matching == 0 && shelfShown[0] == 0
+                && (open[0] > 0 || source != null && !source.shelf().isEmpty()) ? View.VISIBLE : View.GONE);
             syncHeaders.run();
         };
         search.addTextChangedListener(new android.text.TextWatcher() {
@@ -650,6 +797,8 @@ public final class ChatConversationsSheet {
                 for (Map.Entry<String, ChatModels.Session> e : seen.entrySet()) {
                     if (!managed.contains(endpointOf(e.getValue()))) now.putIfAbsent(e.getKey(), e.getValue());
                 }
+                // Gone from its host: when it comes back it was opened again, here or on another device
+                suppressed.removeIf(key -> !now.containsKey(key));
                 boolean changed = false;
                 for (Map.Entry<String, ChatModels.Session> e : seen.entrySet()) {
                     if (now.containsKey(e.getKey())) continue;
@@ -712,14 +861,21 @@ public final class ChatConversationsSheet {
             };
             Runnable unsubscribe = source.subscribe(() -> {
                 dirty[0] = true;
+                syncShelf[0].run();
                 liveApply[0].run();
             });
             unsubscribeLive[0] = unsubscribe;
             reorder.setOnIdle(liveApply[0]);
         }
 
+        list.addView(shelfHeader, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        list.addView(shelfRows);
+
         if (mergeTermuxSessions && !termuxSessions.isEmpty()) {
-            TextView more = terminalsHeader(context, look, termuxSessions.size());
+            TextView more = foldHeader(look);
+            more.setText(context.getResources().getQuantityString(R.plurals.ui_conversations_terminals,
+                termuxSessions.size(), termuxSessions.size()));
             LinearLayout terminals = look.column();
             for (TermuxSessionEntry entry : termuxSessions) {
                 terminals.addView(terminalRow(context, look, entry, v -> {
@@ -859,10 +1015,9 @@ public final class ChatConversationsSheet {
         return row;
     }
 
-    /** The line that folds the terminals out and in. */
-    private static TextView terminalsHeader(@NonNull Context context, @NonNull PanelLook look, int count) {
+    /** A line that folds the rows below it (the shelf, the terminals) out and in. */
+    private static TextView foldHeader(@NonNull PanelLook look) {
         TextView more = look.text(14, look.muted, false);
-        more.setText(context.getResources().getQuantityString(R.plurals.ui_conversations_terminals, count, count));
         more.setGravity(Gravity.CENTER_VERTICAL);
         more.setMinHeight(look.dp(48));
         more.setPadding(look.dp(14), 0, look.dp(14), 0);

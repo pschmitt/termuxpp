@@ -15,7 +15,7 @@ import java.util.Map;
  * The agent sessions of one host, kept up to date from the frames of the daemon's {@code /v1/events} stream:
  * {@code snapshot} (all sessions, on connect and after the daemon dropped events), {@code session.added} and
  * {@code session.updated} (upserts), {@code session.patched} (only the changed fields of a pane's session),
- * {@code session.removed}. Other frames and unknown fields are ignored.
+ * {@code session.removed}, {@code shelf.changed} (the whole shelf, which a snapshot has as {@code shelf}). Other frames and unknown fields are ignored.
  * The list is not live before the first snapshot and after {@link #reset()}. Sessions carry the daemon's
  * {@code title}, {@code lastSnippet} and {@code options}; a snapshot with {@code "summaries": true} promises that
  * they are current.
@@ -27,6 +27,9 @@ final class HostSessionList {
     @Nullable private String host;
     private boolean live;
     private boolean summaries;
+    /** What is on the host's shelf, newest first, or null when its daemon has none (an older one). */
+    @Nullable private JSONArray rawShelf;
+    @Nullable private List<ChatShelf.Item> shelf;
     private final List<Replacement> replacements = new ArrayList<>();
 
     /** A {@code session.replaced} frame: the session of {@code paneId} is {@code newId} now, not {@code oldId}. */
@@ -90,9 +93,10 @@ final class HostSessionList {
                         }
                     }
                 }
+                boolean shelved = setShelf(obj.optJSONArray("shelf"));
                 String newHost = obj.optString("host", "").trim();
                 if (newHost.isEmpty()) newHost = null;
-                boolean changed = !live || !sameSessions(fresh) || !java.util.Objects.equals(host, newHost);
+                boolean changed = !live || shelved || !sameSessions(fresh) || !java.util.Objects.equals(host, newHost);
                 sessions.clear();
                 sessions.putAll(fresh);
                 host = newHost;
@@ -100,6 +104,10 @@ final class HostSessionList {
                 // Daemons that keep titles, snippets and quick options current say so; older ones send none.
                 summaries = obj.optBoolean("summaries", false);
                 return changed;
+            }
+            case "shelf.changed": {
+                JSONArray now = obj.optJSONArray("shelf");
+                return now != null && live && setShelf(now);
             }
             case "session.added":
             case "session.updated": {
@@ -151,10 +159,34 @@ final class HostSessionList {
         }
     }
 
+    private boolean setShelf(@Nullable JSONArray now) {
+        List<ChatShelf.Item> items = now == null ? null : ChatShelf.parse(now);
+        boolean changed = !java.util.Objects.equals(items, shelf);
+        rawShelf = now;
+        shelf = items;
+        return changed;
+    }
+
+    /** The shelf as it came, for another snapshot; null when the daemon has none. */
+    @Nullable
+    synchronized JSONArray rawShelf() {
+        return rawShelf;
+    }
+
+    /** What is on the shelf, newest first; null while the list is not live and for a daemon without a shelf. */
+    @Nullable
+    synchronized List<ChatShelf.Item> shelf(@Nullable String endpointUrl) {
+        if (!live || shelf == null) return null;
+        List<ChatShelf.Item> list = new ArrayList<>(shelf.size());
+        for (ChatShelf.Item item : shelf) list.add(item.withEndpoint(host, endpointUrl));
+        return list;
+    }
+
     /** The stream ended: the list is stale. */
     synchronized void reset() {
         sessions.clear();
         raw.clear();
+        setShelf(null);
         live = false;
         summaries = false;
     }

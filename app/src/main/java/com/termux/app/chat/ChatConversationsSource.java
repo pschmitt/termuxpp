@@ -62,6 +62,12 @@ final class ChatConversationsSource implements ChatConversationsSheet.LiveSource
         if (onChanged != null) onChanged.run();
     }
 
+    @NonNull
+    @Override
+    public List<ChatShelf.Item> shelf() {
+        return hub.shelf();
+    }
+
     @Override
     public boolean isLoading() {
         return loading;

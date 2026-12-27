@@ -4,6 +4,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import com.termux.app.chat.ChatModels;
+import com.termux.app.chat.ChatShelf;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -127,6 +128,9 @@ final class SidebarModel {
     /** Whether the rows are conversations. */
     final boolean chat;
     @NonNull final List<Group> groups = new ArrayList<>();
+
+    /** What is on the hosts' shelves, newest first; only while the rows are conversations. */
+    @NonNull List<ChatShelf.Item> shelf = java.util.Collections.emptyList();
 
     private SidebarModel(boolean chat) {
         this.chat = chat;
@@ -303,6 +307,27 @@ final class SidebarModel {
                 if (Character.isLetterOrDigit(g.name.charAt(i))) last = g.name.charAt(i);
             if (last != 0) g.badge = g.badge.substring(0, 1) + last;
         }
+    }
+
+    /** The same model with the hosts' shelves; a host with nothing but a shelf gets a group, for the rail. */
+    @NonNull
+    SidebarModel withShelf(@NonNull List<ChatShelf.Item> items) {
+        if (!chat) return this;
+        shelf = items;
+        for (ChatShelf.Item item : items) {
+            String id = shelfGroup(item);
+            if (group(id) != null) continue;
+            String name = empty(item.host) ? item.agent : item.host;
+            groups.add(new Group(id, name, badge(name), null, true, null, false));
+        }
+        separateBadges();
+        return this;
+    }
+
+    /** The ID of the group of the item's host. */
+    @NonNull
+    static String shelfGroup(@NonNull ChatShelf.Item item) {
+        return "h:" + DaemonAgentNotifications.hostKey(item.host);
     }
 
     /** The agents that wait for the user, over all terminals. */

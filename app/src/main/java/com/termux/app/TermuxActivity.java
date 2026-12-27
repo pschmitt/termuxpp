@@ -56,6 +56,7 @@ import com.termux.app.chat.ChatHostProbe;
 import com.termux.app.chat.ChatModels;
 import com.termux.app.chat.ChatOverlayController;
 import com.termux.app.chat.ChatSessionHub;
+import com.termux.app.chat.ChatShelf;
 import com.termux.app.terminal.TmuxAgentStateIcon;
 import com.termux.app.terminal.TmuxProgramIcon;
 import com.termux.app.terminal.io.ExtraKeysSwipeDetector;
@@ -2928,6 +2929,17 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         }
 
         @Override
+        public void onUnshelve(@NonNull ChatShelf.Item item, @NonNull Runnable failed) {
+            // The sidebar goes once the conversation is there; until then its row says that it is being opened
+            chatOverlay.unshelve(item, () -> TermuxActivity.this.closeSidebars(), failed);
+        }
+
+        @Override
+        public void onRemoveShelved(@NonNull ChatShelf.Item item) {
+            chatOverlay.removeFromShelf(item);
+        }
+
+        @Override
         public void onSettings() {
             ActivityUtils.startActivity(TermuxActivity.this, new Intent(TermuxActivity.this, SettingsActivity.class));
         }
@@ -2993,7 +3005,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
             if (host != null) liveHosts.add(host);
         }
         return SidebarModel.build(terminals, liveAgents(), liveHosts, chat, chat ? chatOverlay.shownSession() : null,
-            getString(R.string.ui_session_unnamed));
+            getString(R.string.ui_session_unnamed)).withShelf(chat ? hub.shelves() : java.util.Collections.emptyList());
     }
 
     private void askNewSessionName() {
