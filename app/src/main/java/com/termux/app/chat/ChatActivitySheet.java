@@ -17,7 +17,6 @@ import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -25,8 +24,10 @@ import android.widget.Toast;
 
 import androidx.annotation.DrawableRes;
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
 import androidx.core.graphics.ColorUtils;
+import androidx.core.view.ViewCompat;
 import androidx.core.widget.NestedScrollView;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
@@ -35,19 +36,31 @@ import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.termux.R;
 
 import java.util.ArrayList;
-import java.util.HashSet;
+import java.util.Collections;
 import java.util.List;
-import java.util.Set;
 
 /**
- * Bottom sheet listing the background commands, monitors and subagents of a session (running first, then the
- * recent finished ones), and the read-only transcript of a subagent.
+ * The list behind the header's one button for what is beside the agent: its panels and background tasks in one
+ * bottom sheet, ordered as in tmux-harness's web UI ({@link ChatBackground#entries}), and the read-only transcript
+ * of a subagent. The list follows the conversation while it is open.
  */
 final class ChatActivitySheet {
     private static final int PAGE = 50;
     private static final int MIN_ROW_DP = 56;
 
     private ChatActivitySheet() { }
+
+    /** What the rows of the list do. */
+    interface Actions {
+        void openPanel(@NonNull String paneId);
+
+        void openTask(@NonNull ChatModels.Task task);
+
+        /** Ctrl-C to a log's command. */
+        void stopPanel(@NonNull String paneId);
+
+        void removePanel(@NonNull String paneId);
+    }
 
     @DrawableRes
     static int iconFor(@NonNull String kind) {
@@ -58,141 +71,343 @@ final class ChatActivitySheet {
         }
     }
 
-    static int statusColor(@NonNull String status, int accent) {
-        switch (status) {
-            case "completed": return 0xFFA3BE8C;
-            case "failed": return 0xFFEF5350;
-            case "killed": return 0xFFEBCB8B;
-            default: return accent;
+    @DrawableRes
+    static int panelIconFor(@NonNull String kind) {
+        switch (kind) {
+            case ChatModels.Panel.DIFF: return R.drawable.ui_ic_panel_diff;
+            case ChatModels.Panel.IMAGE: return R.drawable.ui_ic_photo_library;
+            case ChatModels.Panel.FILE: return R.drawable.ui_ic_article;
+            case ChatModels.Panel.PROGRESS: return R.drawable.ui_ic_panel_progress;
+            default: return R.drawable.ui_ic_menu_terminal;
+        }
+    }
+
+    /** The open list. */
+    static final class ListSheet {
+        private final Context context;
+        private final BottomSheetDialog dialog;
+        private final LinearLayout list;
+        private final Actions actions;
+        private final int accent;
+        private final Live live;
+        @NonNull private List<ChatModels.Panel> panels = Collections.emptyList();
+        @NonNull private List<ChatModels.Task> tasks = Collections.emptyList();
+        /** The finished tasks are listed. */
+        private boolean unfolded;
+        /** The panel a long press armed: its row offers Stop or Remove. */
+        @Nullable private String armed;
+
+        private ListSheet(@NonNull Context context, int accent, @NonNull Actions actions) {
+            this.context = context;
+            this.accent = accent;
+            this.actions = actions;
+            int fg = ContextCompat.getColor(context, R.color.ui_on_surface);
+            int muted = ContextCompat.getColor(context, R.color.ui_on_surface_variant);
+            dialog = ChatSheets.create(context);
+            LinearLayout sheet = sheetRoot(context, raised(context), muted);
+            sheet.addView(handle(context, muted), handleLp(context));
+
+            LinearLayout head = new LinearLayout(context);
+            head.setGravity(Gravity.CENTER_VERTICAL);
+            head.setPadding(dp(context, 10), 0, dp(context, 10), dp(context, 12));
+            ImageView icon = icon(context, R.drawable.ui_ic_layers, muted);
+            head.addView(icon, new LinearLayout.LayoutParams(dp(context, 20), dp(context, 20)));
+            TextView title = new TextView(context);
+            title.setText("Panels and tasks");
+            title.setTextColor(fg);
+            title.setTextSize(16);
+            title.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
+            if (android.os.Build.VERSION.SDK_INT >= 28) title.setAccessibilityHeading(true);
+            title.setPadding(dp(context, 12), 0, 0, 0);
+            head.addView(title);
+            sheet.addView(head);
+            View divider = new View(context);
+            divider.setBackgroundColor(ColorUtils.setAlphaComponent(muted, 40));
+            sheet.addView(divider, new LinearLayout.LayoutParams(-1, Math.max(1, dp(context, 1))));
+
+            list = new LinearLayout(context);
+            list.setOrientation(LinearLayout.VERTICAL);
+            list.setPadding(0, dp(context, 6), 0, 0);
+            list.setMinimumHeight(dp(context, 3 * MIN_ROW_DP));
+            NestedScrollView scroll = new NestedScrollView(context);
+            scroll.setVerticalScrollBarEnabled(false);
+            scroll.addView(list);
+            sheet.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+            live = new Live(context);
+            dialog.setOnDismissListener(d -> live.stop());
+            // Pulses and the tick pause while the sheet's window is not visible (the app is in the background)
+            sheet.addView(new WindowProbe(context, live::setOnScreen), new LinearLayout.LayoutParams(0, 0));
+            content = sheet;
+        }
+
+        private final View content;
+
+        boolean isShowing() {
+            return dialog.isShowing();
+        }
+
+        void dismiss() {
+            dialog.dismiss();
+        }
+
+        /** The conversation's panels and tasks changed; the list is drawn again only then. */
+        void update(@NonNull List<ChatModels.Panel> nextPanels, @NonNull List<ChatModels.Task> nextTasks) {
+            if (nextPanels.equals(panels) && nextTasks.equals(tasks)) return;
+            panels = new ArrayList<>(nextPanels);
+            tasks = new ArrayList<>(nextTasks);
+            render();
+        }
+
+        private void render() {
+            live.clear();
+            list.removeAllViews();
+            long now = System.currentTimeMillis();
+            for (ChatBackground.Entry e : ChatBackground.entries(panels, tasks, unfolded)) {
+                if (e.panel != null) {
+                    list.addView(panelRow(e.panel), rowLp(context));
+                } else if (e.task != null) {
+                    list.addView(taskRow(e.task, now), rowLp(context));
+                } else {
+                    list.addView(showFinished(context, e.finished, unfolded, () -> {
+                        unfolded = !unfolded;
+                        render();
+                    }), rowLp(context));
+                }
+            }
+            if (list.getChildCount() == 0) {
+                TextView none = new TextView(context);
+                none.setText("Nothing runs in the background.");
+                none.setTextColor(ContextCompat.getColor(context, R.color.ui_on_surface_variant));
+                none.setPadding(dp(context, 12), dp(context, 16), dp(context, 12), dp(context, 16));
+                list.addView(none);
+            }
+            live.start();
+        }
+
+        private View panelRow(@NonNull ChatModels.Panel p) {
+            ChatBackground.Status status = ChatBackground.status(p);
+            int color = status == ChatBackground.Status.RUNNING ? ChatStateColors.working(context)
+                : status == ChatBackground.Status.DONE ? ChatStateColors.done(context)
+                : status == ChatBackground.Status.FAILED ? ChatStateColors.failed(context)
+                : ChatStateColors.quiet(context);
+            boolean stops = p.isLog() && p.running;
+            String detail = ChatBackground.panelDetail(p);
+            int end = status == ChatBackground.Status.DONE ? R.drawable.ui_ic_check
+                : status == ChatBackground.Status.FAILED ? R.drawable.ui_ic_close : 0;
+            boolean running = status == ChatBackground.Status.RUNNING;
+            Row row = new Row(context, panelIconFor(p.kind), color, p.title, false, detail, running, end, true);
+            row.view.setTag(p.paneId);
+            row.view.setContentDescription(p.title + ", " + detail);
+            row.view.setOnClickListener(v -> {
+                if (p.paneId.equals(armed)) {
+                    armed = null;
+                    render();
+                    return;
+                }
+                dismiss();
+                actions.openPanel(p.paneId);
+            });
+            row.view.setOnLongClickListener(v -> {
+                armed = p.paneId;
+                v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                render();
+                return true;
+            });
+            String act = stops ? "Stop" : "Remove";
+            ViewCompat.addAccessibilityAction(row.view, act + " panel", (v, args) -> {
+                end(p.paneId, stops);
+                return true;
+            });
+            if (p.paneId.equals(armed)) row.offer(act, stops ? R.drawable.ui_ic_stop : R.drawable.ui_ic_delete,
+                () -> end(p.paneId, stops));
+            if (running) live.pulse(row.dot);
+            return row.view;
+        }
+
+        private void end(@NonNull String paneId, boolean stop) {
+            armed = null;
+            if (stop) actions.stopPanel(paneId);
+            else actions.removePanel(paneId);
+            render();
+        }
+
+        private View taskRow(@NonNull ChatModels.Task t, long now) {
+            boolean opens = ChatActivityFormat.opensTranscript(t);
+            boolean command = ChatActivityFormat.copyable(t);
+            int color = t.isRunning() ? ChatStateColors.working(context)
+                : "completed".equals(t.status) ? ChatStateColors.done(context)
+                : "failed".equals(t.status) ? ChatStateColors.failed(context) : ChatStateColors.quiet(context);
+            int end = t.isRunning() ? 0 : "completed".equals(t.status) ? R.drawable.ui_ic_check
+                : "failed".equals(t.status) ? R.drawable.ui_ic_close : R.drawable.ui_ic_stop;
+            Row row = new Row(context, iconFor(t.kind), color, t.label, command,
+                ChatActivityFormat.stateLine(t, now), t.isRunning(), end, opens);
+            if (opens) {
+                row.view.setOnClickListener(v -> {
+                    dismiss();
+                    actions.openTask(t);
+                });
+            } else {
+                row.view.setClickable(false);
+            }
+            if (command) {
+                row.view.setOnLongClickListener(v -> {
+                    ClipboardManager cm = (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("command", t.label));
+                    v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                    Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show();
+                    return true;
+                });
+            }
+            if (t.isRunning()) {
+                live.pulse(row.dot);
+                live.track(row.detail, t);
+            }
+            return row.view;
         }
     }
 
     /**
-     * Lists {@code tasks} in sections (subagents, background commands, monitors), the running ones first. A tap
-     * on a subagent with a transcript opens it through {@code client}; a long press on a command copies it.
+     * Shows the list of {@code panels} and {@code tasks}. A tap on a panel or on a subagent with a transcript
+     * opens it, a long press on a panel offers Stop or Remove, one on a command copies it.
      */
-    static void show(@NonNull Context context, @NonNull ChatClient client, @NonNull String sessionId,
-                     @NonNull List<ChatModels.Task> tasks, int accent) {
-        BottomSheetDialog dialog = ChatSheets.create(context);
+    @NonNull
+    static ListSheet show(@NonNull Context context, @NonNull List<ChatModels.Panel> panels,
+                          @NonNull List<ChatModels.Task> tasks, int accent, @NonNull Actions actions) {
+        ListSheet sheet = new ListSheet(context, accent, actions);
+        sheet.panels = new ArrayList<>(panels);
+        sheet.tasks = new ArrayList<>(tasks);
+        sheet.render();
+        showBottom(sheet.dialog, sheet.content, 0.5f, ViewGroup.LayoutParams.WRAP_CONTENT);
+        return sheet;
+    }
+
+    /** The sheet's surface: a little lighter than the chat in the dark, as the panels' sheet. */
+    private static int raised(Context context) {
         int surface = ContextCompat.getColor(context, R.color.ui_surface);
         int fg = ContextCompat.getColor(context, R.color.ui_on_surface);
-        int muted = ContextCompat.getColor(context, R.color.ui_on_surface_variant);
+        return ColorUtils.blendARGB(surface, fg, ChatStateColors.dark(context) ? 0.08f : 0f);
+    }
 
-        LinearLayout sheet = sheetRoot(context, surface, muted);
-        sheet.addView(handle(context, muted), handleLp(context));
+    /** One row: the kind's icon in its state's colour, the name over a quiet line, a mark and a chevron. */
+    private static final class Row {
+        final LinearLayout view;
+        final TextView detail;
+        final View dot;
+        private final LinearLayout end;
 
-        TextView title = new TextView(context);
-        title.setText("Activity");
-        title.setTextColor(fg);
-        title.setTextSize(18);
-        title.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
-        sheet.addView(title);
-        String summary = ChatActivityFormat.summary(tasks);
-        TextView sub = new TextView(context);
-        sub.setText(summary.isEmpty() ? "Nothing running in the background." : summary);
-        sub.setTextColor(muted);
-        sub.setTextSize(13);
-        sub.setPadding(0, dp(context, 2), 0, dp(context, 12));
-        sheet.addView(sub);
+        Row(Context context, @DrawableRes int iconRes, int color, String label, boolean command, String detailText,
+            boolean running, @DrawableRes int mark, boolean opens) {
+            int fg = ContextCompat.getColor(context, R.color.ui_on_surface);
+            int muted = ContextCompat.getColor(context, R.color.ui_on_surface_variant);
+            view = new LinearLayout(context);
+            view.setGravity(Gravity.CENTER_VERTICAL);
+            view.setMinimumHeight(dp(context, MIN_ROW_DP));
+            view.setPadding(dp(context, 10), dp(context, 6), dp(context, 6), dp(context, 6));
+            view.setBackground(ripple(context, 0, muted));
+            view.setClickable(true);
+            view.setFocusable(true);
+            view.addView(icon(context, iconRes, color),
+                new LinearLayout.LayoutParams(dp(context, 20), dp(context, 20)));
 
-        LinearLayout list = new LinearLayout(context);
-        list.setOrientation(LinearLayout.VERTICAL);
-        NestedScrollView scroll = new NestedScrollView(context);
-        scroll.setVerticalScrollBarEnabled(false);
-        scroll.addView(list);
-        sheet.addView(scroll, new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            LinearLayout info = new LinearLayout(context);
+            info.setOrientation(LinearLayout.VERTICAL);
+            info.setPadding(dp(context, 14), 0, dp(context, 8), 0);
+            TextView name = new TextView(context);
+            name.setText(label);
+            name.setTextColor(fg);
+            name.setTextSize(command ? 14 : 15);
+            name.setTypeface(command ? Typeface.MONOSPACE : Typeface.SANS_SERIF, Typeface.BOLD);
+            name.setSingleLine();
+            name.setEllipsize(TextUtils.TruncateAt.END);
+            info.addView(name);
+            detail = new TextView(context);
+            detail.setText(detailText);
+            detail.setTextColor(muted);
+            detail.setTextSize(13);
+            detail.setSingleLine();
+            detail.setEllipsize(TextUtils.TruncateAt.END);
+            info.addView(detail);
+            view.addView(info, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
 
-        Live live = new Live(context);
-        dialog.setOnDismissListener(d -> live.stop());
-        // Pulses and the tick pause while the sheet's window is not visible (the app is in the background)
-        sheet.addView(new WindowProbe(context, live::setOnScreen), new LinearLayout.LayoutParams(0, 0));
-        Set<String> expanded = new HashSet<>();
-        Runnable[] render = new Runnable[1];
-        render[0] = () -> {
-            live.clear();
-            list.removeAllViews();
-            long now = System.currentTimeMillis();
-            for (ChatActivityFormat.Section section : ChatActivityFormat.sections(tasks)) {
-                list.addView(sectionHeader(context, section, muted), headerLp(context));
-                boolean open = expanded.contains(section.kind);
-                for (ChatModels.Task t : section.running) {
-                    list.addView(row(context, t, now, live, accent, () -> open(dialog, context, client, sessionId,
-                        t, accent)), rowLp(context));
-                }
-                if (!section.hasFinished()) continue;
-                list.addView(showFinished(context, section, open, accent, () -> {
-                    if (!expanded.remove(section.kind)) expanded.add(section.kind);
-                    render[0].run();
-                }), rowLp(context));
-                if (open) {
-                    for (ChatModels.Task t : section.finished) {
-                        list.addView(row(context, t, now, live, accent, () -> open(dialog, context, client,
-                            sessionId, t, accent)), rowLp(context));
-                    }
-                }
+            end = new LinearLayout(context);
+            end.setGravity(Gravity.CENTER_VERTICAL);
+            dot = new View(context);
+            GradientDrawable dotBg = new GradientDrawable();
+            dotBg.setShape(GradientDrawable.OVAL);
+            dotBg.setColor(color);
+            dot.setBackground(dotBg);
+            if (running) {
+                end.addView(dot, new LinearLayout.LayoutParams(dp(context, 9), dp(context, 9)));
+            } else if (mark != 0) {
+                end.addView(icon(context, mark, color),
+                    new LinearLayout.LayoutParams(dp(context, 18), dp(context, 18)));
             }
-            live.start();
-        };
-        render[0].run();
-        showBottom(dialog, sheet, 0.5f, ViewGroup.LayoutParams.WRAP_CONTENT);
+            ImageView chevron = icon(context, R.drawable.ui_ic_chevron_right, muted);
+            chevron.setVisibility(opens ? View.VISIBLE : View.INVISIBLE);
+            LinearLayout.LayoutParams chevronLp = new LinearLayout.LayoutParams(dp(context, 20), dp(context, 20));
+            chevronLp.setMarginStart(dp(context, 10));
+            end.addView(chevron, chevronLp);
+            view.addView(end);
+        }
+
+        /** The mark and the chevron give way to the button a long press asks for. */
+        void offer(String label, @DrawableRes int iconRes, Runnable act) {
+            Context context = view.getContext();
+            int red = ChatStateColors.failed(context);
+            end.removeAllViews();
+            LinearLayout button = new LinearLayout(context);
+            button.setGravity(Gravity.CENTER);
+            button.setMinimumHeight(dp(context, 48));
+            button.setPadding(dp(context, 12), 0, dp(context, 12), 0);
+            button.setBackground(ripple(context, ColorUtils.setAlphaComponent(red, 36), red));
+            button.setClickable(true);
+            button.setFocusable(true);
+            button.setOnClickListener(v -> act.run());
+            button.addView(icon(context, iconRes, red),
+                new LinearLayout.LayoutParams(dp(context, 18), dp(context, 18)));
+            TextView text = new TextView(context);
+            text.setText(label);
+            text.setTextColor(red);
+            text.setTextSize(14);
+            text.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
+            text.setPadding(dp(context, 6), 0, 0, 0);
+            button.addView(text);
+            end.addView(button);
+        }
     }
 
-    private static void open(BottomSheetDialog dialog, Context context, ChatClient client, String sessionId,
-                             ChatModels.Task t, int accent) {
-        dialog.dismiss();
-        showTranscript(context, client, sessionId, t, accent);
-    }
-
-    /** Header of a section: its name and how many entries it holds. */
-    private static View sectionHeader(Context context, ChatActivityFormat.Section section, int muted) {
-        LinearLayout header = new LinearLayout(context);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(dp(context, 4), 0, dp(context, 4), 0);
+    private static ImageView icon(Context context, @DrawableRes int res, int color) {
         ImageView icon = new ImageView(context);
-        icon.setImageResource(iconFor(section.kind));
-        icon.setImageTintList(ColorStateList.valueOf(muted));
-        LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(dp(context, 16), dp(context, 16));
-        iconLp.setMarginEnd(dp(context, 8));
-        header.addView(icon, iconLp);
-        TextView text = new TextView(context);
-        text.setText(ChatActivityFormat.sectionTitle(section.kind) + " · " + section.count());
-        text.setTextColor(muted);
-        text.setTextSize(12.5f);
-        text.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
-        text.setLetterSpacing(0.03f);
-        header.addView(text);
-        return header;
+        icon.setImageResource(res);
+        icon.setImageTintList(ColorStateList.valueOf(color));
+        icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        return icon;
     }
 
-    /** The "Show N finished" row of a collapsed section; it is a button, so it ripples and has a chevron. */
-    private static View showFinished(Context context, ChatActivityFormat.Section section, boolean open,
-                                     int accent, Runnable onClick) {
+    /** The "Show N finished" row; it is a button, so it ripples and has a chevron. */
+    private static View showFinished(Context context, int count, boolean open, Runnable onClick) {
+        int muted = ContextCompat.getColor(context, R.color.ui_on_surface_variant);
         LinearLayout row = new LinearLayout(context);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setMinimumHeight(dp(context, MIN_ROW_DP));
-        row.setPadding(dp(context, 12), 0, dp(context, 12), 0);
-        row.setBackground(ripple(context, 0, accent));
+        row.setMinimumHeight(dp(context, 48));
+        row.setPadding(dp(context, 10), 0, dp(context, 10), 0);
+        row.setBackground(ripple(context, 0, muted));
         row.setClickable(true);
+        row.setFocusable(true);
         row.setOnClickListener(v -> onClick.run());
-        TextView text = new TextView(context);
-        text.setText(ChatActivityFormat.showFinishedLabel(section.finished.size(), open));
-        text.setTextColor(accent);
-        text.setTextSize(13.5f);
-        text.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
-        row.addView(text, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        ImageView arrow = chevron(context, R.drawable.ui_ic_menu_chevron_down, accent);
+        ImageView arrow = icon(context, R.drawable.ui_ic_menu_chevron_down, muted);
         arrow.setRotation(open ? 180f : 0f);
-        row.addView(arrow);
+        row.addView(arrow, new LinearLayout.LayoutParams(dp(context, 20), dp(context, 20)));
+        TextView text = new TextView(context);
+        text.setText(ChatActivityFormat.showFinishedLabel(count, open));
+        text.setTextColor(muted);
+        text.setTextSize(14);
+        text.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
+        text.setPadding(dp(context, 14), 0, 0, 0);
+        row.addView(text);
         return row;
-    }
-
-    private static ImageView chevron(Context context, @DrawableRes int res, int color) {
-        ImageView chevron = new ImageView(context);
-        chevron.setImageResource(res);
-        chevron.setImageTintList(ColorStateList.valueOf(color));
-        chevron.setLayoutParams(new LinearLayout.LayoutParams(dp(context, 20), dp(context, 20)));
-        return chevron;
     }
 
     /** A rounded ripple, over a filled card when {@code fill} is not 0. */
@@ -209,96 +424,6 @@ final class ChatActivitySheet {
         return new RippleDrawable(ColorStateList.valueOf(ColorUtils.setAlphaComponent(accent, 70)), content, mask);
     }
 
-    private static View row(Context context, ChatModels.Task t, long now, Live live, int accent,
-                            Runnable onClick) {
-        int shelf = ContextCompat.getColor(context, R.color.ui_session_shelf);
-        int fg = ContextCompat.getColor(context, R.color.ui_on_surface);
-        int muted = ContextCompat.getColor(context, R.color.ui_on_surface_variant);
-        boolean opens = ChatActivityFormat.opensTranscript(t);
-        boolean command = ChatActivityFormat.copyable(t);
-        int color = statusColor(t.status, accent);
-
-        LinearLayout row = new LinearLayout(context);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setMinimumHeight(dp(context, MIN_ROW_DP));
-        row.setPadding(dp(context, 12), dp(context, 8), dp(context, 12), dp(context, 8));
-        if (opens) {
-            // Looks like a button: a filled card with a ripple and a chevron.
-            row.setBackground(ripple(context, ColorUtils.setAlphaComponent(shelf, 220), accent));
-            row.setClickable(true);
-            row.setOnClickListener(v -> onClick.run());
-        }
-        if (command) {
-            row.setOnLongClickListener(v -> {
-                ClipboardManager cm = (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
-                if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("command", t.label));
-                v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
-                Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show();
-                return true;
-            });
-        }
-
-        FrameLayout badge = new FrameLayout(context);
-        GradientDrawable badgeBg = new GradientDrawable();
-        badgeBg.setShape(GradientDrawable.OVAL);
-        badgeBg.setColor(ColorUtils.setAlphaComponent(color, 40));
-        badge.setBackground(badgeBg);
-        ImageView icon = new ImageView(context);
-        icon.setImageResource(iconFor(t.kind));
-        icon.setImageTintList(ColorStateList.valueOf(color));
-        badge.addView(icon, new FrameLayout.LayoutParams(dp(context, 20), dp(context, 20), Gravity.CENTER));
-        LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(dp(context, 36), dp(context, 36));
-        badgeLp.setMarginEnd(dp(context, 12));
-        row.addView(badge, badgeLp);
-
-        LinearLayout info = new LinearLayout(context);
-        info.setOrientation(LinearLayout.VERTICAL);
-        TextView label = new TextView(context);
-        label.setText(t.label);
-        label.setTextColor(fg);
-        label.setTextSize(command ? 13 : 14);
-        label.setSingleLine();
-        label.setEllipsize(TextUtils.TruncateAt.END);
-        if (command) label.setTypeface(Typeface.MONOSPACE);
-        info.addView(label);
-
-        LinearLayout state = new LinearLayout(context);
-        state.setGravity(Gravity.CENTER_VERTICAL);
-        View dot = new View(context);
-        GradientDrawable dotBg = new GradientDrawable();
-        dotBg.setShape(GradientDrawable.OVAL);
-        dotBg.setColor(color);
-        dot.setBackground(dotBg);
-        LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dp(context, 7), dp(context, 7));
-        dotLp.setMarginEnd(dp(context, 6));
-        state.addView(dot, dotLp);
-        TextView line = new TextView(context);
-        line.setText(ChatActivityFormat.stateLine(t, now));
-        line.setTextColor(muted);
-        line.setTextSize(12);
-        line.setSingleLine();
-        line.setEllipsize(TextUtils.TruncateAt.END);
-        state.addView(line);
-        LinearLayout.LayoutParams stateLp = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        stateLp.topMargin = dp(context, 2);
-        info.addView(state, stateLp);
-        row.addView(info, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        if (t.isRunning()) live.track(dot, line, t);
-
-        if (opens) {
-            LinearLayout.LayoutParams chevronLp = new LinearLayout.LayoutParams(dp(context, 20), dp(context, 20));
-            chevronLp.setMarginStart(dp(context, 8));
-            ImageView chevron = chevron(context, R.drawable.ui_ic_chevron_right, muted);
-            row.addView(chevron, chevronLp);
-        }
-        return row;
-    }
-
-    /**
-     * The running rows: their time ticks every second and their dot pulses (unless the system's animations are
-     * off). Stopped when the sheet goes away.
-     */
     /** A zero-size view that reports whether its window is visible. */
     private static final class WindowProbe extends View {
         private final java.util.function.Consumer<Boolean> listener;
@@ -337,9 +462,13 @@ final class ChatActivitySheet {
 
         Live(Context context) { }
 
-        void track(View dot, TextView line, ChatModels.Task task) {
+        /** The time of a running task's line ticks. */
+        void track(TextView line, ChatModels.Task task) {
             lines.add(line);
             running.add(task);
+        }
+
+        void pulse(View dot) {
             if (!ChatWorkingIndicator.animationsEnabled()) return;
             ObjectAnimator pulse = ObjectAnimator.ofFloat(dot, View.ALPHA, 1f, 0.3f);
             pulse.setDuration(900);
@@ -388,7 +517,7 @@ final class ChatActivitySheet {
 
     /** A subagent's transcript, read only: the newest page, older ones when scrolled to the top. */
     static void showTranscript(@NonNull Context context, @NonNull ChatClient client, @NonNull String sessionId,
-                               @NonNull ChatModels.Task task, int accent) {
+                               @NonNull ChatModels.Task task, int accent, @Nullable Runnable back) {
         String transcript = task.transcript;
         if (transcript == null) return;
         BottomSheetDialog dialog = ChatSheets.create(context);
@@ -401,7 +530,19 @@ final class ChatActivitySheet {
         root.setPadding(0, dp(context, 10), 0, 0);
         LinearLayout header = new LinearLayout(context);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(dp(context, 14), dp(context, 4), dp(context, 10), dp(context, 8));
+        header.setPadding(dp(context, back != null ? 2 : 14), dp(context, 4), dp(context, 10), dp(context, 8));
+        if (back != null) {
+            ImageView up = icon(context, R.drawable.ui_ic_chevron_left, muted);
+            up.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+            up.setContentDescription("All panels and tasks");
+            up.setPadding(dp(context, 12), dp(context, 12), dp(context, 12), dp(context, 12));
+            up.setBackground(ripple(context, 0, muted));
+            up.setOnClickListener(v -> {
+                dialog.dismiss();
+                back.run();
+            });
+            header.addView(up, new LinearLayout.LayoutParams(dp(context, 48), dp(context, 48)));
+        }
         LinearLayout titleCol = new LinearLayout(context);
         titleCol.setOrientation(LinearLayout.VERTICAL);
         TextView name = new TextView(context);
@@ -535,14 +676,6 @@ final class ChatActivitySheet {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.bottomMargin = dp(context, 4);
-        return lp;
-    }
-
-    private static LinearLayout.LayoutParams headerLp(Context context) {
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = dp(context, 10);
-        lp.bottomMargin = dp(context, 6);
         return lp;
     }
 

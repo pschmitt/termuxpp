@@ -747,6 +747,8 @@ public final class ChatModels {
         @NonNull public final String windowName;
         @NonNull public final String paneId;
         @NonNull public final String cwd;
+        /** The tmux session's name; empty from older daemons ({@link #tmuxSession} may be its id). */
+        @NonNull public String tmuxSessionName = "";
         @Nullable public final String state;
         @Nullable public final String prompt;
         @Nullable public final String title;
@@ -856,6 +858,7 @@ public final class ChatModels {
         }
 
         private void copyFactsTo(@NonNull Session copy) {
+            copy.tmuxSessionName = tmuxSessionName;
             copy.look = look;
             copy.model = model;
             copy.permissionMode = permissionMode;
@@ -927,6 +930,7 @@ public final class ChatModels {
                 optNonEmpty(obj, "lastSnippet"),
                 QuickOption.listFromJson(obj.optJSONArray("options"))
             );
+            session.tmuxSessionName = obj.optString("tmuxSessionName", "");
             session.look = AgentLook.fromJson(obj);
             session.model = optNonEmpty(obj, "model");
             session.permissionMode = optNonEmpty(obj, "permissionMode");

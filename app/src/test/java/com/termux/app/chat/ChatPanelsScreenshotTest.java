@@ -68,9 +68,8 @@ public class ChatPanelsScreenshotTest {
         String dir = System.getenv("TPP_SCREENSHOTS");
         if (dir == null || dir.isEmpty()) return;
         new File(dir).mkdirs();
-        draw(dir, "panels-chips-" + mode, 0);
+        draw(dir, "panels-closed-" + mode, 0);
         draw(dir, "panels-close-" + mode, 2);
-        draw(dir, "panels-statusrow-idle-" + mode, 3);
         draw(dir, "panels-one-running-" + mode, 5);
         for (int i = 1; i < 4; i++) {
             pulledOut = i / 4f;
@@ -123,13 +122,11 @@ public class ChatPanelsScreenshotTest {
             @Override public void onSend() { }
             @Override public void onStop() { }
         });
-        panels.setChipRowListener(bar.runRow::refreshVisibility);
-        panels.setDoneListener(p -> bar.runRow.bindDone(p, p != null && panels.isArmed(p.paneId)));
-        // The one status row: the running command and "Send to background" at the left, the compact chips and
-        // the background pill at the right
-        if (scene == 3) bar.setRunning(null, 0, false, 1);
-        else if (scene != 0 && scene < 5) bar.setRunning("Run the tests and the debug build", false,
-            System.currentTimeMillis() - 103_000, true, scene == 2 ? 2 : 0);
+        panels.setPanelsListener(() -> header.setBackground(panels.panels(), java.util.Collections.emptyList()));
+        panels.setBackAction(() -> { });
+        // The status row: the running command and "Send to background"; the panels are behind the header's button
+        if (scene != 0 && scene < 5) bar.setRunning("Run the tests and the debug build", false,
+            System.currentTimeMillis() - 103_000, true);
         bar.update(false, false, 0xFFD97757);
         LinearLayout composer = new LinearLayout(c);
         composer.addView(bar.pill, new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT));

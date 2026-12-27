@@ -142,7 +142,7 @@ the section named in the first column.
 | `sessions.chat.uploads.strip-location` | `true` | Remove the location and other EXIF data from photos you send. Large photos are shrunk either way (see [Composer](#composer)); with this off they keep their EXIF data. |
 | `sessions.chat.last-prompt-button` | `top` | Place of the "Your prompt" pill (and its rail) while scrolled up: `top`, `bottom` (stacked above the "Latest" pill) or `off`. |
 | `sessions.chat.back-button` | `conversations` | What the back button or gesture does once the keyboard and open lists are closed: `conversations` opens the conversation list, and back in that list leaves the app; `terminal` closes the chat and shows the terminal; `leave` leaves the app. Leaving keeps the chat open. |
-| `sessions.chat.scroll-to-bottom-button` | `center` | Place of the "Latest" pill along the bottom edge: `center`, `left` (right of the activity button), `right` or `off`. |
+| `sessions.chat.scroll-to-bottom-button` | `center` | Place of the "Latest" pill along the bottom edge: `center`, `left`, `right` or `off`. |
 | `sessions.chat.agents` | empty | JSON list that overrides, removes (`"enabled": false`) or adds agents of the new conversation sheet. The host's own list wins as the base. |
 | `sessions.chat.hosts` | empty | Hosts the new conversation sheet offers although they are not connected yet. |
 | `sessions.chat.url`, `sessions.chat.token` | `http://127.0.0.1:7502`, empty | A daemon reached over TCP. `tmux-harnessd` listens on a socket only, so these are unused with it. |
@@ -156,12 +156,27 @@ the section named in the first column.
 
 ### Header
 
-The header is one quiet row. The button on the left opens the conversation
-list. Next to it are the agent's avatar (its colour and icon, with a dot for
-its state), the conversation's title and under it one line, for example
-`host-a · Opus 4.7 · high · +12% pace` (the model, the reasoning effort when the
-agent reports one, and the pace; parts that are not known are left out). A tap
-on the avatar or the text opens the info sheet.
+The header is one quiet row, laid out like the one of tmux-harness's web UI on a
+phone. From left to right:
+
+- The button that opens the conversation list, with the number of *other* agents
+  that wait for you in a red badge.
+- The agent's logo in its colour and, next to it, the conversation's name with
+  the state right after it: a yellow hourglass while the agent works (it turns
+  over every five seconds; with the word `Compacting` while it compacts), a red
+  bell while it waits for you (it rings every four), a green check when it is
+  done, a red mark after an error, a quiet one while idle. A long name is cut
+  off so that the state stays. Nothing moves while the header is not on screen
+  or when Android's animations are off.
+- Under the name the computer and the window number (`host-a  7`), with the tmux
+  session's name only when it is not `main` (`work:7`), then the model, the
+  reasoning effort and the usage pace as far as they fit whole (the pace goes
+  last). Model and effort are written out: `Opus 5.6 (1M)`, `GPT-6.3 Astra`,
+  `Extra high`. A connection or error text takes the place of this line. A tap
+  on the logo or the text opens the info sheet.
+- The button for [panels and background tasks](#panels-and-background-tasks),
+  only when there are any.
+- The button to the terminal, the other view of the same window.
 
 ### Conversation list
 
@@ -364,7 +379,7 @@ buttons around a 36dp pill:
   pill goes when the first prompt is at the top. Where the next tap goes comes from
   the scroll position, so scrolling by hand in between works: it is always the
   last prompt above the first visible message.
-* **Latest** sits at the bottom, clear of the activity button, with an accent badge
+* **Latest** sits at the bottom, with an accent badge
   for the messages that arrived since you scrolled up (no badge at 0). It scrolls to
   the end.
 
@@ -475,10 +490,10 @@ Send a prompt that starts with `!` to run a shell command in the agent, where
 the agent supports it.
 
 The composer has at most two rows: one **status row** at the top and the input
-row. The status row (the "run row") holds what runs and the panels' chips (see
-"Panels"); it is 44 dp high and only as wide as what it shows: a tab at the right end
-of the input's rounded surface. When it needs nearly the whole width it takes all of it. Only the upload
-row may add a transient row between the two.
+row. The status row (the "run row") holds the command that runs (see [Run
+row](#run-row)); it is 44 dp high and only as wide as what it shows: a tab at the
+right end of the input's rounded surface. When it needs nearly the whole width it
+takes all of it. Only the upload row may add a transient row between the two.
 
 #### Sharing from other apps
 
@@ -500,39 +515,39 @@ sheet can show it. A closed conversation goes away.
 
 ### Run row
 
-The status row at the top of the composer is there only while a command runs, a
-background task runs or the conversation has a panel; with none of these it is
-gone and takes no space. At the left it holds:
+The status row at the top of the composer is there only while a foreground
+command runs; else it is gone and takes no space. It holds the command with its
+time and, where the agent can move it, the "Send to background" button. It shows
+the command's title (the agent's description, such as `Commit, bump, deploy,
+verify`) and the command line itself only when there is no title. Tapping it
+scrolls the conversation to that command's entry and opens it (and the group it
+sits in), so you see the full command and its output. While it shows, the list
+has no separate "Running …" row; with prompts queued it only says how many
+(`2 queued`). Thinking and compaction show only in the list. The time is the only
+thing that changes every second; it ticks only while the row is on screen, and
+the dots animate only then, too. Text follows the chat font size. "Send to
+background" exists only for agents that report it (Claude today, see the table
+below).
 
-- the foreground command with its time and, where the agent can move it, the
-  "Send to background" button (see above). It shows the command's title (the
-  agent's description, such as `Commit, bump, deploy, verify`) and the command
-  line itself only when there is no title. Tapping it scrolls the
-  conversation to that command's entry and opens it (and the group it sits
-  in), so you see the full command and its output. While it shows, the list has no
-  separate "Running …" row; with prompts queued it only says how many
-  (`2 queued`). Thinking and compaction show only in the list;
-At the right it holds the panels' compact chips (see "Panels"), which scroll
-sideways when they do not fit and never push the left text below 96 dp, then:
+### Panels and background tasks
 
-- a pill with a stack icon and a count badge while background commands,
-  monitors or subagents run (`3 running in the background` for screen readers).
-  It opens the activity sheet with the running and the recent finished
-  background tasks. A subagent that has a transcript opens it read-only, with
-  the same rendering.
+One button in the header leads to everything that runs beside the agent: its
+panels and its background commands, monitors and subagents. It shows how many of
+them run (yellow while any does), a red dot when a panel failed and a thin bar of
+the steps while a progress panel runs. It is gone when there is nothing; finished
+tasks alone keep it for ten minutes.
 
-With only background tasks running, the left shows the muted label `1 in
-background`; tapping it or the pill opens the activity sheet. With nothing running
-and a finished log or progress panel, the left says how the last one to finish ended:
-`✓ deploy done`, `✗ nix flake check failed (exit 1)`. Tapping that opens the panel, a
-long press arms closing it. A running command or progress step takes its place, and it
-goes with its panel. With only running panels the row is just their chips. The "Send to background"
-button is the 44 dp icon button (arrow down, content description "Send to
-background") between the time and the chips. The time is the only thing that changes every
-second; it ticks only while the row is on screen, and the dots animate only
-then, too. Text follows the chat font size. "Send to background" exists only
-for agents that report it (Claude today, see the table below); the count covers
-every agent.
+A tap opens one bottom sheet, **Panels and tasks**: failed and running panels
+first, then the running tasks, the other panels, and the finished tasks folded
+behind **Show N finished**. Each row has its kind's icon in the colour of its
+state, its name and a line such as `Running · 1 of 3 · Copy`, `Failed · Log` or
+`Done · 41s`. A tap on a panel opens it; a subagent that has a transcript opens
+it read-only, with the same rendering; both have a back button to the list when
+there is more than one thing. A long press on a panel offers **Stop** (a log
+whose command runs) or **Remove** in its row (screen readers have the same as an
+action); a long press on a command copies it. With exactly one panel and no
+tasks the button opens that panel directly. While a panel is open, the button
+closes it.
 
 ### Panels
 
@@ -545,17 +560,14 @@ again replaces the diff in the same panel. The agent opens them with
 `tmux-harness panel open|diff|image|file|progress` (see the tmux-harness
 design, "Panels"); on the laptop they are ordinary tmux panes showing the same.
 
-Panels live in the composer. While the conversation has panels, the composer's
-status row (see "Run row"; there is no separate chip row) holds compact chips at
-its right, one per panel in the host's order, before the background pill. A chip is
-a 32 dp rounded pill (its touch area is 44 dp square or more) with only the kind's
-icon and, for a log, a status dot: amber and pulsing while the command runs, green
-after exit 0, red after any other exit status. A progress chip shows `3/4`. Chips
-carry no names; screen readers hear them (see Chips below). The chips scroll
-sideways when they do not fit. Tapping a chip opens that panel as a drawer, by default edge to edge between the
-messages and the input (see [Layouts](#panel-layouts)).
+A panel is reached through the header's button (see above); it opens as a
+drawer, by default a bottom sheet (see [Layouts](#panel-layouts)). Where the
+layout has tabs, the other panels are tabs beside the open one: a 32 dp rounded
+pill (its touch area is 44 dp square or more) with only the kind's icon and, for
+a log, a status dot: amber and pulsing while the command runs, green after exit 0,
+red after any other exit status. A progress tab shows `3/4`.
 
-| Kind | Chip | Drawer |
+| Kind | Icon | Drawer |
 | --- | --- | --- |
 | log | terminal icon, status dot | the pane's live lines, `exit N` once ended |
 | diff | diff icon | the colored unified diff, a header per file with its `+N -M`; the bar shows the totals |
@@ -571,23 +583,6 @@ view is open. (It uses the phone's clock against the host's timestamps for the
 running step; a clock that is far off shows a too short estimate, never a wrong
 step.)
 
-When no command runs and a progress panel has a running step, the left part of
-the status row shows that step: its label in
-semi-bold, ellipsized, followed by a muted `~5 min left` (only from 5 s on, and
-only once a step has finished), and under it a thin rounded bar of the finished
-steps over all steps. With several progress panels it follows the one whose step
-started last. A running command takes the left part back; when the progress ends
-or its panel closes, the line goes (and the row, too, if nothing else is in it). Tapping it opens that panel's drawer, like its chip; a long
-press arms closing the panel (the line turns red, `Tap again to remove`) and a tap
-within 3 s closes it in tmux, again like its chip. Swiping the line sideways
-(either way) does the same as the long press: it follows the finger and fades, and
-released past about a third of its width (or flung) it springs back and arms
-closing; a shorter swipe only springs back. It is claimed only once the movement is
-clearly horizontal, so the tap, the long press and scrolling the conversation are
-unaffected. A screen reader hears `Step 3 of 5, Evaluate importer, about 5 minutes left`. The time
-left is refreshed when the panel changes and at most every 30 s while a step
-runs; that timer stops when the row is hidden or detached.
-
 * **Buttons.** Beside maximize an open panel (but a `sheet`, which has only the second) has the same two buttons as in tmux-harness's web UI.
   **X** hides the panel and ends nothing. The other one is **Stop** while a log's command runs: a
   second tap within 3 s confirms, it sends Ctrl-C and the output stays. Otherwise it is **Remove**, which
@@ -597,12 +592,12 @@ runs; that timer stops when the row is hidden or detached.
   not scroll at all) pulls a full-width `Remove panel` button (red, 48 dp) up from the
   bottom edge, the content moving up with the finger. Released past the button's
   height it stays about 4 s and then slides away again; released earlier it slides
-  back at once. Tapping it closes the panel in tmux like a confirmed chip close, with
+  back at once. Tapping it closes the panel in tmux like a confirmed Close, with
   no second tap: revealing it was deliberate. The button is not part of the log, so
   following the tail is unchanged; nothing is drawn or measured while it is hidden.
   For screen readers the drawer has a `Remove panel` action, since the drag alone is
   not accessible.
-* **Chips.** The open chip is shown selected (a tonal accent fill). Screen readers hear
+* **Tabs.** The open panel's tab has its name; screen readers hear the others as
   `Panel gradle tests, running`, `Panel deploy, exit 0` or, for progress, `Progress Deploy, step 3
   of 4`. The "3/4" text and the drawer's bar follow the chat font size; the
   text of a log, diff or file has its own font and size (`sessions.chat.panels.font`,
@@ -616,21 +611,24 @@ runs; that timer stops when the row is hidden or detached.
   | `tabs` | edge to edge above the input | one row above the content: a tab per panel (the open one with its name), the exit status or counts, maximize, Stop or Remove, X |
   | `floating` | edge to edge above the input | a small pill over the content's top right corner; it fades while you scroll. Swipe it sideways for the next or previous panel |
   | `reading` | edge to edge down to the bottom | the row of tabs is below the content and the input is folded away. The message button in the row shows it and folds it again; a draft or a staged file keeps it shown, sending folds it. A grip at the top edge resizes |
-  | `top` | under the chat's header, the messages and the composer stay below | the header shows the panel's name and status in place of its meta line, and the three buttons; a grip at the panel's bottom edge resizes; the chips stay in the status row |
+  | `top` | under the chat's header, the messages and the composer stay below | the header shows the panel's name and status in place of its meta line, and the three buttons; a grip at the panel's bottom edge resizes. The header's panels button is away while the panel is open, its buttons take that place |
 
   The **sheet** opens at a bit more than half the chat's height. Pull its grip or row up for all of it, down to
   go back to half or to hide it; a quick swipe does the same with less way. A tap beside it and Back hide it, too.
   It lies over the message field, so hide it to write (the other layouts keep the field in reach, or a button for it). When
   the agent asks something the sheet hides by itself. It has the same shape and swipes in tmux-harness's web UI.
 
-  With all but `sheet` and `top` the status row (the running command, `Send to background`, the background
-  tasks, the current step) is away while a panel is open and comes back when it closes.
-* **Drawer.** The body sits on the code background, 250 dp high by default. **Swipe up** on the status row to
-  bring out a panel: the one whose chip the swipe starts on, else the one that was open last. The
+  In every layout the way in is the header's button. With more than one thing beside the agent, the open
+  panel has a **back** button, first in its row (with `top`, first of the header's buttons), that goes to the
+  list; after **Remove** the list comes up again when something is left. With all but `sheet` and `top` the
+  status row (the running command and `Send to background`) is away while a panel is open and comes back when
+  it closes.
+* **Drawer.** The body sits on the code background, 250 dp high by default. While a command runs, **swipe up** on the status row to
+  bring out the panel that was open last (else the one with a running step, else the newest). The
   drawer follows the finger and goes on by itself when it lifts; a short, slow pull goes back. With `top` the
   swipe up opens the panel, too, and a swipe down on the chat's header pulls it out. **Swipe** its row, pill or grip
   quickly towards the edge it hangs from (down; up for `top`) to close it, or tap the open panel's tab
-  or chip (not with `sheet`). Drag the row, pill or grip slowly to resize it (120 dp up to what the header, the input and
+  (not with `sheet`). Drag the row, pill or grip slowly to resize it (120 dp up to what the header, the input and
   a few lines of the chat leave; dragged well below the smallest height it closes, too); the app remembers the
   height. Swipes on the content itself only scroll it. Maximize puts the drawer over the messages and
   restores it; dragging or closing it ends that, too. Screen readers have `Hide the panel` and `Next panel`
@@ -638,22 +636,20 @@ runs; that timer stops when the row is hidden or detached.
   foregrounds and bold; nothing else); it follows the newest line until you scroll up.
   Long lines do not wrap: drag a log, diff or file sideways to read on, all lines move
   together. A drag keeps to the direction it starts in, and new output does not move the
-  view back to the left. Only one panel is open at a time: another tab or chip swaps
+  view back to the left. Only one panel is open at a time: another tab swaps
   the body.
 * **Keyboard.** The soft keyboard shrinks the chat, and the drawer shrinks with it so that
   the input stays on screen: it is capped at what is left once the header, the status row and
   the input have their space. When the keyboard leaves it less than 72 dp it is hidden
-  (the panel stays open and its chip selected) and comes back when the keyboard goes.
-* **Long press** on any chip arms Remove: the chip turns red and shows a trash icon (`Remove panel gradle tests, tap again to confirm` for screen readers); a second
-  tap within a moment closes the panel's pane in tmux too, running or not
-  (`POST /v1/panels/PANE/close`, what the agent's `tmux-harness panel close` does),
-  otherwise it disarms. The chip pops and folds away while the others slide in, an open
-  drawer drops with it, and the chip area folds in after the last chip (the status row goes too when nothing else runs); a close the daemon
-  refuses brings the chip back. There is nothing to type into a panel; use the terminal
-  for that.
+  (the panel stays open) and comes back when the keyboard goes.
+* **Long press** on a tab arms Remove: it turns red and shows a trash icon (`Remove panel gradle tests, tap again
+  to confirm` for screen readers); a second tap within a moment closes the panel's pane in tmux too, running or not
+  (`POST /v1/panels/PANE/close`, what the agent's `tmux-harness panel close` does), otherwise it disarms. The tab
+  pops and folds away while the others slide in, and an open drawer of it drops with it; a close the daemon
+  refuses brings the panel back. There is nothing to type into a panel; use the terminal for that.
 * **Content.** Only an open log drawer holds its stream open (`GET /v1/panels/PANE/stream`),
   and only while the chat is shown: closing the drawer, opening another panel or
-  conversation or leaving the chat closes it, and nothing is read for a chip alone. A dropped
+  conversation or leaving the chat closes it, and nothing is read for a panel that is not open. A dropped
   connection is retried every few seconds while the drawer stays open. An open diff,
   image or file is fetched once (`GET /v1/panels/PANE/content`) and again when the panel's
   source changes (the agent shows another diff, image or file); a progress panel needs no
@@ -661,8 +657,7 @@ runs; that timer stops when the row is hidden or detached.
   a recycling list, the file view draws the lines in its window).
 * **Gone and finished.** A panel disappears when it leaves the session's `panels`
   (the host closes its pane); an open drawer of it closes. Opening another conversation
-  rebinds the chips and closes the drawer. A finished log keeps its exit status chip until
-  then. There is no setting to bring back the old floating buttons or the view under the header.
+  rebinds the panels and closes the drawer. A finished log stays in the list until then. There is no setting to bring back the old floating buttons or the view under the header.
 * **Older daemons.** One that sends no `kind` shows every panel as a log.
 
 ## Features
@@ -709,8 +704,9 @@ runs; that timer stops when the row is hidden or detached.
   approval (with its warning) are announced while the Chat View is open.
 - **Shell cards.** A `!` command appears as a card with the command and its
   output, folded when it is long.
-- **Activity.** Background commands, monitors and subagents are counted on a
-  pill in the composer's run row and listed in a sheet.
+- **Activity.** Background commands, monitors and subagents are counted on the
+  header's [panels and tasks button](#panels-and-background-tasks) and listed in
+  its sheet.
 - **Artifacts.** The Claude artifacts a conversation created or updated are
   listed in the info sheet, newest first; a tap opens one.
 - **Conversation switching.** Swipe over the messages, use the list, or use the

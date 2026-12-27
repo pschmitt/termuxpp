@@ -90,7 +90,10 @@ public final class ChatOverlayController {
     @Nullable private ChatNoticeCard noticeCard;
     @Nullable private LinearLayout stagedAttachmentsRow;
     /** Running background tasks of the active conversation, for the composer's run row. */
-    private int backgroundTaskCount;
+    /** The list of panels and background tasks behind the header's button, while it is open. */
+    @Nullable private ChatActivitySheet.ListSheet backgroundList;
+    /** The conversation whose panels and tasks the header shows. */
+    @Nullable private String backgroundKey;
     @Nullable private ChatPanels panels;
     @Nullable private ChatPanelPlace panelPlace;
     @NonNull private ChatPanels.Layout panelLayout = ChatPanels.Layout.SHEET;
@@ -222,6 +225,7 @@ public final class ChatOverlayController {
         @Override
         public void onSessionsChanged() {
             refreshConversations();
+            updateAsking();
         }
 
         @Override
@@ -583,6 +587,7 @@ public final class ChatOverlayController {
             });
         }
         visible = false;
+        dismissBackgroundList();
         leaveConversation();
         stopStream();
         if (panels != null) panels.setHostVisible(false);
@@ -1235,6 +1240,7 @@ public final class ChatOverlayController {
             updateMultiHostFlag(result.sessions);
         }
         refreshActivity(result.sessions);
+        updateAsking();
         followPaneIfGone(result);
     }
 
@@ -1308,7 +1314,9 @@ public final class ChatOverlayController {
             if (!s.id.equals(active.id)
                 || !java.util.Objects.equals(s.endpointUrl, active.endpointUrl)) continue;
             if (!java.util.Objects.equals(s.title, active.title) || s.pinned != active.pinned
-                || s.renamed != active.renamed) {
+                || s.renamed != active.renamed
+                || !java.util.Objects.equals(s.windowIndex, active.windowIndex)
+                || !java.util.Objects.equals(s.tmuxSessionName, active.tmuxSessionName)) {
                 // Named or pinned, here or on another device
                 activeSession = s.withId(s.id);
                 updateHeader(activeSession, currentAgentState, activeSession.prompt);
@@ -2081,6 +2089,7 @@ public final class ChatOverlayController {
             public void onCompacting(boolean isCompacting) {
                 compacting = isCompacting;
                 if (adapter != null) adapter.setCompacting(isCompacting);
+                if (header != null) header.setCompacting(isCompacting);
             }
 
             @Override
@@ -2639,7 +2648,9 @@ public final class ChatOverlayController {
         updateComposerMode();
         if (header != null) {
             header.bind(session, state);
-            bindRunRow(session);
+            header.setCompacting(compacting);
+            updateAsking();
+            updateRunRow();
             bindPanels(session);
             bindLimit(session);
             bindPace();
@@ -2672,15 +2683,7 @@ public final class ChatOverlayController {
             : MaterialColors.getColor(hostFrame, dev.pschmitt.termux.shared.R.attr.termuxUiPrimary);
     }
 
-    /**
-     * Feeds the composer's run row (the foreground command, "Send to background", the background-task pill).
-     */
-    private void bindRunRow(@NonNull ChatModels.Session session) {
-        backgroundTaskCount = ChatRunRow.count(session.tasks);
-        updateRunRow();
-    }
-
-    /** The run row follows the working model, the daemon's {@code canBackground} and the background tasks. */
+    /** The run row follows the working model, the daemon's {@code canBackground}. */
     private void updateRunRow() {
         if (composerBar == null) return;
         ChatWorkingIndicator.Model model = adapter != null ? adapter.workingModel() : null;
@@ -2697,8 +2700,7 @@ public final class ChatOverlayController {
                 code = true;
             }
         }
-        composerBar.setRunning(text, code, model != null ? model.sinceMs : 0, text != null && canBackground,
-            backgroundTaskCount);
+        composerBar.setRunning(text, code, model != null ? model.sinceMs : 0, text != null && canBackground);
     }
 
     /** The usage limit the agent hit, while it holds: an amber card above the composer; closing it is for this limit only. */
@@ -2712,7 +2714,7 @@ public final class ChatOverlayController {
 
     private void bindActivity(@NonNull ChatModels.Session session) {
         if (header != null) header.bindActivity(session);
-        bindRunRow(session);
+        updateRunRow();
         bindPanels(session);
         bindLimit(session);
     }
@@ -2721,13 +2723,81 @@ public final class ChatOverlayController {
     private void bindPanels(@NonNull ChatModels.Session session) {
         if (panels == null) return;
         panels.setHostVisible(visible);
-        panels.bind(session.panels, session.id + "@" + session.endpointUrl);
+        String key = session.id + "@" + session.endpointUrl;
+        if (!key.equals(backgroundKey)) dismissBackgroundList();
+        backgroundKey = key;
+        panels.bind(session.panels, key);
+        updateBackground();
+    }
+
+    /** The header's button, the drawer's way back and the open list follow the panels and tasks. */
+    private void updateBackground() {
+        if (header == null || panels == null) return;
+        ChatModels.Session session = activeSession;
+        List<ChatModels.Task> tasks = session == null ? java.util.Collections.emptyList() : session.tasks;
+        List<ChatModels.Panel> shown = panels.panels();
+        header.setBackground(shown, tasks);
+        panels.setTaskCount(tasks.size());
+        if (backgroundList == null) return;
+        if (backgroundList.isShowing()) backgroundList.update(shown, tasks);
+        else backgroundList = null;
+    }
+
+    /** The header's button: closes the open panel, shows the only one, or else the list. */
+    private void onBackgroundButton() {
+        if (panels == null || activeSession == null) return;
+        if (panels.openPaneId() != null) {
+            panels.close();
+        } else if (panels.panels().size() == 1 && activeSession.tasks.isEmpty()) {
+            panels.open(panels.panels().get(0).paneId);
+        } else {
+            openActivitySheet();
+        }
+    }
+
+    private void dismissBackgroundList() {
+        if (backgroundList != null) backgroundList.dismiss();
+        backgroundList = null;
+    }
+
+    /** How many other conversations wait for the user: the badge on the header's conversations button. */
+    private void updateAsking() {
+        if (header == null) return;
+        List<ChatModels.Session> all = ChatSessionHub.get().allLiveSessions(false);
+        if (all == null) all = knownConversations;
+        int count = 0;
+        ChatModels.Session active = activeSession;
+        for (ChatModels.Session s : all) {
+            boolean shown = active != null && s.id.equals(active.id)
+                && java.util.Objects.equals(s.endpointUrl, active.endpointUrl);
+            if (!shown && "waiting".equals(s.state)) count++;
+        }
+        header.setAsking(count);
     }
 
     private void openActivitySheet() {
         ChatModels.Session session = activeSession;
-        if (session == null || client == null) return;
-        ChatActivitySheet.show(activity, client, session.id, session.tasks, accentColor());
+        ChatClient source = client;
+        if (session == null || source == null || panels == null) return;
+        dismissBackgroundList();
+        backgroundList = ChatActivitySheet.show(activity, panels.panels(), session.tasks, accentColor(),
+            new ChatActivitySheet.Actions() {
+                @Override public void openPanel(@NonNull String paneId) {
+                    if (panels != null) panels.open(paneId);
+                }
+                @Override public void openTask(@NonNull ChatModels.Task task) {
+                    boolean more = activeSession != null
+                        && activeSession.tasks.size() + activeSession.panels.size() > 1;
+                    ChatActivitySheet.showTranscript(activity, source, session.id, task, accentColor(),
+                        more ? ChatOverlayController.this::openActivitySheet : null);
+                }
+                @Override public void stopPanel(@NonNull String paneId) {
+                    if (panels != null) panels.stopFromList(paneId);
+                }
+                @Override public void removePanel(@NonNull String paneId) {
+                    if (panels != null) panels.removeFromList(paneId);
+                }
+            });
     }
 
     /** The endpoint whose daemon serves {@code session}; usage is kept per endpoint. */
@@ -2974,7 +3044,8 @@ public final class ChatOverlayController {
         String key = configuredFontSizeSp + " " + message;
         if (approvalBar.getChildCount() > 0 && key.equals(approvalShown)) return;
         approvalShown = key;
-        // A panel's sheet would hide it
+        // A panel's sheet or the list would hide it
+        dismissBackgroundList();
         if (panels != null) panels.hideSheet();
         approvalBar.removeAllViews();
         ChatQuestionCard card = adapter.newQuestionCard(approvalBar);
@@ -3009,6 +3080,7 @@ public final class ChatOverlayController {
         // A panel's sheet would hide the question
         if (next != null && panels != null
             && (before == null || !before.text.equals(next.text) || !before.command.equals(next.command))) {
+            dismissBackgroundList();
             panels.hideSheet();
         }
         // Not again when only its warning came later
@@ -3439,6 +3511,8 @@ public final class ChatOverlayController {
         if (remaining.isEmpty()) {
             activeSession = null;
             if (panels != null) panels.bind(java.util.Collections.emptyList(), null);
+            dismissBackgroundList();
+            updateBackground();
             showReconnect(true);
             setStatus("No active coding agent found");
             if (adapter != null) adapter.submitList(new ArrayList<>());
@@ -4421,6 +4495,7 @@ public final class ChatOverlayController {
                 }
                 @Override public void onDetails() { openConversationSheet(); }
                 @Override public void onTerminal() { hide(); }
+                @Override public void onBackground() { onBackgroundButton(); }
             });
         overlay.addView(header.view(), new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -4760,14 +4835,7 @@ public final class ChatOverlayController {
         composerInput = composerBar.input;
         composerBar.setRunListener(new ChatRunRow.Listener() {
             @Override public void onSendToBackground() { runInBackground(); }
-            @Override public void onOpenActivity() { openActivitySheet(); }
             @Override public void onOpenRunning() { revealRunningCommand(); }
-            @Override public void onOpenStep(@NonNull String paneId) {
-                if (panels != null) panels.onChipTapped(paneId);
-            }
-            @Override public boolean onCloseStep(@NonNull String paneId) {
-                return panels != null && panels.onChipLongPressed(paneId);
-            }
         });
         composerBar.setImagesPastedListener(this::stagePastedImages);
         chips = new ChatChips(activity, (id, cb) -> {
@@ -4778,16 +4846,14 @@ public final class ChatOverlayController {
             if (client != null) ChatImageViewerDialog.show(activity, client, "/v1/images/" + id);
         });
         composerBar.setTypography(configuredTypeface, configuredFontSizeSp);
-        // Panels (logs the agent follows, diffs, images, files, progress): a chip row on top of the composer and
-        // the open panel's drawer, where the layout puts it. The drawer follows the overlay's height, which the keyboard shrinks
+        // Panels (logs the agent follows, diffs, images, files, progress): the header's button leads to them,
+        // the open panel's drawer is, where the layout puts it. The drawer follows the overlay's height, which the keyboard shrinks
         panels = new ChatPanels(activity, surface, fg, muted,
             configuredAccentColor != null ? configuredAccentColor : accent, () -> client);
         panels.setTypography(configuredFontSizeSp);
         applyPanelFont();
-        panels.setChipRowListener(composerBar.runRow::refreshVisibility);
-        panels.setStepListener(p -> composerBar.runRow.bindStep(p == null ? null : p.paneId,
-            p == null ? null : p.progress, p != null && panels.isArmed(p.paneId)));
-        panels.setDoneListener(p -> composerBar.runRow.bindDone(p, p != null && panels.isArmed(p.paneId)));
+        panels.setPanelsListener(this::updateBackground);
+        panels.setBackAction(this::openActivitySheet);
         overlay.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             if (panels != null) panels.setOverlayHeightPx(b - t);
         });

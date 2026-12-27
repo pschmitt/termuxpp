@@ -64,7 +64,6 @@ final class ChatPanelPlace {
         scrim.setOnClickListener(v -> panels.close());
         sheet.addView(scrim, new FrameLayout.LayoutParams(-1, -1));
         overlay.addSheet(sheet);
-        bar.attachPanels(panels.chipRow());
         panels.setWriteAction(() -> {
             if (writing) fold();
             else write();

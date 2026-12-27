@@ -10,7 +10,7 @@ import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** Text for the model chip and the activity pill and sheet of Chat View; pure, so it is unit tested. */
+/** Text for the model chip and the list of panels and tasks of Chat View; pure, so it is unit tested. */
 final class ChatActivityFormat {
     private ChatActivityFormat() { }
 
@@ -67,12 +67,6 @@ final class ChatActivityFormat {
         return duration(end - task.startedAt);
     }
 
-    static int running(@NonNull List<ChatModels.Task> tasks, @NonNull String kind) {
-        int n = 0;
-        for (ChatModels.Task t : tasks) if (t.isRunning() && t.kind.equals(kind)) n++;
-        return n;
-    }
-
     static int running(@NonNull List<ChatModels.Task> tasks) {
         int n = 0;
         for (ChatModels.Task t : tasks) if (t.isRunning()) n++;
@@ -92,71 +86,6 @@ final class ChatActivityFormat {
         return running;
     }
 
-    /** One group of the activity sheet: all tasks of a kind, running ones apart from the finished ones. */
-    static final class Section {
-        @NonNull final String kind;
-        @NonNull final List<ChatModels.Task> running = new ArrayList<>();
-        @NonNull final List<ChatModels.Task> finished = new ArrayList<>();
-
-        Section(@NonNull String kind) {
-            this.kind = kind;
-        }
-
-        int count() {
-            return running.size() + finished.size();
-        }
-
-        /** True when there are finished entries: they are folded behind a "Show N finished" row. */
-        boolean hasFinished() {
-            return !finished.isEmpty();
-        }
-    }
-
-    /** The section a task belongs to: {@code agent}, {@code monitor}, or {@code shell} for everything else. */
-    @NonNull
-    static String sectionKind(@NonNull ChatModels.Task task) {
-        return "agent".equals(task.kind) || "monitor".equals(task.kind) ? task.kind : "shell";
-    }
-
-    @NonNull
-    static String sectionTitle(@NonNull String kind) {
-        switch (kind) {
-            case "agent": return "Subagents";
-            case "monitor": return "Monitors";
-            default: return "Background commands";
-        }
-    }
-
-    /**
-     * Subagents, background commands, then monitors; empty sections are left out. In a section the running
-     * ones come first (the oldest first), then the finished ones, the latest first.
-     */
-    @NonNull
-    static List<Section> sections(@NonNull List<ChatModels.Task> tasks) {
-        Section agents = new Section("agent");
-        Section shells = new Section("shell");
-        Section monitors = new Section("monitor");
-        for (ChatModels.Task t : ordered(tasks)) {
-            String kind = sectionKind(t);
-            Section s = "agent".equals(kind) ? agents : "monitor".equals(kind) ? monitors : shells;
-            (t.isRunning() ? s.running : s.finished).add(t);
-        }
-        List<Section> out = new ArrayList<>();
-        for (Section s : new Section[] {agents, shells, monitors}) if (s.count() > 0) out.add(s);
-        return out;
-    }
-
-    /** {@code 2 running · 5 finished}; the zero parts are left out, empty for no tasks. */
-    @NonNull
-    static String summary(@NonNull List<ChatModels.Task> tasks) {
-        int running = running(tasks);
-        int finished = tasks.size() - running;
-        StringBuilder sb = new StringBuilder();
-        if (running > 0) sb.append(running).append(" running");
-        if (finished > 0) sb.append(sb.length() > 0 ? " · " : "").append(finished).append(" finished");
-        return sb.toString();
-    }
-
     @NonNull
     static String showFinishedLabel(int count, boolean expanded) {
         return (expanded ? "Hide " : "Show ") + count + " finished";
@@ -172,14 +101,20 @@ final class ChatActivityFormat {
         return m.find() ? "exit " + m.group(1) : null;
     }
 
-    /** What a status is called to the user: {@code done} for {@code completed}. */
+    /** What a status is called to the user: {@code Done} for {@code completed}. */
     @NonNull
     static String stateWord(@NonNull String status) {
-        return "completed".equals(status) ? "done" : status;
+        switch (status) {
+            case "completed": return "Done";
+            case "killed": return "Stopped";
+            case "failed": return "Failed";
+            case "running": return "Running";
+            default: return status;
+        }
     }
 
     /**
-     * The secondary line of a row: {@code running · 2m 13s}, {@code done · 41s}, {@code failed · exit 1 · 4s};
+     * The secondary line of a row: {@code Running · 2m 13s}, {@code Done · 41s}, {@code Failed · exit 1 · 4s};
      * a subagent also names its type (the task's detail).
      */
     @NonNull
@@ -205,7 +140,7 @@ final class ChatActivityFormat {
         return !"agent".equals(task.kind);
     }
 
-    /** The label of a kind in the sheet and the pill's description. */
+    /** The label of a kind. */
     @NonNull
     static String kindLabel(@NonNull String kind) {
         switch (kind) {

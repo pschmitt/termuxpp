@@ -181,8 +181,7 @@ public class ChatFactsTest {
     public void modelAndEffortShareTheMetaLine() throws Exception {
         ChatHeader h = new ChatHeader(themed(), 0xFFFFFFFF, 0xFF0000FF, NONE);
         h.bind(session("codex", FACTS), "idle");
-        List<TextView> all = texts(h.view(), new ArrayList<>());
-        assertEquals("fnuc \u00b7 gpt-5.5 \u00b7 high", all.get(1).getText().toString());
+        assertTrue(h.meta().shownText(), h.meta().shownText().endsWith("GPT-5.5 High"));
     }
 
     @Test
@@ -202,12 +201,12 @@ public class ChatFactsTest {
     }
 
     @Test
-    public void backgroundTasksOfCodexAndOpenCodeLandInTheShellSection() throws Exception {
+    public void backgroundTasksOfCodexAndOpenCodeAreInTheList() throws Exception {
         for (String agent : new String[] {"codex", "opencode"}) {
-            List<ChatActivityFormat.Section> sections = ChatActivityFormat.sections(session(agent, FACTS).tasks);
-            assertEquals(1, sections.size());
-            assertEquals("shell", sections.get(0).kind);
-            assertEquals("npm run dev", sections.get(0).running.get(0).label);
+            List<ChatBackground.Entry> entries = ChatBackground.entries(Collections.emptyList(),
+                session(agent, FACTS).tasks, false);
+            assertEquals("npm run dev", entries.get(0).task.label);
+            assertEquals("shell", entries.get(0).task.kind);
         }
     }
 
@@ -293,8 +292,8 @@ public class ChatFactsTest {
             ChatConversationSheet.show(activity, s, 0xFF5E81AC, null, cb -> { }, all -> { }, () -> { }, () -> { });
             snapshotDialog(activity, dir, "facts-info-" + agent + "-" + mode + ".png");
         }
-        ChatActivitySheet.show(activity, new ChatClient("http://127.0.0.1:1", null), "s",
-            session("codex", FACTS).tasks, 0xFF5E81AC);
+        ChatActivitySheet.show(activity, Collections.emptyList(), session("codex", FACTS).tasks, 0xFF5E81AC,
+            ChatActivitySheetScreenshotTest.NO_ACTIONS);
         snapshotDialog(activity, dir, "facts-activity-codex-" + mode + ".png");
     }
 

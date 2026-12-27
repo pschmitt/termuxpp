@@ -4,16 +4,15 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
-import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
+import android.app.Activity;
 import android.content.Context;
 import android.graphics.Color;
-import android.text.Spanned;
-import android.text.style.ForegroundColorSpan;
 import android.view.ContextThemeWrapper;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.FrameLayout;
 import android.widget.TextView;
 
 import androidx.core.content.ContextCompat;
@@ -23,6 +22,7 @@ import com.termux.R;
 import org.json.JSONObject;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 
@@ -68,60 +68,67 @@ public class ChatHeaderTest {
         return null;
     }
 
-    /** The meta line: the TextView right after the title; null while it is hidden. */
-    private static TextView meta(ChatHeader h) {
-        TextView t = texts(h.view(), new ArrayList<>()).get(1);
-        return t.getVisibility() == View.VISIBLE ? t : null;
+    /** The second line as it reads, the parts one space apart; null while it is hidden. */
+    private static String metaText(ChatHeader h) {
+        return h.meta().getVisibility() == View.VISIBLE ? h.meta().shownText() : null;
     }
 
-    private static String metaText(ChatHeader h) {
-        TextView m = meta(h);
-        return m == null ? null : m.getText().toString();
+    private static void layout(ChatHeader h, int widthDp) {
+        float d = h.view().getResources().getDisplayMetrics().density;
+        h.view().measure(View.MeasureSpec.makeMeasureSpec(Math.round(widthDp * d), View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(2000, View.MeasureSpec.AT_MOST));
+        h.view().layout(0, 0, h.view().getMeasuredWidth(), h.view().getMeasuredHeight());
     }
 
     @Test
-    public void metaLineJoinsHostModelAndPace() throws Exception {
+    public void secondLineIsComputerAndWindowThenTheExtras() throws Exception {
         ChatHeader h = new ChatHeader(themed(), Color.WHITE, Color.BLUE, NONE);
-        h.bind(hosted(",\"model\":\"claude-opus-4-7\""), "idle");
+        h.bind(hosted(",\"model\":\"claude-opus-4-7\",\"effort\":\"xhigh\",\"tmuxSessionName\":\"main\""), "idle");
         h.setPace(12.0);
-        assertEquals("fnuc · Opus 4.7 · +12% pace", metaText(h));
+        assertEquals("fnuc 3 Opus 4.7 Extra high +12% pace", metaText(h));
         assertNotNull(find(h, "refactor"));
     }
 
     @Test
-    public void missingPartsLeaveTheirSeparatorsOut() throws Exception {
+    public void theTmuxSessionIsNamedOnlyWhenItIsNotMain() throws Exception {
         ChatHeader h = new ChatHeader(themed(), Color.WHITE, Color.BLUE, NONE);
-        h.bind(hosted(""), "idle");
+        h.bind(hosted(",\"tmuxSessionName\":\"work\""), "idle");
+        assertEquals("fnuc work:3", metaText(h));
+        h.bind(hosted(",\"tmuxSessionName\":\"main\""), "idle");
+        assertEquals("fnuc 3", metaText(h));
+        h.bind(session(",\"tmuxSessionName\":\"main\""), "idle");
+        assertEquals("3", metaText(h));
+    }
+
+    @Test
+    public void whatDoesNotFitLeavesTheLineAndThePaceStaysLongest() throws Exception {
+        ChatHeader h = new ChatHeader(themed(), Color.WHITE, Color.BLUE, NONE);
+        h.bind(hosted(",\"model\":\"claude-opus-4-7\",\"effort\":\"high\""), "idle");
         h.setPace(12.0);
-        assertEquals("fnuc · +12% pace", metaText(h));
-
-        h.setPace(null);
-        h.bind(hosted(",\"model\":\"claude-opus-4-7\""), "idle");
-        assertEquals("fnuc · Opus 4.7", metaText(h));
-
-        // Without a host: model and pace only
-        h.bind(session(",\"model\":\"claude-opus-4-7\""), "idle");
-        h.setPace(-3.6);
-        assertEquals("Opus 4.7 · −4% pace", metaText(h));
+        layout(h, 900);
+        assertEquals("fnuc m:3 Opus 4.7 High +12% pace", metaText(h));
+        layout(h, 240);
+        assertTrue(metaText(h), metaText(h).startsWith("fnuc m:3"));
+        assertFalse(metaText(h), metaText(h).contains("High"));
     }
 
     @Test
-    public void onlyAHostIsAMetaLineWithoutSeparators() throws Exception {
-        ChatHeader h = new ChatHeader(themed(), Color.WHITE, Color.BLUE, NONE);
-        h.bind(hosted(""), "idle");
-        TextView host = find(h, "fnuc");
-        assertNotNull(host);
-        assertEquals("fnuc", host.getText().toString());
-        // Nothing known at all: no meta line
-        h.bind(session(""), "idle");
-        assertNull(meta(h));
+    public void theLessImportantPartsGoFirst() {
+        int[] widths = {0, 0, 50, 40, 60};
+        boolean[] all = ChatHeaderMeta.fit(widths, new int[] {4, 2, 3}, 180, 10);
+        assertTrue(all[2] && all[3] && all[4]);
+        boolean[] some = ChatHeaderMeta.fit(widths, new int[] {4, 2, 3}, 130, 10);
+        assertTrue(some[4] && some[2]);
+        assertFalse(some[3]);
+        boolean[] none = ChatHeaderMeta.fit(widths, new int[] {4, 2, 3}, 60, 10);
+        assertFalse(none[4] || none[2] || none[3]);
     }
 
     @Test
-    public void paceIsColouredByItsLevelAndSemibold() throws Exception {
+    public void paceIsColouredByItsLevel() throws Exception {
         Context c = themed();
         int good = ContextCompat.getColor(c, R.color.ui_service_running);
-        int warn = ContextCompat.getColor(c, R.color.ui_active);
+        int warn = ChatStateColors.working(c);
         int bad = ContextCompat.getColor(c, R.color.ui_danger);
         ChatHeader h = new ChatHeader(c, Color.WHITE, Color.BLUE, NONE);
         h.bind(hosted(",\"model\":\"claude-opus-4-7\""), "idle");
@@ -129,39 +136,106 @@ public class ChatHeaderTest {
         int[] colors = {good, good, warn, warn, bad, bad};
         for (int i = 0; i < paces.length; i++) {
             h.setPace(paces[i]);
-            TextView m = meta(h);
-            Spanned text = (Spanned) m.getText();
-            // The span covers the pace; the host and the model keep the muted colour
-            ForegroundColorSpan[] spans = text.getSpans(0, text.length(), ForegroundColorSpan.class);
-            assertEquals(1, spans.length);
-            assertEquals("pace " + paces[i], colors[i], spans[0].getForegroundColor());
-            assertTrue(text.getSpanStart(spans[0]) > text.toString().indexOf("Opus"));
+            assertEquals("pace " + paces[i], colors[i], h.meta().paceView().getCurrentTextColor());
         }
     }
 
     @Test
-    public void metaLineIsKeptWhenNothingChanged() throws Exception {
-        ChatHeader h = new ChatHeader(themed(), Color.WHITE, Color.BLUE, NONE);
-        h.bind(hosted(",\"model\":\"claude-opus-4-7\""), "idle");
-        h.setPace(12.0);
-        CharSequence first = meta(h).getText();
-        // The header updates with every session event: equal values do not rebuild the line
-        h.setPace(12.2);
-        h.bindActivity(hosted(",\"model\":\"claude-opus-4-7\""));
-        assertSame(first, meta(h).getText());
-        h.setPace(13.0);
-        assertEquals("fnuc · Opus 4.7 · +13% pace", metaText(h));
-    }
-
-    @Test
-    public void statusReplacesTheMetaLineUntilCleared() throws Exception {
+    public void statusReplacesTheSecondLineUntilCleared() throws Exception {
         ChatHeader h = new ChatHeader(themed(), Color.WHITE, Color.BLUE, NONE);
         h.bind(hosted(",\"model\":\"claude-opus-4-7\""), "idle");
         h.setStatus("Reconnecting…");
-        assertNotNull(find(h, "Reconnecting"));
-        assertNull(find(h, "Opus 4.7"));
+        assertEquals("Reconnecting…", metaText(h));
         h.setStatus(null);
-        assertNotNull(find(h, "Opus 4.7"));
+        assertEquals("fnuc m:3 Opus 4.7", metaText(h));
+    }
+
+    @Test
+    public void theStateStandsAfterTheNameAndAnimatesOnlyOnScreen() throws Exception {
+        ChatHeader h = new ChatHeader(themed(), Color.WHITE, Color.BLUE, NONE);
+        h.bind(hosted(""), "working");
+        assertEquals(View.VISIBLE, h.stateIcon().getVisibility());
+        assertFalse("not attached", h.stateIcon().isAnimating());
+        ViewGroup name = (ViewGroup) h.stateIcon().getParent();
+        assertEquals(1, name.indexOfChild(h.stateIcon()));
+        Activity activity = Robolectric.buildActivity(Activity.class).setup().visible().get();
+        activity.setTheme(R.style.Theme_TermuxApp_DayNight_NoActionBar);
+        FrameLayout root = new FrameLayout(activity);
+        activity.setContentView(root);
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        ChatHeader shown = new ChatHeader(activity, Color.WHITE, Color.BLUE, NONE);
+        root.addView(shown.view());
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        // Robolectric leaves the window's visibility at gone
+        ChatPanelsTest.setWindowVisibility(shown.view(), View.VISIBLE);
+        shown.bind(hosted(""), "working");
+        assertTrue(shown.stateIcon().isAnimating());
+        shown.bind(hosted(""), "done");
+        assertFalse(shown.stateIcon().isAnimating());
+        shown.bind(hosted(""), "waiting");
+        assertTrue(shown.stateIcon().isAnimating());
+        shown.view().setVisibility(View.GONE);
+        assertFalse(shown.stateIcon().isAnimating());
+        shown.view().setVisibility(View.VISIBLE);
+        assertTrue(shown.stateIcon().isAnimating());
+        root.removeView(shown.view());
+        assertFalse(shown.stateIcon().isAnimating());
+        h.bind(hosted(""), null);
+        assertEquals(View.GONE, h.stateIcon().getVisibility());
+    }
+
+    @Test
+    public void aLongNameLeavesRoomForTheStateAndTheButtons() throws Exception {
+        ChatHeader h = new ChatHeader(themed(), Color.WHITE, Color.BLUE, NONE);
+        h.bind(hosted(",\"tasks\":[{\"id\":\"t\",\"kind\":\"shell\",\"title\":\"x\",\"status\":\"running\"}]"), "working");
+        h.setBackground(java.util.Collections.emptyList(), java.util.Collections.singletonList(
+            new ChatModels.Task("t", "shell", "x", null, "running", 1, 0, null)));
+        TextView title = find(h, "refactor");
+        title.setText("A very long conversation name that cannot possibly fit on a narrow phone");
+        layout(h, 320);
+        float d = h.view().getResources().getDisplayMetrics().density;
+        assertTrue(h.stateIcon().getWidth() > 0);
+        assertTrue(h.stateIcon().getRight() <= ((View) h.stateIcon().getParent()).getWidth());
+        View terminal = descendant(h.view(), "Show terminal");
+        assertEquals(Math.round(48 * d), terminal.getWidth());
+        assertTrue(terminal.getRight() <= h.view().getWidth());
+        assertTrue(h.backgroundButton().getWidth() >= Math.round(48 * d));
+    }
+
+    @Test
+    public void theButtonShowsOnlyWithSomethingInTheBackground() throws Exception {
+        int[] taps = {0};
+        ChatHeader h = new ChatHeader(themed(), Color.WHITE, Color.BLUE, new ChatHeader.Listener() {
+            @Override public void onMenu() { }
+            @Override public void onDetails() { }
+            @Override public void onTerminal() { }
+            @Override public void onBackground() { taps[0]++; }
+        });
+        assertEquals(View.GONE, h.backgroundButton().getVisibility());
+        h.setBackground(java.util.Collections.singletonList(ChatPanelsTest.BUILD), java.util.Collections.emptyList());
+        assertEquals(View.VISIBLE, h.backgroundButton().getVisibility());
+        assertEquals("Panels and background tasks: 1 running", h.backgroundButton().getContentDescription().toString());
+        h.backgroundButton().performClick();
+        assertEquals(1, taps[0]);
+        // With a panel's own buttons in the header it gives way
+        View action = new View(themed());
+        h.setPanel(new android.text.SpannableString("gradle"), action);
+        assertEquals(View.GONE, h.backgroundButton().getVisibility());
+        h.setPanel(null, null);
+        assertEquals(View.VISIBLE, h.backgroundButton().getVisibility());
+        h.setBackground(java.util.Collections.emptyList(), java.util.Collections.emptyList());
+        assertEquals(View.GONE, h.backgroundButton().getVisibility());
+    }
+
+    @Test
+    public void theConversationsButtonCountsTheOthersThatWait() {
+        ChatHeader h = new ChatHeader(themed(), Color.WHITE, Color.BLUE, NONE);
+        h.setAsking(2);
+        assertNotNull(descendant(h.view(), "Conversations: 2 need you"));
+        h.setAsking(1);
+        assertNotNull(descendant(h.view(), "Conversations: 1 needs you"));
+        h.setAsking(0);
+        assertEquals("Conversations", descendant(h.view(), "Conversations").getContentDescription().toString());
     }
 
     @Test
@@ -206,10 +280,30 @@ public class ChatHeaderTest {
     }
 
     @Test
-    public void modelLabelsStartWithACapitalForClaudeFamilies() {
+    public void modelIdsAreReadable() {
         assertEquals("Opus 4.7", ChatHeader.modelLabel("claude-opus-4-7"));
-        assertEquals("Sonnet 5.5", ChatHeader.modelLabel("claude-sonnet-5-5-20260101"));
-        assertEquals("gpt-5.5", ChatHeader.modelLabel("gpt-5.5"));
+        assertEquals("Opus 5.6", ChatHeader.modelLabel("claude-opus-5-6"));
+        assertEquals("Opus 5.5", ChatHeader.modelLabel("claude-opus-5-5-20260101"));
+        assertEquals("Opus 5.6 (1M)", ChatHeader.modelLabel("claude-opus-5-6[1m]"));
+        assertEquals("Sonnet 5", ChatHeader.modelLabel("claude-sonnet-5"));
+        assertEquals("3.5 Sonnet", ChatHeader.modelLabel("claude-3-5-sonnet-20241022"));
+        assertEquals("Opus", ChatHeader.modelLabel("opus"));
+        assertEquals("Gemini 4 Neon", ChatHeader.modelLabel("gemini-4-neon"));
+        assertEquals("Some Max", ChatHeader.modelLabel("some-max", "high"));
+        assertEquals("Gemini 4 Neon", ChatHeader.modelLabel("gemini-4-neon-medium", "medium"));
+        assertEquals("Gemini 4 Neon Medium", ChatHeader.modelLabel("gemini-4-neon-medium", "high"));
+        assertEquals("GPT-6.3 Astra", ChatHeader.modelLabel("gpt-6.3-astra"));
+        assertEquals("GPT-5.5", ChatHeader.modelLabel("openai/gpt-5.5"));
+        assertEquals("Some Model", ChatHeader.modelLabel("provider/some-model#high"));
+        assertEquals("Qwen3.8 27B", ChatHeader.modelLabel("qwen3.8-27b"));
+    }
+
+    @Test
+    public void effortsAreReadable() {
+        assertEquals("Low", ChatHeader.effortLabel("low"));
+        assertEquals("Medium", ChatHeader.effortLabel("medium"));
+        assertEquals("High", ChatHeader.effortLabel("high"));
+        assertEquals("Extra high", ChatHeader.effortLabel("xhigh"));
     }
 
     @Test

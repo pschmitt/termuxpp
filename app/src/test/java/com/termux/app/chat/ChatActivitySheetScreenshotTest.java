@@ -53,15 +53,35 @@ public class ChatActivitySheetScreenshotTest {
             task("tail -f /var/log/app.log | grep ERROR", "monitor", "completed", 2_000_000, 600_000, null, null));
     }
 
+    static final ChatActivitySheet.Actions NO_ACTIONS = new ChatActivitySheet.Actions() {
+        @Override public void openPanel(String paneId) { }
+        @Override public void openTask(ChatModels.Task task) { }
+        @Override public void stopPanel(String paneId) { }
+        @Override public void removePanel(String paneId) { }
+    };
+
+    private static List<ChatModels.Panel> panels() {
+        ChatModels.PanelProgress steps = new ChatModels.PanelProgress(Arrays.asList(
+            new ChatModels.PanelProgress.Step("Copy", 1, 2), new ChatModels.PanelProgress.Step("Verify", 2, 0),
+            new ChatModels.PanelProgress.Step("Switch over", 0, 0)), 1);
+        return Arrays.asList(
+            new ChatModels.Panel("%1", "gradle tests and the debug build", true, null),
+            new ChatModels.Panel("%2", "nix flake check", false, 1),
+            new ChatModels.Panel("%3", "Deploy", true, null, "progress", null, steps),
+            new ChatModels.Panel("%4", "git diff", true, null, "diff", "/s/a.diff", null),
+            new ChatModels.Panel("%5", "Release notes with a very long title that does not fit on one line", false,
+                0));
+    }
+
     private void render(String name, String night, boolean expandCommands) throws Exception {
         RuntimeEnvironment.setQualifiers(night);
         Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
         activity.setTheme(R.style.Theme_TermuxApp_DayNight_NoActionBar);
-        ChatActivitySheet.show(activity, new ChatClient("http://127.0.0.1:1", null), "s", data(), 0xFF5E81AC);
+        ChatActivitySheet.show(activity, panels(), data(), 0xFF5E81AC, NO_ACTIONS);
         BottomSheetDialog dialog = (BottomSheetDialog) ShadowDialog.getLatestDialog();
         assertNotNull(dialog);
         if (expandCommands) {
-            TextView toggle = find(dialog.getWindow().getDecorView(), "Show 2 finished");
+            TextView toggle = find(dialog.getWindow().getDecorView(), "Show 4 finished");
             assertNotNull(toggle);
             ((View) toggle.getParent()).performClick();
         }
@@ -107,5 +127,29 @@ public class ChatActivitySheetScreenshotTest {
     @Test
     public void lightExpanded() throws Exception {
         render("activity-light-expanded.png", "+notnight", true);
+    }
+
+    @Test
+    public void aLongPressOnAPanelOffersStopAndRemove() {
+        Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
+        activity.setTheme(R.style.Theme_TermuxApp_DayNight_NoActionBar);
+        java.util.List<String> done = new java.util.ArrayList<>();
+        ChatActivitySheet.show(activity, panels(), data(), 0xFF5E81AC, new ChatActivitySheet.Actions() {
+            @Override public void openPanel(String paneId) { done.add("open " + paneId); }
+            @Override public void openTask(ChatModels.Task task) { }
+            @Override public void stopPanel(String paneId) { done.add("stop " + paneId); }
+            @Override public void removePanel(String paneId) { done.add("remove " + paneId); }
+        });
+        View decor = ShadowDialog.getLatestDialog().getWindow().getDecorView();
+        decor.findViewWithTag("%1").performLongClick();
+        TextView stop = find(decor, "Stop");
+        assertNotNull(stop);
+        ((View) stop.getParent()).performClick();
+        decor.findViewWithTag("%2").performLongClick();
+        TextView remove = find(decor, "Remove");
+        assertNotNull(remove);
+        ((View) remove.getParent()).performClick();
+        decor.findViewWithTag("%4").performClick();
+        assertTrue(done.toString(), done.equals(Arrays.asList("stop %1", "remove %2", "open %4")));
     }
 }

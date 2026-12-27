@@ -46,16 +46,15 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * Panels in the Chat View: panes an agent opened next to its own to show something, a log by default. While the conversation has panels, compact chips sit at the right of the composer's status row
- * (see {@link ChatRunRow}): one chip per panel (the kind's icon and, for a log, a status dot; a progress panel
- * shows "3/4" instead of an icon; no names, the content descriptions have them). A tap on a chip opens that
- * panel as a drawer; {@link Layout} says where it sits and where its controls are, {@link ChatPanelPlace} puts it
- * there. A tap on the open panel's chip or tab, or a swipe of the drawer's bar towards the edge it hangs from,
- * closes it; a swipe up on the status row ({@link Pull}) brings a panel out. A long press on any chip arms
- * Close (a second tap kills that panel's pane in tmux, running or not). Only the open drawer holds a stream open (a log, and
- * only while the chat is shown) or fetches content (a diff, image or file, once and again when its source
- * changes); a progress panel is drawn from the session's {@code panels}. Nothing here polls: the lines arrive
- * on the stream and only the changed rows redraw.
+ * Panels in the Chat View: panes an agent opened next to its own to show something, a log by default. The header's
+ * one button for panels and background tasks leads to them ({@link ChatActivitySheet}, or straight to the only one);
+ * an open panel is a drawer. {@link Layout} says where it sits and where its controls are, {@link ChatPanelPlace}
+ * puts it there. With several things beside the agent the drawer has a way back to their list. A swipe of the
+ * drawer's bar towards the edge it hangs from closes it; a swipe up on the status row ({@link Pull}) brings a panel
+ * out. A long press on a tab arms Close (a second tap kills that panel's pane in tmux, running or not). Only the
+ * open drawer holds a stream open (a log, and only while the chat is shown) or fetches content (a diff, image or
+ * file, once and again when its source changes); a progress panel is drawn from the session's {@code panels}.
+ * Nothing here polls: the lines arrive on the stream and only the changed rows redraw.
  */
 final class ChatPanels {
     interface ClientSource {
@@ -131,12 +130,11 @@ final class ChatPanels {
     private final SharedPreferences prefs;
     private final Handler handler = new Handler(Looper.getMainLooper());
 
-    private final LinearLayout chipRow;
-    /** Told when the chip row appears or goes (the status row that holds it shows or hides with it). */
-    @Nullable private Runnable chipRowListener;
-    /** Told after every chip rebuild with the progress panel the status row should show (see {@link #stepPanel}). */
-    @Nullable private java.util.function.Consumer<ChatModels.Panel> stepListener;
-    private final LinearLayout chips;
+    /** Told after the panels shown here changed (also by a close from here). */
+    @Nullable private Runnable panelsListener;
+    /** Leads back to the list of panels and tasks. */
+    @Nullable private Runnable backAction;
+    private int taskCount;
     private final Dock dock;
 
     @NonNull private List<ChatModels.Panel> panels = Collections.emptyList();
@@ -172,7 +170,7 @@ final class ChatPanels {
     private final Runnable disarmStop = () -> {
         if (armedPaneId == null) return;
         armedPaneId = null;
-        rebuildChips();
+        rebuild();
     };
 
     ChatPanels(@NonNull Context context, int surface, int fg, int muted, @NonNull ClientSource clients) {
@@ -192,20 +190,6 @@ final class ChatPanels {
         this.divider = ColorUtils.blendARGB(surface, fg, 0.14f);
         this.green = dark ? 0xFF8FC79A : 0xFF2E7D3A;
         this.prefs = context.getSharedPreferences("chat_panels", Context.MODE_PRIVATE);
-
-        chipRow = new LinearLayout(context);
-        chipRow.setOrientation(LinearLayout.HORIZONTAL);
-        chipRow.setGravity(Gravity.CENTER_VERTICAL);
-        chipRow.setPadding(0, 0, 0, 0);
-        HorizontalScrollView scroller = new HorizontalScrollView(context);
-        scroller.setHorizontalScrollBarEnabled(false);
-        scroller.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        chips = new LinearLayout(context);
-        chips.setOrientation(LinearLayout.HORIZONTAL);
-        chips.setGravity(Gravity.CENTER_VERTICAL);
-        scroller.addView(chips, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)));
-        chipRow.addView(scroller, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)));
-        chipRow.setVisibility(View.GONE);
 
         dock = new Dock(context);
         dock.setVisibility(View.GONE);
@@ -231,7 +215,7 @@ final class ChatPanels {
         inputFold = 0f;
         dock.stopMotion();
         dock.arrange();
-        rebuildChips();
+        rebuild();
         refreshDock();
         dock.applyHeight();
         stateChanged();
@@ -272,19 +256,11 @@ final class ChatPanels {
         return dock.held || dock.motion != null;
     }
 
-    /** The panel a swipe brings out when it did not start on a chip: the last one that was open, else the step's. */
+    /** The panel a swipe brings out: the last one that was open, else the one with the running step. */
     @Nullable private String lastOpenId;
 
     @Nullable
-    private String panelToPull(float rawX, float rawY) {
-        int[] at = new int[2];
-        for (int i = 0; i < chips.getChildCount(); i++) {
-            View chip = chips.getChildAt(i);
-            chip.getLocationOnScreen(at);
-            if (rawX >= at[0] && rawX < at[0] + chip.getWidth() && rawY >= at[1] && rawY < at[1] + chip.getHeight()) {
-                return (String) chip.getTag();
-            }
-        }
+    private String panelToPull() {
         if (lastOpenId != null && find(lastOpenId) != null) return lastOpenId;
         ChatModels.Panel step = stepPanel();
         if (step != null) return step.paneId;
@@ -324,7 +300,7 @@ final class ChatPanels {
             startX = e.getRawX();
             startY = e.getRawY();
             boolean free = (dockedId == null || dock.closing) && (up || layout == Layout.TOP);
-            paneId = free ? panelToPull(startX, startY) : null;
+            paneId = free ? panelToPull() : null;
             if (paneId != null) tracker = VelocityTracker.obtain();
             track(tracker, e);
         }
@@ -430,12 +406,6 @@ final class ChatPanels {
         return dock.buttons;
     }
 
-    /** The strip whose chips are on the screen now: the drawer's tabs or the status row's chips. */
-    @NonNull
-    private LinearLayout shownStrip() {
-        return isDrawerShown() && layout.hasTabs() ? dock.tabs : chips;
-    }
-
     /** Opens the panel {@code by} places after the open one, around the ends. */
     void step(int by) {
         ChatModels.Panel p = dockedId == null ? null : find(dockedId);
@@ -443,19 +413,44 @@ final class ChatPanels {
         open(panels.get(Math.floorMod(panels.indexOf(p) + by, panels.size())).paneId);
     }
 
-    // ------------------------------------------------------------------ views for the composer
+    // ------------------------------------------------------------------ the header and the list
 
-    /** Called after the chip row's visibility may have changed. */
-    void setChipRowListener(@Nullable Runnable listener) {
-        chipRowListener = listener;
+    /** Told after the panels changed; {@link #panels()} has them. */
+    void setPanelsListener(@Nullable Runnable listener) {
+        panelsListener = listener;
     }
 
-    /**
-     * The compact chip row, for the composer's status row; gone (no space) while the conversation has no panels.
-     */
+    /** The conversation's panels, without the ones being closed. */
     @NonNull
-    View chipRow() {
-        return chipRow;
+    List<ChatModels.Panel> panels() {
+        return panels;
+    }
+
+    /** What the drawer's back button does: show the list of panels and tasks. */
+    void setBackAction(@Nullable Runnable action) {
+        backAction = action;
+        dock.showBack();
+    }
+
+    /** How many background tasks the conversation has: they are in the list beside the panels. */
+    void setTaskCount(int count) {
+        if (count == taskCount) return;
+        taskCount = count;
+        dock.showBack();
+    }
+
+    /** There is more than the open panel, so there is a list to go back to. */
+    private boolean hasMore() {
+        return panels.size() + taskCount > 1;
+    }
+
+    /** Stop or Remove from the list, where the long press and the tap on the button have asked already. */
+    void stopFromList(@NonNull String paneId) {
+        if (find(paneId) != null) sendStop(paneId);
+    }
+
+    void removeFromList(@NonNull String paneId) {
+        if (find(paneId) != null) closePane(paneId);
     }
 
     /** The drawer; gone while no panel is open. {@link ChatPanelPlace} puts it where the layout wants it. */
@@ -464,11 +459,11 @@ final class ChatPanels {
         return dock;
     }
 
-    /** The chat font size (sp) for the chips and the drawer's bar. */
+    /** The chat font size (sp) for the tabs and the drawer's bar. */
     void setTypography(float sizeSp) {
         chipSp = Math.max(11f, Math.min(28f, sizeSp));
         dock.setTextSize(chipSp);
-        rebuildChips();
+        rebuild();
     }
 
     /** The font and size (sp) of the log, diff and file drawers; an open one is redrawn when they changed. */
@@ -512,10 +507,6 @@ final class ChatPanels {
         return socket != null;
     }
 
-    boolean hasChips() {
-        return !panels.isEmpty();
-    }
-
     /** The panels of the shown conversation ({@code key} names it); a change of conversation closes everything. */
     void bind(@NonNull List<ChatModels.Panel> next, @Nullable String key) {
         boolean switched = !Objects.equals(key, convKey);
@@ -526,21 +517,18 @@ final class ChatPanels {
             undockQuietly();
             panels = Collections.emptyList();
         }
-        // Another conversation always redraws: one without panels must clear the last one's chips
+        // Another conversation always redraws: one without panels must clear the last one's tabs
         lastBound = new ArrayList<>(next);
         List<ChatModels.Panel> shown = new ArrayList<>(next.size());
         for (ChatModels.Panel p : next) if (!closing.contains(p.paneId)) shown.add(p);
         closing.retainAll(ids(next));
         if (!switched && shown.equals(panels)) return;
-        for (ChatModels.Panel p : shown) {
-            ChatModels.Panel before = find(p.paneId);
-            if (before != null && !isDone(before) && isDone(p)) lastDoneId = p.paneId;
-        }
         panels = shown;
         if (dockedId != null && find(dockedId) == null) undockQuietly();
         if (armedPaneId != null && find(armedPaneId) == null) disarm();
-        rebuildChips();
+        rebuild();
         refreshDock();
+        if (panelsListener != null) panelsListener.run();
     }
 
     /** The chat is shown or hidden: a hidden chat holds no stream. */
@@ -569,7 +557,7 @@ final class ChatPanels {
             if (!dock.closing) return;
             // It was on its way out: back again
             dock.comeOut(pulled);
-            rebuildChips();
+            rebuild();
             return;
         }
         boolean swap = isDrawerShown();
@@ -586,7 +574,7 @@ final class ChatPanels {
         if (!swap) dock.open = 0f;
         dock.comeOut(pulled);
         if (swap) dock.fadeBodyIn();
-        rebuildChips();
+        rebuild();
         refreshDock();
         stateChanged();
         ChatModels.Panel p = find(paneId);
@@ -597,7 +585,7 @@ final class ChatPanels {
     void close() {
         if (dockedId == null) return;
         dock.slide(false, 0f);
-        rebuildChips();
+        rebuild();
     }
 
     /** The chip's tap: opens its panel, closes it when it is the open one; a tap on an armed Stop confirms it. */
@@ -622,7 +610,7 @@ final class ChatPanels {
         armedPaneId = paneId;
         handler.removeCallbacks(disarmStop);
         handler.postDelayed(disarmStop, STOP_CONFIRM_MS);
-        rebuildChips();
+        rebuild();
         return true;
     }
 
@@ -630,7 +618,7 @@ final class ChatPanels {
         if (armedPaneId == null) return;
         armedPaneId = null;
         handler.removeCallbacks(disarmStop);
-        rebuildChips();
+        rebuild();
     }
 
     /** What Close does for a pane; the default is the daemon's close route, tests replace it. */
@@ -647,13 +635,13 @@ final class ChatPanels {
     /** The daemon's last pane list, to bring a chip back when its close fails. */
     private List<ChatModels.Panel> lastBound = Collections.emptyList();
 
-    /** A close the daemon refused: the chip comes back. */
+    /** A close the daemon refused: the panel comes back. */
     void closeFailed(@NonNull String paneId) {
         if (!closing.remove(paneId)) return;
         bind(lastBound, convKey);
     }
 
-    /** Panes closed from here whose removal the daemon has not reported yet: they stay out of the chips. */
+    /** Panes closed from here whose removal the daemon has not reported yet: they stay away. */
     private final java.util.Set<String> closing = new java.util.HashSet<>();
 
     @NonNull
@@ -664,29 +652,29 @@ final class ChatPanels {
     }
 
     /**
-     * Closes a panel: the chip pops (a quick swell, then it shrinks and fades) while its width folds so the
-     * others slide in, an open drawer drops away with it, and the row folds up after the last chip. The
-     * daemon is told at once; the chip stays out of the row until the daemon's pane list drops it too.
+     * Closes a panel: its tab pops (a quick swell, then it shrinks and fades) while its width folds so the others
+     * slide in, and an open drawer of it drops away. The daemon is told at once; the panel stays away until the
+     * daemon's pane list drops it too.
      */
     private void closePane(@NonNull String paneId) {
         closing.add(paneId);
-        // The open panel's tab goes with the drawer; the status row's chips are not on the screen then
-        boolean goesWithDrawer = paneId.equals(dockedId) && isDrawerShown() && layout != Layout.TOP;
-        View chip = goesWithDrawer ? null : shownStrip().findViewWithTag(paneId);
-        boolean last = panels.size() == 1;
+        // The open panel's tab goes with the drawer
+        View tab = paneId.equals(dockedId) || !isDrawerShown() || !layout.hasTabs() ? null
+            : dock.tabs.findViewWithTag(paneId);
         List<ChatModels.Panel> rest = new ArrayList<>(panels);
         rest.remove(find(paneId));
         panels = rest;
         if (paneId.equals(dockedId)) dock.slide(false, 0f);
-        if (chip != null) animateChipOut(chip, last);
-        else rebuildChips();
+        if (tab != null) animateChipOut(tab);
+        else rebuild();
+        if (panelsListener != null) panelsListener.run();
         sendClose(paneId);
     }
 
     private static final long CLOSE_POP_MS = 220;
     private static final long CLOSE_FOLD_MS = 260;
 
-    private void animateChipOut(@NonNull View chip, boolean last) {
+    private void animateChipOut(@NonNull View chip) {
         chip.setPivotX(chip.getWidth() / 2f);
         chip.setPivotY(chip.getHeight() / 2f);
         ObjectAnimator sx = ObjectAnimator.ofFloat(chip, View.SCALE_X, 1f, 1.12f, 0.4f);
@@ -711,42 +699,10 @@ final class ChatPanels {
         all.playTogether(pop, fold);
         all.addListener(new AnimatorListenerAdapter() {
             @Override public void onAnimationEnd(Animator animation) {
-                if (last && panels.isEmpty()) foldRowOut();
-                else rebuildChips();
+                rebuild();
             }
         });
         all.start();
-    }
-
-    /** After the last chip: the chip area folds in and fades instead of vanishing in one frame. */
-    private void foldRowOut() {
-        int h = chipRow.getWidth();
-        if (h <= 0) {
-            rebuildChips();
-            return;
-        }
-        ValueAnimator fold = ValueAnimator.ofInt(h, 0);
-        fold.setDuration(CLOSE_FOLD_MS);
-        fold.setInterpolator(new DecelerateInterpolator());
-        fold.addUpdateListener(a -> {
-            ViewGroup.LayoutParams lp = chipRow.getLayoutParams();
-            if (lp == null) return;
-            lp.width = (int) a.getAnimatedValue();
-            chipRow.setAlpha(1f - a.getAnimatedFraction());
-            chipRow.setLayoutParams(lp);
-        });
-        fold.addListener(new AnimatorListenerAdapter() {
-            @Override public void onAnimationEnd(Animator animation) {
-                ViewGroup.LayoutParams lp = chipRow.getLayoutParams();
-                if (lp != null) {
-                    lp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
-                    chipRow.setLayoutParams(lp);
-                }
-                chipRow.setAlpha(1f);
-                rebuildChips();
-            }
-        });
-        fold.start();
     }
 
     /** What Stop does for a pane; the default is the daemon's stop route, tests replace it. */
@@ -852,7 +808,7 @@ final class ChatPanels {
         stateChanged();
     }
 
-    // ------------------------------------------------------------------ the chips
+    // ------------------------------------------------------------------ the tabs
 
     @Nullable
     private ChatModels.Panel find(@NonNull String paneId) {
@@ -860,54 +816,9 @@ final class ChatPanels {
         return null;
     }
 
-    private void rebuildChips() {
-        chips.removeAllViews();
-        for (ChatModels.Panel p : panels) chips.addView(chip(p, false));
+    private void rebuild() {
         dock.rebuildTabs();
-        int vis = panels.isEmpty() ? View.GONE : View.VISIBLE;
-        if (chipRow.getVisibility() != vis) {
-            chipRow.setVisibility(vis);
-            if (chipRowListener != null) chipRowListener.run();
-        }
-        if (stepListener != null) stepListener.accept(stepPanel());
-        if (doneListener != null) doneListener.accept(donePanel());
-    }
-
-    /** Told after every chip rebuild with the finished panel the status row should name (see {@link #donePanel}). */
-    @Nullable private java.util.function.Consumer<ChatModels.Panel> doneListener;
-
-    void setDoneListener(@Nullable java.util.function.Consumer<ChatModels.Panel> listener) {
-        doneListener = listener;
-        if (listener != null) listener.accept(donePanel());
-    }
-
-    /** The panel that was last seen to finish. */
-    @Nullable private String lastDoneId;
-
-    /** The finished log or progress panel the status row names: the last one to finish, else the last in the row. */
-    @Nullable
-    ChatModels.Panel donePanel() {
-        ChatModels.Panel last = lastDoneId == null ? null : find(lastDoneId);
-        if (last != null && isDone(last)) return last;
-        for (int i = panels.size() - 1; i >= 0; i--) if (isDone(panels.get(i))) return panels.get(i);
-        return null;
-    }
-
-    private static boolean isDone(@NonNull ChatModels.Panel p) {
-        if (p.isLog()) return !p.running;
-        return ChatModels.Panel.PROGRESS.equals(p.kind) && p.progress != null && p.progress.current < 0
-            && !p.progress.steps.isEmpty() && p.progress.finishedCount() == p.progress.steps.size();
-    }
-
-    static boolean isFailed(@NonNull ChatModels.Panel p) {
-        return p.isLog() && p.exitStatus != null && p.exitStatus != 0;
-    }
-
-    /** {@code deploy done}, {@code nix flake check failed (exit 1)}: how a finished panel ended. */
-    @NonNull
-    static String doneText(@NonNull ChatModels.Panel p) {
-        if (isFailed(p)) return p.title + " failed (exit " + p.exitStatus + ")";
-        return p.title + (p.isLog() && p.exitStatus == null ? " ended" : " done");
+        dock.showBack();
     }
 
     /** Whether a long press armed closing the panel {@code paneId}. */
@@ -915,14 +826,8 @@ final class ChatPanels {
         return paneId != null && paneId.equals(armedPaneId);
     }
 
-    /** Called with {@link #stepPanel} whenever the panels change; the status row shows its current step. */
-    void setStepListener(@Nullable java.util.function.Consumer<ChatModels.Panel> listener) {
-        stepListener = listener;
-        if (listener != null) listener.accept(stepPanel());
-    }
-
     /**
-     * The progress panel whose current step the status row shows: of the progress panels with a running step,
+     * The progress panel a swipe brings out when none was open yet: of the progress panels with a running step,
      * the one whose step started last (the later panel on a tie); null with none.
      */
     @Nullable
@@ -942,20 +847,18 @@ final class ChatPanels {
     }
 
     /**
-     * One compact chip: a 32dp rounded pill inside a 44dp touch target, with no name (the content description
-     * has it). Shows the kind's icon (a progress panel its "3/4" in the accent colour) and, for a log, the status
-     * dot; the open one is tonal accent, the armed one a red close icon. {@code flat}: a tab in the drawer's row,
-     * without the fill.
+     * The compact tab of a panel that is not the open one: a 32dp rounded pill inside a 44dp touch target, with no
+     * name (the content description has it). Shows the kind's icon (a progress panel its "3/4" in the accent
+     * colour) and, for a log, the status dot; the armed one is a red bin.
      */
     @NonNull
-    private View chip(@NonNull ChatModels.Panel p, boolean flat) {
-        // The status row's chip lets go as soon as the drawer starts to close
-        boolean open = p.paneId.equals(dockedId) && (flat || !dock.closing);
+    private View chip(@NonNull ChatModels.Panel p) {
+        boolean open = p.paneId.equals(dockedId);
         boolean armed = p.paneId.equals(armedPaneId);
         boolean progress = ChatModels.Panel.PROGRESS.equals(p.kind);
         int fill = armed ? (dark ? 0xFF3A1C22 : 0xFFFBE4E4)
             : open ? ColorUtils.blendARGB(surface, accent, dark ? 0.32f : 0.20f)
-            : flat ? Color.TRANSPARENT : ColorUtils.blendARGB(surface, fg, dark ? 0.16f : 0.10f);
+            : Color.TRANSPARENT;
         int ink = armed ? (dark ? 0xFFFF8A8A : 0xFFB3261E) : fg;
 
         FrameLayout wrap = chipTarget(p, open, armed);
@@ -1233,6 +1136,8 @@ final class ChatPanels {
         private final LinearLayout buttons;
         private final ImageView maximize;
         private final ImageView hide;
+        /** To the list of panels and tasks; gone while there is nothing else in it. */
+        private final ImageView back;
         /** Ends something: Stop while the log's command runs, else Remove. */
         private final LinearLayout end;
         private final ImageView endIcon;
@@ -1314,6 +1219,17 @@ final class ChatPanels {
             hide.setImageResource(R.drawable.ui_ic_close);
             hide.setContentDescription("Hide the panel");
             hide.setOnClickListener(v -> ChatPanels.this.close());
+            back = barButton();
+            back.setImageResource(R.drawable.ui_ic_chevron_left);
+            back.setImageTintList(ColorStateList.valueOf(fg));
+            back.setContentDescription("All panels and tasks");
+            back.setOnClickListener(v -> {
+                Runnable action = backAction;
+                if (action == null) return;
+                ChatPanels.this.close();
+                action.run();
+            });
+            back.setVisibility(GONE);
             buttons = new LinearLayout(c);
             buttons.setGravity(Gravity.CENTER_VERTICAL);
             buttons.addView(maximize, new LinearLayout.LayoutParams(dp(44), dp(44)));
@@ -1367,6 +1283,11 @@ final class ChatPanels {
             setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.round(userDp * density)));
             arrange();
             setMaximized(false);
+        }
+
+        void showBack() {
+            int visibility = backAction != null && hasMore() ? VISIBLE : GONE;
+            if (back.getVisibility() != visibility) back.setVisibility(visibility);
         }
 
         /** The open panel's command runs, so {@link #end} is Stop. */
@@ -1465,7 +1386,9 @@ final class ChatPanels {
             detach(titleBox);
             tabs.removeAllViews();
             bar.removeAllViews();
+            titleBox.setPadding(0, 0, 0, 0);
             detach(buttons);
+            detach(back);
             // The pill has to leave room for its buttons
             title.setMaxWidth(dp(layout == Layout.FLOATING ? 110 : 180));
             bar.setAlpha(1f);
@@ -1499,16 +1422,20 @@ final class ChatPanels {
             LinearLayout.LayoutParams rest = new LinearLayout.LayoutParams(-1, 0, 1f);
             LinearLayout.LayoutParams row = new LinearLayout.LayoutParams(-1, dp(44));
             if (layout == Layout.TOP) {
+                // The controls are in the chat's header: the way back is the first of them
+                buttons.addView(back, 0, new LinearLayout.LayoutParams(dp(44), dp(44)));
                 column.addView(bodyHost, rest);
                 column.addView(bottomGrip, new LinearLayout.LayoutParams(-1, dp(22)));
             } else {
+                bar.addView(back, new LinearLayout.LayoutParams(dp(44), dp(44)));
                 if (floating) {
                     bar.addView(titleBox);
                     GradientDrawable pill = new GradientDrawable();
                     pill.setCornerRadius(dp(22));
                     pill.setColor(ColorUtils.setAlphaComponent(ColorUtils.blendARGB(codeBg, fg, 0.18f), 0xEE));
                     bar.setBackground(pill);
-                    bar.setPadding(dp(14), 0, 0, 0);
+                    bar.setPadding(dp(4), 0, 0, 0);
+                    titleBox.setPadding(dp(10), 0, 0, 0);
                 } else {
                     bar.addView(tabScroller, new LinearLayout.LayoutParams(0, dp(44), 1f));
                     bar.setBackground(null);
@@ -1580,7 +1507,7 @@ final class ChatPanels {
             }
             for (ChatModels.Panel p : panels) {
                 if (!p.paneId.equals(dockedId) || p.paneId.equals(armedPaneId)) {
-                    tabs.addView(chip(p, true));
+                    tabs.addView(chip(p));
                     continue;
                 }
                 FrameLayout tab = chipTarget(p, true, false);
@@ -1724,7 +1651,7 @@ final class ChatPanels {
                     float end = startH - moved - speed * SHEET_COAST_S;
                     if (end < sheetHalfPx() / 2f) {
                         slide(false, speed);
-                        rebuildChips();
+                        rebuild();
                     } else {
                         settleSheet(end >= (sheetHalfPx() + maxHeightPx()) / 2f);
                     }
@@ -1736,7 +1663,7 @@ final class ChatPanels {
                     // The swipe is no new height
                     restoreDp = startDp;
                     slide(false, speed);
-                    rebuildChips();
+                    rebuild();
                 } else {
                     stay();
                 }
@@ -1872,7 +1799,7 @@ final class ChatPanels {
             boolean back = speed < -FLING_DP_PER_S * density;
             boolean out = lifted && !back && (flung || pullFrom + px > Math.min(dp(96), fullHeight() / 3));
             slide(out, Math.abs(speed));
-            if (!out) rebuildChips();
+            if (!out) rebuild();
         }
 
         /** A drag on the bar or grip wants the drawer {@code px} high; below the smallest height it slides in. */
@@ -1933,7 +1860,7 @@ final class ChatPanels {
                 setOpen(1f);
             } else {
                 undockQuietly();
-                rebuildChips();
+                rebuild();
             }
         }
 
@@ -2178,7 +2105,10 @@ final class ChatPanels {
         if (id == null) return;
         dock.revealHost().resetReveal();
         disarm();
+        boolean more = hasMore();
         closePane(id);
+        // What is left is looked at next
+        if (more && backAction != null) backAction.run();
     }
 
     /**
@@ -2542,6 +2472,11 @@ final class ChatPanels {
     /** The drawer's height in px now (0 while hidden for lack of room). */
     int drawerHeightPx() {
         return dock.shownHeightPx();
+    }
+
+    @NonNull
+    View backForTest() {
+        return dock.back;
     }
 
     @NonNull

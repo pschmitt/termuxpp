@@ -289,7 +289,7 @@ final class ChatConversationSheet {
         }
 
         String modelValue = session.model != null && !session.model.isEmpty()
-            ? ChatHeader.modelLabel(session.model) : "Not reported";
+            ? ChatHeader.modelLabel(session.model, session.effort) : "Not reported";
         View modelRow = row(context, R.drawable.ui_ic_lightbulb, "Model", modelValue, muted, fg, muted, v -> {
             dialog.dismiss();
             onModel.run();

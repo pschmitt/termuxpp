@@ -55,8 +55,7 @@ final class ChatComposerBar {
     }
 
     /**
-     * The rounded surface, top to bottom: the status row (run row with the panels' compact chips, gone without
-     * a command, background task or panel), the upload row
+     * The rounded surface, top to bottom: the status row (run row, gone without a command), the upload row
      * and the input row.
      */
     final LinearLayout pill;
@@ -64,8 +63,7 @@ final class ChatComposerBar {
     /** The row with the attach button, the field, voice and send. */
     final LinearLayout inputRow;
     /**
-     * The status row above the input: the command, "Send to background", the panels' compact chips and the
-     * activity pill.
+     * The status row above the input: the command and "Send to background".
      */
     final ChatRunRow runRow;
     /** Under the drawer, above the input, while large attachments upload. */
@@ -366,11 +364,6 @@ final class ChatComposerBar {
         runRow.setTypography(sp);
     }
 
-    /** Puts the panels' compact chips into the status row (the run row, at the top of the pill). */
-    void attachPanels(@NonNull View chipRow) {
-        runRow.attachChips(chipRow);
-    }
-
     /** 0: a pill of its own; 1: a panel's drawer stands on the composer from edge to edge. */
     private float dock;
 
@@ -521,11 +514,10 @@ final class ChatComposerBar {
 
     /**
      * What runs, for the row above the input: the foreground command (or its status; null with none), when it
-     * started (0 if unknown), whether it can move to the background and how many background tasks run. With
-     * nothing running the row is gone.
+     * started (0 if unknown) and whether it can move to the background. With nothing running the row is gone.
      */
-    void setRunning(@Nullable String command, long sinceMs, boolean canBackground, int backgroundCount) {
-        runRow.bind(command, sinceMs, canBackground, backgroundCount);
+    void setRunning(@Nullable String command, long sinceMs, boolean canBackground) {
+        runRow.bind(command, sinceMs, canBackground);
     }
 
     /** The upload row: see {@link ChatUploadRow#bind}; a negative {@code sent} hides it. */
@@ -534,8 +526,8 @@ final class ChatComposerBar {
     }
 
     /** {@code code}: the text is the command itself (monospace), else the command's title. */
-    void setRunning(@Nullable String text, boolean code, long sinceMs, boolean canBackground, int backgroundCount) {
-        runRow.bind(text, code, sinceMs, canBackground, backgroundCount);
+    void setRunning(@Nullable String text, boolean code, long sinceMs, boolean canBackground) {
+        runRow.bind(text, code, sinceMs, canBackground);
     }
 
     /** A question card is open: the field answers it, and says so. */

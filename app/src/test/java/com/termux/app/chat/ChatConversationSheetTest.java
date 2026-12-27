@@ -74,7 +74,7 @@ public class ChatConversationSheetTest {
         List<String> t = ChatPaceSheetTest.texts(content.view, new ArrayList<>());
         assertNull(content.modeRow);
         assertNull(content.hooksNote);
-        assertTrue(t.toString(), t.contains("gpt-5.5"));
+        assertTrue(t.toString(), t.contains("GPT-5.5"));
         assertTrue(t.toString(), !t.contains("Permission mode"));
         assertTrue(t.toString(), !t.contains("5 h window"));
     }
