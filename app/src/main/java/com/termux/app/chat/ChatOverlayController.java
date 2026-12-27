@@ -3728,11 +3728,7 @@ public final class ChatOverlayController {
 
             @Override
             public void onDelete() {
-                SendAttempt a = failedSends.remove(itemId);
-                if (a != null) unanswered.remove(a.prompt.id);
-                forgetAttempt(a);
-                forgetUnconfirmed(text);
-                if (adapter != null) adapter.removeOptimistic(itemId);
+                deleteFailedPrompt(itemId, text);
             }
 
             @Override
@@ -3740,6 +3736,15 @@ public final class ChatOverlayController {
                 hide();
             }
         });
+    }
+
+    /** Drops a prompt that did not reach the agent, also from the phone's storage: it is not sent any more. */
+    private void deleteFailedPrompt(@NonNull String itemId, @NonNull String text) {
+        SendAttempt a = failedSends.remove(itemId);
+        if (a != null) unanswered.remove(a.prompt.id);
+        forgetAttempt(a);
+        forgetUnconfirmed(text);
+        if (adapter != null) adapter.removeOptimistic(itemId);
     }
 
     /** Sends a failed prompt again, with its attachments: the old bubble makes way for a new one. */
@@ -4466,6 +4471,11 @@ public final class ChatOverlayController {
             @Override
             public void onRetryPrompt(@NonNull String itemId, @NonNull String text) {
                 retryFailedPrompt(itemId, text);
+            }
+
+            @Override
+            public void onDeletePrompt(@NonNull String itemId, @NonNull String text) {
+                deleteFailedPrompt(itemId, text);
             }
         });
         adapter.setMessageListener(new ChatAdapter.MessageListener() {

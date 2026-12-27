@@ -90,6 +90,9 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
 
         /** Its "Send again" button. */
         default void onRetryPrompt(@NonNull String itemId, @NonNull String text) { }
+
+        /** Its trash button. */
+        default void onDeletePrompt(@NonNull String itemId, @NonNull String text) { }
     }
 
     /** Why a prompt sent from here did not reach the agent. */
@@ -1697,6 +1700,23 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
             rlp.setMarginStart(dp(6));
             line.addView(retry, rlp);
         }
+        android.widget.ImageButton delete = new android.widget.ImageButton(context);
+        delete.setImageResource(R.drawable.ui_ic_delete);
+        delete.setColorFilter(ContextCompat.getColor(context, R.color.ui_on_surface_variant));
+        delete.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        delete.setPadding(dp(11), dp(9), dp(11), dp(9));
+        GradientDrawable deleteMask = new GradientDrawable();
+        deleteMask.setCornerRadius(dp(12));
+        deleteMask.setColor(0xFF000000);
+        delete.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(
+            ColorUtils.setAlphaComponent(ContextCompat.getColor(context, R.color.ui_on_surface), 50)), null, deleteMask));
+        delete.setContentDescription("Delete prompt");
+        delete.setOnClickListener(v -> {
+            if (failedPromptListener != null) failedPromptListener.onDeletePrompt(item.id, item.text);
+        });
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(40), dp(36));
+        dlp.setMarginStart(dp(6));
+        line.addView(delete, dlp);
         GradientDrawable mask = new GradientDrawable();
         mask.setCornerRadius(dp(12));
         mask.setColor(0xFF000000);

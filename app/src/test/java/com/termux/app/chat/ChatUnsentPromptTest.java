@@ -185,6 +185,42 @@ public class ChatUnsentPromptTest {
         }
     }
 
+    private static View described(View v, String description) {
+        if (description.contentEquals(String.valueOf(v.getContentDescription()))) return v;
+        if (!(v instanceof ViewGroup)) return null;
+        for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) {
+            View found = described(((ViewGroup) v).getChildAt(i), description);
+            if (found != null) return found;
+        }
+        return null;
+    }
+
+    @Test
+    public void everyUndeliveredPromptHasItsDeleteInPlainSight() {
+        List<String> deleted = new ArrayList<>();
+        adapter.setFailedPromptListener(new ChatAdapter.FailedPromptListener() {
+            @Override
+            public void onFailedPrompt(View anchor, String itemId, String text, ChatAdapter.SendFailure failure) { }
+
+            @Override
+            public void onDeletePrompt(String itemId, String text) {
+                deleted.add(itemId + ":" + text);
+            }
+        });
+        String id = adapter.addOptimisticUser("Still?", Collections.emptyList());
+        assertEquals(null, described(bindFirst(), "Delete prompt"));
+        for (ChatAdapter.SendFailure failure : new ChatAdapter.SendFailure[] {
+            new ChatAdapter.SendFailure("no", false), new ChatAdapter.SendFailure("no", false, true),
+            new ChatAdapter.SendFailure("no", true)}) {
+            deleted.clear();
+            adapter.setFailure(id, failure);
+            View button = described(bindFirst(), "Delete prompt");
+            assertNotNull(failure.label(), button);
+            assertTrue(button.performClick());
+            assertEquals(Collections.singletonList(id + ":Still?"), deleted);
+        }
+    }
+
     @Test
     public void aLostConnectionIsSaidInWords() {
         assertEquals("File upload failed: the connection to the host timed out",

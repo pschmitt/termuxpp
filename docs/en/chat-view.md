@@ -936,7 +936,9 @@ itself but marked "May not have arrived". A prompt that could not be sent is
 kept for 30 days unless it is sent again or deleted. Text and attachments still
 in the composer are not kept.
 
-**Send again** stands next to "Could not be sent". A tap on the line shows why
+**Send again** stands next to "Could not be sent", and a trash button ends each
+of these lines: it deletes the prompt from the phone, and one still waiting is
+then not sent. One that may have arrived can still show up. A tap on the line shows why
 (for example that there is no connection to the host), and offers **Send
 again** (with its attachments), **Edit** (the text and attachments back in the
 composer), **Delete** and **Open terminal**. Sending again replaces text that
