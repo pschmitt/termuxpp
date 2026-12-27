@@ -221,14 +221,14 @@ public class ChatComposerBarTest {
         for (View v : new View[] {bar.attachBtn, bar.info, bar.micBtn, bar.sendBtn, bar.stopConfirm}) {
             assertEquals(bar.actionRow, v.getParent());
         }
-        for (View v : new View[] {bar.attachBtn, bar.micBtn, bar.sendBtn, bar.info.mode}) {
+        for (View v : new View[] {bar.attachBtn, bar.micBtn, bar.sendBtn, bar.info.model, bar.info.effort}) {
             assertTrue(v.getWidth() >= 48 && v.getHeight() >= 48);
         }
         assertTrue(bar.actionRow.getTop() >= bar.inputRow.getBottom());
         assertEquals("Opus 5.6", bar.info.model.getText().toString());
         assertEquals("Extra high", bar.info.effort.getText().toString());
-        assertEquals("Permission mode: Plan mode", bar.info.mode.getContentDescription().toString());
-        assertTrue(bar.info.mode.isEnabled());
+        // The mode is in the info sheet only: its icon read as a button for the model
+        assertEquals(2, bar.info.getChildCount());
 
         // The stop still widens, and gives way when the layout changes under it
         bar.input.setText("");
@@ -250,12 +250,10 @@ public class ChatComposerBarTest {
         bar.setLayout(ChatComposerBar.Layout.TRADITIONAL);
         bar.bindAgent(agent("\"agent\":\"codex\",\"model\":\"gpt-6.3-astra\",\"effort\":\"high\",\"permissionMode\":\"plan\""));
         lay(bar, 400);
-        // Only Claude's mode can be switched
-        assertFalse(bar.info.mode.isEnabled());
         assertTrue(bar.info.effort.getWidth() > 0);
         bar.bindAgent(agent("\"agent\":\"opencode\""));
         lay(bar, 400);
-        for (View v : new View[] {bar.info.model, bar.info.effort, bar.info.mode}) assertEquals(View.GONE, v.getVisibility());
+        for (View v : new View[] {bar.info.model, bar.info.effort}) assertEquals(View.GONE, v.getVisibility());
         assertFalse(ChatComposerInfo.effortFits(200, 60, 120, 88));
         assertTrue(ChatComposerInfo.effortFits(200, 60, 160, 88));
         assertTrue(ChatComposerInfo.effortFits(40, 60, 100, 88));

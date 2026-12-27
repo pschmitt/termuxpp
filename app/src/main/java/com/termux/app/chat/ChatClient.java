@@ -498,12 +498,52 @@ public class ChatClient {
     public void setModel(@NonNull String sessionId, @NonNull String model, @NonNull Callback<Void> callback) {
         pool.execute(() -> {
             try {
-                postJson("/v1/sessions/" + URLEncoder.encode(sessionId, "UTF-8") + "/model", modelBody(model));
+                postFollowing(sessionId, "/model", modelBody(model));
                 main.post(() -> callback.onSuccess(null));
             } catch (Exception e) {
                 postError(callback, e);
             }
         });
+    }
+
+    /**
+     * Asks the agent for another reasoning effort. The session's {@code effort} changes when the agent reports it. A
+     * refusal (409 busy, 501 unsupported) comes back as the daemon's own reason.
+     */
+    void setEffort(@NonNull String sessionId, @NonNull String effort, @NonNull Callback<Void> callback) {
+        pool.execute(() -> {
+            try {
+                postFollowing(sessionId, "/effort", new JSONObject().put("effort", effort));
+                main.post(() -> callback.onSuccess(null));
+            } catch (HttpError e) {
+                if (e.code == 404 && e.body.isEmpty()) {
+                    main.post(() -> callback.onError("The tmux-harness on that host is too old to switch the effort."));
+                } else {
+                    postError(callback, e);
+                }
+            } catch (Exception e) {
+                postError(callback, e);
+            }
+        });
+    }
+
+    /**
+     * Posts to the session, and to the one that replaced it when the daemon says so: agy names its conversation
+     * only with the first thing it is told.
+     */
+    private void postFollowing(@NonNull String sessionId, @NonNull String action, @NonNull JSONObject body)
+        throws Exception {
+        String id = sessionId;
+        for (int n = 0; ; n++) {
+            try {
+                postJson("/v1/sessions/" + URLEncoder.encode(id, "UTF-8") + action, body);
+                return;
+            } catch (HttpError e) {
+                String next = e.code == 404 && n < 3 ? ChatSessionResolver.replacedBy(e.body) : null;
+                if (next == null || next.equals(id)) throw e;
+                id = next;
+            }
+        }
     }
 
     /** The outcome of {@link #setPermissionMode}. */

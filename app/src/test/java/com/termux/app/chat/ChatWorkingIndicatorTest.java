@@ -145,7 +145,7 @@ public class ChatWorkingIndicatorTest {
         Context c = org.robolectric.RuntimeEnvironment.getApplication();
         float d = c.getResources().getDisplayMetrics().density;
         ChatWorkingIndicator.Row row = new ChatWorkingIndicator.Row(c, Color.DKGRAY, 17f);
-        row.bind(new ChatWorkingIndicator.Model("Running Bash · cargo test", System.currentTimeMillis() - 55_000));
+        row.bind(new ChatWorkingIndicator.Model("Thinking…", System.currentTimeMillis() - 55_000));
         assertNull(row.getBackground());
         assertEquals(0, row.getPaddingLeft() + row.getPaddingTop() + row.getPaddingRight() + row.getPaddingBottom());
         assertEquals(2, row.getChildCount());
@@ -161,8 +161,10 @@ public class ChatWorkingIndicatorTest {
         dots.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
         assertEquals(3 * 6.4f * d + 2 * 4 * d, dots.getMeasuredWidth(), 1);
         assertEquals((6.4f + 2 * 4.8f) * d, dots.getMeasuredHeight(), 1);
-        assertEquals(Math.round(8 * d),
-            ((android.widget.LinearLayout.LayoutParams) label.getLayoutParams()).getMarginStart());
+        row.measure(View.MeasureSpec.makeMeasureSpec(Math.round(300 * d), View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.UNSPECIFIED);
+        row.layout(0, 0, row.getMeasuredWidth(), row.getMeasuredHeight());
+        assertEquals(dots.getRight() + Math.round(8 * d), label.getLeft());
         row.bind(new ChatWorkingIndicator.Model(
             ChatWorkingIndicator.COMPACTING_STATUS, System.currentTimeMillis() - 65_000));
         assertEquals("Compacting for 1 min 5 s", row.label());

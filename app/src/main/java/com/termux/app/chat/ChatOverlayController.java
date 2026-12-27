@@ -89,7 +89,6 @@ public final class ChatOverlayController {
     @Nullable private LinearLayout warningBar;
     @Nullable private ChatNoticeCard noticeCard;
     @Nullable private LinearLayout stagedAttachmentsRow;
-    /** Running background tasks of the active conversation, for the composer's run row. */
     /** The list of panels and background tasks behind the header's button, while it is open. */
     @Nullable private ChatActivitySheet.ListSheet backgroundList;
     /** The conversation whose panels and tasks the header shows. */
@@ -343,6 +342,7 @@ public final class ChatOverlayController {
     private void applyColorsToViews() {
         Integer effectiveBubble = configuredUserBubbleColor != null ? configuredUserBubbleColor : configuredAccentColor;
         if (adapter != null) {
+            adapter.setAccentColor(configuredAccentColor);
             adapter.setUserBubbleColors(effectiveBubble, configuredUserTextColor);
         }
         updateComposerMode();
@@ -2370,6 +2370,7 @@ public final class ChatOverlayController {
     private void askProtocol() {
         final ChatClient asked = client;
         if (asked == null) return;
+        askAgents();
         asked.fetchHealth(new ChatClient.Callback<org.json.JSONObject>() {
             @Override
             public void onSuccess(org.json.JSONObject health) {
@@ -2595,7 +2596,7 @@ public final class ChatOverlayController {
         armRail();
     }
 
-    /** The composer's running command: its entry in the conversation, opened; the activity sheet when it has none. */
+    /** The working row's command: its entry in the conversation, opened; the activity sheet when it has none. */
     private void revealRunningCommand() {
         if (adapter == null || layoutManager == null || recyclerView == null) return;
         int position = adapter.revealRunning();
@@ -2661,10 +2662,10 @@ public final class ChatOverlayController {
         updateComposerMode();
         if (header != null) {
             header.bind(session, state);
-            if (composerBar != null) composerBar.bindAgent(session);
+            if (composerBar != null) composerBar.bindAgent(session, !effortLevels(session).isEmpty());
+            updateEffortSheet(session);
             header.setCompacting(compacting);
             updateAsking();
-            updateRunRow();
             bindPanels(session);
             bindLimit(session);
             bindPace();
@@ -2697,26 +2698,6 @@ public final class ChatOverlayController {
             : MaterialColors.getColor(hostFrame, dev.pschmitt.termux.shared.R.attr.termuxUiPrimary);
     }
 
-    /** The run row follows the working model, the daemon's {@code canBackground}. */
-    private void updateRunRow() {
-        if (composerBar == null) return;
-        ChatWorkingIndicator.Model model = adapter != null ? adapter.workingModel() : null;
-        boolean canBackground = adapter != null && adapter.canBackground();
-        String text = null;
-        boolean code = false;
-        if (ChatWorkingIndicator.inComposer(model, canBackground)) {
-            // The command's title reads better than a long command line; the command itself only without one
-            String title = ChatWorkingIndicator.runningTitle(model);
-            if (title != null) {
-                text = title;
-            } else {
-                text = model.command;
-                code = true;
-            }
-        }
-        composerBar.setRunning(text, code, text != null && canBackground);
-    }
-
     /** The usage limit the agent hit, while it holds: an amber card above the composer; closing it is for this limit only. */
     private void bindLimit(@NonNull ChatModels.Session session) {
         ChatModels.LimitHit next = session.limitHit;
@@ -2728,8 +2709,8 @@ public final class ChatOverlayController {
 
     private void bindActivity(@NonNull ChatModels.Session session) {
         if (header != null) header.bindActivity(session);
-        if (composerBar != null) composerBar.bindAgent(session);
-        updateRunRow();
+        if (composerBar != null) composerBar.bindAgent(session, !effortLevels(session).isEmpty());
+        updateEffortSheet(session);
         bindPanels(session);
         bindLimit(session);
     }
@@ -2884,6 +2865,8 @@ public final class ChatOverlayController {
             this::closeFromInfoSheet, this::openSearch, new ChatConversationSheet.Labels() {
                 @Override public void onRename() { renameConversation(session); }
                 @Override public void onPin(boolean pin) { labelConversation(session, null, pin); }
+                @Override public boolean hasEfforts() { return !effortLevels(session).isEmpty(); }
+                @Override public void onEffort() { openEffortSheet(); }
             });
     }
 
@@ -3028,6 +3011,88 @@ public final class ChatOverlayController {
                 showModelSheet(session, c, java.util.Collections.emptyList());
             }
         });
+    }
+
+    /** The reasoning efforts the conversation's model takes; empty until its host has told them. */
+    @NonNull
+    private List<String> effortLevels(@NonNull ChatModels.Session session) {
+        ChatClient c = client;
+        String url = session.endpointUrl != null ? session.endpointUrl : c != null ? c.getBaseUrl() : null;
+        List<ChatClient.HostAgent> agents = url != null ? hostAgentsByUrl.get(url) : null;
+        if (agents == null) return java.util.Collections.emptyList();
+        ChatClient.HostAgent agent = ChatClient.agentFor(agents, session.agentVariant(), session.agent);
+        return agent == null ? java.util.Collections.emptyList() : ChatEffort.levels(agent.models, session.model);
+    }
+
+    /** When each host was last asked for its agents ({@link android.os.SystemClock#elapsedRealtime}). */
+    private final Map<String, Long> agentsAskedAt = new HashMap<>();
+    private static final long AGENTS_EVERY_MS = 10 * 60_000L;
+
+    /**
+     * Asks the shown conversation's host which models and efforts its agents have, with a connection and not more
+     * than every ten minutes: a newer daemon may know more.
+     */
+    private void askAgents() {
+        ChatClient c = client;
+        ChatModels.Session session = activeSession;
+        if (c == null || session == null) return;
+        String url = session.endpointUrl != null ? session.endpointUrl : c.getBaseUrl();
+        long now = android.os.SystemClock.elapsedRealtime();
+        Long last = agentsAskedAt.get(url);
+        if (last != null && now - last < AGENTS_EVERY_MS) return;
+        agentsAskedAt.put(url, now);
+        c.listAgents(new ChatClient.Callback<List<ChatClient.HostAgent>>() {
+            @Override
+            public void onSuccess(List<ChatClient.HostAgent> agents) {
+                hostAgentsByUrl.loaded(url, agents);
+                ChatModels.Session active = activeSession;
+                if (active != null && composerBar != null) {
+                    composerBar.bindAgent(active, !effortLevels(active).isEmpty());
+                }
+            }
+
+            @Override
+            public void onError(@NonNull String message) {
+                // The next connection asks again
+                agentsAskedAt.remove(url);
+            }
+        });
+    }
+
+    /** The effort sheet while it is open, and the conversation it is for. */
+    @Nullable private ChatEffortSheet effortSheet;
+    @Nullable private String effortSheetFor;
+
+    private void openEffortSheet() {
+        ChatModels.Session session = activeSession;
+        ChatClient c = client;
+        if (session == null || c == null) return;
+        List<String> levels = effortLevels(session);
+        if (levels.isEmpty()) return;
+        ChatEffortSheet sheet = ChatEffortSheet.show(activity, session.agent, ChatEffort.now(session), levels,
+            currentAgentState, accentColor(), (level, done) ->
+                c.setEffort(session.id, level, new ChatClient.Callback<Void>() {
+                    @Override
+                    public void onSuccess(Void result) {
+                        done.onDone(null);
+                    }
+
+                    @Override
+                    public void onError(@NonNull String message) {
+                        done.onDone(message);
+                    }
+                }));
+        effortSheet = sheet;
+        effortSheetFor = session.id;
+        sheet.dialog.setOnDismissListener(d -> {
+            if (effortSheet == sheet) effortSheet = null;
+        });
+    }
+
+    private void updateEffortSheet(@NonNull ChatModels.Session session) {
+        if (effortSheet != null && session.id.equals(effortSheetFor)) {
+            effortSheet.update(ChatEffort.now(session), currentAgentState);
+        }
     }
 
     private void showModelSheet(@NonNull ChatModels.Session session, @NonNull ChatClient c,
@@ -4550,7 +4615,10 @@ public final class ChatOverlayController {
         });
         adapter.setTypography(configuredTypeface, configuredFontSizeSp);
         adapter.setQuestionCardListener(questionCardListener);
-        adapter.setRunListener(this::updateRunRow);
+        adapter.setRunListener(new ChatWorkingIndicator.RunListener() {
+            @Override public void onSendToBackground() { runInBackground(); }
+            @Override public void onOpenRunning() { revealRunningCommand(); }
+        });
         adapter.setFailedPromptListener(new ChatAdapter.FailedPromptListener() {
             @Override
             public void onFailedPrompt(@NonNull View anchor, @NonNull String itemId, @NonNull String text,
@@ -4847,14 +4915,10 @@ public final class ChatOverlayController {
             }
             @Override public void onStop() { stopActiveAgent(); }
             @Override public void onModel() { openModelSheet(); }
-            @Override public void onMode() { openModeSheet(); }
+            @Override public void onEffort() { openEffortSheet(); }
         });
         arrangeComposer();
         composerInput = composerBar.input;
-        composerBar.setRunListener(new ChatRunRow.Listener() {
-            @Override public void onSendToBackground() { runInBackground(); }
-            @Override public void onOpenRunning() { revealRunningCommand(); }
-        });
         composerBar.setImagesPastedListener(this::stagePastedImages);
         chips = new ChatChips(activity, (id, cb) -> {
             if (client == null) cb.onError("no client");

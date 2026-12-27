@@ -50,8 +50,8 @@ import java.util.Objects;
  * one button for panels and background tasks leads to them ({@link ChatActivitySheet}, or straight to the only one);
  * an open panel is a drawer. {@link Layout} says where it sits and where its controls are, {@link ChatPanelPlace}
  * puts it there. With several things beside the agent the drawer has a way back to their list. A swipe of the
- * drawer's bar towards the edge it hangs from closes it; a swipe up on the status row ({@link Pull}) brings a panel
- * out. A long press on a tab arms Close (a second tap kills that panel's pane in tmux, running or not). Only the
+ * drawer's bar towards the edge it hangs from closes it; at the top, a swipe down on the header ({@link Pull}) brings
+ * a panel out. A long press on a tab arms Close (a second tap kills that panel's pane in tmux, running or not). Only the
  * open drawer holds a stream open (a log, and only while the chat is shown) or fetches content (a diff, image or
  * file, once and again when its source changes); a progress panel is drawn from the session's {@code panels}.
  * Nothing here polls: the lines arrive on the stream and only the changed rows redraw.
@@ -98,8 +98,8 @@ final class ChatPanels {
     private static final int RESERVED_DP = 180;
     /** A maximized drawer covers the messages: only the header and the input are left. */
     private static final int MESSAGES_DP = 40;
-    /** The status row, which stays only with {@link Layout#TOP}. */
-    private static final int STATUS_ROW_DP = 60;
+    /** With {@link Layout#TOP}: the traditional composer's second row, which has its buttons. */
+    private static final int ACTION_ROW_DP = 60;
     /** What a folded input gives back. */
     private static final int INPUT_DP = 66;
     /** Released faster than this towards its edge, the drawer closes. */
@@ -268,13 +268,11 @@ final class ChatPanels {
     }
 
     /**
-     * The swipe that brings a panel out: up on the status row, or down on the chat's header with
-     * {@link Layout#TOP}. The drawer follows the finger and goes on by itself when it lifts (a short, slow pull
-     * goes back). With {@link Layout#TOP} the drawer is at the other end of the screen from the status row: there
-     * the swipe up just opens it. Taps, long presses and sideways swipes stay with what is under the finger.
+     * The swipe down on the chat's header that brings a panel out with {@link Layout#TOP}. The drawer follows the
+     * finger and goes on by itself when it lifts (a short, slow pull goes back). Taps, long presses and sideways
+     * swipes stay with what is under the finger.
      */
     final class Pull {
-        private final boolean up;
         private final int slop = ViewConfiguration.get(context).getScaledTouchSlop();
         private float startX;
         private float startY;
@@ -282,24 +280,15 @@ final class ChatPanels {
         private boolean pulling;
         @Nullable private VelocityTracker tracker;
 
-        private Pull(boolean up) {
-            this.up = up;
-        }
-
-        /** The drawer goes the way the finger does. */
-        private boolean follows() {
-            return up == (layout != Layout.TOP);
-        }
-
         private float moved(MotionEvent e) {
-            return up ? startY - e.getRawY() : e.getRawY() - startY;
+            return e.getRawY() - startY;
         }
 
         private void begin(MotionEvent e) {
             end();
             startX = e.getRawX();
             startY = e.getRawY();
-            boolean free = (dockedId == null || dock.closing) && (up || layout == Layout.TOP);
+            boolean free = (dockedId == null || dock.closing) && layout == Layout.TOP;
             paneId = free ? panelToPull() : null;
             if (paneId != null) tracker = VelocityTracker.obtain();
             track(tracker, e);
@@ -317,8 +306,8 @@ final class ChatPanels {
             if (d <= slop || d < Math.abs(e.getRawX() - startX) || find(paneId) == null) return false;
             pulling = true;
             // Without the slop: the drawer does not jump by it
-            startY += up ? -slop : slop;
-            if (follows()) open(paneId, true);
+            startY += slop;
+            open(paneId, true);
             return true;
         }
 
@@ -347,14 +336,13 @@ final class ChatPanels {
                     return paneId != null;
                 case MotionEvent.ACTION_MOVE:
                     track(tracker, e);
-                    if (claims(e) && follows()) dock.pullTo(moved(e));
+                    if (claims(e)) dock.pullTo(moved(e));
                     return true;
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_CANCEL:
                     track(tracker, e);
                     boolean lifted = e.getActionMasked() == MotionEvent.ACTION_UP;
-                    if (pulling && follows()) dock.releasePull(moved(e), speed(tracker, up), lifted);
-                    else if (pulling && lifted && paneId != null) open(paneId);
+                    if (pulling) dock.releasePull(moved(e), speed(tracker, false), lifted);
                     end();
                     return true;
                 default:
@@ -363,10 +351,9 @@ final class ChatPanels {
         }
     }
 
-    /** The swipe up on the status row ({@code up}), or the one down on the chat's header. */
     @NonNull
-    Pull pull(boolean up) {
-        return new Pull(up);
+    Pull pull() {
+        return new Pull();
     }
 
     /** Adds the event in screen coordinates: what is under the finger moves with it. */
@@ -1496,7 +1483,7 @@ final class ChatPanels {
             else if (tab.getLeft() < left) tabScroller.scrollTo(tab.getLeft(), 0);
         }
 
-        /** The row's tabs: the open panel with its name, the others as in the status row. */
+        /** The row's tabs: the open panel with its name, the others as a dot or an icon. */
         void rebuildTabs() {
             if (!layout.hasTabs()) return;
             detach(titleBox);
@@ -1933,7 +1920,7 @@ final class ChatPanels {
             int h = chatHeightPx();
             if (layout == Layout.SHEET) return h - dp(SHEET_TOP_DP);
             return h - dp(RESERVED_DP - (maximized ? MESSAGES_DP : 0)
-                + (layout == Layout.TOP ? STATUS_ROW_DP : 0)) + Math.round(dp(INPUT_DP) * inputFold);
+                + (layout == Layout.TOP ? ACTION_ROW_DP : 0)) + Math.round(dp(INPUT_DP) * inputFold);
         }
 
         /** The height the drawer has now; 0 while it is hidden for lack of room (it stays open). */

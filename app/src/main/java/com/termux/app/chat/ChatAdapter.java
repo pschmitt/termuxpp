@@ -159,6 +159,7 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
     @Nullable private ChatFullItems fullItems;
     @Nullable private Typeface proseTypeface;
     private float fontSizeSp = 16f;
+    @Nullable private Integer customAccentColor;
     @Nullable private Integer customUserBubbleColor;
     @Nullable private Integer customUserTextColor;
     private final List<ChatModels.Item> rawItems = new ArrayList<>();
@@ -403,7 +404,7 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
     private boolean canBackground;
     /** The agent compacts the conversation, and when the app saw it begin (0 when it does not). */
     private long compactingSinceMs;
-    @Nullable private Runnable runListener;
+    @Nullable private ChatWorkingIndicator.RunListener runListener;
 
     /** The [Image #N] chips of user messages; their thumbnails come over the current client. */
     private final ChatChips chips;
@@ -520,6 +521,13 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         this.proseTypeface = typeface;
         this.fontSizeSp = Math.max(11f, Math.min(28f, fontSizeSp));
         notifyDataSetChanged();
+    }
+
+    /** The accent of the working row's button; null: the theme's. */
+    void setAccentColor(@Nullable Integer color) {
+        if (java.util.Objects.equals(customAccentColor, color)) return;
+        customAccentColor = color;
+        if (workingRow != null) bindRun(workingRow);
     }
 
     void setUserBubbleColors(@Nullable Integer bubbleColor, @Nullable Integer textColor) {
@@ -1300,16 +1308,17 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         refreshWorking();
     }
 
-    /** Runs when the working row's model or {@link #canBackground()} changed; the composer's run row follows it. */
-    void setRunListener(@Nullable Runnable listener) {
+    /** What the working row's command and "Background" button do. */
+    void setRunListener(@Nullable ChatWorkingIndicator.RunListener listener) {
         this.runListener = listener;
     }
 
-    /** The daemon says whether the foreground command can move to the background (the composer's button). */
+    /** The daemon says whether the foreground command can move to the background (the working row's button). */
     void setCanBackground(boolean can) {
         if (canBackground == can) return;
         canBackground = can;
-        if (runListener != null) runListener.run();
+        if (workingRow != null) bindRun(workingRow);
+        else if (workingShown) notifyItemChanged(workingPosition());
     }
 
     /** True while the working row is in the list. */
@@ -1368,7 +1377,6 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         ChatWorkingIndicator.Model prev = working;
         if (java.util.Objects.equals(prev, next)) return;
         working = next;
-        if (runListener != null) runListener.run();
         syncWorkingRow(true);
     }
 
@@ -1511,6 +1519,12 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
     }
 
+    private void bindRun(@NonNull ChatWorkingIndicator.Row row) {
+        int accent = customAccentColor != null ? customAccentColor
+            : MaterialColors.getColor(row, dev.pschmitt.termux.shared.R.attr.termuxUiPrimary, 0xFF5E81AC);
+        row.setRun(canBackground, accent, runListener);
+    }
+
     private void bindWorking(LinearLayout root) {
         root.setGravity(Gravity.START);
         root.setPadding(dp(18), dp(6), dp(18), dp(6));
@@ -1519,6 +1533,7 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         ChatWorkingIndicator.Row indicator = new ChatWorkingIndicator.Row(context, muted, fontSizeSp);
         indicator.bind(working);
         indicator.setQueueSize(queueSize);
+        bindRun(indicator);
         workingRow = indicator;
         root.addView(indicator, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));

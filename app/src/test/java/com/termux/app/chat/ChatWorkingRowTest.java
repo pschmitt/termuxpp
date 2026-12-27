@@ -36,10 +36,10 @@ import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
-/** The composer's run row: when it shows, what it says, what its buttons do, how it looks. */
+/** The working row with a running command: what it says, what its buttons do, how it fits, how it looks. */
 @RunWith(RobolectricTestRunner.class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-public class ChatRunRowTest {
+public class ChatWorkingRowTest {
     private static final int ACCENT = 0xFFD97757;
 
     private final AtomicInteger toBackground = new AtomicInteger();
@@ -60,10 +60,6 @@ public class ChatRunRowTest {
             @Override public void onSend() { }
             @Override public void onStop() { }
         });
-        bar.setRunListener(new ChatRunRow.Listener() {
-            @Override public void onSendToBackground() { toBackground.incrementAndGet(); }
-            @Override public void onOpenRunning() { openRunning.incrementAndGet(); }
-        });
         return bar;
     }
 
@@ -73,80 +69,107 @@ public class ChatRunRowTest {
         return v.getMeasuredHeight();
     }
 
-    @Test
-    public void goneWithoutTakingSpaceWhileNothingRuns() {
+    private final ChatWorkingIndicator.RunListener listener = new ChatWorkingIndicator.RunListener() {
+        @Override public void onSendToBackground() { toBackground.incrementAndGet(); }
+        @Override public void onOpenRunning() { openRunning.incrementAndGet(); }
+    };
+
+    private static ChatWorkingIndicator.Row row(float sp, long seconds, String command) {
         Context c = context();
-        ChatComposerBar bar = bar(c);
-        int idle = measuredHeight(bar.pill, 1080);
-        assertEquals(View.GONE, bar.runRow.getVisibility());
-        bar.setRunning(null, false);
-        assertEquals(View.GONE, bar.runRow.getVisibility());
-        assertEquals(idle, measuredHeight(bar.pill, 1080));
+        ChatWorkingIndicator.Row row = new ChatWorkingIndicator.Row(c, 0xFF777777, sp);
+        row.bind(new ChatWorkingIndicator.Model(command == null ? "Thinking…" : "Running Bash",
+            System.currentTimeMillis() - seconds * 1000, command));
+        return row;
+    }
 
-        bar.setRunning("cargo test --workspace", false);
-        assertEquals(View.VISIBLE, bar.runRow.getVisibility());
-        assertTrue(measuredHeight(bar.pill, 1080) >= idle + Math.round(44 * c.getResources().getDisplayMetrics().density));
-
-        bar.setRunning(null, false);
-        assertEquals(View.GONE, bar.runRow.getVisibility());
-        assertEquals(idle, measuredHeight(bar.pill, 1080));
+    private static void lay(View row, int width) {
+        measuredHeight(row, width);
+        row.layout(0, 0, width, row.getMeasuredHeight());
     }
 
     @Test
-    public void foregroundCommandShowsTheBackgroundButtonOnlyWhenTheDaemonSaysSo() {
-        Context c = context();
-        ChatComposerBar bar = bar(c);
-        bar.setRunning("cargo test --workspace", false);
-        ChatRunRow row = bar.runRow;
-        assertEquals("cargo test --workspace", row.commandText());
-        assertFalse(row.showsBackgroundButton());
-
-        bar.setRunning("cargo test --workspace", true);
-        assertTrue(row.showsBackgroundButton());
-        assertEquals("Send to background", row.backgroundButton().getContentDescription().toString());
-        float d = c.getResources().getDisplayMetrics().density;
-        measuredHeight(bar.pill, 1080);
-        assertEquals(Math.round(44 * d), row.backgroundButton().getMeasuredWidth());
-        assertTrue(row.backgroundButton().getMeasuredHeight() >= Math.round(44 * d));
+    public void theButtonIsThereOnlyWhileTheCommandCanMove() {
+        ChatWorkingIndicator.Row row = row(16f, 5, "cargo test");
+        row.setRun(false, ACCENT, listener);
+        assertEquals(null, row.backgroundButton());
+        assertEquals("cargo test", row.commandView().getText().toString());
+        row.commandView().performClick();
+        assertEquals(1, openRunning.get());
+        row.setRun(true, ACCENT, listener);
+        assertEquals("Background", row.backgroundButton().getText().toString());
         row.backgroundButton().performClick();
         assertEquals(1, toBackground.get());
-
-        bar.setRunning("cargo test --workspace", false);
-        assertFalse(row.showsBackgroundButton());
+        row.setRun(false, ACCENT, listener);
+        assertEquals(View.GONE, row.backgroundButton().getVisibility());
+        // No command, no button, whatever the daemon still says
+        ChatWorkingIndicator.Row thinking = row(16f, 5, null);
+        thinking.setRun(true, ACCENT, listener);
+        assertEquals(2, thinking.getChildCount());
     }
 
+    /** At any width and font size the button is whole and inside the row, and nothing lies over anything else. */
     @Test
-    public void tappingTheCommandOpensItsEntry() {
-        ChatComposerBar bar = bar(context());
-        bar.setRunning("ls", false);
-        bar.runRow.commandView().performClick();
-        assertEquals(1, openRunning.get());
+    public void theButtonNeverShrinks() {
+        float d = context().getResources().getDisplayMetrics().density;
+        for (float sp : new float[] {11f, 16f, 22f, 28f}) {
+            for (int dp : new int[] {250, 324, 375, 800}) {
+                for (int queue : new int[] {0, 2}) {
+                    String at = sp + " sp, " + dp + " dp, " + queue;
+                    ChatWorkingIndicator.Row row = row(sp, 103, "cargo test --workspace --all-features -- --nocapture");
+                    row.setRun(true, ACCENT, listener);
+                    row.setQueueSize(queue);
+                    int width = Math.round(dp * d);
+                    lay(row, width);
+                    android.widget.TextView button = row.backgroundButton();
+                    assertEquals(at, 0, button.getLayout().getEllipsisCount(0));
+                    assertTrue(at, button.getHeight() >= Math.round(44 * d));
+                    assertTrue(at, button.getRight() <= width && button.getBottom() <= row.getHeight());
+                    for (int i = 0; i < row.getChildCount(); i++) {
+                        View a = row.getChildAt(i);
+                        for (int j = i + 1; j < row.getChildCount(); j++) {
+                            View b = row.getChildAt(j);
+                            assertFalse(at + ": " + i + " and " + j, a.getWidth() > 0 && b.getWidth() > 0
+                                && a.getLeft() < b.getRight() && b.getLeft() < a.getRight()
+                                && a.getTop() < b.getBottom() && b.getTop() < a.getBottom());
+                        }
+                    }
+                    if (dp == 800) assertTrue(at, row.commandView().getWidth() > 0);
+                }
+            }
+        }
     }
 
+    /** The conversation's end stays where it is when the row gets its button. */
     @Test
-    public void theWorkingRowStaysWhileTheComposerShowsTheCommand() {
+    public void theListStaysAtItsEndWhenTheButtonComes() {
         Context c = context();
+        float d = c.getResources().getDisplayMetrics().density;
         ChatAdapter adapter = new ChatAdapter(c, (urls, i) -> { }, p -> { });
-        AtomicInteger changes = new AtomicInteger();
-        adapter.setRunListener(changes::incrementAndGet);
-        adapter.submitList(conversation());
-        int rows = adapter.getItemCount();
+        List<ChatModels.Item> items = new ArrayList<>();
+        for (int i = 0; i < 30; i++) {
+            items.add(new ChatModels.Item("a" + i, ChatModels.Kind.USER, "2026-01-02T03:04:05Z", "Message " + i, null,
+                null, null, null, null, Collections.emptyList()));
+        }
+        items.add(conversation().get(2));
+        adapter.submitList(items);
         adapter.setAgentState("working", false, System.currentTimeMillis() - 42_000);
         assertEquals("cargo test --workspace", adapter.workingModel().command);
-        // One indicator that moves, at the end of the list, whatever the composer shows
-        assertTrue(adapter.showsWorkingRow());
-        assertEquals(rows + 1, adapter.getItemCount());
-        int n = changes.get();
-        adapter.setCanBackground(true);
-        assertTrue(adapter.canBackground());
-        assertEquals(n + 1, changes.get());
-        adapter.setCanBackground(true);
-        assertEquals(n + 1, changes.get());
-        adapter.setQueueSize(2);
-        assertEquals(rows + 1, adapter.getItemCount());
-
+        RecyclerView rv = new RecyclerView(c);
+        LinearLayoutManager lm = new LinearLayoutManager(c);
+        lm.setStackFromEnd(true);
+        rv.setLayoutManager(lm);
+        rv.setAdapter(adapter);
+        int h = Math.round(500 * d);
+        for (int i = 0; i < 2; i++) {
+            rv.measure(View.MeasureSpec.makeMeasureSpec(Math.round(360 * d), View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
+            rv.layout(0, 0, rv.getMeasuredWidth(), h);
+            View last = lm.findViewByPosition(adapter.getItemCount() - 1);
+            assertEquals(h, last.getBottom());
+            if (i == 0) adapter.setCanBackground(true);
+            else assertTrue(last.getHeight() >= Math.round(44 * d));
+        }
         adapter.setAgentState("idle", false);
-        assertEquals(null, adapter.workingModel());
         assertFalse(adapter.showsWorkingRow());
     }
 
@@ -186,27 +209,16 @@ public class ChatRunRowTest {
     }
 
     @Test
-    public void theComposerShowsTheCommandsTitle() {
+    public void theRowNamesTheCommandByItsTitle() {
         ChatWorkingIndicator.Model m = new ChatWorkingIndicator.Model(
             "Running Bash · Commit, bump, deploy, verify", 0, "cd ~/x && git commit -m y");
         assertEquals("Commit, bump, deploy, verify", ChatWorkingIndicator.runningTitle(m));
         assertEquals(null, ChatWorkingIndicator.runningTitle(new ChatWorkingIndicator.Model("Running Bash", 0)));
         assertEquals(null, ChatWorkingIndicator.runningTitle(new ChatWorkingIndicator.Model("Thinking…", 0)));
-        // Thinking stays in the list, even with a stale "can background"
-        assertFalse(ChatWorkingIndicator.inComposer(new ChatWorkingIndicator.Model("Thinking…", 0), true));
-        assertTrue(ChatWorkingIndicator.inComposer(m, false));
-    }
-
-    @Test
-    public void textFollowsTheChatFontSize() {
-        Context c = context();
-        ChatComposerBar bar = bar(c);
-        bar.setRunning("ls", true);
-        int small = measuredHeight(bar.runRow, 1080);
-        bar.setTypography(null, 28f);
-        int large = measuredHeight(bar.runRow, 1080);
-        assertTrue(large >= small);
-        assertEquals("ls", bar.runRow.commandText());
+        assertEquals("Commit, bump, deploy, verify", ChatWorkingIndicator.running(m, false));
+        assertEquals("ls", ChatWorkingIndicator.running(new ChatWorkingIndicator.Model("Running Bash", 0, "ls"), false));
+        // Nothing runs, even with a stale "can background"
+        assertEquals(null, ChatWorkingIndicator.running(new ChatWorkingIndicator.Model("Thinking…", 0), true));
     }
 
     private static List<ChatModels.Item> conversation() {
@@ -237,8 +249,8 @@ public class ChatRunRowTest {
         String dir = System.getenv("TPP_SCREENSHOTS");
         if (dir == null || dir.isEmpty()) return;
         new File(dir).mkdirs();
-        String[] names = {"foreground", "idle"};
-        for (float sp : new float[] {16f, 22f}) {
+        String[] names = {"foreground", "queued", "titled", "idle"};
+        for (float sp : new float[] {14f, 16f, 22f, 28f}) {
             for (String name : names) {
                 Context c = context();
                 float d = c.getResources().getDisplayMetrics().density;
@@ -246,22 +258,25 @@ public class ChatRunRowTest {
                 ChatAdapter adapter = new ChatAdapter(c, (urls, i) -> { }, p -> { });
                 adapter.setTypography(null, sp);
                 List<ChatModels.Item> shown = conversation();
-                shown.add(notice("ok"));
+                if (name.equals("titled")) {
+                    shown.set(shown.size() - 1, new ChatModels.Item("t", ChatModels.Kind.TOOL_CALL, null, "", "Bash",
+                        "Bash: Run the tests and the debug build", "{\"command\": \"make\"}", null, "running",
+                        Collections.emptyList()));
+                }
+                shown.add(0, notice("ok"));
                 adapter.submitList(shown);
                 if (!name.equals("idle")) {
                     adapter.setAgentState("working", false, System.currentTimeMillis() - 103_000);
-                    adapter.setCanBackground(true);
+                    adapter.setCanBackground(!name.equals("titled"));
+                    if (name.equals("queued")) adapter.setQueueSize(2);
                 }
                 RecyclerView rv = new RecyclerView(c);
                 rv.setLayoutManager(new LinearLayoutManager(c));
                 rv.setAdapter(adapter);
                 ChatComposerBar bar = bar(c);
                 bar.setTypography(null, sp);
-                bar.update(false, name.equals("foreground"), ACCENT);
-                if (name.equals("foreground")) {
-                    ChatWorkingIndicator.Model m = adapter.workingModel();
-                    bar.setRunning(m.command, true);
-                }
+                bar.setLayout(ChatComposerBar.Layout.TRADITIONAL);
+                bar.update(false, !name.equals("idle"), ACCENT);
                 LinearLayout col = new LinearLayout(c);
                 col.setOrientation(LinearLayout.VERTICAL);
                 col.setBackgroundColor(surface);
@@ -284,44 +299,5 @@ public class ChatRunRowTest {
         }
     }
 
-    private static void layoutPill(ChatComposerBar bar, int width) {
-        measuredHeight(bar.pill, width);
-        bar.pill.layout(0, 0, width, bar.pill.getMeasuredHeight());
-    }
 
-    @Test
-    public void pillOrderIsStatusRowThenUploadThenInput() {
-        ChatComposerBar bar = bar(context());
-        assertEquals(0, bar.pill.indexOfChild(bar.runRow));
-        assertEquals(1, bar.pill.indexOfChild(bar.uploadRow));
-        assertEquals(2, bar.pill.indexOfChild(bar.inputRow));
-    }
-
-    @Test
-    public void theRowIsATabAsWideAsWhatItShows() {
-        ChatComposerBar bar = bar(context());
-        bar.setRunning("ls", true);
-        layoutPill(bar, 1080);
-        int one = bar.tabWidthForTest();
-        assertTrue("a short command: " + one, one > 0 && one < 1080);
-        bar.setRunning(new String(new char[2000]).replace('\0', 'x'), true);
-        layoutPill(bar, 1080);
-        assertEquals("content " + bar.runRow.tabWidth() + " row " + bar.runRow.getWidth(), 1080, bar.tabWidthForTest());
-        // It is drawn whatever the shape is
-        bar.pill.draw(new android.graphics.Canvas(
-            android.graphics.Bitmap.createBitmap(1080, bar.pill.getHeight(), android.graphics.Bitmap.Config.ARGB_8888)));
-    }
-
-    @Test
-    public void aSuppressedStatusRowStaysAwayWhateverRuns() {
-        ChatComposerBar bar = bar(context());
-        bar.setRunning("ls", true);
-        bar.setDocked(1f, true);
-        assertEquals(View.GONE, bar.runRow.getVisibility());
-        bar.setRunning("make", true);
-        assertEquals(View.GONE, bar.runRow.getVisibility());
-        bar.setDocked(0f, true);
-        assertEquals(View.VISIBLE, bar.runRow.getVisibility());
-        assertEquals("make", bar.runRow.commandText());
-    }
 }

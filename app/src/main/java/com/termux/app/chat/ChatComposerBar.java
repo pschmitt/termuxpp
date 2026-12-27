@@ -55,8 +55,9 @@ final class ChatComposerBar {
         void onStop();
         /** The model's name was tapped. */
         default void onModel() { }
-        /** The permission mode's icon was tapped. */
-        default void onMode() { }
+
+        /** The reasoning effort in the row of the traditional layout. */
+        default void onEffort() { }
     }
 
     /** How the buttons and the field are arranged ({@code sessions.chat.composer.layout}). */
@@ -69,10 +70,7 @@ final class ChatComposerBar {
         }
     }
 
-    /**
-     * The rounded surface, top to bottom: the status row (run row, gone without a command), the upload row
-     * and the input row.
-     */
+    /** The rounded surface, top to bottom: the upload row (while files upload), the input row and the action row. */
     final LinearLayout pill;
     final int pillColor;
     /** The row with the field and, in the compact layout, the attach button, voice and send around it. */
@@ -80,10 +78,6 @@ final class ChatComposerBar {
     /** The traditional layout's row below the field: attach, what is known of the agent, voice and send. */
     final LinearLayout actionRow;
     final ChatComposerInfo info;
-    /**
-     * The status row above the input: the command and "Send to background".
-     */
-    final ChatRunRow runRow;
     /** Under the drawer, above the input, while large attachments upload. */
     final ChatUploadRow uploadRow;
     final EditText input;
@@ -255,7 +249,7 @@ final class ChatComposerBar {
         this(context, surface, fg, muted, 0xFF5E81AC, listener);
     }
 
-    /** {@code accent}: the Chat View's accent, for the run row's buttons and badge. */
+    /** {@code accent}: the Chat View's accent, for the upload row. */
     ChatComposerBar(@NonNull Context context, int surface, int fg, int muted, int accent,
                     @NonNull Listener listener) {
         this.context = context;
@@ -264,12 +258,9 @@ final class ChatComposerBar {
         pill.setOrientation(LinearLayout.VERTICAL);
         // A surface tint: a little of the text colour over the chat background
         pillColor = ColorUtils.blendARGB(surface, fg, ColorUtils.calculateLuminance(surface) < 0.5 ? 0.07f : 0.05f);
-        runRow = new ChatRunRow(context, surface, fg, muted, accent);
-        shape = new Shape(pillColor);
+        shape.setColor(pillColor);
+        shape.setCornerRadius(dp(24));
         pill.setBackground(shape);
-        runRow.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> tabChanged());
-        pill.addView(runRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT));
         uploadRow = new ChatUploadRow(context, surface, fg, muted, accent);
         pill.addView(uploadRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -285,10 +276,10 @@ final class ChatComposerBar {
         actionRow.setVisibility(View.GONE);
         pill.addView(actionRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT));
-        info = new ChatComposerInfo(context, fg, muted, accent,
-            androidx.core.content.ContextCompat.getColor(context, R.color.ui_active));
+        info = new ChatComposerInfo(context, fg, muted);
         info.model.setOnClickListener(v -> listener.onModel());
-        info.mode.setOnClickListener(v -> listener.onMode());
+        info.effort.setOnClickListener(v -> listener.onEffort());
+        info.effort.setClickable(false);
 
         attachBtn = iconButton(R.drawable.ui_ic_add, fg, "Attach", 13);
         // A filled round chip, so the "+" reads as a button and not as text
@@ -422,13 +413,19 @@ final class ChatComposerBar {
         return lp;
     }
 
-    /** What the traditional layout's row says of the agent; the compact one leaves that to the header. */
     void bindAgent(@NonNull ChatModels.Session session) {
+        bindAgent(session, false);
+    }
+
+    /**
+     * What the traditional layout's row says of the agent; the compact one leaves that to the header.
+     * {@code levels}: the model has reasoning efforts to choose from.
+     */
+    void bindAgent(@NonNull ChatModels.Session session, boolean levels) {
+        String effort = levels ? ChatEffort.now(session) : session.effort;
         info.bind(session.model != null && !session.model.isEmpty()
                 ? ChatHeader.modelLabel(session.model, session.effort) : null,
-            session.effort != null && !session.effort.isEmpty() ? ChatHeader.effortLabel(session.effort) : null,
-            // Only Claude has a mode to switch, as in the conversation's sheet
-            ChatPermissionMode.fromId(session.permissionMode), "claude".equals(session.agent));
+            effort != null && !effort.isEmpty() ? ChatHeader.effortLabel(effort) : levels ? "Effort" : null, levels);
     }
 
     /**
@@ -440,174 +437,27 @@ final class ChatComposerBar {
         input.setTextSize(sp);
         if (typeface != null) input.setTypeface(typeface);
         uploadRow.setTextSize(sp);
-        runRow.setTypography(sp);
         info.setTextSize(sp);
     }
 
     /** 0: a pill of its own; 1: a panel's drawer stands on the composer from edge to edge. */
     private float dock;
+    private final GradientDrawable shape = new GradientDrawable();
 
-    /**
-     * How far a panel's drawer is out above the composer. On the way the pill's corners flatten and the status row
-     * sinks behind the pill's top edge; {@code settled} and fully out, the row is away (the drawer has the
-     * panels' tabs).
-     */
-    void setDocked(float fraction, boolean settled) {
+    /** How far a panel's drawer is out above the composer: on the way the pill's corners flatten. */
+    void setDocked(float fraction) {
         dock = fraction;
-        runRow.setSuppressed(fraction >= 1f && settled);
-        int rowH = runRow.getHeight() > 0 ? runRow.getHeight() : dp(45);
-        LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) runRow.getLayoutParams();
-        int top = -Math.round(rowH * fraction);
-        if (lp.topMargin != top) {
-            lp.topMargin = top;
-            runRow.setLayoutParams(lp);
-        }
-        runRow.setAlpha(1f - Math.min(1f, fraction * 1.6f));
-        shape.invalidateSelf();
+        shape.setCornerRadius(dp(24) * (1f - fraction));
     }
 
-    private final Shape shape;
-    /** The status row's width as drawn: it glides to a new one. */
-    private float tabW;
-    @Nullable private ValueAnimator tabAnim;
-    private int tabTarget;
-    private int rowW;
-
-    private void tabChanged() {
-        shape.invalidateSelf();
-        int to = runRow.tabWidth();
-        if (to == tabTarget && tabAnim != null && rowW == runRow.getWidth()) return;
-        // Only for new content: with the pill itself (a drawer comes or goes, the screen turns) it goes along
-        boolean glide = tabTarget > 0 && to != tabTarget && rowW == runRow.getWidth() && dock == 0f
-            && runRow.isShown() && runRow.isAttachedToWindow();
-        rowW = runRow.getWidth();
-        tabTarget = to;
-        if (tabAnim != null) tabAnim.cancel();
-        tabAnim = null;
-        if (!glide) {
-            setTabWidth(to);
-            return;
-        }
-        ValueAnimator a = ValueAnimator.ofFloat(tabW, to);
-        a.setDuration(180);
-        a.setInterpolator(new android.view.animation.DecelerateInterpolator());
-        a.addUpdateListener(x -> setTabWidth((float) x.getAnimatedValue()));
-        a.addListener(new android.animation.AnimatorListenerAdapter() {
-            @Override public void onAnimationEnd(android.animation.Animator animation) {
-                if (tabAnim == animation) tabAnim = null;
-            }
-        });
-        tabAnim = a;
-        // The first frame still has the old width
-        setTabWidth(tabW);
-        a.start();
-    }
-
-    private void setTabWidth(float w) {
-        tabW = w;
-        // Growing: what the tab does not reach yet stays hidden
-        int w0 = runRow.getWidth();
-        runRow.setClipBounds(w < tabTarget ? new android.graphics.Rect(w0 - Math.round(w), 0, w0, runRow.getHeight())
-            : null);
-        shape.invalidateSelf();
-    }
-
-    /** Whether the surface is drawn at this point of the pill: not beside the status row's tab, nor outside. */
+    /** Whether the surface is at this point of the pill. */
     boolean covers(float x, float y) {
-        if (dock > 0f) return true;
-        if (x < 0 || y < 0 || x >= pill.getWidth() || y >= pill.getHeight()) return false;
-        return runRow.getVisibility() != View.VISIBLE || y >= runRow.getBottom() || x >= pill.getWidth() - tabW;
-    }
-
-    /** How wide the status row's tab is drawn, 0 without the row. */
-    int tabWidthForTest() {
-        return runRow.getVisibility() == View.VISIBLE ? Math.round(tabW) : 0;
-    }
-
-    /**
-     * The composer's surface: a rounded rectangle around the input, and on its right end a tab around what the
-     * status row shows, which runs into it with a small curve. A tab over the whole width makes it one rectangle.
-     */
-    private final class Shape extends android.graphics.drawable.Drawable {
-        private final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-        private final android.graphics.Path path = new android.graphics.Path();
-        private final android.graphics.RectF arc = new android.graphics.RectF();
-
-        Shape(int color) {
-            paint.setColor(color);
-        }
-
-        private void corner(float left, float top, float r, float from, float sweep) {
-            arc.set(left, top, left + 2 * r, top + 2 * r);
-            path.arcTo(arc, from, sweep);
-        }
-
-        @Override public void draw(@NonNull android.graphics.Canvas canvas) {
-            float w = getBounds().width();
-            float h = getBounds().height();
-            // The input's top edge: the tab is above it
-            float top = runRow.getVisibility() == View.VISIBLE ? Math.max(0, runRow.getBottom()) : 0;
-            float r = Math.min(dp(24) * (1f - dock), (h - top) / 2f);
-            if (top <= 0) {
-                arc.set(0, 0, w, h);
-                canvas.drawRoundRect(arc, r, r, paint);
-                return;
-            }
-            float left = Math.max(0, w - tabW);
-            float tab = Math.min(r, top / 2f);
-            float shoulder = Math.min(r, left);
-            float curve = Math.min(Math.min(dp(14), top / 2f), left - shoulder);
-            path.rewind();
-            path.moveTo(0, top + shoulder);
-            corner(0, top, shoulder, 180, 90);
-            path.lineTo(left - curve, top);
-            corner(left - 2 * curve, top - 2 * curve, curve, 90, -90);
-            path.lineTo(left, tab);
-            corner(left, 0, tab, 180, 90);
-            path.lineTo(w - tab, 0);
-            corner(w - 2 * tab, 0, tab, 270, 90);
-            path.lineTo(w, h - r);
-            corner(w - 2 * r, h - 2 * r, r, 0, 90);
-            path.lineTo(r, h);
-            corner(0, h - 2 * r, r, 90, 90);
-            path.close();
-            canvas.drawPath(path, paint);
-        }
-
-        @Override public void setAlpha(int alpha) {
-            paint.setAlpha(alpha);
-        }
-
-        @Override public void setColorFilter(@Nullable android.graphics.ColorFilter filter) {
-            paint.setColorFilter(filter);
-        }
-
-        @Override public int getOpacity() {
-            return android.graphics.PixelFormat.TRANSLUCENT;
-        }
-    }
-
-    /** What the run row's buttons do. */
-    void setRunListener(@Nullable ChatRunRow.Listener l) {
-        runRow.setListener(l);
-    }
-
-    /**
-     * What runs, for the row above the input: the foreground command (or its status; null with none), when it
-     * started (0 if unknown) and whether it can move to the background. With nothing running the row is gone.
-     */
-    void setRunning(@Nullable String command, boolean canBackground) {
-        runRow.bind(command, canBackground);
+        return dock > 0f || x >= 0 && y >= 0 && x < pill.getWidth() && y < pill.getHeight();
     }
 
     /** The upload row: see {@link ChatUploadRow#bind}; a negative {@code sent} hides it. */
     void setUpload(int files, boolean images, long sent, long total) {
         uploadRow.bind(files, images, sent, total);
-    }
-
-    /** {@code code}: the text is the command itself (monospace), else the command's title. */
-    void setRunning(@Nullable String text, boolean code, boolean canBackground) {
-        runRow.bind(text, code, canBackground);
     }
 
     /** A question card is open: the field answers it, and says so. */

@@ -720,8 +720,6 @@ public class ChatPanelsTest {
         chat.addView(composer, new LinearLayout.LayoutParams(-1, -2));
         place = new ChatPanelPlace(chat, header, messages, composer, composerBar, panels);
         place.setLayout(layout);
-        // The status row is there while a command runs
-        composerBar.setRunning("make", true);
         panels.bind(Arrays.asList(DEPLOY, BUILD), "a@x");
         layoutChat();
     }
@@ -744,7 +742,6 @@ public class ChatPanelsTest {
             if (l == ChatPanels.Layout.SHEET) continue;
             setUp();
             chat(l);
-            assertEquals(l.name(), View.VISIBLE, composerBar.runRow.getVisibility());
             panels.open("%31");
             panels.onStreamMessage(snapshot(80, true, null));
             layoutChat();
@@ -760,7 +757,6 @@ public class ChatPanelsTest {
             panels.maximizeForTest();
             layoutChat();
             assertTrue(l.name(), messages.getHeight() >= 0 && composer.getBottom() <= chat.getHeight());
-            assertEquals(l.name(), top ? View.VISIBLE : View.GONE, composerBar.runRow.getVisibility());
 
             float d = c.getResources().getDisplayMetrics().density;
             View handle = top ? findByDescription(drawer, "Resize the panel") : panels.barForTest();
@@ -768,7 +764,6 @@ public class ChatPanelsTest {
             settle();
             assertNull(l.name(), panels.openPaneId());
             assertEquals(l.name(), View.GONE, drawer.getVisibility());
-            assertEquals(l.name(), View.VISIBLE, composerBar.runRow.getVisibility());
             assertEquals(l.name(), View.VISIBLE, composer.getVisibility());
             // The swipe is no resize: the next one opens at the height it had
             panels.open("%31");
@@ -817,7 +812,6 @@ public class ChatPanelsTest {
         assertEquals(Math.round(SHEET_HALF_DP * d), panels.drawerHeightPx(), 1f);
         assertEquals(composerTop, composer.getTop());
         assertEquals(messagesHeight, messages.getHeight());
-        assertEquals(View.VISIBLE, composerBar.runRow.getVisibility());
         assertFalse(composerBar.input.hasFocus());
         // Swiped away, not pressed away: only Stop is a button
         assertEquals(View.GONE, findByDescription(panels.drawerView(), "Maximize the panel").getVisibility());
@@ -876,15 +870,6 @@ public class ChatPanelsTest {
         assertNull(panels.openPaneId());
     }
 
-    @Test
-    public void aSwipeUpOnTheStatusRowPullsTheSheetOut() {
-        float d = onScreen(ChatPanels.Layout.SHEET);
-        swipe(composerBar.runRow, 0, -90 * d);
-        after(700);
-        assertEquals("%31", panels.openPaneId());
-        assertEquals(SHEET_HALF_DP * d, panels.drawerHeightPx(), 1f);
-    }
-
     /** A drag that stands still before it lifts. */
     private void slowly(View v, float dy) {
         send(v, 0, dy, 700);
@@ -922,22 +907,16 @@ public class ChatPanelsTest {
         after(60);
         int early = panels.drawerHeightPx();
         assertTrue("on its way: " + early, early > 0 && early < full);
-        assertEquals("the status row is still there", View.VISIBLE, composerBar.runRow.getVisibility());
-        assertTrue(composerBar.runRow.getAlpha() < 1f);
         assertEquals(panels.drawerView().getBottom(), composer.getTop());
         after(600);
         assertEquals(full, panels.drawerHeightPx());
-        assertEquals(View.GONE, composerBar.runRow.getVisibility());
 
         panels.tabForTest("%31").performClick();
         after(60);
         int late = panels.drawerHeightPx();
         assertTrue("on its way: " + late, late > 0 && late < full);
-        assertEquals(View.VISIBLE, composerBar.runRow.getVisibility());
         after(600);
         assertNull(panels.openPaneId());
-        assertEquals(1f, composerBar.runRow.getAlpha(), 0f);
-        assertEquals(0, composerBar.runRow.getTop());
     }
 
     @Test
@@ -953,61 +932,20 @@ public class ChatPanelsTest {
         assertEquals(Math.round(250 * d), panels.drawerHeightPx());
     }
 
-    /** A quick swipe up anywhere on the row: the last panel in it comes out. */
-    private void swipeUpOpens(ChatPanels.Layout l) {
-        float d = onScreen(l);
-        swipe(composerBar.runRow, 0, -90 * d);
-        after(700);
-        assertEquals("%31", panels.openPaneId());
-        assertEquals(Math.round(250 * d), panels.drawerHeightPx());
-        panels.close();
-        after(700);
-        assertNull(panels.openPaneId());
-        assertEquals(View.VISIBLE, composer.getVisibility());
-        // The one that was open last comes back
-        panels.open("%32");
-        after(700);
-        panels.close();
-        after(700);
-        swipe(composerBar.runRow, 0, -90 * d);
-        after(700);
-        assertEquals("%32", panels.openPaneId());
-    }
-
-    @Test
-    public void aSwipeUpOnTheStatusRowOpensThePanelWithTabs() {
-        swipeUpOpens(ChatPanels.Layout.TABS);
-    }
-
-    @Test
-    public void aSwipeUpOnTheStatusRowOpensThePanelWithThePill() {
-        swipeUpOpens(ChatPanels.Layout.FLOATING);
-    }
-
-    @Test
-    public void aSwipeUpOnTheStatusRowOpensThePanelForReading() {
-        swipeUpOpens(ChatPanels.Layout.READING);
-    }
-
-    @Test
-    public void aSwipeUpOnTheStatusRowOpensThePanelAtTheTop() {
-        swipeUpOpens(ChatPanels.Layout.TOP);
-    }
-
     @Test
     public void theDrawerFollowsTheFingerAndAShortPullGoesBack() {
-        float d = onScreen(ChatPanels.Layout.TABS);
-        View row = composerBar.runRow;
+        float d = onScreen(ChatPanels.Layout.TOP);
+        View row = ((ViewGroup) header.view()).getChildAt(0);
         long t = android.os.SystemClock.uptimeMillis();
         at(row, t, 0, MotionEvent.ACTION_DOWN, 60, 30);
-        at(row, t, 20, MotionEvent.ACTION_MOVE, 60, 30 - 20 * d);
-        at(row, t, 40, MotionEvent.ACTION_MOVE, 60, 30 - 80 * d);
+        at(row, t, 20, MotionEvent.ACTION_MOVE, 60, 30 + 20 * d);
+        at(row, t, 40, MotionEvent.ACTION_MOVE, 60, 30 + 80 * d);
         int slop = android.view.ViewConfiguration.get(c).getScaledTouchSlop();
         assertEquals(80 * d - slop, panels.drawerHeightPx(), 2f);
-        at(row, t, 700, MotionEvent.ACTION_MOVE, 60, 30 - 60 * d);
-        at(row, t, 740, MotionEvent.ACTION_MOVE, 60, 30 - 60 * d);
+        at(row, t, 700, MotionEvent.ACTION_MOVE, 60, 30 + 60 * d);
+        at(row, t, 740, MotionEvent.ACTION_MOVE, 60, 30 + 60 * d);
         assertEquals(60 * d - slop, panels.drawerHeightPx(), 2f);
-        at(row, t, 760, MotionEvent.ACTION_UP, 60, 30 - 60 * d);
+        at(row, t, 760, MotionEvent.ACTION_UP, 60, 30 + 60 * d);
         after(700);
         assertNull(panels.openPaneId());
     }
@@ -1098,7 +1036,6 @@ public class ChatPanelsTest {
         panels.setOverlayHeightPx(Math.round(130 * d));
         assertEquals(View.GONE, panels.drawerView().getVisibility());
         assertEquals(View.VISIBLE, composer.getVisibility());
-        assertEquals(View.VISIBLE, composerBar.runRow.getVisibility());
         panels.setOverlayHeightPx(Math.round(780 * d));
         assertEquals(View.VISIBLE, panels.drawerView().getVisibility());
         assertEquals(View.GONE, composer.getVisibility());

@@ -16,7 +16,7 @@ import androidx.core.graphics.ColorUtils;
 import java.util.Locale;
 
 /**
- * The composer's upload row, on top of the run row while large attachments go to the host: "Uploading 2 images
+ * The composer's upload row, above the input while large attachments go to the host: "Uploading 2 images
  * · 4.1 MB of 12 MB" and a thin bar. Small uploads never show it (see {@link #SHOW_FROM_BYTES}); it is gone, and takes
  * no space, otherwise. It changes only when the shown percentage or text does.
  */

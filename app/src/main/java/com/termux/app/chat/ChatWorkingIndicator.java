@@ -4,6 +4,7 @@ import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.Typeface;
 import android.os.Build;
 import android.text.TextUtils;
 import android.util.TypedValue;
@@ -13,7 +14,6 @@ import android.view.ViewGroup;
 import android.view.animation.Interpolator;
 import android.view.animation.LinearInterpolator;
 import android.view.animation.PathInterpolator;
-import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
@@ -29,7 +29,7 @@ import java.util.TimeZone;
 /**
  * The "agent is working" row at the end of a conversation in Chat View, as tmux-harness's web UI draws it: three
  * typing dots and "Working for 55 s" ("Compacting for …"). {@link #compute} decides whether the row shows and
- * what runs (the composer's run row reads that); it is pure, so it is unit tested. {@link Row} draws it.
+ * what runs; it is pure, so it is unit tested. {@link Row} draws it.
  */
 final class ChatWorkingIndicator {
     private ChatWorkingIndicator() { }
@@ -140,12 +140,13 @@ final class ChatWorkingIndicator {
      * {@code Running Bash · Commit, bump, deploy, verify}), or null when the status says no more than the tool.
      */
     /**
-     * Whether the composer's run row shows {@code model}: a running command, never "Thinking…" or compaction
-     * (those stay in the list). {@code canBackground}: the daemon says a foreground command can move.
+     * What runs, for the working row: the command's title (the agent's description), which reads better than a long
+     * command line, else the command itself; null while nothing does.
      */
-    static boolean inComposer(@Nullable Model model, boolean canBackground) {
-        if (model == null) return false;
-        return model.command != null || (canBackground && runningTitle(model) != null);
+    @Nullable
+    static String running(@NonNull Model model, boolean canBackground) {
+        String title = runningTitle(model);
+        return title != null && (model.command != null || canBackground) ? title : model.command;
     }
 
     @Nullable
@@ -327,17 +328,40 @@ final class ChatWorkingIndicator {
         return "\u00b7 " + size + " queued";
     }
 
+    /** What the working row's command and button do. */
+    interface RunListener {
+        /** The foreground command moves to the background. */
+        void onSendToBackground();
+
+        /** The running command's name was tapped: show its entry in the conversation. */
+        void onOpenRunning();
+    }
+
     /**
      * The row: no background, bubble or border. Three dots in the working colour, 8dp, and "Working for 55 s" in
      * the muted colour at the chat's font size, left-aligned with the assistant's text column (the adapter
-     * supplies the 18dp margin and the vertical padding).
+     * supplies the 18dp margin and the vertical padding). Then the queued prompts, the name of the command that
+     * runs, as far as it fits, and "Background" while the agent can move it there. The button is always whole: with
+     * no room for it, it goes to a second line, with the command before it.
      */
-    static final class Row extends LinearLayout {
+    static final class Row extends ViewGroup {
+        /** With less room than this the command is not named. */
+        private static final int LEAST_COMMAND_DP = 72;
+
         private final TextView text;
         private final Dots dots;
-        private int queueSize;
         /** "· 2 queued", next to the status; gone while nothing is queued. */
         @Nullable private TextView queued;
+        /** The running command's name; made on first use, like the note and the button. */
+        @Nullable private TextView command;
+        @Nullable private TextView button;
+        private int accent = 0xFF5E81AC;
+        private boolean canBackground;
+        @Nullable private RunListener runListener;
+        /** The button is on a second line, and stays there until what the row says changes (not with each second). */
+        private boolean wrapped;
+        private int wrappedFor;
+        private int firstLine;
         @Nullable private Model model;
         @Nullable private String shown;
         private final Runnable tick = new Runnable() {
@@ -350,52 +374,123 @@ final class ChatWorkingIndicator {
 
         Row(@NonNull Context context, int mutedColor, float textSizeSp) {
             super(context);
-            float d = context.getResources().getDisplayMetrics().density;
-            setOrientation(HORIZONTAL);
-            setGravity(Gravity.CENTER_VERTICAL);
             setBackground(null);
             dots = new Dots(context, ChatStateColors.working(context));
             addView(dots);
-            text = new TextView(context);
-            text.setTextColor(mutedColor);
+            text = line(mutedColor);
             text.setTextSize(textSizeSp);
             text.setFontFeatureSettings("tnum");
-            text.setSingleLine(true);
-            text.setEllipsize(TextUtils.TruncateAt.END);
-            LayoutParams lp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
-            lp.setMarginStart(Math.round(8 * d));
-            addView(text, lp);
             // Read by TalkBack as one thing; the seconds ticking by are not announced
             setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
+        }
+
+        @NonNull
+        private TextView line(int color) {
+            TextView t = new TextView(getContext());
+            t.setTextColor(color);
+            t.setSingleLine(true);
+            t.setEllipsize(TextUtils.TruncateAt.END);
+            addView(t);
+            return t;
         }
 
         /** {@code next.sinceMs} must be set: the adapter falls back to when the row appeared. */
         void bind(@NonNull Model next) {
             model = next;
-            refreshDescription();
+            setContentDescription("Agent is working. " + model.status);
             refreshText();
+            refreshCommand();
         }
 
-        private void refreshDescription() {
-            if (model == null) return;
-            setContentDescription("Agent is working. " + model.status);
+        /** {@code canBackground}: the daemon says the command can move to the background; {@code accent}: the button's. */
+        void setRun(boolean canBackground, int accent, @Nullable RunListener listener) {
+            this.canBackground = canBackground;
+            if (this.accent != accent && button != null) {
+                removeView(button);
+                button = null;
+            }
+            this.accent = accent;
+            this.runListener = listener;
+            refreshCommand();
+        }
+
+        private void refreshCommand() {
+            String name = model == null ? null : running(model, canBackground);
+            if (command == null && name != null) {
+                command = line(text.getCurrentTextColor());
+                command.setTextSize(TypedValue.COMPLEX_UNIT_PX, text.getTextSize());
+                command.setGravity(Gravity.CENTER_VERTICAL);
+                tappable(command, text.getCurrentTextColor());
+                command.setOnClickListener(v -> {
+                    if (runListener != null) runListener.onOpenRunning();
+                });
+            }
+            if (command != null) {
+                String next = name == null ? "" : name;
+                if (!next.contentEquals(command.getText())) {
+                    command.setText(next);
+                    command.setContentDescription(name == null ? null : "Running: " + name + ". Show it");
+                }
+                setShown(command, name != null);
+            }
+            boolean can = canBackground && name != null;
+            if (button == null && can) {
+                button = line(accent);
+                button.setText("Background");
+                button.setContentDescription("Send to background");
+                button.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+                button.setTextSize(TypedValue.COMPLEX_UNIT_PX, Math.min(text.getTextSize() * 0.875f,
+                    TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 18, getResources().getDisplayMetrics())));
+                button.setGravity(Gravity.CENTER_VERTICAL);
+                button.setMinHeight(dp(44));
+                button.setPadding(dp(8), 0, dp(8), 0);
+                android.graphics.drawable.Drawable icon = java.util.Objects.requireNonNull(
+                    androidx.appcompat.content.res.AppCompatResources.getDrawable(getContext(),
+                        com.termux.R.drawable.ui_ic_send_to_back)).mutate();
+                icon.setTint(accent);
+                int side = Math.max(dp(16), Math.round(button.getTextSize() * 1.15f));
+                icon.setBounds(0, 0, side, side);
+                button.setCompoundDrawablesRelative(icon, null, null, null);
+                button.setCompoundDrawablePadding(dp(6));
+                tappable(button, accent);
+                button.setOnClickListener(v -> {
+                    if (runListener != null) runListener.onSendToBackground();
+                });
+            }
+            if (button != null) setShown(button, can);
+        }
+
+        /** A press shows as a rounded tint; read as a button. */
+        private void tappable(@NonNull TextView t, int color) {
+            android.graphics.drawable.GradientDrawable mask = new android.graphics.drawable.GradientDrawable();
+            mask.setCornerRadius(dp(10));
+            mask.setColor(android.graphics.Color.BLACK);
+            t.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(
+                androidx.core.graphics.ColorUtils.setAlphaComponent(color, 60)), null, mask));
+            t.setFocusable(true);
+            androidx.core.view.ViewCompat.setAccessibilityDelegate(t,
+                new androidx.core.view.AccessibilityDelegateCompat() {
+                    @Override
+                    public void onInitializeAccessibilityNodeInfo(@NonNull View host,
+                        @NonNull androidx.core.view.accessibility.AccessibilityNodeInfoCompat info) {
+                        super.onInitializeAccessibilityNodeInfo(host, info);
+                        info.setClassName(android.widget.Button.class.getName());
+                    }
+                });
+        }
+
+        private static void setShown(@NonNull View v, boolean shown) {
+            int visibility = shown ? VISIBLE : GONE;
+            if (v.getVisibility() != visibility) v.setVisibility(visibility);
         }
 
         /** The prompts the agent holds in its queue ({@code queueSize}); 0 hides the note. */
         void setQueueSize(int size) {
-            queueSize = size;
-            refreshDescription();
             if (queued == null) {
                 // Made on first use: a row that never has a queue stays two views
                 if (size <= 0) return;
-                float d = getResources().getDisplayMetrics().density;
-                queued = new TextView(getContext());
-                queued.setTextColor(text.getCurrentTextColor());
+                queued = line(text.getCurrentTextColor());
                 queued.setTextSize(TypedValue.COMPLEX_UNIT_PX, text.getTextSize());
-                queued.setSingleLine(true);
-                LayoutParams qlp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
-                qlp.setMarginStart(Math.round(5 * d));
-                addView(queued, qlp);
             }
             queued.setVisibility(size > 0 ? VISIBLE : GONE);
             queued.setText(size <= 0 ? "" : queuedLabel(size));
@@ -411,6 +506,119 @@ final class ChatWorkingIndicator {
         @NonNull
         String label() {
             return text.getText().toString();
+        }
+
+        @Nullable
+        TextView commandView() {
+            return command;
+        }
+
+        @Nullable
+        TextView backgroundButton() {
+            return button;
+        }
+
+        private static int width(@Nullable View v) {
+            if (v == null || v.getVisibility() == GONE) return 0;
+            v.measure(MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED),
+                MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+            return v.getMeasuredWidth();
+        }
+
+        private static int height(@Nullable View v) {
+            return v == null || v.getVisibility() == GONE || v.getMeasuredWidth() == 0 ? 0 : v.getMeasuredHeight();
+        }
+
+        private static void narrow(@Nullable View v, int width) {
+            if (v == null || v.getVisibility() == GONE || v.getMeasuredWidth() == width) return;
+            v.measure(MeasureSpec.makeMeasureSpec(Math.max(0, width), MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+        }
+
+        @Override
+        protected void onMeasure(int widthSpec, int heightSpec) {
+            int room = MeasureSpec.getMode(widthSpec) == MeasureSpec.UNSPECIFIED ? Integer.MAX_VALUE / 2
+                : MeasureSpec.getSize(widthSpec);
+            int start = width(dots) + dp(8);
+            int textW = width(text);
+            int queuedW = width(queued);
+            int commandW = width(command);
+            int buttonW = width(button);
+            int status = start + textW + (queuedW > 0 ? dp(5) + queuedW : 0);
+            int now = java.util.Arrays.hashCode(new int[] {room, queuedW, buttonW, commandW,
+                shown == null ? 0 : shown.length() > 0 ? shown.charAt(0) : 0});
+            if (now != wrappedFor) wrapped = false;
+            wrappedFor = now;
+            if (buttonW > 0 && status + dp(4) + buttonW > room) wrapped = true;
+            if (buttonW == 0) wrapped = false;
+            // The status gives way last: the note goes with it, the command before both
+            int statusRoom = room - start - (queuedW > 0 ? dp(5) + queuedW : 0);
+            if (textW > statusRoom) {
+                textW = Math.max(0, statusRoom);
+                narrow(text, textW);
+            }
+            status = start + textW + (queuedW > 0 ? dp(5) + queuedW : 0);
+            int before = wrapped ? start : status + separator();
+            int commandRoom = room - before - (buttonW > 0 ? dp(4) + buttonW : 0);
+            if (commandW > commandRoom) {
+                commandW = commandRoom < dp(LEAST_COMMAND_DP) ? 0 : commandRoom;
+                narrow(command, commandW);
+            }
+            if (commandW > 0 && command != null) {
+                // As high as the button beside it, or as a finger needs
+                command.measure(MeasureSpec.makeMeasureSpec(commandW, MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(Math.max(dp(44), command.getMeasuredHeight()), MeasureSpec.EXACTLY));
+            }
+            int run = Math.max(commandW > 0 ? height(command) : 0, height(button));
+            firstLine = Math.max(Math.max(height(dots), height(text)), Math.max(height(queued), wrapped ? 0 : run));
+            int width = wrapped ? Math.max(status, start + (commandW > 0 ? commandW + dp(4) : 0) + buttonW)
+                : status + (commandW > 0 ? separator() + commandW : 0) + (buttonW > 0 ? dp(4) + buttonW : 0);
+            setMeasuredDimension(resolveSize(width, widthSpec),
+                resolveSize(firstLine + (wrapped ? run : 0), heightSpec));
+        }
+
+        /** Lays {@code v} out at {@code x} from the start, in the middle of the line from {@code top}; its end. */
+        private int put(@Nullable View v, int x, int gap, int top, int height) {
+            if (v == null || v.getVisibility() == GONE || v.getMeasuredWidth() == 0) {
+                if (v != null) v.layout(0, 0, 0, 0);
+                return x;
+            }
+            x += gap;
+            int left = getLayoutDirection() == LAYOUT_DIRECTION_RTL ? getWidth() - x - v.getMeasuredWidth() : x;
+            int y = top + (height - v.getMeasuredHeight()) / 2;
+            v.layout(left, y, left + v.getMeasuredWidth(), y + v.getMeasuredHeight());
+            return x + v.getMeasuredWidth();
+        }
+
+        @Override
+        protected void onLayout(boolean changed, int l, int t, int r, int b) {
+            int x = put(dots, 0, 0, 0, firstLine);
+            int start = x + dp(8);
+            x = put(text, x, dp(8), 0, firstLine);
+            x = put(queued, x, dp(5), 0, firstLine);
+            int top = wrapped ? firstLine : 0;
+            int height = wrapped ? b - t - firstLine : firstLine;
+            int before = wrapped ? start : x;
+            x = put(command, before, wrapped ? 0 : separator(), top, height);
+            put(button, x, wrapped && x == start ? 0 : dp(4), top, height);
+        }
+
+        /** The room of the dot between the status and the command beside it. */
+        private int separator() {
+            return Math.round(text.getPaint().measureText("\u00b7")) + 2 * dp(5);
+        }
+
+        @Override
+        protected void dispatchDraw(@NonNull Canvas canvas) {
+            super.dispatchDraw(canvas);
+            if (wrapped || command == null || command.getVisibility() == GONE || command.getWidth() == 0) return;
+            boolean rtl = getLayoutDirection() == LAYOUT_DIRECTION_RTL;
+            canvas.drawText("\u00b7", rtl ? command.getRight() + dp(5) : command.getLeft() - separator() + dp(5),
+                text.getTop() + text.getBaseline(), text.getPaint());
+        }
+
+        private int dp(int v) {
+            return Math.round(v * getResources().getDisplayMetrics().density);
         }
 
         private void refreshText() {

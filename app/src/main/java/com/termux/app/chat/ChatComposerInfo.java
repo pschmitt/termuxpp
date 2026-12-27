@@ -13,8 +13,6 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
-import android.widget.ImageButton;
-import android.widget.ImageView;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
@@ -26,45 +24,38 @@ import androidx.core.view.accessibility.AccessibilityNodeInfoCompat;
 
 /**
  * What the traditional composer's action row says of the agent, between the attach button and the microphone: the
- * model, the reasoning effort and the permission mode's icon. With too little room the model is cut off, and the
- * effort goes before the model gets unreadable.
+ * model and the reasoning effort, each a button to switch it. With too little room the model is cut off, and the
+ * effort goes before the model gets unreadable. The permission mode is in the info sheet: its icon beside the model
+ * (a pencil) read as a button to edit the model.
  */
 final class ChatComposerInfo extends ViewGroup {
     final TextView model;
     final TextView effort;
-    final ImageButton mode;
 
-    private final int muted;
-    private final int accent;
-    private final int warn;
-    @Nullable private ChatPermissionMode shown;
-
-    ChatComposerInfo(@NonNull Context context, int fg, int muted, int accent, int warn) {
+    ChatComposerInfo(@NonNull Context context, int fg, int muted) {
         super(context);
-        this.muted = muted;
-        this.accent = accent;
-        this.warn = warn;
         model = text(context, fg);
         model.setTypeface(Build.VERSION.SDK_INT >= 28 ? Typeface.create(Typeface.DEFAULT, 600, false)
             : Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        model.setPadding(dp(8), 0, dp(4), 0);
+        model.setPadding(dp(8), 0, dp(8), 0);
         ripple(model, fg, dp(16));
-        ViewCompat.setAccessibilityDelegate(model, new AccessibilityDelegateCompat() {
+        asButton(model);
+        effort = text(context, muted);
+        effort.setPadding(dp(8), 0, dp(8), 0);
+        ripple(effort, fg, dp(16));
+        asButton(effort);
+        setTextSize(16f);
+    }
+
+    /** Read as a button while it can be tapped. */
+    private static void asButton(@NonNull TextView t) {
+        ViewCompat.setAccessibilityDelegate(t, new AccessibilityDelegateCompat() {
             @Override
             public void onInitializeAccessibilityNodeInfo(@NonNull View host, @NonNull AccessibilityNodeInfoCompat info) {
                 super.onInitializeAccessibilityNodeInfo(host, info);
-                info.setClassName(Button.class.getName());
+                if (host.isClickable()) info.setClassName(Button.class.getName());
             }
         });
-        effort = text(context, muted);
-        effort.setPadding(dp(2), 0, dp(4), 0);
-        mode = new ImageButton(context);
-        mode.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        mode.setPadding(dp(14), dp(14), dp(14), dp(14));
-        mode.setVisibility(GONE);
-        ripple(mode, fg, dp(24));
-        addView(mode);
-        setTextSize(16f);
     }
 
     @NonNull
@@ -75,6 +66,7 @@ final class ChatComposerInfo extends ViewGroup {
         t.setEllipsize(TextUtils.TruncateAt.END);
         t.setGravity(Gravity.CENTER_VERTICAL);
         t.setMinHeight(dp(48));
+        t.setMinWidth(dp(48));
         t.setVisibility(GONE);
         addView(t);
         return t;
@@ -101,27 +93,14 @@ final class ChatComposerInfo extends ViewGroup {
         effort.setTextSize(size);
     }
 
-    /** {@code switchable}: whether the agent has a mode to switch from here. */
-    void bind(@Nullable String modelName, @Nullable String effortName, @Nullable ChatPermissionMode permission,
-              boolean switchable) {
+    /** {@code levels}: whether the model has efforts to choose from. */
+    void bind(@Nullable String modelName, @Nullable String effortName, boolean levels) {
         set(model, modelName);
         model.setContentDescription(modelName == null ? null : "Model: " + modelName);
         set(effort, effortName);
         effort.setContentDescription(effortName == null ? null : "Reasoning effort: " + effortName);
-        mode.setEnabled(switchable);
-        if (permission == shown) return;
-        shown = permission;
-        int visibility = permission == null ? GONE : VISIBLE;
-        if (mode.getVisibility() != visibility) mode.setVisibility(visibility);
-        if (permission == null) return;
-        mode.setImageResource(permission.icon);
-        mode.setImageTintList(ColorStateList.valueOf(tint(permission)));
-        mode.setContentDescription("Permission mode: " + permission.title);
-        ViewCompat.setTooltipText(mode, permission.title);
-    }
-
-    private int tint(@NonNull ChatPermissionMode permission) {
-        return permission.warning ? warn : permission == ChatPermissionMode.DEFAULT ? muted : accent;
+        effort.setClickable(levels);
+        effort.setFocusable(levels);
     }
 
     private static void set(@NonNull TextView t, @Nullable String text) {
@@ -141,33 +120,26 @@ final class ChatComposerInfo extends ViewGroup {
         int width = MeasureSpec.getMode(widthSpec) == MeasureSpec.UNSPECIFIED ? Integer.MAX_VALUE / 2
             : MeasureSpec.getSize(widthSpec);
         int free = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED);
-        int room = width;
         int height = dp(48);
-        if (mode.getVisibility() != GONE) {
-            int side = MeasureSpec.makeMeasureSpec(dp(48), MeasureSpec.EXACTLY);
-            mode.measure(side, side);
-            room = Math.max(0, room - dp(48));
-        }
-        int used = width - room;
         model.measure(free, free);
         effort.measure(free, free);
         int modelW = model.getVisibility() == GONE ? 0 : model.getMeasuredWidth();
         int effortW = effort.getVisibility() == GONE ? 0 : effort.getMeasuredWidth();
-        if (effortW > 0 && !effortFits(modelW, effortW, room, dp(88))) effortW = 0;
-        modelW = Math.min(modelW, room - effortW);
+        if (effortW > 0 && !effortFits(modelW, effortW, width, dp(88))) effortW = 0;
+        modelW = Math.min(modelW, width - effortW);
         height = Math.max(height, Math.max(modelW > 0 ? model.getMeasuredHeight() : 0,
             effortW > 0 ? effort.getMeasuredHeight() : 0));
         int h = MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY);
         model.measure(MeasureSpec.makeMeasureSpec(Math.max(0, modelW), MeasureSpec.EXACTLY), h);
         effort.measure(MeasureSpec.makeMeasureSpec(effortW, MeasureSpec.EXACTLY), h);
-        setMeasuredDimension(resolveSize(used + modelW + effortW, widthSpec), resolveSize(height, heightSpec));
+        setMeasuredDimension(resolveSize(modelW + effortW, widthSpec), resolveSize(height, heightSpec));
     }
 
     @Override
     protected void onLayout(boolean changed, int l, int t, int r, int b) {
         boolean rtl = getLayoutDirection() == LAYOUT_DIRECTION_RTL;
         int x = 0;
-        for (View child : new View[] {model, effort, mode}) {
+        for (View child : new View[] {model, effort}) {
             int w = child.getVisibility() == GONE ? 0 : child.getMeasuredWidth();
             int top = (b - t - child.getMeasuredHeight()) / 2;
             int left = rtl ? r - l - x - w : x;

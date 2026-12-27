@@ -623,10 +623,21 @@ public final class ChatModels {
     public static final class ModelOption {
         @NonNull public final String id;
         @NonNull public final String label;
+        /** The id an alias ({@code opus}) stands for, when the daemon says. */
+        @Nullable public final String resolved;
+        /** The reasoning efforts it takes, the least first; empty when it has none or from an older daemon. */
+        @NonNull public final List<String> efforts;
 
         public ModelOption(@NonNull String id, @NonNull String label) {
+            this(id, label, null, Collections.emptyList());
+        }
+
+        ModelOption(@NonNull String id, @NonNull String label, @Nullable String resolved,
+                    @NonNull List<String> efforts) {
             this.id = id;
             this.label = label;
+            this.resolved = resolved;
+            this.efforts = efforts;
         }
 
         @NonNull
@@ -639,7 +650,13 @@ public final class ChatModels {
                 String id = o.optString("id", "").trim();
                 if (id.isEmpty()) continue;
                 String label = o.optString("label", "").trim();
-                list.add(new ModelOption(id, label.isEmpty() ? id : label));
+                JSONArray levels = o.optJSONArray("efforts");
+                List<String> efforts = new ArrayList<>();
+                for (int n = 0; levels != null && n < levels.length(); n++) {
+                    String level = levels.optString(n, "").trim();
+                    if (!level.isEmpty()) efforts.add(level);
+                }
+                list.add(new ModelOption(id, label.isEmpty() ? id : label, optNonEmpty(o, "resolved"), efforts));
             }
             return list;
         }

@@ -252,8 +252,8 @@ is gone can be read but not resumed. Needs a current `tmux-harnessd`.
 
 The info sheet of a conversation shows the title and host, a **Search** row
 (see [Search](#search)), a **Name** row to call the conversation what you like
-(**Agent's title** gives it back its own), a **Pin** row, a **Model** row, for
-Claude a **Permission mode** row, a read-only **Context** row (the share of the
+(**Agent's title** gives it back its own), a **Pin** row, a **Model** row, a
+**Reasoning effort** row, for Claude a **Permission mode** row, a read-only **Context** row (the share of the
 context window in use and what the session cost, for the agents that report
 them; agy reports no window size, so its row shows the tokens in context, such as
 `102k tokens`), the Claude artifacts the conversation created, and the agent's usage: the 5 hour and weekly bars, the reset time and
@@ -326,23 +326,13 @@ due · attempt 8 · …` in OpenCode, `Retrying in 12s · attempt 3/10` in Claud
 While the agent works, a row at the end of the conversation shows three typing
 dots in the working colour, hopping one after the other, and `Working for 55 s`
 (then `1 min 5 s`, `1 h 12 min`), counted from when the turn started, as in
-tmux-harness's web page; queued prompts follow as `· 2 queued`. The text follows
-the chat font size. With Android's animations off the dots stand still. They
-move, and the time counts, only while the row is on screen. The row goes away
+tmux-harness's web page; queued prompts follow as `· 2 queued`, then the
+[running command](#running-command). The text follows the chat font size. With
+Android's animations off the dots stand still. They move, and the time counts,
+only while the row is on screen. The row goes away
 while the connection to the host is lost (after the first failed retry): what
 the agent does is not known then. A connection without a sign of life for 50
 seconds counts as lost.
-
-While a command runs in the foreground, the composer grows a row on top, inside
-the same rounded surface and above the input, with a thin divider between them:
-a terminal icon and the command in a monospace font on one line (cut in the
-middle when it is long). When the agent offers
-to move the command to the background (Claude's `ctrl+b to run in background`
-hint is on its screen), a "Send to background" button (a down arrow) sits at
-the end of the row. Tapping it makes the host press Ctrl+B for you (twice when
-the agent asks to press again); the button goes when the hint is gone, and a
-toast says why when the command stays in the foreground. See "Run row" below
-for the rest of the row.
 
 When the agent compacts the conversation, the working row reads `Compacting for
 1 min 5 s`, counted from when it began, and the header shows working. When
@@ -472,13 +462,14 @@ Its hint names the agent
 
 - `traditional` (the default): the field has the whole width, and below it, on
   the same rounded surface, is a row with **+**, the model (a tap switches it),
-  the reasoning effort, the permission mode's icon (a tap switches it, for
-  Claude), the microphone and the send button. What the agent does not report is
-  left out. With little room the model's name is cut off, and the effort goes
+  the reasoning effort (a tap [switches it](#reasoning-effort)), the microphone
+  and the send button. What the agent does not report is left out. With little room the model's name is cut off, and the effort goes
   before that gets unreadable.
 - `compact`: one row, **+** before the field, the microphone and the send button
-  after it. The model and the effort are in the header, the mode in the
-  [info sheet](#info-sheet).
+  after it. The model and the effort are in the header.
+
+In both, the permission mode is shown and switched in the
+[info sheet](#info-sheet).
 
 Buttons:
 
@@ -494,7 +485,7 @@ Buttons:
   Screenshots and other small images are sent as they are (a small photo
   that carries location data is saved again without it).
   While attachments of 512 KB or more in all go to the host, a row above
-  the input (under the status row) shows the upload ("Uploading 2 images · 4.1 MB of 12 MB")
+  the input shows the upload ("Uploading 2 images · 4.1 MB of 12 MB")
   with a progress bar; it goes once they are sent. When the connection breaks
   off in between, the next try goes on with the file it stopped at.
   A sent prompt shows its images at once from the phone's own copies;
@@ -509,10 +500,8 @@ Buttons:
 Send a prompt that starts with `!` to run a shell command in the agent, where
 the agent supports it.
 
-The composer has at most one more row on top of these: the **status row**. The status row (the "run row") holds the command that runs (see [Run
-row](#run-row)); it is 44 dp high and only as wide as what it shows: a tab at the
-right end of the input's rounded surface. When it needs nearly the whole width it
-takes all of it. Only the upload row may add a transient row between it and the input.
+The composer is a rounded rectangle in both layouts. Only the upload row may come
+and go in it, above the input, while large attachments upload.
 
 #### Sharing from other apps
 
@@ -532,19 +521,23 @@ conversations you opened last (up to four; how many show is up to the
 launcher). They carry the conversation's title, so the launcher and the share
 sheet can show it. A closed conversation goes away.
 
-### Run row
+### Running command
 
-The status row at the top of the composer is there only while a foreground
-command runs; else it is gone and takes no space. It holds the command and,
-where the agent can move it, the "Send to background" button. It shows the
-command's title (the agent's description, such as `Commit, bump, deploy,
-verify`) and the command line itself only when there is no title. Tapping it
+While a command runs in the foreground, the working row at the end of the
+conversation names it: its title (the agent's description, such as `Commit, bump,
+deploy, verify`), or the command line when there is no title. The name is cut off
+when there is little room, and left out when there is hardly any. Tapping it
 scrolls the conversation to that command's entry and opens it (and the group it
-sits in), so you see the full command and its output. Nothing in it moves or
-counts: that the agent works, and for how long, is the working row at the end of
-the conversation, which stays. Text follows the chat font size. "Send to
-background" exists only for agents that report it (Claude today, see the table
-below).
+sits in), so you see the full command and its output.
+
+When the agent offers to move the command to the background (Claude's `ctrl+b to
+run in background` hint is on its screen), a **Background** button is at the end
+of the row; without room for it beside the status it goes to a second line, with
+the command's name before it. Tapping it makes the host press Ctrl+B for you
+(twice when the agent asks to press again); the button goes when the hint is
+gone, and a toast says why when the command stays in the foreground. It exists
+only for agents that report it (Claude today, see the table below). The row is
+part of the conversation: scrolled up, it is out of view.
 
 ### Panels and background tasks
 
@@ -637,13 +630,10 @@ step.)
 
   In every layout the way in is the header's button. With more than one thing beside the agent, the open
   panel has a **back** button, first in its row (with `top`, first of the header's buttons), that goes to the
-  list; after **Remove** the list comes up again when something is left. With all but `sheet` and `top` the
-  status row (the running command and `Send to background`) is away while a panel is open and comes back when
-  it closes.
-* **Drawer.** The body sits on the code background, 250 dp high by default. While a command runs, **swipe up** on the status row to
-  bring out the panel that was open last (else the one with a running step, else the newest). The
-  drawer follows the finger and goes on by itself when it lifts; a short, slow pull goes back. With `top` the
-  swipe up opens the panel, too, and a swipe down on the chat's header pulls it out. **Swipe** its row, pill or grip
+  list; after **Remove** the list comes up again when something is left.
+* **Drawer.** The body sits on the code background, 250 dp high by default. With `top`, a **swipe down** on the
+  chat's header brings out the panel that was open last (else the one with a running step, else the newest): the
+  drawer follows the finger and goes on by itself when it lifts; a short, slow pull goes back. **Swipe** its row, pill or grip
   quickly towards the edge it hangs from (down; up for `top`) to close it, or tap the open panel's tab
   (not with `sheet`). Drag the row, pill or grip slowly to resize it (120 dp up to what the header, the input and
   a few lines of the chat leave; dragged well below the smallest height it closes, too); the app remembers the
@@ -656,7 +646,7 @@ step.)
   view back to the left. Only one panel is open at a time: another tab swaps
   the body.
 * **Keyboard.** The soft keyboard shrinks the chat, and the drawer shrinks with it so that
-  the input stays on screen: it is capped at what is left once the header, the status row and
+  the input stays on screen: it is capped at what is left once the header and
   the input have their space. When the keyboard leaves it less than 72 dp it is hidden
   (the panel stays open) and comes back when the keyboard goes.
 * **Long press** on a tab arms Remove: it turns red and shows a trash icon (`Remove panel gradle tests, tap again
@@ -685,6 +675,14 @@ step.)
   notification, without leaving the app.
 - **Model switching.** The info sheet lists the host's models for the agent and
   accepts any other name; the daemon refuses while the agent is busy.
+- <a id="reasoning-effort"></a>**Reasoning effort.** A tap on the effort in the
+  composer, or on its row in the info sheet, opens a slider with the levels the
+  host lists for the model, and a button that switches to the one it stands at.
+  Claude takes it only between turns (and keeps it as the default for new
+  sessions), so while it works the sheet says so and waits; agy takes it at any
+  time, but a running turn goes on with the old one. When the host refuses, the
+  sheet stays open with the reason. Without levels (a model that has none, or an
+  older daemon) the effort is only shown.
 - **Permission modes.** Claude's five modes (default, accept edits, plan, auto,
   bypass permissions) switch from the info sheet and follow changes made in the
   terminal. For Codex the row shows the mode its approval policy and sandbox
@@ -820,7 +818,8 @@ The daemon declares what each agent supports. "Partial" says why.
 | Status | hooks | app-server and hooks | server events | hooks |
 | Approvals | yes, through the hook | yes, through the app-server | yes, through the server | partial: read from the screen, answered with keys |
 | Questions | yes | partial: read as a dialog | partial: as permission requests | partial: read from the screen |
-| Model switch | yes, when idle | partial: needs the app-server, applies from the next prompt | partial: needs the server | no |
+| Model switch | yes, when idle | partial: needs the app-server, applies from the next prompt | partial: needs the server | yes, applies from the next prompt |
+| Effort switch | yes, when idle | needs the app-server | needs the server (the model's variant) | yes |
 | Permission modes | yes, switchable | shown, read-only | `plan` agent shown, read-only | no |
 | Usage and pace | yes | yes, from the app-server | yes, with an OpenCode Go allowance | where the host config has numbers |
 | Activity (tasks) | yes | background terminals | background shells | no |

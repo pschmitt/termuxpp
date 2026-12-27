@@ -133,11 +133,11 @@ public class ChatOverlayLayoutTest {
         assertEndsAboveComposer();
         int before = composer.getHeight();
         // The composer grows and shrinks: the end stays right above it
-        bar.setRunning("make", true);
+        bar.input.setText("one\ntwo\nthree");
         layout();
         assertTrue(composer.getHeight() > before);
         assertEndsAboveComposer();
-        bar.setRunning(null, false);
+        bar.input.setText("");
         layout();
         assertEquals(before, composer.getHeight());
         assertEndsAboveComposer();
@@ -149,12 +149,10 @@ public class ChatOverlayLayoutTest {
 
     @Test
     public void onlyThePillTakesTouches() {
-        bar.setRunning("make", true);
-        layout();
         float inputY = bar.inputRow.getTop() + 5;
         assertTrue(bar.covers(5, inputY));
         assertTrue(bar.covers(bar.pill.getWidth() - 5, 5));
-        assertFalse(bar.covers(5, 5));
+        assertFalse(bar.covers(5, -1));
         assertFalse(bar.covers(-1, inputY));
         assertFalse(bar.covers(5, bar.pill.getHeight() + 1));
     }
@@ -180,7 +178,6 @@ public class ChatOverlayLayoutTest {
     private void picture(String name) throws Exception {
         String dir = System.getenv("TPP_SCREENSHOTS");
         if (dir == null) return;
-        bar.setRunning("make", true);
         bar.setAgentLabel("Claude");
         layout();
         save(dir, "behind-end-" + name);

@@ -116,6 +116,14 @@ final class ChatConversationSheet {
         void onRename();
 
         void onPin(boolean pin);
+
+        /** Whether the model has reasoning efforts to choose from. */
+        default boolean hasEfforts() {
+            return false;
+        }
+
+        /** The "Reasoning effort" row. */
+        default void onEffort() { }
     }
 
     /** The views of the sheet, kept for tests. */
@@ -123,6 +131,8 @@ final class ChatConversationSheet {
         /** The "Name" and "Pin" rows; null when the sheet was built without them. */
         @Nullable View nameRow;
         @Nullable View pinRow;
+        /** The "Reasoning effort" row; null when neither an effort nor levels are known. */
+        @Nullable View effortRow;
         final LinearLayout view;
         final View modelRow;
         @Nullable final View modeRow;
@@ -296,6 +306,19 @@ final class ChatConversationSheet {
         });
         body.addView(modelRow, rowLp(context));
 
+        boolean levels = labels != null && labels.hasEfforts();
+        String effort = levels ? ChatEffort.now(session) : session.effort;
+        View effortRow = null;
+        if (levels || effort != null && !effort.isEmpty()) {
+            effortRow = row(context, R.drawable.ui_ic_tool_brain, "Reasoning effort",
+                effort != null && !effort.isEmpty() ? ChatHeader.effortLabel(effort) : "Not reported", muted, fg, muted,
+                levels ? v -> {
+                    dialog.dismiss();
+                    labels.onEffort();
+                } : null);
+            body.addView(effortRow, rowLp(context));
+        }
+
         ChatPermissionMode mode = ChatPermissionMode.fromId(session.permissionMode);
         View modeRow = null;
         if (mode != null) {
@@ -353,6 +376,7 @@ final class ChatConversationSheet {
         content.searchRow = searchRow;
         content.nameRow = nameRow;
         content.pinRow = pinRow;
+        content.effortRow = effortRow;
         content.artifactsFg = fg;
         content.artifactsMuted = muted;
         content.bindArtifacts(session.artifacts);

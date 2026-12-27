@@ -107,6 +107,31 @@ public class ChatConversationSheetTest {
     }
 
     @Test
+    public void theEffortRowOpensTheSliderOnlyWithLevels() throws Exception {
+        int[] taps = {0};
+        boolean[] levels = {true};
+        ChatConversationSheet.Labels labels = new ChatConversationSheet.Labels() {
+            @Override public void onRename() { }
+            @Override public void onPin(boolean pin) { }
+            @Override public boolean hasEfforts() { return levels[0]; }
+            @Override public void onEffort() { taps[0]++; }
+        };
+        ChatConversationSheet.Content content = withLabels(session("agy", ",\"effort\":\"xhigh\""), labels);
+        assertTrue(ChatPaceSheetTest.texts(content.effortRow, new ArrayList<>()).contains("Extra high"));
+        content.effortRow.performClick();
+        assertEquals(1, taps[0]);
+        levels[0] = false;
+        assertTrue(!withLabels(session("agy", ",\"effort\":\"xhigh\""), labels).effortRow.isClickable());
+        assertNull(withLabels(session("agy", ""), labels).effortRow);
+    }
+
+    private static ChatConversationSheet.Content withLabels(ChatModels.Session s, ChatConversationSheet.Labels labels) {
+        Context c = themed();
+        return ChatConversationSheet.build(c, new BottomSheetDialog(c), s, 0xFFD97757, null, () -> { }, () -> { },
+            null, null, labels);
+    }
+
+    @Test
     public void freshUsageShowsTheHiddenBlock() throws Exception {
         ChatConversationSheet.Content content = build(session("claude", ",\"permissionMode\":\"plan\""),
             null, () -> { }, () -> { });

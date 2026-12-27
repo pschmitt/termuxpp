@@ -18,7 +18,7 @@ import androidx.core.graphics.ColorUtils;
 /**
  * Puts the panels' drawer where its {@link ChatPanels.Layout} wants it in the chat, and fits what is around it: a
  * sheet lies over the whole chat, which it dims and which stays as it is; with
- * a drawer that stands on the composer the status row is away and the composer runs from edge to edge; while
+ * a drawer that stands on it the composer runs from edge to edge; while
  * reading the composer is folded away until the message button, a draft or a staged file brings it back; a drawer
  * at the top has its name and maximize button in the chat's header. All of it follows how far the drawer is out
  * ({@link ChatPanels#openFraction}), so that it moves with the drawer, or with the finger that drags it.
@@ -68,8 +68,7 @@ final class ChatPanelPlace {
             if (writing) fold();
             else write();
         });
-        bar.runRow.setPull(panels.pull(true));
-        header.setPull(panels.pull(false));
+        header.setPull(panels.pull());
         place();
         panels.setStateListener(this::update);
         update();
@@ -225,7 +224,7 @@ final class ChatPanelPlace {
         if (f == docked && settled == dockSettled) return;
         docked = f;
         dockSettled = settled;
-        bar.setDocked(f, settled);
+        bar.setDocked(f);
         // Around the pill the messages show; the drawer's base is solid
         composer.setBackgroundColor(ColorUtils.setAlphaComponent(bar.pillColor, Math.round(255 * f)));
         overlay.setMessagesBehind(f < 1f || !settled);

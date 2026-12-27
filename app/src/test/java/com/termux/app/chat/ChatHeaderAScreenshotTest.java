@@ -144,8 +144,12 @@ public class ChatHeaderAScreenshotTest {
             + "\"reset\":\"7:53 PM\",\"secondaryPercent\":61,\"weeklyPercent\":61,\"weeklyResetAt\":\"" + reset
             + "\",\"pace\":12,\"paceSource\":\"homeassistant\"}");
         ChatConversationSheet.show(activity,
-            session("refactor", ",\"permissionMode\":\"acceptEdits\",\"hooks\":\"missing\""), 0xFF5E81AC, usage,
-            cb -> { }, m -> { }, () -> { }, () -> { });
+            session("refactor", ",\"effort\":\"xhigh\",\"permissionMode\":\"acceptEdits\",\"hooks\":\"missing\""), 0xFF5E81AC, usage,
+            cb -> { }, m -> { }, () -> { }, () -> { }, null, null, null, new ChatConversationSheet.Labels() {
+                @Override public void onRename() { }
+                @Override public void onPin(boolean pin) { }
+                @Override public boolean hasEfforts() { return true; }
+            });
         dialogShot(activity, "headerA-sheet-" + suffix + ".png");
     }
 
@@ -174,11 +178,10 @@ public class ChatHeaderAScreenshotTest {
             bar.setLayout(layout);
             bar.setTypography(null, sp);
             bar.bindAgent(session("refactor", i == 1 ? ",\"effort\":\"medium\",\"permissionMode\":\"bypassPermissions\""
-                : ",\"effort\":\"xhigh\",\"permissionMode\":\"acceptEdits\""));
+                : ",\"effort\":\"xhigh\",\"permissionMode\":\"acceptEdits\""), true);
             boolean stop = i == texts.length;
             if (!stop) bar.input.setText(texts[i]);
             bar.update(!stop && !texts[i].isEmpty(), stop, 0xFFD97757);
-            if (stop) bar.setRunning("Run the tests", false, true);
             LinearLayout wrap = new LinearLayout(c);
             wrap.setPadding(Math.round(12 * d), Math.round(8 * d), Math.round(12 * d), Math.round(14 * d));
             wrap.addView(bar.pill, new LinearLayout.LayoutParams(
@@ -188,6 +191,27 @@ public class ChatHeaderAScreenshotTest {
         FrameLayout stack = new FrameLayout(c);
         stack.addView(col);
         save(stack, w, 4000, "headerA-composer-" + layout + "-" + suffix + ".png");
+    }
+
+    private void effort(String night, String suffix, String state, String problem) throws Exception {
+        RuntimeEnvironment.setQualifiers(night);
+        Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
+        activity.setTheme(R.style.Theme_TermuxApp_DayNight_NoActionBar);
+        ChatEffortSheet sheet = ChatEffortSheet.show(activity, "claude", "medium",
+            java.util.Arrays.asList("low", "medium", "high", "xhigh", "max"), state, 0xFFD97757,
+            (level, done) -> done.onDone(problem));
+        if (!"working".equals(state)) sheet.slider.setProgress(3);
+        if (problem != null) sheet.button.performClick();
+        dialogShot(activity, "effort-" + suffix + ".png");
+    }
+
+    @Test public void effortLight() throws Exception { effort("+notnight", "light", "idle", null); }
+    @Test public void effortDark() throws Exception { effort("+night", "dark", "idle", null); }
+    @Test public void effortBusy() throws Exception { effort("+night", "busy", "working", null); }
+    @Test public void effortRefused() throws Exception { effort("+notnight", "refused", "idle", "the composer holds a draft"); }
+    @Test public void effortLarge() throws Exception {
+        RuntimeEnvironment.setFontScale(1.8f);
+        effort("+night", "large", "idle", null);
     }
 
     private void menu(String night, String suffix) throws Exception {
