@@ -214,6 +214,11 @@ project and model are in the conversation's details.
   **Terminal** beside it returns to the terminal.
 - With `sessions.chat.merge-sessions`, the terminal sessions are there too,
   folded into one line at the end. Without it, a button switches the terminal.
+- Tap a heading (a host, **Pinned**, **Others**, the shelf, the terminals) to
+  fold what is below it, and again to unfold it. A folded heading shows how many
+  there are, and a search looks into it all the same. The app remembers what you
+  folded. The headings of the [sidebars](terminal-settings.md#sidebars) fold the
+  same way.
 
 #### Shelf
 
@@ -239,6 +244,35 @@ Every host keeps its own shelf, so all devices and the web page show the same; a
 host that is not connected shows none. Nothing is closed when the host cannot say
 for certain which conversation a window shows. Shelves need a current
 `tmux-harnessd`; with an older one there is no **Shelve**.
+
+#### Moving to another host
+
+A conversation can move to another computer that runs `tmux-harnessd`. The web
+page of tmux-harness starts and cancels moves; the app shows how far one is, at
+the conversation it concerns:
+
+- **Its row**, in the list and in the sidebars, says the step ("Moving to build,
+  25%") over a progress line. A conversation that moves from the shelf shows also
+  while the shelf is folded, and cannot be opened meanwhile.
+- **A banner over its messages** has the step, how much is copied of how much,
+  the speed and about how long the rest takes.
+
+| Step | In the Chat View |
+|---|---|
+| Waiting for the agent to finish its turn | no new prompts; you can still answer what it asks, and stop it |
+| Copying, cloning the project, starting, closing the old one | read-only |
+| Waiting for your answer on the other host | read-only; **Answer there** opens the conversation on that host when the app shows it, else the banner says where to answer |
+
+What you have written in the composer stays. Once the conversation runs on the
+other host and the app shows that host, the Chat View goes on there and takes
+the text along.
+
+The app cannot start, cancel or repeat a move, and does not say why one failed:
+that part of the web gateway takes no app tokens, and the daemon only tells the
+progress. When a move fails, the banner goes and the conversation is as before;
+the web page has the reason and **Try again**. For the same reason
+[Resume a conversation](#new-conversation-or-terminal) shows no progress for a
+recorded conversation that moves. With an older daemon nothing of this shows.
 
 The protocol details of closing and reordering are in
 [Terminal settings](terminal-settings.md#closing-conversations).

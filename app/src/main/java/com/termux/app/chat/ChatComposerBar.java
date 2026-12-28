@@ -233,6 +233,8 @@ final class ChatComposerBar {
     private final Listener listener;
     private boolean composing;
     private boolean working;
+    /** What the empty field says; not null while it takes nothing. */
+    @Nullable private String locked;
     private int sendState = -1;
     private final SendStopIcon sendIcon;
     private final GradientDrawable sendBg = new GradientDrawable();
@@ -476,11 +478,37 @@ final class ChatComposerBar {
 
     /** The hint names the agent: {@code Message Claude…}; without a label just {@code Message…}. */
     void setAgentLabel(@Nullable String label) {
-        String hint = questionOpen && questionTarget != null ? "Answer “" + questionTarget + "”…"
+        agentLabel = label;
+        applyHint();
+    }
+
+    @Nullable private String agentLabel;
+
+    private void applyHint() {
+        String label = agentLabel;
+        String hint = locked != null ? locked : questionOpen && questionTarget != null ? "Answer “" + questionTarget + "”…"
             : questionOpen ? "Or type another answer…"
             : label != null && !label.isEmpty() ? "Message " + label + "…" : "Message…";
         CharSequence shown = input.getHint();
         if (shown == null || !hint.contentEquals(shown)) input.setHint(hint);
+    }
+
+    /** Takes no text and no files while {@code hint} is not null, and says why; what is written stays. */
+    void setLocked(@Nullable String hint) {
+        if (java.util.Objects.equals(hint, locked)) return;
+        locked = hint;
+        boolean open = hint == null;
+        input.setEnabled(open);
+        input.setAlpha(open ? 1f : 0.6f);
+        applyHint();
+        for (View button : new View[] {attachBtn, micBtn}) {
+            button.setEnabled(open);
+            button.setAlpha(open ? 1f : 0.4f);
+        }
+    }
+
+    boolean isLocked() {
+        return locked != null;
     }
 
     /**

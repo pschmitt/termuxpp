@@ -428,6 +428,58 @@ public class ChatShelfTest {
     }
 
     @Test
+    public void whatMovesStaysInSightAndIsLeftAlone() throws Exception {
+        Env env = env();
+        env.shelf.add(ChatMovingTest.shelved("Tidy the backups"));
+        env.sessions.get(0).moving = ChatMovingTest.moving("copying");
+        env.open("bottom");
+        assertNull("the shelf is folded", find(env.decor(), "Rework the login page"));
+        View row = find(env.decor(), "Tidy the backups, Moving to build, 25%");
+        assertNotNull(row);
+        assertFalse(row.isEnabled());
+        assertNotNull(find(env.decor(), "docs-site, Moving to build, 25%"));
+        hold(find(env.decor(), "docs-site"), 0);
+        assertNull("its host would refuse both", popup());
+        env.sessions = new ArrayList<>(Arrays.asList(session("docs-site", "done", null), env.sessions.get(1)));
+        env.change();
+        assertNull("the move is over", find(env.decor(), "docs-site, Moving"));
+    }
+
+    @Test
+    public void aHeadingFoldsItsConversationsAndTheAppRemembersIt() throws Exception {
+        Env env = env();
+        env.sessions.add(session("photos", "done", null).withEndpoint("attic", "unix:///tmp/tpp-chatd-devbox.sock"));
+        env.open("bottom");
+        assertNotNull(find(env.decor(), "docs-site"));
+        find(env.decor(), "devbox").performClick();
+        env.lay();
+        assertNull(find(env.decor(), "docs-site"));
+        assertNotNull("the other host stays", find(env.decor(), "photos"));
+        assertNotNull(find(env.decor(), "devbox · 2"));
+        assertNotNull("all of them count", find(env.decor(), "3"));
+        // A search looks into it
+        find(env.decor(), "Search conversations").performClick();
+        EditText search = env.decor().findViewWithTag("search");
+        search.setText("docs");
+        assertNotNull(find(env.decor(), "docs-site"));
+        assertNull(find(env.decor(), "photos"));
+        search.setText("");
+        assertNull(find(env.decor(), "docs-site"));
+        // A conversation that comes stays hidden with the others
+        env.sessions.add(session("new-one", "done", null));
+        env.change();
+        assertNull(find(env.decor(), "new-one"));
+        assertNotNull(find(env.decor(), "devbox · 3"));
+        env.dialog.dismiss();
+        Env again = env();
+        again.sessions.add(session("photos", "done", null).withEndpoint("attic", "unix:///tmp/tpp-chatd-devbox.sock"));
+        again.open("bottom");
+        assertNull("remembered", find(again.decor(), "docs-site"));
+        find(again.decor(), "devbox · 2").performClick();
+        assertNotNull(find(again.decor(), "docs-site"));
+    }
+
+    @Test
     public void aRowThatWasMovedOpensNoMenu() throws Exception {
         Env env = env();
         env.open("bottom");
@@ -461,6 +513,17 @@ public class ChatShelfTest {
         String dir = System.getenv("TPP_SCREENSHOTS");
         if (dir == null || dir.isEmpty()) return;
         new File(dir).mkdirs();
+        Env moving = env();
+        moving.shelf.add(ChatMovingTest.shelved("Tidy the backups"));
+        moving.sessions.get(0).moving = ChatMovingTest.moving("copying");
+        moving.sessions.add(session("photos", "done", null).withEndpoint("attic", "unix:///tmp/tpp-chatd-devbox.sock"));
+        moving.open("bottom");
+        draw(moving, dir, "moving-" + theme);
+        find(moving.decor(), "devbox").performClick();
+        moving.lay();
+        draw(moving, dir, "part-folded-" + theme);
+        find(moving.decor(), "devbox · 2").performClick();
+        moving.dialog.dismiss();
         Env env = env();
         env.open("bottom");
         draw(env, dir, "folded-" + theme);

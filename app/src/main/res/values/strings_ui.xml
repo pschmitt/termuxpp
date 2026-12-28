@@ -75,6 +75,11 @@
         <item quantity="one">Shelf, %1$d conversation</item>
         <item quantity="other">Shelf, %1$d conversations</item>
     </plurals>
+    <string name="ui_part_folded">%1$s · %2$d</string>
+    <string name="ui_move_title">Moving from %1$s to %2$s</string>
+    <string name="ui_move_answer">Answer there</string>
+    <string name="ui_move_answer_where">Answer it on %1$s, in tmux or on the web page.</string>
+    <string name="ui_move_locked">Not while it moves to %1$s</string>
     <string name="ui_shelf_title">Shelf · %1$d</string>
     <string name="ui_shelf_shelve">Shelve</string>
     <string name="ui_shelf_shelve_detail">Close its window and keep it at hand</string>

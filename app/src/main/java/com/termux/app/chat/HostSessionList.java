@@ -250,7 +250,7 @@ final class HostSessionList {
             && java.util.Objects.equals(a.lastSnippet, b.lastSnippet) && a.options.equals(b.options)
             && java.util.Objects.equals(a.look, b.look) && java.util.Objects.equals(a.model, b.model)
             && java.util.Objects.equals(a.permissionMode, b.permissionMode)
-            && java.util.Objects.equals(a.hooks, b.hooks)
+            && java.util.Objects.equals(a.hooks, b.hooks) && java.util.Objects.equals(a.moving, b.moving)
             && a.tasks.equals(b.tasks) && a.artifacts.equals(b.artifacts) && a.panels.equals(b.panels) && a.stateSinceMs == b.stateSinceMs
             && sameDialog(a.dialog, b.dialog);
     }

@@ -149,6 +149,8 @@ public final class ChatConversationsSheet {
         ConversationRow view;
         boolean active;
         ChatModels.Session[] current;
+        /** The search does not match it; {@code entry.filtered} is also true in a folded part. */
+        boolean unmatched;
         /** Undone a moment ago: the row is on its way back, and counts as there. */
         boolean undoing;
     }
@@ -178,7 +180,7 @@ public final class ChatConversationsSheet {
 
     /** Whether two versions of a session look the same in a row. */
     static boolean rowSame(@NonNull ChatModels.Session a, @NonNull ChatModels.Session b) {
-        return a.agent.equals(b.agent) && a.displayName().equals(b.displayName()) && a.windowIndex == b.windowIndex
+        return Objects.equals(a.moving, b.moving) && a.agent.equals(b.agent) && a.displayName().equals(b.displayName()) && a.windowIndex == b.windowIndex
             && a.pinned == b.pinned && a.paneId.equals(b.paneId) && Objects.equals(a.state, b.state) && a.stateSinceMs == b.stateSinceMs
             && Objects.equals(a.look, b.look) && Objects.equals(a.lastSnippet, b.lastSnippet)
             && (!"waiting".equals(a.state) || Objects.equals(a.prompt, b.prompt)
@@ -591,6 +593,13 @@ public final class ChatConversationsSheet {
                 });
             };
             swipe.setOnHeld(() -> {
+                ChatMoving moving = current[0].moving;
+                if (moving != null) {
+                    // Its host refuses both until it is over
+                    android.widget.Toast.makeText(context, context.getString(R.string.ui_move_locked, moving.to),
+                        android.widget.Toast.LENGTH_SHORT).show();
+                    return;
+                }
                 List<ChatShelf.Choice> choices = new ArrayList<>();
                 if (listener.canShelve(current[0])) {
                     choices.add(new ChatShelf.Choice(R.drawable.ui_ic_archive, R.string.ui_shelf_shelve, shelve));
@@ -616,10 +625,11 @@ public final class ChatConversationsSheet {
         // Host headers, when the rows span several hosts; they follow the rows as these come and go.
         List<TextView> headers = new ArrayList<>();
         String[] headerSig = {null};
+        Runnable[] syncHeadersRef = {null};
         Runnable syncHeaders = () -> {
             List<Row> openRows = new ArrayList<>();
             for (ChatRowReorder.Entry e : entries) {
-                for (Row row : rows) if (row.entry == e && e.isOpen() && !e.filtered) openRows.add(row);
+                for (Row row : rows) if (row.entry == e && e.isOpen() && !row.unmatched) openRows.add(row);
             }
             java.util.LinkedHashSet<String> hostSet = new java.util.LinkedHashSet<>();
             for (Row row : openRows) {
@@ -628,9 +638,14 @@ public final class ChatConversationsSheet {
             }
             boolean pins = !openRows.isEmpty() && openRows.get(0).current[0].pinned;
             boolean severalHosts = hostSet.size() > 1;
+            // A search shows what it finds, also in a folded part
+            boolean searching = search.getVisibility() == View.VISIBLE && !search.getText().toString().trim().isEmpty();
             StringBuilder sig = new StringBuilder();
             List<Row> firsts = new ArrayList<>();
             List<String> labels = new ArrayList<>();
+            List<Boolean> unfolded = new ArrayList<>();
+            List<Integer> counts = new ArrayList<>();
+            Set<Row> hidden = new HashSet<>();
             if (severalHosts || pins) {
                 String last = null;
                 for (Row row : openRows) {
@@ -640,10 +655,23 @@ public final class ChatConversationsSheet {
                     if (!label.equals(last)) {
                         firsts.add(row);
                         labels.add(label);
-                        sig.append(keyOf(row.current[0])).append('>').append(label).append('\n');
+                        unfolded.add(searching || ChatFolds.isOpen(context, "list:" + label, true));
+                        counts.add(0);
                         last = label;
                     }
+                    int part = labels.size() - 1;
+                    counts.set(part, counts.get(part) + 1);
+                    if (!unfolded.get(part)) hidden.add(row);
                 }
+            }
+            for (int i = 0; i < labels.size(); i++) sig.append(keyOf(firsts.get(i).current[0])).append('>')
+                .append(labels.get(i)).append(unfolded.get(i) ? "" : " " + counts.get(i)).append('\n');
+            for (Row row : rows) {
+                if (!row.entry.isOpen()) continue;
+                boolean hide = row.unmatched || hidden.contains(row);
+                if (hide == row.entry.filtered) continue;
+                row.entry.filtered = hide;
+                row.swipe.setVisibility(hide ? View.GONE : View.VISIBLE);
             }
             if (sig.toString().equals(headerSig[0])) return;
             headerSig[0] = sig.toString();
@@ -651,13 +679,26 @@ public final class ChatConversationsSheet {
             headers.clear();
             for (int i = 0; i < firsts.size(); i++) {
                 TextView hostHeader = look.text(13, look.dim, true);
-                hostHeader.setText(labels.get(i));
-                hostHeader.setPadding(dp(context, 14), dp(context, i == 0 ? 4 : 14), dp(context, 14), dp(context, 6));
+                String label = labels.get(i);
+                boolean partOpen = unfolded.get(i);
+                hostHeader.setText(partOpen ? label : context.getString(R.string.ui_part_folded, label, counts.get(i)));
+                hostHeader.setPadding(dp(context, 14), dp(context, 6), dp(context, 14), dp(context, 6));
+                hostHeader.setGravity(Gravity.CENTER_VERTICAL);
+                hostHeader.setMinHeight(dp(context, 44));
+                hostHeader.setBackground(look.pressable(Color.TRANSPARENT, dp(context, 16)));
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) hostHeader.setAccessibilityHeading(true);
+                setFolded(hostHeader, look, partOpen);
+                hostHeader.setOnClickListener(v -> {
+                    if (reorder.isBusy()) return;
+                    ChatFolds.setOpen(context, "list:" + label, !partOpen);
+                    syncHeadersRef[0].run();
+                });
                 list.addView(hostHeader, list.indexOfChild(firsts.get(i).swipe), new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
                 headers.add(hostHeader);
             }
         };
+        syncHeadersRef[0] = syncHeaders;
         syncHeaders.run();
 
         // The shelf, below the conversations: folded at first, and remembered. A search shows what matches on it.
@@ -688,9 +729,10 @@ public final class ChatConversationsSheet {
                 context.getResources().getQuantityString(R.plurals.ui_shelf, items.size(), items.size()));
             setFolded(shelfHeader, look, unfolded);
             PanelLook.show(shelfHeader, !items.isEmpty());
-            PanelLook.show(shelfRows, unfolded && !items.isEmpty());
+            List<ChatShelf.Item> shown = ChatShelf.shown(items, unfolded);
+            PanelLook.show(shelfRows, !shown.isEmpty());
             List<ConversationRow> wanted = new ArrayList<>();
-            for (ChatShelf.Item item : items) {
+            for (ChatShelf.Item item : shown) {
                 ConversationRow view = shelfViews.computeIfAbsent(item.key(),
                     k -> new ConversationRow(context, look, look.panel));
                 view.bind(item, hosts.size() > 1 ? item.host : null, opening.contains(item.key()));
@@ -739,12 +781,8 @@ public final class ChatConversationsSheet {
             int matching = 0;
             for (Row row : rows) {
                 if (!row.entry.isOpen()) continue;
-                boolean hide = filtering && !matches(row.current[0], query);
-                if (hide != row.entry.filtered) {
-                    row.entry.filtered = hide;
-                    row.swipe.setVisibility(hide ? View.GONE : View.VISIBLE);
-                }
-                if (!hide) matching++;
+                row.unmatched = filtering && !matches(row.current[0], query);
+                if (!row.unmatched) matching++;
             }
             syncShelf[0].run();
             noMatch.setVisibility(filtering && matching == 0 && shelfShown[0] == 0
@@ -884,11 +922,12 @@ public final class ChatConversationsSheet {
                 }));
             }
             // Without a conversation they are all there is to choose
-            boolean[] unfolded = {sessions.isEmpty()};
+            boolean[] unfolded = {ChatFolds.isOpen(context, ChatFolds.TERMINALS, sessions.isEmpty())};
             setFolded(more, look, unfolded[0]);
             PanelLook.show(terminals, unfolded[0]);
             more.setOnClickListener(v -> {
                 unfolded[0] = !unfolded[0];
+                ChatFolds.setOpen(context, ChatFolds.TERMINALS, unfolded[0]);
                 setFolded(more, look, unfolded[0]);
                 PanelLook.show(terminals, unfolded[0]);
             });

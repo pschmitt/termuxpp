@@ -21,6 +21,7 @@ import androidx.appcompat.view.ContextThemeWrapper;
 
 import com.termux.R;
 import com.termux.app.chat.ChatModels;
+import com.termux.app.chat.ChatMovingTest;
 import com.termux.app.chat.ChatShelf;
 
 import org.junit.Test;
@@ -97,7 +98,8 @@ public class SidebarViewTest {
 
     private static View find(View root, String text) {
         if (root.getVisibility() != View.VISIBLE) return null;
-        if (root instanceof TextView && text.contentEquals(((TextView) root).getText())) return root;
+        if (root instanceof TextView && (text.contentEquals(((TextView) root).getText())
+            || text.endsWith(" · ") && ((TextView) root).getText().toString().startsWith(text))) return root;
         if (root.getContentDescription() != null && root.getContentDescription().toString().startsWith(text)) return root;
         if (root instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) root).getChildCount(); i++) {
             View found = find(((ViewGroup) root).getChildAt(i), text);
@@ -257,6 +259,64 @@ public class SidebarViewTest {
         assertNotNull("a host with nothing but a shelf", find(view, "Import the old photos"));
     }
 
+    /** One conversation that copies, and one that still has a question open. */
+    private static List<ChatModels.Session> movingAgents() throws Exception {
+        List<ChatModels.Session> agents = new ArrayList<>(SidebarModelTest.agents());
+        for (ChatModels.Session s : agents) {
+            if (s.displayName().equals("chat-panels")) s.moving = ChatMovingTest.moving("copying");
+            if (s.displayName().equals("api-server")) s.moving = ChatMovingTest.moving("waiting");
+        }
+        return agents;
+    }
+
+    @Test
+    public void aRowTellsOfItsMove() throws Exception {
+        SidebarView view = view(false, false, true);
+        assertNull(find(view, "Moving to build, 25%"));
+        view.bind(model(true, movingAgents()));
+        assertNotNull(find(view, "Moving to build, 25%"));
+        assertNotNull("the question can still be answered", find(view, "Approve"));
+        assertNotNull(find(view, "Waiting for the agent to finish its turn"));
+        List<ChatModels.Session> agents = movingAgents();
+        for (ChatModels.Session s : agents) if (s.displayName().equals("api-server")) s.moving = ChatMovingTest.moving("starting");
+        view.bind(model(true, agents));
+        assertNull("not any more", find(view, "Approve"));
+        assertNotNull(find(view, "Starting on build"));
+        view.bind(model(true, SidebarModelTest.agents()));
+        assertNull(find(view, "Moving to build, 25%"));
+        assertNull(find(view, "Starting on build"));
+        SidebarView windows = view(false, false, false);
+        windows.bind(model(false, movingAgents()));
+        assertNotNull("the windows of a terminal too", find(windows, "Moving to build, 25%"));
+    }
+
+    @Test
+    public void aHeadingFoldsItsPartAndTheAppRemembersIt() throws Exception {
+        SidebarView view = view(false, false, false);
+        int rows = labels(view);
+        View heading = find(view, "Other terminals");
+        assertNotNull(heading);
+        heading.performClick();
+        assertNotNull(find(view, "Other terminals · "));
+        SidebarView again = view(false, false, false);
+        View folded = find(again, "Other terminals · ");
+        assertNotNull("remembered", folded);
+        folded.performClick();
+        assertEquals(rows, labels(again));
+        SidebarView chat = view(false, false, true);
+        find(chat, "4 terminal windows").performClick();
+        SidebarView next = view(false, false, true);
+        assertEquals("the windows without an agent too", labels(chat), labels(next));
+        find(next, "4 terminal windows").performClick();
+    }
+
+    private static int labels(View root) {
+        if (root.getVisibility() != View.VISIBLE) return 0;
+        int n = root instanceof TextView ? 1 : 0;
+        if (root instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) root).getChildCount(); i++) n += labels(((ViewGroup) root).getChildAt(i));
+        return n;
+    }
+
     @Test public void screenshotsDark() throws Exception { screenshots("dark"); }
 
     @Test
@@ -281,6 +341,20 @@ public class SidebarViewTest {
             draw(shelved, false, dir, "shelf-" + (unfolded ? "open-" : "folded-") + theme);
         }
         ChatShelf.setOpen(RuntimeEnvironment.getApplication(), false);
+        SidebarView moving = view(false, false, true);
+        List<ChatShelf.Item> items = new ArrayList<>(shelf());
+        items.add(ChatMovingTest.shelved("Tidy the backups"));
+        moving.bind(model(true, movingAgents()).withShelf(items));
+        lay(moving, false);
+        draw(moving, false, dir, "moving-chat-" + theme);
+        SidebarView windows = view(false, false, false);
+        windows.bind(model(false, movingAgents()));
+        lay(windows, false);
+        draw(windows, false, dir, "moving-terminal-" + theme);
+        find(windows, "Other terminals").performClick();
+        lay(windows, false);
+        draw(windows, false, dir, "folded-terminal-" + theme);
+        find(windows, "Other terminals · ").performClick();
         draw(view(true, true, true), true, dir, "rail-right-chat-" + theme);
     }
 

@@ -14,6 +14,8 @@ import androidx.annotation.Nullable;
 
 import com.termux.R;
 import com.termux.app.chat.ChatModels;
+import com.termux.app.chat.ChatMoveTrack;
+import com.termux.app.chat.ChatMoving;
 import com.termux.app.chat.ChatShelf;
 import com.termux.app.terminal.TmuxAgentStateIcon;
 import com.termux.app.terminal.TmuxProgramIcon;
@@ -36,6 +38,8 @@ public final class ConversationRow extends LinearLayout {
     private final TextView host;
     private final TextView sub;
     private final ImageView state;
+    private final ChatMoveTrack track;
+    @Nullable private ChatMoving moving;
     @Nullable private Boolean current;
 
     public ConversationRow(@NonNull Context context, @NonNull PanelLook look, int background) {
@@ -84,6 +88,10 @@ public final class ConversationRow extends LinearLayout {
         LayoutParams second = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
         second.topMargin = look.dp(2);
         texts.addView(bottom, second);
+        track = new ChatMoveTrack(context);
+        LayoutParams line = new LayoutParams(LayoutParams.MATCH_PARENT, look.dp(4));
+        line.topMargin = look.dp(5);
+        texts.addView(track, line);
         LayoutParams middle = new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1);
         middle.setMarginStart(look.dp(12));
         addView(texts, middle);
@@ -94,6 +102,7 @@ public final class ConversationRow extends LinearLayout {
      */
     public void bind(@NonNull ChatModels.Session session, @Nullable String hostName, boolean shown) {
         setPinned(session.pinned);
+        setMoving(session.moving);
         bind(session.displayName(), session.agent, session.agentColor(), session.state, SidebarModel.snippetOf(session),
             session.stateSinceMs, hostName, shown);
     }
@@ -101,15 +110,22 @@ public final class ConversationRow extends LinearLayout {
     /** Shows a conversation on the shelf: its folder and since when it is there, or that it is being opened. */
     public void bind(@NonNull ChatShelf.Item item, @Nullable String hostName, boolean opening) {
         setPinned(item.pinned);
+        setMoving(item.moving);
         bind(item.title, item.agent, null, null,
             opening ? getContext().getString(R.string.ui_shelf_opening) : item.folder(), item.shelvedAtMs, hostName, false);
-        setEnabled(!opening);
+        setEnabled(!opening && item.moving == null);
         setAlpha(opening ? 0.6f : 1f);
     }
 
     /** Whether the conversation has a pin; before {@code bind}, which describes the row. */
     void setPinned(boolean pinned) {
         PanelLook.show(pin, pinned);
+    }
+
+    /** The move of the conversation to another host, which the row then tells about; before {@code bind}. */
+    void setMoving(@Nullable ChatMoving next) {
+        moving = next;
+        track.bind(next);
     }
 
     void bind(@NonNull String title, @Nullable String agent, @Nullable Integer agentColor, @Nullable String agentState,
@@ -127,10 +143,10 @@ public final class ConversationRow extends LinearLayout {
         boolean red = "waiting".equals(agentState) || "error".equals(agentState);
         TmuxAgentStateIcon badge = TmuxAgentStateIcon.forState(agentState);
         String label = badge != null ? getContext().getString(badge.label) : "";
-        String text = line != null ? line
+        String text = moving != null ? moving.line() : line != null ? line
             : label.isEmpty() ? "" : Character.toUpperCase(label.charAt(0)) + label.substring(1);
         PanelLook.setText(sub, text);
-        sub.setTextColor(red ? look.danger : look.dim);
+        sub.setTextColor(moving != null ? look.muted : red ? look.danger : look.dim);
         boolean showState = badge != null && !"idle".equals(agentState);
         if (showState) {
             state.setImageResource(badge.drawable);

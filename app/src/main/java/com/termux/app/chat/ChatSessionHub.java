@@ -254,6 +254,17 @@ public final class ChatSessionHub {
         return all;
     }
 
+    /** The sessions of the hosts that have a live stream now. */
+    @NonNull
+    List<ChatModels.Session> liveSessions() {
+        List<ChatModels.Session> all = new ArrayList<>();
+        for (Map.Entry<String, Feed> e : feeds.entrySet()) {
+            List<ChatModels.Session> live = e.getValue().list.sessionsFor(e.getKey(), false);
+            if (live != null) all.addAll(live);
+        }
+        return all;
+    }
+
     /** What is on the shelf of an endpoint's host; null when it is not live or its daemon has no shelf. */
     @Nullable
     public List<ChatShelf.Item> shelf(@Nullable String endpointUrl) {

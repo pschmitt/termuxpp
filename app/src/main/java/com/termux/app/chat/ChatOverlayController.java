@@ -169,6 +169,9 @@ public final class ChatOverlayController {
     private final List<ChatPromptFile> stagedAttachments = new ArrayList<>();
     private final List<ChatModels.PendingAttachment> terminalPendingAttachments = new ArrayList<>();
     private final Map<String, String> sessionDrafts = new HashMap<>();
+    /** How far the shown conversation's move to another host is; null while it does not move. */
+    @Nullable private ChatMoving moving;
+    @Nullable private ChatMoveBanner moveBanner;
     private final Map<String, String> terminalDrafts = new HashMap<>();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     @Nullable private Runnable pendingReconnect;
@@ -1274,6 +1277,20 @@ public final class ChatOverlayController {
         if (ChatSessionResolver.contains(result.sessions, active)) return;
         ChatModels.Session next = ChatSessionResolver.findByPane(result.sessions, active);
         if (next != null) followTo(active, next);
+        else followMove(active);
+    }
+
+    /** The move of the shown conversation is over: it goes on on the other host, with what was being written here. */
+    private boolean followMove(@NonNull ChatModels.Session stale) {
+        if (moving == null || !isSameConversation(activeSession, stale)) return false;
+        ChatModels.Session there = arrivedOf(stale, moving, ChatSessionHub.get().liveSessions());
+        if (there == null) return false;
+        saveCurrentDraft();
+        histories.remove(stale.id);
+        String draft = sessionDrafts.get(stale.id);
+        if (draft != null) sessionDrafts.putIfAbsent(there.id, draft);
+        loadSession(there);
+        return true;
     }
 
     /** Switches from {@code stale} to {@code next}, its replacement, and moves what is kept per id along. */
@@ -1326,6 +1343,7 @@ public final class ChatOverlayController {
         for (ChatModels.Session s : sessions) {
             if (!s.id.equals(active.id)
                 || !java.util.Objects.equals(s.endpointUrl, active.endpointUrl)) continue;
+            bindMove(active);
             if (!java.util.Objects.equals(s.title, active.title) || s.pinned != active.pinned
                 || s.renamed != active.renamed
                 || !java.util.Objects.equals(s.windowIndex, active.windowIndex)
@@ -1649,6 +1667,8 @@ public final class ChatOverlayController {
             }
             if (next == null || a.prompt.writtenAtMs < next.prompt.writtenAtMs) next = a;
         }
+        // They would be refused; bindMove comes here again
+        if (moving != null) return;
         // Without a stream there is no connection to try; its next onReady comes here again
         if (next == null || sessionSocket == null || !sessionSocket.isOpen()) return;
         if (uploading != null || pendingDeliveryText != null || outbox.isBehindAnother(next.prompt)
@@ -1808,6 +1828,7 @@ public final class ChatOverlayController {
      */
     private void handleSessionGone(@NonNull ChatModels.Session stale, @Nullable String replacedBy) {
         stopStream();
+        if (followMove(stale)) return;
         histories.remove(stale.id);
         stateFresh = false;
         updateWorkingRow(null);
@@ -2659,6 +2680,7 @@ public final class ChatOverlayController {
         announceAnswer(session, state);
         currentAgentState = state;
         updateWorkingRow(state);
+        bindMove(session);
         updateComposerMode();
         if (header != null) {
             header.bind(session, state);
@@ -2705,6 +2727,60 @@ public final class ChatOverlayController {
         currentLimit = next;
         if (next == null) dismissedLimit = null;
         updateModalBanner();
+    }
+
+    /** The host's own list knows it best: the page of messages and the answers to requests do not all carry it. */
+    @Nullable
+    private static ChatMoving movingOf(@NonNull ChatModels.Session session) {
+        List<ChatModels.Session> live = session.endpointUrl == null ? null
+            : ChatSessionHub.get().liveSessions(session.endpointUrl);
+        if (live != null) for (ChatModels.Session s : live) if (s.id.equals(session.id)) return s.moving;
+        return session.moving;
+    }
+
+    /** The conversation on the host it moves to, when this app shows that host; else null. */
+    @Nullable
+    static ChatModels.Session arrivedOf(@NonNull ChatModels.Session session, @NonNull ChatMoving moving,
+                                        @NonNull Iterable<ChatModels.Session> all) {
+        if (moving.arrived == null) return null;
+        for (ChatModels.Session s : all) {
+            // It can have the same ID on both
+            if (s.id.equals(moving.arrived) && ChatSessionResolver.sameHost(s.host, moving.to)
+                && !ChatSessionResolver.sameHost(s.host, session.host)) return s;
+        }
+        return null;
+    }
+
+    /** The shown conversation moves to another host, or does not any more: the banner, and what can be done here. */
+    private void bindMove(@NonNull ChatModels.Session session) {
+        ChatMoving before = moving;
+        moving = movingOf(session);
+        session.moving = moving;
+        if (moveBanner != null) moveBanner.bind(moving, session.host,
+            moving != null && arrivedOf(session, moving, ChatSessionHub.get().liveSessions()) != null);
+        if (java.util.Objects.equals(before, moving)) return;
+        updateComposerMode();
+        // Prompts that waited for the end of a move that did not work out
+        if (before != null && moving == null) sendWaiting();
+    }
+
+    private void openArrived() {
+        ChatModels.Session session = activeSession;
+        ChatModels.Session there = session == null || moving == null ? null
+            : arrivedOf(session, moving, ChatSessionHub.get().liveSessions());
+        if (there != null) loadSession(there);
+    }
+
+    /** Whether the conversation moves, which rules out what the user just tried; says so. */
+    private boolean refusedByMove() {
+        if (moving == null) return false;
+        Toast.makeText(activity, activity.getString(R.string.ui_move_locked, moving.to), Toast.LENGTH_SHORT).show();
+        return true;
+    }
+
+    /** Whether the move has got so far that not even an answer reaches the agent here; says so. */
+    private boolean answersRefusedByMove() {
+        return moving != null && !moving.takesAnswers() && refusedByMove();
     }
 
     private void bindActivity(@NonNull ChatModels.Session session) {
@@ -2958,6 +3034,7 @@ public final class ChatOverlayController {
     }
 
     private void openModeSheet() {
+        if (refusedByMove()) return;
         ChatModels.Session session = activeSession;
         ChatClient c = client;
         if (session == null || c == null) return;
@@ -2984,6 +3061,7 @@ public final class ChatOverlayController {
     }
 
     private void openModelSheet() {
+        if (refusedByMove()) return;
         ChatModels.Session session = activeSession;
         ChatClient c = client;
         if (session == null || c == null) return;
@@ -3066,6 +3144,7 @@ public final class ChatOverlayController {
     @Nullable private String effortSheetFor;
 
     private void openEffortSheet() {
+        if (refusedByMove()) return;
         ChatModels.Session session = activeSession;
         ChatClient c = client;
         if (session == null || c == null) return;
@@ -3546,7 +3625,7 @@ public final class ChatOverlayController {
     }
 
     private static boolean canShelve(@NonNull ChatModels.Session session) {
-        return ChatSessionHub.get().shelf(session.endpointUrl) != null;
+        return session.moving == null && ChatSessionHub.get().shelf(session.endpointUrl) != null;
     }
 
     /**
@@ -3757,6 +3836,9 @@ public final class ChatOverlayController {
         stopStream();
         if (remaining.isEmpty()) {
             activeSession = null;
+            moving = null;
+            if (moveBanner != null) moveBanner.bind(null, null, false);
+            updateComposerMode();
             if (panels != null) panels.bind(java.util.Collections.emptyList(), null);
             dismissBackgroundList();
             updateBackground();
@@ -3938,6 +4020,7 @@ public final class ChatOverlayController {
             answerQuestionWithComposer(text);
             return;
         }
+        if (refusedByMove()) return;
         if (currentDialog != null && answeredSignature == null) {
             Toast.makeText(activity, "Allow or deny the request first", Toast.LENGTH_SHORT).show();
             return;
@@ -4383,7 +4466,7 @@ public final class ChatOverlayController {
      * the stream says the hint is gone, so a failure only gets a toast. It asks nothing first, as before.
      */
     private void runInBackground() {
-        if (client == null || activeSession == null) return;
+        if (client == null || activeSession == null || refusedByMove()) return;
         client.sendResponse(activeSession.id, "background", null, null, new ChatClient.Callback<Void>() {
             @Override
             public void onSuccess(Void result) { }
@@ -4410,6 +4493,10 @@ public final class ChatOverlayController {
     /** Answers the dialog the agent shows; {@code onFailure} runs when the daemon refused (not for a socket). */
     private void respond(@NonNull String action, @Nullable String text, @NonNull Runnable onFailure) {
         if (client == null || activeSession == null) return;
+        if (answersRefusedByMove()) {
+            onFailure.run();
+            return;
+        }
         if (sessionSocket != null && sessionSocket.isOpen()) {
             sessionSocket.sendResponse(action, text, currentDialogId());
             if (approvalBar != null) approvalBar.setVisibility(View.GONE);
@@ -4432,6 +4519,10 @@ public final class ChatOverlayController {
     /** Answers all questions of a structured dialog at once; {@code onFailure} as for {@link #respond}. */
     private void respondAnswers(@NonNull JSONArray answers, @NonNull Runnable onFailure) {
         if (client == null || activeSession == null) return;
+        if (answersRefusedByMove()) {
+            onFailure.run();
+            return;
+        }
         if (sessionSocket != null && sessionSocket.isOpen()) {
             sessionSocket.sendAnswers(answers, currentDialogId());
             if (approvalBar != null) approvalBar.setVisibility(View.GONE);
@@ -4678,11 +4769,15 @@ public final class ChatOverlayController {
         composerBar.setAgentLabel(session != null ? session.agentLabel() : null);
         Integer agent = session != null ? session.agentColor() : null;
         if (panelPlace != null) panelPlace.setComposing(isComposing());
-        composerBar.update(isComposing(), "working".equals(currentAgentState), agent != null ? agent : accentColor());
+        boolean locked = moving != null && !(moving.takesAnswers() && questionCardOpen());
+        composerBar.setLocked(locked ? moving.hint() : null);
+        // What is written waits; meanwhile the button can stop the agent, as long as its host lets it
+        composerBar.update(isComposing() && !locked, "working".equals(currentAgentState)
+            && (moving == null || moving.takesAnswers()), agent != null ? agent : accentColor());
     }
 
     private void stopActiveAgent() {
-        if (activeSession == null) return;
+        if (activeSession == null || answersRefusedByMove()) return;
         String sid = activeSession.id;
         if (sessionSocket != null && sessionSocket.isOpen()) {
             sessionSocket.sendResponse("escape", null, null);
@@ -4745,6 +4840,10 @@ public final class ChatOverlayController {
             @Override public void onClose() { closeSearch(); }
         });
         overlay.addView(searchBar.view, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        moveBanner = new ChatMoveBanner(activity, surface, fg, muted, this::openArrived);
+        overlay.addView(moveBanner.root, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         // Message list + floating scroll-to-bottom button

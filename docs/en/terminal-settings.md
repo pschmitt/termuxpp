@@ -460,7 +460,8 @@ it said last and how long it has been in its state. A host counts once however
 many terminals are attached to it: while its tmux-harness is connected, only the
 conversations that reports are listed, so a terminal that lost its connection
 adds no old ones. Windows without an agent are folded into one line at the end;
-choosing one of those goes to the terminal. Hold a row, a terminal's name or its button
+choosing one of those goes to the terminal. In the terminal, a tap on
+a heading folds what is below it. The app remembers what is folded. Hold a row, a terminal's name or its button
 on the rail for the terminal's actions (rename, move, end). **+** starts a
 session (hold it to name the session) or, in the Chat View, a conversation;
 **+** beside the title of the rail opens a tmux window.

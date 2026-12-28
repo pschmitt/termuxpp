@@ -79,8 +79,9 @@ final class SidebarModel {
             this.current = current;
         }
 
+        /** Not while the conversation moves to another host and takes no answers here. */
         boolean needsYou() {
-            return "waiting".equals(state);
+            return "waiting".equals(state) && (chat == null || chat.takesAnswers());
         }
 
         /** The option that allows what the agent asks for, this once; null when it asks something else. */

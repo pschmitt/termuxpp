@@ -46,10 +46,12 @@ public final class ChatShelf {
         public final long shelvedAtMs;
         @Nullable public final String host;
         @Nullable public final String endpointUrl;
+        /** How far its move to another host is; null while it does not move. */
+        @Nullable public final ChatMoving moving;
 
         Item(@NonNull String id, @NonNull String agent, @NonNull String title, @NonNull String cwd,
              @NonNull String lastWords, boolean pinned, long shelvedAtMs, @Nullable String host,
-             @Nullable String endpointUrl) {
+             @Nullable String endpointUrl, @Nullable ChatMoving moving) {
             this.id = id;
             this.agent = agent;
             this.title = title;
@@ -59,6 +61,7 @@ public final class ChatShelf {
             this.shelvedAtMs = shelvedAtMs;
             this.host = host;
             this.endpointUrl = endpointUrl;
+            this.moving = moving;
         }
 
         /** Null for something that is no item. */
@@ -72,7 +75,8 @@ public final class ChatShelf {
             if (title.isEmpty()) title = cwd.substring(cwd.lastIndexOf('/') + 1);
             if (title.isEmpty()) title = agent;
             return new Item(id, agent, title, cwd, text(o, "lastWords"), o.optBoolean("pinned", false),
-                o.optLong("shelvedAt", 0) * 1000, null, null);
+                o.optLong("shelvedAt", 0) * 1000, null, null,
+                ChatMoving.fromJson(o.optJSONObject("moving")));
         }
 
         private static String text(@NonNull JSONObject o, @NonNull String key) {
@@ -81,7 +85,7 @@ public final class ChatShelf {
 
         @NonNull
         public Item withEndpoint(@Nullable String host, @Nullable String endpointUrl) {
-            return new Item(id, agent, title, cwd, lastWords, pinned, shelvedAtMs, host, endpointUrl);
+            return new Item(id, agent, title, cwd, lastWords, pinned, shelvedAtMs, host, endpointUrl, moving);
         }
 
         /** The same for the same conversation of the same host. */
@@ -109,7 +113,7 @@ public final class ChatShelf {
             Item o = (Item) other;
             return key().equals(o.key()) && agent.equals(o.agent) && title.equals(o.title) && cwd.equals(o.cwd)
                 && lastWords.equals(o.lastWords) && pinned == o.pinned && shelvedAtMs == o.shelvedAtMs
-                && Objects.equals(endpointUrl, o.endpointUrl);
+                && Objects.equals(endpointUrl, o.endpointUrl) && Objects.equals(moving, o.moving);
         }
 
         @Override
@@ -161,6 +165,15 @@ public final class ChatShelf {
     static int question(@NonNull Doubt doubt) {
         return doubt == Doubt.WORKING ? R.string.ui_shelf_ask_working
             : doubt == Doubt.WAITING ? R.string.ui_shelf_ask_waiting : R.string.ui_shelf_ask_tasks;
+    }
+
+    /** What a list shows of the items: all while it is unfolded, else those that move to another host. */
+    @NonNull
+    public static List<Item> shown(@NonNull List<Item> items, boolean open) {
+        if (open) return items;
+        List<Item> out = new ArrayList<>();
+        for (Item item : items) if (item.moving != null) out.add(item);
+        return out;
     }
 
     /** Whether the lists show the section unfolded; one choice for all of them, folded at first. */

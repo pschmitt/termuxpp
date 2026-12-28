@@ -26,7 +26,10 @@ import androidx.core.content.ContextCompat;
 import androidx.core.graphics.ColorUtils;
 
 import com.termux.R;
+import com.termux.app.chat.ChatFolds;
 import com.termux.app.chat.ChatModels;
+import com.termux.app.chat.ChatMoveTrack;
+import com.termux.app.chat.ChatMoving;
 import com.termux.app.chat.ChatShelf;
 import com.termux.app.terminal.TmuxAgentStateIcon;
 import com.termux.app.terminal.TmuxProgramIcon;
@@ -89,6 +92,8 @@ final class SidebarView extends FrameLayout {
         @Nullable final String terminal;
         final int height;
         final boolean line;
+        /** The name of the part under a {@link Kind#LABEL}. */
+        @Nullable String part;
         /** The conversation of a {@link Kind#SHELVED} row. */
         @Nullable ChatShelf.Item shelved;
 
@@ -149,8 +154,6 @@ final class SidebarView extends FrameLayout {
     @Nullable private SidebarModel pending;
     /** The terminal chosen on the rail; null follows the current one. */
     @Nullable private String chosen;
-    /** Whether the Chat View's list shows the windows without an agent. */
-    private boolean othersOpen;
     /** Conversations of the shelf that are being opened. */
     private final Set<String> opening = new HashSet<>();
     /** Questions already answered from here, until the agent moves on. */
@@ -316,7 +319,6 @@ final class SidebarView extends FrameLayout {
     /** Follow the current terminal again; called when the drawer has closed. */
     void reset() {
         chosen = null;
-        othersOpen = false;
         scroll.scrollTo(0, 0);
     }
 
@@ -378,6 +380,7 @@ final class SidebarView extends FrameLayout {
         if (items.isEmpty()) items.add(note());
         addShelf(items, groups, severalHosts);
         if (!others.isEmpty()) {
+            boolean othersOpen = ChatFolds.isOpen(getContext(), ChatFolds.WINDOWS, false);
             items.add(new Item(Kind.MORE, "more", null, getContext().getResources().getQuantityString(
                 R.plurals.ui_sidebar_terminal_windows, others.size(), others.size()), null, 0, othersOpen));
             if (othersOpen) for (SidebarModel.Row row : others) items.add(row(row, 44, false));
@@ -401,8 +404,8 @@ final class SidebarView extends FrameLayout {
         boolean open = ChatShelf.isOpen(getContext());
         items.add(new Item(Kind.SHELF, "shelf", null, getContext().getString(R.string.ui_shelf_title, shelf.size()),
             null, shelf.size(), open));
-        if (!open) return;
-        for (ChatShelf.Item item : shelf) {
+        // What moves to another host shows also while the shelf is folded
+        for (ChatShelf.Item item : ChatShelf.shown(shelf, open)) {
             Item row = new Item(Kind.SHELVED, "shelved:" + item.key(), null,
                 severalHosts || hosts.size() > 1 ? item.host : null, null, 64, true);
             row.shelved = item;
@@ -435,12 +438,13 @@ final class SidebarView extends FrameLayout {
                 rows.add(row);
             }
             if (rows.isEmpty()) continue;
-            items.add(label("label:" + g.id, g.name, g.terminal));
-            for (SidebarModel.Row row : rows) items.add(row(row, 52, true));
+            boolean open = part(items, "label:" + g.id, g.name, rows.size(), g.terminal);
+            if (open) for (SidebarModel.Row row : rows) items.add(row(row, 52, true));
         }
         if (!single.isEmpty()) {
-            if (!items.isEmpty()) items.add(label("label:others", string(R.string.ui_sidebar_other_terminals), null));
-            for (SidebarModel.Group g : single) for (SidebarModel.Row row : g.rows) items.add(row(row, 52, true));
+            boolean open = items.isEmpty() || part(items, "label:others", string(R.string.ui_sidebar_other_terminals),
+                single.size(), null);
+            if (open) for (SidebarModel.Group g : single) for (SidebarModel.Row row : g.rows) items.add(row(row, 52, true));
         }
         return items;
     }
@@ -458,8 +462,18 @@ final class SidebarView extends FrameLayout {
         return new Item(Kind.NOTE, "note", null, string(R.string.ui_sidebar_no_agents), null, 0, false);
     }
 
-    private static Item label(String key, String text, @Nullable String terminal) {
-        return new Item(Kind.LABEL, key, null, text, terminal, 0, false);
+    /** Adds the heading of a part of {@code count} rows; returns whether it is unfolded. */
+    private boolean part(List<Item> items, String key, String name, int count, @Nullable String terminal) {
+        boolean open = ChatFolds.isOpen(getContext(), foldKey(name), true);
+        items.add(new Item(Kind.LABEL, key, null, open ? name
+            : getContext().getString(R.string.ui_part_folded, name, count), terminal, 0, open));
+        items.get(items.size() - 1).part = name;
+        return open;
+    }
+
+    /** By name: a terminal has another handle after a restart. */
+    private static String foldKey(String name) {
+        return "terminal:" + name;
     }
 
     private static Item row(SidebarModel.Row row, int height, boolean line) {
@@ -511,12 +525,21 @@ final class SidebarView extends FrameLayout {
             view = label;
             if (kind != Kind.LABEL) return;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) label.setAccessibilityHeading(true);
+            label.setGravity(Gravity.CENTER_VERTICAL);
+            label.setMinHeight(dp(44));
+            label.setBackground(pressable(Color.TRANSPARENT, dp(16)));
+            label.setOnClickListener(v -> {
+                if (item.part == null) return;
+                ChatFolds.setOpen(getContext(), foldKey(item.part), !item.line);
+                bindAfterTouch();
+            });
             longPress(label, this);
         }
 
         @Override
         void bind() {
             setText((TextView) view, item.text);
+            if (item.kind == Kind.LABEL) arrow((TextView) view, item.line);
         }
     }
 
@@ -530,7 +553,7 @@ final class SidebarView extends FrameLayout {
             more.setBackground(pressable(Color.TRANSPARENT, dp(16)));
             more.setOnClickListener(v -> {
                 if (item.kind == Kind.SHELF) ChatShelf.setOpen(getContext(), !ChatShelf.isOpen(getContext()));
-                else othersOpen = !othersOpen;
+                else ChatFolds.setOpen(getContext(), ChatFolds.WINDOWS, !item.line);
                 bindAfterTouch();
             });
             view = more;
@@ -542,14 +565,19 @@ final class SidebarView extends FrameLayout {
             setText(more, item.text);
             if (item.kind == Kind.SHELF) more.setContentDescription(
                 getResources().getQuantityString(R.plurals.ui_shelf, item.height, item.height));
-            Drawable arrow = ContextCompat.getDrawable(getContext(),
-                item.line ? R.drawable.ui_ic_menu_chevron_down : R.drawable.ui_ic_chevron_end);
-            if (arrow == null) return;
-            arrow = arrow.mutate();
-            arrow.setBounds(0, 0, dp(20), dp(20));
-            arrow.setTint(muted);
-            more.setCompoundDrawablesRelative(null, null, arrow, null);
+            arrow(more, item.line);
         }
+    }
+
+    /** Says whether the part below a heading is unfolded. */
+    private void arrow(TextView heading, boolean open) {
+        Drawable arrow = ContextCompat.getDrawable(getContext(),
+            open ? R.drawable.ui_ic_menu_chevron_down : R.drawable.ui_ic_chevron_end);
+        if (arrow == null) return;
+        arrow = arrow.mutate();
+        arrow.setBounds(0, 0, dp(20), dp(20));
+        arrow.setTint(muted);
+        heading.setCompoundDrawablesRelative(null, null, arrow, null);
     }
 
     private final class ChatHolder extends Holder {
@@ -565,6 +593,7 @@ final class SidebarView extends FrameLayout {
         void bind() {
             SidebarModel.Row row = item.row;
             line.setPinned(row.chat != null && row.chat.pinned);
+            line.setMoving(row.chat != null ? row.chat.moving : null);
             line.bind(row.name, row.program, row.chat != null ? row.chat.agentColor() : null, row.state, row.line,
                 since(row), item.text, row.current);
         }
@@ -579,14 +608,14 @@ final class SidebarView extends FrameLayout {
             line.setOnClickListener(v -> unshelve());
             line.setOnLongClickListener(v -> {
                 ChatShelf.Item shelved = item.shelved;
-                if (shelved != null) ChatShelf.itemMenu(v, this::unshelve, () -> listener.onRemoveShelved(shelved));
+                if (shelved != null && shelved.moving == null) ChatShelf.itemMenu(v, this::unshelve, () -> listener.onRemoveShelved(shelved));
                 return true;
             });
         }
 
         private void unshelve() {
             ChatShelf.Item shelved = item.shelved;
-            if (shelved == null || !opening.add(shelved.key())) return;
+            if (shelved == null || shelved.moving != null || !opening.add(shelved.key())) return;
             bind();
             listener.onUnshelve(shelved, () -> {
                 if (opening.remove(shelved.key()) && model != null) SidebarView.this.bind(model);
@@ -605,6 +634,7 @@ final class SidebarView extends FrameLayout {
         final TextView name;
         final TextView sub;
         final ImageView state;
+        final ChatMoveTrack track = new ChatMoveTrack(getContext());
         @Nullable private Boolean current;
 
         RowHolder(Item item) {
@@ -623,6 +653,9 @@ final class SidebarView extends FrameLayout {
             sub = text(13, dim, false);
             texts.addView(name);
             texts.addView(sub);
+            LinearLayout.LayoutParams under = new LinearLayout.LayoutParams(-1, dp(4));
+            under.topMargin = dp(5);
+            texts.addView(track, under);
             LinearLayout.LayoutParams middle = new LinearLayout.LayoutParams(0, -2, 1);
             middle.setMarginStart(dp(14));
             middle.setMarginEnd(dp(8));
@@ -648,11 +681,15 @@ final class SidebarView extends FrameLayout {
             name.setTextColor(row.agent || !chatRows ? fg : muted);
             boolean red = "waiting".equals(row.state) || "error".equals(row.state);
             TmuxAgentStateIcon badge = TmuxAgentStateIcon.forState(row.state);
-            String text = row.line != null ? row.line
+            ChatMoving moving = row.chat != null ? row.chat.moving : null;
+            track.bind(moving);
+            // The card of a question keeps it, and says the rest below
+            boolean moves = moving != null && item.kind != Kind.CARD;
+            String text = moves ? moving.line() : row.line != null ? row.line
                 : badge != null ? sentence(string(badge.label)) : null;
-            boolean showSub = item.line && text != null;
+            boolean showSub = (item.line || moves) && text != null;
             if (showSub) setText(sub, text);
-            sub.setTextColor(red ? danger : row.current ? muted : dim);
+            sub.setTextColor(red && !moves ? danger : row.current ? muted : dim);
             show(sub, showSub);
             boolean showState = badge != null && !"idle".equals(row.state);
             if (showState) {
@@ -676,6 +713,7 @@ final class SidebarView extends FrameLayout {
     private final class CardHolder extends Holder {
         final RowHolder top = new RowHolder(40, 0, false);
         final TextView host = text(13, muted, true);
+        final TextView move = text(13, muted, false);
         final TextView allow;
         final TextView open;
 
@@ -692,6 +730,10 @@ final class SidebarView extends FrameLayout {
             before.setMarginEnd(dp(8));
             top.line.addView(host, top.line.indexOfChild(top.state), before);
             card.addView(top.view);
+            LinearLayout.LayoutParams said = new LinearLayout.LayoutParams(-1, -2);
+            said.setMarginStart(dp(34));
+            said.topMargin = dp(4);
+            card.addView(move, said);
             LinearLayout buttons = new LinearLayout(getContext());
             allow = action(danger, ContextCompat.getColor(getContext(), R.color.ui_surface));
             open = action(ColorUtils.blendARGB(panel, danger, 0.3f), fg);
@@ -721,6 +763,9 @@ final class SidebarView extends FrameLayout {
             top.item = item;
             top.bind();
             top.name.setTypeface(medium());
+            ChatMoving moving = item.row.chat != null ? item.row.chat.moving : null;
+            setText(move, moving != null ? moving.line() : "");
+            show(move, moving != null);
             setText(host, item.text);
             show(host, item.text != null);
             top.sub.setTextColor(ColorUtils.blendARGB(danger, fg, 0.35f));

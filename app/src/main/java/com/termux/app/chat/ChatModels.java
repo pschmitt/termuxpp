@@ -805,6 +805,8 @@ public final class ChatModels {
         public boolean pinned;
         /** {@link #title} is a name the user gave it, not the agent's own. */
         public boolean renamed;
+        /** How far its move to another host is; null while it does not move, and from older daemons. */
+        @Nullable public ChatMoving moving;
 
         public Session(@NonNull String id, @NonNull String agent, @NonNull String tmuxSession,
                        @NonNull String windowId, int windowIndex, @NonNull String windowName,
@@ -892,6 +894,12 @@ public final class ChatModels {
             copy.dialog = dialog;
             copy.pinned = pinned;
             copy.renamed = renamed;
+            copy.moving = moving;
+        }
+
+        /** Whether what the agent asks can be answered here: not once its move to another host has begun. */
+        public boolean takesAnswers() {
+            return moving == null || moving.takesAnswers();
         }
 
         /** The daemon's {@code since} (Unix seconds, or milliseconds) as milliseconds; 0 when absent. */
@@ -957,6 +965,7 @@ public final class ChatModels {
             session.limitHit = LimitHit.fromJson(obj.optJSONObject("limitHit"));
             session.tokens = Tokens.fromJson(obj.optJSONObject("tokens"));
             session.hooks = optNonEmpty(obj, "hooks");
+            session.moving = ChatMoving.fromJson(obj.optJSONObject("moving"));
             session.tasks = Task.listFromJson(obj.optJSONArray("tasks"));
             session.artifacts = Artifact.listFromJson(obj.optJSONArray("artifacts"));
             session.panels = Panel.listFromJson(obj.optJSONArray("panels"));

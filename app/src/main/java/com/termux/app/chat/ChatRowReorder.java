@@ -33,7 +33,7 @@ final class ChatRowReorder implements ChatSwipeRow.DragListener {
         @NonNull final ChatModels.Session[] current;
         int upAction = -1;
         int downAction = -1;
-        /** Hidden by the list's search; it is still one of the conversations. */
+        /** Hidden by the list's search or in a folded part; it is still one of the conversations. */
         boolean filtered;
 
         Entry(@NonNull ChatSwipeRow row, @NonNull ChatModels.Session[] current) {
