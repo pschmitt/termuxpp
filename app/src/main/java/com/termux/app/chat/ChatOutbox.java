@@ -203,7 +203,7 @@ public final class ChatOutbox {
         get(context);
     }
 
-    private static final class HubHosts implements Hosts {
+    static final class HubHosts implements Hosts {
         private static final String OWNER = "outbox";
         private final Map<String, ChatClient> clients = new HashMap<>();
 

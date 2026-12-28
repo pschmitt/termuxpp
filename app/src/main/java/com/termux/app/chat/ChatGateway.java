@@ -869,7 +869,7 @@ public final class ChatGateway {
                 end("The connection to " + address + " was ended there. Connect again from its page.");
                 return;
             }
-            problem = reason;
+            problem = reason.matches(".* 50[234]( .*)?") ? "The server is not available at the moment" : reason;
             if (!down) {
                 main.removeCallbacks(gone);
                 main.postDelayed(gone, GONE_MS);

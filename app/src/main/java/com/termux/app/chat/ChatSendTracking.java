@@ -118,7 +118,8 @@ final class ChatSendTracking {
         } catch (org.json.JSONException ignored) {
             // Plain text, or a proxy's page
         }
-        if ("host_unreachable".equals(code)) return NO_CONNECTION;
+        // The second: one of two gateways that has not heard yet whether the app is paired, so it passed nothing on
+        if ("host_unreachable".equals(code) || "not_known_yet".equals(code)) return NO_CONNECTION;
         if (risk || "daemon_unreachable".equals(code)) return NO_ANSWER;
         if (!message.isEmpty()) return errorText(code, message);
         return status >= 502 && status <= 504 ? NO_ANSWER : otherwise;

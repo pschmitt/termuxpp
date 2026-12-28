@@ -100,6 +100,9 @@ the page can end it too. It is off until you connect.
   conversation and panels. After an interruption only what is new comes. With the
   app in the background, news are gathered for up to a minute, except that an
   agent needs you, is done or has gone.
+- Two hosts can serve the page under one address, so that one takes over when the
+  other is down. The app follows by itself: the open conversation goes on, prompts
+  for a host that is away wait, and it stays paired.
 - Terminals still need SSH.
 - The app has a token of its own, which is worth as much as a shell on those hosts.
   It also lets the app [move conversations](#moving-to-another-host) between them.

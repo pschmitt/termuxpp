@@ -63,6 +63,7 @@ public class ChatSendTrackingTest {
         String unreachable = ChatSendTracking.httpError(502, "{\"code\":\"host_unreachable\",\"message\":\"x\"}", "HTTP 502");
         assertTrue(ChatSendTracking.neverLeft(unreachable));
         assertTrue(ChatSendTracking.neverLeft(ChatSendTracking.UPLOAD_FAILED + unreachable));
+        assertEquals(unreachable, ChatSendTracking.httpError(503, "{\"code\":\"not_known_yet\",\"message\":\"x\"}", "HTTP 503"));
         for (String body : new String[] {"", "<html>Bad Gateway</html>", "{\"code\":\"daemon_unreachable\",\"message\":\"x\"}",
             "{\"code\":\"submit_unconfirmed\",\"message\":\"x\",\"duplicateRisk\":true}"}) {
             String said = ChatSendTracking.httpError(502, body, "HTTP 502");
