@@ -584,23 +584,25 @@ public final class ChatGateway {
     }
 
     @NonNull
-    private JSONObject wanted(@NonNull ChatMove.Subject subject, @NonNull String to) {
+    private JSONObject wanted(@NonNull ChatMove.Subject subject, @NonNull String to, boolean leave) {
         try {
             return new JSONObject().put("from", nameOf(subject.host, subject.endpoint)).put("to", to)
-                .put("session", subject.id).put("closed", !subject.hasWindow());
+                .put("session", subject.id).put("closed", !subject.hasWindow()).put("leave", leave);
         } catch (JSONException e) {
             throw new IllegalStateException(e);
         }
     }
 
-    void planMove(@NonNull ChatMove.Subject subject, @NonNull String to, @NonNull ChatClient.Callback<ChatMove.Plan> callback) {
-        ask("/plan", wanted(subject, to), callback, answer -> callback.onSuccess(new ChatMove.Plan(answer)));
+    /** {@code leave}: the project's git state is not to go along. */
+    void planMove(@NonNull ChatMove.Subject subject, @NonNull String to, boolean leave,
+                  @NonNull ChatClient.Callback<ChatMove.Plan> callback) {
+        ask("/plan", wanted(subject, to, leave), callback, answer -> callback.onSuccess(new ChatMove.Plan(answer)));
     }
 
     /** {@code accepted}: the notes the user has seen; {@code open}: a recorded one is opened over there. */
     void startMove(@NonNull ChatMove.Subject subject, @NonNull String to, @NonNull JSONArray accepted, boolean open,
-                   @NonNull ChatClient.Callback<ChatMove> callback) {
-        JSONObject body = wanted(subject, to);
+                   boolean leave, @NonNull ChatClient.Callback<ChatMove> callback) {
+        JSONObject body = wanted(subject, to, leave);
         try {
             body.put("accepted", accepted).put("open", open);
         } catch (JSONException e) {

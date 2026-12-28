@@ -218,18 +218,20 @@ public class ChatGatewayTest {
 
         ChatMove.Subject subject = new ChatMove.Subject(ChatMove.Subject.Kind.OPEN, "desk", "gateway://", "claude:a", "Fix it");
         Heard<ChatMove.Plan> plan = new Heard<>();
-        gateway.planMove(subject, "far", plan);
+        gateway.planMove(subject, "far", true, plan);
         until(() -> plan.result != null);
         assertTrue(plan.result.busy);
+        assertTrue(requests.stream().anyMatch(r -> r.contains("/moves/plan") && r.contains("\"leave\":true")));
         assertEquals("[\"tasks\"]", plan.result.codes().toString());
         Heard<ChatMove> refused = new Heard<>();
-        gateway.startMove(subject, "far", new org.json.JSONArray(), false, refused);
+        gateway.startMove(subject, "far", new org.json.JSONArray(), false, false, refused);
         until(() -> refused.refused != null);
         assertEquals("Stops", refused.refused);
         Heard<ChatMove> begun = new Heard<>();
-        gateway.startMove(subject, "far", plan.result.codes(), false, begun);
+        gateway.startMove(subject, "far", plan.result.codes(), false, true, begun);
         until(() -> begun.result != null);
         assertEquals(7, gateway.moveOf("desk", null, "claude:a").id);
+        assertTrue(requests.stream().anyMatch(r -> r.startsWith("POST /app/v1/moves {") && r.contains("\"leave\":true")));
         Heard<Void> cancelled = new Heard<>();
         gateway.cancelMove(begun.result, cancelled);
         until(() -> requests.stream().anyMatch(r -> r.startsWith("POST /app/v1/moves/7/cancel")));

@@ -43,9 +43,10 @@ final class ChatMoveSheet {
         /** What the conversation's own host says of the move, with the numbers; null when it says nothing. */
         @Nullable ChatMoving progress();
 
-        void plan(@NonNull String to, @NonNull ChatClient.Callback<ChatMove.Plan> callback);
+        /** {@code leave}: the project's git state is not to go along. */
+        void plan(@NonNull String to, boolean leave, @NonNull ChatClient.Callback<ChatMove.Plan> callback);
 
-        void start(@NonNull String to, @NonNull JSONArray accepted, boolean open,
+        void start(@NonNull String to, @NonNull JSONArray accepted, boolean open, boolean leave,
                    @NonNull ChatClient.Callback<ChatMove> callback);
     }
 
@@ -61,6 +62,8 @@ final class ChatMoveSheet {
     /** The answers to what was asked for another host, or before, are dropped. */
     private int request;
     private boolean open;
+    /** The project's commits and changed files go along. */
+    private boolean along = true;
     private boolean starting;
     /** The move the sheet shows; 0 while it asks. */
     private long shown;
@@ -139,14 +142,14 @@ final class ChatMoveSheet {
             }
 
             @Override
-            public void plan(@NonNull String to, @NonNull ChatClient.Callback<ChatMove.Plan> callback) {
-                gateway.planMove(subject, to, callback);
+            public void plan(@NonNull String to, boolean leave, @NonNull ChatClient.Callback<ChatMove.Plan> callback) {
+                gateway.planMove(subject, to, leave, callback);
             }
 
             @Override
-            public void start(@NonNull String to, @NonNull JSONArray accepted, boolean open,
+            public void start(@NonNull String to, @NonNull JSONArray accepted, boolean open, boolean leave,
                               @NonNull ChatClient.Callback<ChatMove> callback) {
-                gateway.startMove(subject, to, accepted, open, callback);
+                gateway.startMove(subject, to, accepted, open, leave, callback);
             }
         });
     }
@@ -187,18 +190,24 @@ final class ChatMoveSheet {
     // ---- What goes along
 
     private void plan(@NonNull ChatMove.Place place) {
-        int asked = ++request;
         starting = false;
+        along = true;
         title.setText(context.getString(R.string.ui_move_to, place.label));
         body.removeAllViews();
         say(R.string.ui_move_looking);
         buttons(null, null);
-        moves.plan(place.name, new ChatClient.Callback<ChatMove.Plan>() {
+        look(place, true);
+    }
+
+    /** {@code first}: nothing is shown yet, so a move without anything to agree to can start. */
+    private void look(@NonNull ChatMove.Place place, boolean first) {
+        int asked = ++request;
+        moves.plan(place.name, !along, new ChatClient.Callback<ChatMove.Plan>() {
             @Override
             public void onSuccess(ChatMove.Plan plan) {
                 if (asked != request) return;
                 // Nothing to agree to
-                if (plan.notes.isEmpty()) start(place, plan);
+                if (first && plan.notes.isEmpty()) start(place, plan);
                 else showPlan(place, plan);
             }
 
@@ -245,15 +254,29 @@ final class ChatMoveSheet {
             line.addView(texts, lp);
             body.addView(line);
         }
+        if (plan.brings != null) {
+            LinearLayout row = row(along ? R.drawable.ui_ic_checkbox_on : R.drawable.ui_ic_checkbox_off,
+                context.getString(R.string.ui_move_along), null);
+            row.setSelected(along);
+            row.setOnClickListener(v -> {
+                if (starting) return;
+                along = !along;
+                // What is shown is about the other choice until the answer is there
+                showPlan(place, plan);
+                look(place, false);
+            });
+        }
         if (plan.busy) say(R.string.ui_move_busy);
-        buttons(context.getString(plan.clones ? R.string.ui_move_clone : R.string.ui_move_go), () -> start(place, plan));
+        TextView go = buttons(context.getString(plan.clones ? R.string.ui_move_clone : R.string.ui_move_go),
+            () -> start(place, plan));
+        if (go != null && plan.brings != null && plan.brings != along) disable(go);
     }
 
     private void start(@NonNull ChatMove.Place place, @NonNull ChatMove.Plan plan) {
         if (starting) return;
         starting = true;
         int asked = ++request;
-        moves.start(place.name, plan.codes(), open, new ChatClient.Callback<ChatMove>() {
+        moves.start(place.name, plan.codes(), open, !along, new ChatClient.Callback<ChatMove>() {
             @Override
             public void onSuccess(ChatMove move) {
                 if (asked != request) return;
@@ -358,7 +381,8 @@ final class ChatMoveSheet {
     }
 
     /** Back, and what goes on from here. */
-    private void buttons(@Nullable String go, @Nullable Runnable action) {
+    @Nullable
+    private TextView buttons(@Nullable String go, @Nullable Runnable action) {
         LinearLayout row = new LinearLayout(context);
         row.setGravity(Gravity.END);
         row.setPadding(0, look.dp(16), 0, 0);
@@ -367,18 +391,24 @@ final class ChatMoveSheet {
         button(back, R.drawable.ui_ic_arrow_back, look.fg, Color.TRANSPARENT);
         back.setOnClickListener(v -> askWhere());
         row.addView(back);
+        TextView move = null;
         if (go != null && action != null) {
-            TextView move = look.text(15, look.onAccent, true);
+            move = look.text(15, look.onAccent, true);
             move.setText(go);
             button(move, R.drawable.ui_ic_action_switch, look.onAccent, look.accent);
             move.setOnClickListener(v -> {
-                v.setEnabled(false);
-                v.setAlpha(0.6f);
+                disable(v);
                 action.run();
             });
             row.addView(move);
         }
         body.addView(row);
+        return move;
+    }
+
+    private static void disable(@NonNull View button) {
+        button.setEnabled(false);
+        button.setAlpha(0.6f);
     }
 
     private void button(@NonNull TextView view, @DrawableRes int icon, int color, int background) {

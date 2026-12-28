@@ -139,11 +139,15 @@ final class ChatMove {
         final boolean busy;
         /** The project is cloned over there first. */
         final boolean clones;
+        /** Whether the project's git state goes along or stays; null when there is nothing to choose. */
+        @Nullable final Boolean brings;
         @NonNull final List<Note> notes;
 
         Plan(@NonNull JSONObject o) {
             busy = !ChatMove.text(o, "busy").isEmpty();
             clones = !ChatMove.text(o, "clone").isEmpty();
+            String tree = ChatMove.text(o, "tree");
+            brings = tree.equals("goes") ? Boolean.TRUE : tree.equals("stays") ? Boolean.FALSE : null;
             List<Note> all = new ArrayList<>();
             JSONArray given = o.optJSONArray("notes");
             for (int i = 0; given != null && i < given.length(); i++) {

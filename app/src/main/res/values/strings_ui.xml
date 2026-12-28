@@ -90,6 +90,7 @@
     <string name="ui_move_not_connected">Not connected</string>
     <string name="ui_move_looking">Looking at what goes along…</string>
     <string name="ui_move_busy">The agent finishes its turn first.</string>
+    <string name="ui_move_along">Take the project\'s changes along</string>
     <string name="ui_move_go">Move</string>
     <string name="ui_move_clone">Clone and move</string>
     <string name="ui_move_done">Moved to %1$s</string>

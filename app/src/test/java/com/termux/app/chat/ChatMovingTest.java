@@ -282,6 +282,7 @@ public class ChatMovingTest {
         ChatClient.Callback<ChatMove> started;
         String accepted;
         boolean open;
+        boolean left;
 
         @NonNull @Override public java.util.List<ChatMove.Place> places() {
             return Arrays.asList(new ChatMove.Place("build", "build", true), new ChatMove.Place("attic", "attic", false));
@@ -289,11 +290,15 @@ public class ChatMovingTest {
         @Override public ChatMove current() { return current; }
         @Override public ChatMove byId(long id) { return current; }
         @Override public ChatMoving progress() { return null; }
-        @Override public void plan(@NonNull String to, @NonNull ChatClient.Callback<ChatMove.Plan> callback) { planned = callback; }
-        @Override public void start(@NonNull String to, @NonNull JSONArray codes, boolean there,
+        @Override public void plan(@NonNull String to, boolean leave, @NonNull ChatClient.Callback<ChatMove.Plan> callback) {
+            planned = callback;
+            left = leave;
+        }
+        @Override public void start(@NonNull String to, @NonNull JSONArray codes, boolean there, boolean leave,
                                     @NonNull ChatClient.Callback<ChatMove> callback) {
             accepted = codes.toString();
             open = there;
+            left = leave;
             started = callback;
         }
     }
@@ -308,6 +313,52 @@ public class ChatMovingTest {
             .put(new JSONObject().put("code", "commit").put("text", "The project on build is at another commit."))
             .put(new JSONObject().put("code", "folders").put("text", "These folders go along:").put("items",
                 new JSONArray().put("~/.cache/agents/website, 420 MB").put("/tmp/agent/scratch, 1.3 MB")))));
+    }
+
+    private static ChatMove.Plan withTree(boolean goes) throws Exception {
+        JSONObject note = goes ? new JSONObject().put("code", "tree")
+            .put("text", "1 commit that is not pushed and 2 files that are not committed go along.")
+            .put("items", new JSONArray().put("src/login.rs").put("docs/login.md"))
+            : new JSONObject().put("code", "dirty").put("text", "2 changed files are not committed and will stay here.");
+        return new ChatMove.Plan(new JSONObject().put("tree", goes ? "goes" : "stays").put("notes", new JSONArray().put(note)));
+    }
+
+    @Test
+    public void theProjectsChangesGoAlongUnlessSwitchedOff() throws Exception {
+        Moves moves = new Moves();
+        ChatMoveSheet sheet = ChatMoveSheet.show(themed(), 0xFFD97757, subject(ChatMove.Subject.Kind.OPEN), moves);
+        ((View) find(sheet.body, "build").getParent()).performClick();
+        assertFalse("they go along by default", moves.left);
+        moves.planned.onSuccess(withTree(true));
+        String label = "Take the project's changes along";
+        assertTrue(((View) find(sheet.body, label).getParent()).isSelected());
+        assertTrue(find(sheet.body, "Move").isEnabled());
+        ((View) find(sheet.body, label).getParent()).performClick();
+        assertTrue(moves.left);
+        assertFalse(((View) find(sheet.body, label).getParent()).isSelected());
+        assertFalse("what it shows is not what was chosen", find(sheet.body, "Move").isEnabled());
+        // Quickly back: only the last answer counts
+        ChatClient.Callback<ChatMove.Plan> late = moves.planned;
+        ((View) find(sheet.body, label).getParent()).performClick();
+        moves.planned.onSuccess(withTree(true));
+        late.onSuccess(withTree(false));
+        assertTrue(find(sheet.body, "Move").isEnabled());
+        ((View) find(sheet.body, label).getParent()).performClick();
+        moves.planned.onSuccess(withTree(false));
+        assertNotNull(find(sheet.body, "2 changed files are not committed and will stay here."));
+        moves.left = false;
+        find(sheet.body, "Move").performClick();
+        assertTrue(moves.left);
+        assertEquals("[\"dirty\"]", moves.accepted);
+    }
+
+    @Test
+    public void withNothingToChooseThereIsNoSwitch() throws Exception {
+        Moves moves = new Moves();
+        ChatMoveSheet sheet = ChatMoveSheet.show(themed(), 0xFFD97757, subject(ChatMove.Subject.Kind.OPEN), moves);
+        ((View) find(sheet.body, "build").getParent()).performClick();
+        moves.planned.onSuccess(plan());
+        assertNull(find(sheet.body, "Take the project's changes along"));
     }
 
     private static View find(View in, String text) {
@@ -367,7 +418,7 @@ public class ChatMovingTest {
     // ---- pictures, to $TPP_SCREENSHOTS
 
     private void sheetPicture(File dir, String theme) throws Exception {
-        String[] names = {"where", "plan", "failed", "recorded"};
+        String[] names = {"where", "plan", "tree", "failed", "recorded"};
         for (String name : names) {
             Moves moves = new Moves();
             if (name.equals("failed")) moves.current = failed();
@@ -377,6 +428,10 @@ public class ChatMovingTest {
             if (name.equals("plan")) {
                 ((View) find(sheet.body, "build").getParent()).performClick();
                 moves.planned.onSuccess(plan());
+            }
+            if (name.equals("tree")) {
+                ((View) find(sheet.body, "build").getParent()).performClick();
+                moves.planned.onSuccess(withTree(true));
             }
             View content = (View) sheet.body.getParent().getParent();
             content.measure(View.MeasureSpec.makeMeasureSpec(780, View.MeasureSpec.EXACTLY),

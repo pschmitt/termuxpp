@@ -263,6 +263,11 @@ it, so this needs the app to be
 2. Read what the move means: background tasks that stop, a project at another
    commit, folders that go along and their size. The agent finishes its turn
    first. When there is nothing to say, the move starts at once.
+3. **Take the project's changes along** is ticked when the other computer lacks
+   commits, or files here are not committed: they go with the conversation, and
+   the sheet lists them. Untick it to leave them here. It is missing when there is
+   nothing to take, when the project over there has work of its own (the sheet
+   says so), and with an older tmux-harness.
 
 What you typed in the agent's own terminal and have not sent does not go along;
 the sheet says so before you choose.
