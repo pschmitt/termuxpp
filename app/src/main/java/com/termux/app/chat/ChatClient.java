@@ -91,6 +91,11 @@ public class ChatClient {
          * {@code holds} some, the daemon or the agent does not tell which. Called right before {@link #onState} of the same frame.
          */
         default void onQueue(@Nullable List<String> queue, boolean holds) { }
+        /**
+         * Which of the queued prompts can be taken back to edit them (the state frame's {@code takeBack}); null for
+         * none, or from an older daemon. Called right before {@link #onQueue} of the same frame.
+         */
+        default void onTakeBack(@Nullable ChatTakeBack takeBack) { }
         default void onDraft(@NonNull String text, @NonNull List<ChatModels.PendingAttachment> attachments) { }
         /** The draft with the {@code [Image #N]} chips of its text (none from an older daemon). */
         default void onDraft(@NonNull String text, @NonNull List<ChatModels.PendingAttachment> attachments,
@@ -885,9 +890,11 @@ public class ChatClient {
                         org.json.JSONArray texts = obj.optJSONArray("queue");
                         List<String> queue = texts != null ? new ArrayList<>() : null;
                         for (int i = 0; texts != null && i < texts.length(); i++) queue.add(texts.optString(i, ""));
+                        ChatTakeBack takeBack = ChatTakeBack.fromJson(obj.optJSONObject("takeBack"));
                         deliver.accept(() -> {
                             listener.onCompacting(compacting);
                             listener.onQueueSize(queueSize);
+                            listener.onTakeBack(takeBack);
                             listener.onQueue(queue, queued || queueSize > 0);
                             listener.onState(state, prompt, modal, paneError, dialog, queued, canBackground);
                         });
@@ -1107,6 +1114,43 @@ public class ChatClient {
             } catch (Exception e) {
                 postSendError(callback, e);
             }
+        });
+    }
+
+    /** Hears the prompts that were taken back, or why not. */
+    interface TakenListener {
+        void onAnswer(@Nullable List<String> prompts, @Nullable ChatTakeBack.Refusal refusal);
+    }
+
+    /**
+     * Takes prompts out of the agent's queue: {@code queueId}, or all for null. Asked again with the same
+     * {@code operationId} the daemon gives the same answer, see {@link ChatTakeBack#request}.
+     */
+    void takeQueued(@NonNull String sessionId, @Nullable String queueId, @NonNull String operationId,
+                    @NonNull TakenListener listener) {
+        pool.execute(() -> {
+            List<String> prompts = null;
+            ChatTakeBack.Refusal refusal = null;
+            try {
+                JSONObject body = new JSONObject().put("operationId", operationId);
+                if (queueId != null) body.put("id", queueId);
+                byte[] reply = requestBytes("/v1/sessions/" + URLEncoder.encode(sessionId, "UTF-8") + "/queue/take",
+                    "POST", "application/json", body.toString().getBytes(StandardCharsets.UTF_8));
+                JSONArray given = new JSONObject(new String(reply, StandardCharsets.UTF_8)).getJSONArray("prompts");
+                prompts = new ArrayList<>();
+                for (int i = 0; i < given.length(); i++) prompts.add(given.getString(i));
+            } catch (HttpError e) {
+                refusal = ChatTakeBack.Refusal.of(e.code, e.body);
+            } catch (org.json.JSONException e) {
+                // Cut off on the way
+                prompts = null;
+                refusal = new ChatTakeBack.Refusal(ChatSendTracking.NO_ANSWER, true, false);
+            } catch (Exception e) {
+                refusal = ChatTakeBack.Refusal.of(e);
+            }
+            List<String> taken = prompts;
+            ChatTakeBack.Refusal why = refusal;
+            main.post(() -> listener.onAnswer(taken, why));
         });
     }
 

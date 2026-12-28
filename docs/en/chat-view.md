@@ -832,15 +832,28 @@ step.)
 - **Queued prompts.** A prompt sent while the agent works stays at the end of
   the conversation with a `Queued` mark until the agent takes it up; what the
   agent does meanwhile goes above it. With a daemon that says what is queued
-  (the state frame's `queue`; Claude, Codex, OpenCode) that goes for every
+  (the state frame's `queue`) that goes for every
   queued prompt, also for one typed in the terminal, sent from another device
   or before the app was restarted. One that leaves the queue and is not
   recorded within 10 seconds (taken back, or a command such as `/compact`)
-  goes away. Without it (agy, an older daemon) only prompts sent from this
+  goes away. Without it (an older daemon) only prompts sent from this
   phone are marked. The working row says how many
   wait (`· 2 queued`, the daemon's `queueSize`). Claude's count comes from its
   transcript, Codex's from the app-server's queue and OpenCode's from its inbox,
-  so none of them depends on the screen; agy shows the mark only.
+  so none of them depends on the screen; agy's from its log, with a current
+  daemon.
+- **Edit a queued prompt.** *Edit* under a queued prompt takes it out of the
+  agent's queue and puts it into the composer, below what is written there and
+  without sending it. Codex and OpenCode give prompts back one by one; Claude and
+  agy only all together, so with several waiting the last one has *Edit all*, and
+  they arrive as one text. A prompt sent from this phone comes back as it was
+  written, with its attachments as long as the app still has them (not after a
+  restart, and at most 64 MB of them); of others the words come back, and the app
+  says when an image did not. If the agent was faster, or the terminal's composer
+  holds other text, the app says so and nothing changes. When the connection
+  breaks off meanwhile, the app asks for the same prompts again for up to 10
+  minutes. *Edit* is missing where the agent cannot give a prompt back, and with
+  a daemon that has no `takeBack` in its state frame.
 - **Usage limit.** While an agent's usage limit holds, an amber card above the
   composer says `Usage limit reached · resets 14:30` (with the weekday when the
   reset is not today). While the conversation ends with the agent's own notice of
@@ -922,7 +935,8 @@ The daemon declares what each agent supports. "Partial" says why.
 | Usage and pace | yes | yes, from the app-server | yes, with an OpenCode Go allowance | where the host config has numbers |
 | Activity (tasks) | yes | background terminals | background shells | no |
 | Panels (followed logs) | yes | yes | yes | yes |
-| Queue count (`N queued`) and every queued prompt | yes, from the transcript | yes, from the app-server | yes, from the inbox | no: the mark only |
+| Queue count (`N queued`) and every queued prompt | yes, from the transcript | yes, from the app-server | yes, from the inbox | yes, from its log |
+| Edit queued prompts | all together | one by one, not those with an image that is no file | one by one, not those with files, agents or skills | all together |
 | Usage limit card | yes | yes, a window at 100 % | no live channel | yes, from its log |
 | Effort and context share | yes, from the status line (needs `tmux-harness statusline`) | effort, and the context share from token usage | effort (model variant); cost, no context share | effort (model id suffix); tokens in context, no share, no cost |
 | Artifacts | yes | no | no | no |
@@ -1052,7 +1066,7 @@ of these lines: it deletes the prompt from the phone, and one still waiting is
 then not sent. One that may have arrived can still show up. A tap on the line shows why
 (for example that there is no connection to the host), and offers **Send
 again** (with its attachments), **Edit** (the text and attachments back in the
-composer), **Delete** and **Open terminal**. Sending again replaces text that
+composer, below what is written there), **Delete** and **Open terminal**. Sending again replaces text that
 meanwhile stands in the terminal's composer; that text stays in the Chat View's
 composer. The images of a prompt that is not delivered open from the phone's
 own copies. A menu open in the terminal still gets a card, which offers to

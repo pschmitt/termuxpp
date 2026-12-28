@@ -1309,6 +1309,9 @@ public final class ChatOverlayController {
         histories.remove(oldId);
         outbox.moveSession(oldId, newId);
         unanswered.move(oldId, newId);
+        if (taking != null && taking.sessionId.equals(oldId)) taking.sessionId = newId;
+        List<ChatPromptFile> files = takenFiles.remove(oldId);
+        if (files != null) takenFiles.computeIfAbsent(newId, k -> new ArrayList<>()).addAll(files);
         String draft = sessionDrafts.remove(oldId);
         if (draft != null && !sessionDrafts.containsKey(newId)) sessionDrafts.put(newId, draft);
         String terminal = terminalDrafts.remove(oldId);
@@ -1512,6 +1515,7 @@ public final class ChatOverlayController {
             SendAttempt a = attempts.remove(prompt.id);
             if (a == null) return;
             unanswered.remove(prompt.id);
+            keepFiles(a);
             a.waiting = false;
             if (a.bubbleId == null) return;
             failedSends.remove(a.bubbleId);
@@ -1574,12 +1578,17 @@ public final class ChatOverlayController {
     /** What the daemon says about a prompt it typed: the agent has it, or only its composer does. */
     private void onReported(@Nullable SendAttempt a, boolean taken) {
         if (a == null) return;
-        if (taken) forgetAttempt(a);
-        else outbox.setFailed(a.prompt, ChatOutbox.NOT_RECORDED, true);
+        if (taken) {
+            keepFiles(a);
+            forgetAttempt(a);
+        } else {
+            outbox.setFailed(a.prompt, ChatOutbox.NOT_RECORDED, true);
+        }
     }
 
     /** The transcript has the prompt of the bubble {@code bubbleId}. */
     private void onRecorded(@NonNull String bubbleId) {
+        queuedFiles.remove(bubbleId);
         for (SendAttempt a : new ArrayList<>(attempts.values())) {
             if (!bubbleId.equals(a.bubbleId)) continue;
             unanswered.remove(a.prompt.id);
@@ -1740,6 +1749,12 @@ public final class ChatOverlayController {
         // The composer is this conversation's from here on: what is typed while its page loads stays
         if (!sameConversation) {
             showDraft(sessionDrafts.get(session.id));
+            List<ChatPromptFile> taken = takenFiles.remove(session.id);
+            if (taken != null) {
+                stagedAttachments.addAll(taken);
+                refreshStagedAttachments();
+                updateComposerMode();
+            }
             closeSearch();
         }
         long editedAtLoad = lastLocalEditAtMs;
@@ -2115,6 +2130,12 @@ public final class ChatOverlayController {
             }
 
             @Override
+            public void onTakeBack(@Nullable ChatTakeBack takeBack) {
+                if (adapter == null || activeSession == null || !streamSession.equals(activeSession.id)) return;
+                adapter.setTakeBack(takeBack);
+            }
+
+            @Override
             public void onQueue(@Nullable List<String> queue, boolean holds) {
                 if (adapter == null || activeSession == null || !streamSession.equals(activeSession.id)) return;
                 if (reading != null) reading.onQueue(() -> adapter.setQueue(queue, holds));
@@ -2198,6 +2219,8 @@ public final class ChatOverlayController {
                 refreshStagedAttachments();
                 if (!visible || composerInput == null) return;
                 if (SystemClock.uptimeMillis() - lastLocalEditAtMs < 1500) return;
+                // The agent puts the prompts there first, then the daemon takes them out
+                if (taking != null && taking.sessionId.equals(sessionId)) return;
                 String current = composerInput.getText().toString();
                 String shown = fromAgentSyntax(text);
                 if (keptDraft != null && text.isEmpty()) {
@@ -4116,15 +4139,7 @@ public final class ChatOverlayController {
                 forgetAttempt(a);
                 if (adapter != null) adapter.removeOptimistic(itemId);
                 forgetUnconfirmed(text);
-                if (composerInput == null) return;
-                setComposerTextProgrammatically(fromAgentSyntax(text));
-                if (a != null && !a.files().isEmpty()) {
-                    stagedAttachments.addAll(a.files());
-                    refreshStagedAttachments();
-                }
-                updateComposerMode();
-                composerInput.requestFocus();
-                composerInput.setSelection(composerInput.getText().length());
+                putInComposer(text, a != null ? a.files() : Collections.emptyList());
             }
 
             @Override
@@ -4135,6 +4150,125 @@ public final class ChatOverlayController {
             @Override
             public void onOpenTerminal() {
                 hide();
+            }
+        });
+    }
+
+    /** A prompt to edit, in the agent's syntax: below what is written already, and with its files. */
+    private void putInComposer(@NonNull String text, @NonNull List<ChatPromptFile> files) {
+        if (composerInput == null) return;
+        setComposerTextProgrammatically(
+            ChatTakeBack.below(composerInput.getText().toString(), fromAgentSyntax(text)));
+        if (!files.isEmpty()) {
+            stagedAttachments.addAll(files);
+            refreshStagedAttachments();
+        }
+        updateComposerMode();
+        composerInput.requestFocus();
+        composerInput.setSelection(composerInput.getText().length());
+    }
+
+    /** The files of prompts the agent has but has not recorded, by their bubble: one may be taken back to edit it. */
+    private final Map<String, List<ChatPromptFile>> queuedFiles = new java.util.LinkedHashMap<>();
+    private static final long QUEUED_FILES_MAX_BYTES = 64L << 20;
+
+    private void keepFiles(@NonNull SendAttempt a) {
+        if (a.bubbleId == null || a.files().isEmpty() || adapter == null || !adapter.holds(a.bubbleId)) return;
+        queuedFiles.put(a.bubbleId, a.files());
+        long size = 0;
+        for (List<ChatPromptFile> files : queuedFiles.values()) for (ChatPromptFile f : files) size += f.bytes.length;
+        java.util.Iterator<List<ChatPromptFile>> oldest = queuedFiles.values().iterator();
+        while (size > QUEUED_FILES_MAX_BYTES && oldest.hasNext()) {
+            for (ChatPromptFile f : oldest.next()) size -= f.bytes.length;
+            oldest.remove();
+        }
+    }
+
+    /** Prompts on their way out of an agent's queue. */
+    private static final class Taking {
+        /** Its conversation, which may get another id meanwhile. */
+        @NonNull String sessionId;
+        @NonNull ChatClient client;
+
+        Taking(@NonNull String sessionId, @NonNull ChatClient client) {
+            this.sessionId = sessionId;
+            this.client = client;
+        }
+    }
+
+    @Nullable private Taking taking;
+    /** Files of prompts taken back while another conversation was shown, for when theirs is. */
+    private final Map<String, List<ChatPromptFile>> takenFiles = new HashMap<>();
+
+    /** "Edit" under a queued prompt: out of the agent's queue and into the composer. {@code queueId}: null for all. */
+    private void takeBack(@Nullable String queueId, @NonNull List<ChatModels.Item> bubbles) {
+        if (client == null || activeSession == null || composerInput == null || taking != null) return;
+        if (refusedByMove()) return;
+        if (questionCardOpen() || currentDialog != null) {
+            Toast.makeText(activity, "Answer the question first", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        List<ChatTakeBack.Waiting> waiting = new ArrayList<>();
+        for (ChatModels.Item item : bubbles) {
+            List<ChatPromptFile> files = queuedFiles.get(item.id);
+            waiting.add(new ChatTakeBack.Waiting(item.id, item.text, !ChatAdapter.isFromQueue(item.id),
+                item.images.size(), files != null ? files : Collections.emptyList()));
+        }
+        Taking now = new Taking(activeSession.id, client);
+        taking = now;
+        if (adapter != null) adapter.setTaking(true);
+        ChatTakeBack.request(() -> {
+            // The host may be reached another way by now
+            if (client != null && activeSession != null && activeSession.id.equals(now.sessionId)) now.client = client;
+            return now.client;
+        }, () -> now.sessionId, queueId, new ChatTakeBack.Done() {
+            @Override
+            public void onGiven(@NonNull List<String> prompts) {
+                finish();
+                List<String> gone = new ArrayList<>();
+                for (ChatTakeBack.Waiting w : waiting) {
+                    gone.add(w.bubbleId);
+                    queuedFiles.remove(w.bubbleId);
+                    if (w.ours) forgetUnconfirmed(w.text);
+                }
+                if (adapter != null) adapter.takenBack(gone);
+                ChatTakeBack.Given given = ChatTakeBack.given(prompts, waiting);
+                if (activeSession != null && activeSession.id.equals(now.sessionId) && composerInput != null) {
+                    putInComposer(given.text, given.files);
+                    // Kept as well should the page be loaded again, and when the terminal's composer, where the agent
+                    // had put the prompts, is empty again
+                    saveCurrentDraft();
+                    keptDraft = composerInput.getText().toString();
+                } else {
+                    String draft = sessionDrafts.get(now.sessionId);
+                    String text = ChatTakeBack.below(draft != null ? draft : "", given.text);
+                    if (!text.isEmpty()) sessionDrafts.put(now.sessionId, text);
+                    if (!given.files.isEmpty()) {
+                        takenFiles.computeIfAbsent(now.sessionId, k -> new ArrayList<>()).addAll(given.files);
+                    }
+                }
+                if (given.lostImages > 0) {
+                    Toast.makeText(activity, given.lostImages > 1
+                        ? given.lostImages + " images could not be brought back. Attach them again."
+                        : "An image could not be brought back. Attach it again.", Toast.LENGTH_LONG).show();
+                }
+            }
+
+            @Override
+            public void onRefused(@NonNull String reason) {
+                finish();
+                // Should they stand in the terminal's composer, they show here like any draft there
+                if (activeSession != null && activeSession.id.equals(now.sessionId) && composerInput != null
+                    && composerInput.getText().toString().trim().isEmpty()) {
+                    showDraft(terminalDrafts.get(now.sessionId));
+                    updateComposerMode();
+                }
+                Toast.makeText(activity, "Not taken back: " + reason, Toast.LENGTH_LONG).show();
+            }
+
+            private void finish() {
+                taking = null;
+                if (adapter != null) adapter.setTaking(false);
             }
         });
     }
@@ -4899,6 +5033,7 @@ public final class ChatOverlayController {
                 deleteFailedPrompt(itemId, text);
             }
         });
+        adapter.setTakeBackListener(this::takeBack);
         adapter.setMessageListener(new ChatAdapter.MessageListener() {
             @Override
             public void onQuote(@NonNull String text) {

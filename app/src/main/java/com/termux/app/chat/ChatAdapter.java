@@ -216,6 +216,16 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
     private final Map<String, String> sentAfter = new java.util.HashMap<>();
     /** The user's messages that came last, with their time: a queued prompt may be recorded before it is unlisted. */
     private final java.util.ArrayDeque<android.util.Pair<Long, ChatModels.Item>> arrived = new java.util.ArrayDeque<>();
+    /** What the last state frame said can be taken back; {@link #setQueue} finds the bubbles it is about. */
+    @Nullable private ChatTakeBack takeBack;
+    /** The ids by which single prompts can be taken back, by their bubble. */
+    private Map<String, String> takeIds = new java.util.HashMap<>();
+    /** The bubble with the button for all of them, the last one, and how many they are. */
+    @Nullable private String takeAllOn;
+    private int takeAllCount;
+    /** An answer to taking some back is awaited. */
+    private boolean taking;
+    @Nullable private TakeBackListener takeBackListener;
     private final android.os.Handler queueHandler = new android.os.Handler(android.os.Looper.getMainLooper());
     @Nullable private FailedPromptListener failedPromptListener;
     @Nullable private OwnImageClickListener ownImageClickListener;
@@ -768,6 +778,96 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         return goes != null && goes == 0;
     }
 
+    /** Hears of "Edit" under a queued prompt. */
+    interface TakeBackListener {
+        /** {@code queueId}: that one, null for all. {@code waiting}: their bubbles, oldest first. */
+        void onTakeBack(@Nullable String queueId, @NonNull List<ChatModels.Item> waiting);
+    }
+
+    void setTakeBackListener(@Nullable TakeBackListener listener) {
+        takeBackListener = listener;
+    }
+
+    /** What of the queue can be taken back, for the {@link #setQueue} of the same state frame. */
+    void setTakeBack(@Nullable ChatTakeBack takeBack) {
+        this.takeBack = takeBack;
+    }
+
+    /** While an answer is awaited the buttons do nothing. */
+    void setTaking(boolean taking) {
+        if (this.taking == taking) return;
+        this.taking = taking;
+        for (String id : takeIds.keySet()) notifyRow(id);
+        if (takeAllOn != null) notifyRow(takeAllOn);
+    }
+
+    /** Whether the bubble stands for a prompt that was not sent from here, as far as the app knows. */
+    static boolean isFromQueue(@NonNull String bubbleId) {
+        return bubbleId.startsWith(FROM_QUEUE);
+    }
+
+    /** These prompts are out of the queue and in the composer. The daemon may name them once more before it knows. */
+    void takenBack(@NonNull List<String> bubbleIds) {
+        for (String id : bubbleIds) {
+            for (ChatModels.Item mine : new ArrayList<>(pending)) {
+                Long goes = inQueue.get(id);
+                if (mine.id.equals(id) && goes != null && goes == 0) {
+                    takenEarly.add(new android.util.Pair<>(android.os.SystemClock.uptimeMillis(), mine));
+                }
+            }
+            removeOptimistic(id);
+            // Another conversation is shown by now
+            for (List<ChatModels.Item> others : pendingBySession.values()) others.removeIf(i -> i.id.equals(id));
+            localImages.remove(id);
+            forget(id);
+        }
+    }
+
+    /** Notes which bubbles can be taken back. {@code bubbles} are in the order of the queue. Whether that changed. */
+    private boolean noteTakeBack(@NonNull ChatModels.Item[] bubbles) {
+        Map<String, String> ids = new java.util.HashMap<>();
+        String last = null;
+        int count = 0;
+        for (int i = 0; takeBack != null && i < bubbles.length; i++) {
+            if (bubbles[i] == null) continue;
+            if (takeBack.all) {
+                last = bubbles[i].id;
+                count++;
+            } else if (takeBack.idAt(i) != null) {
+                ids.put(bubbles[i].id, takeBack.idAt(i));
+            }
+        }
+        boolean changed = !ids.equals(takeIds) || !java.util.Objects.equals(last, takeAllOn) || count != takeAllCount;
+        takeIds = ids;
+        takeAllOn = last;
+        takeAllCount = count;
+        return changed;
+    }
+
+    /** "Edit" under the queued prompt {@code item}, null when it cannot be taken back. */
+    @Nullable
+    private TextView takeBackButton(@NonNull ChatModels.Item item) {
+        String id = takeIds.get(item.id);
+        boolean all = id == null && item.id.equals(takeAllOn);
+        if (takeBackListener == null || (id == null && !all)) return null;
+        boolean several = all && takeAllCount > 1;
+        TextView edit = lineButton(several ? "Edit all" : "Edit", R.drawable.ui_ic_edit);
+        edit.setContentDescription(several ? "Take all " + takeAllCount + " back into the composer, as one"
+            : "Take it back into the composer");
+        edit.setEnabled(!taking);
+        edit.setAlpha(taking ? 0.45f : 1f);
+        edit.setOnClickListener(v -> {
+            List<ChatModels.Item> waiting = new ArrayList<>();
+            if (all) {
+                for (ChatModels.Item mine : pending) if (isWaiting(mine)) waiting.add(mine);
+            } else {
+                waiting.add(item);
+            }
+            takeBackListener.onTakeBack(id, waiting);
+        });
+        return edit;
+    }
+
     /** Whether {@code item} stays behind what arrives: it waits, or was just taken up. */
     private boolean staysLast(@NonNull ChatModels.Item item) {
         SendFailure failure = failures.get(item.id);
@@ -798,7 +898,7 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
     boolean setQueue(@Nullable List<String> queue, boolean holds) {
         if (queue == null && holds) {
             queueKnown = false;
-            return false;
+            return noteTakeBack(new ChatModels.Item[0]);
         }
         // Their marks were by the other rule
         boolean changed = !queueKnown && queued;
@@ -863,6 +963,7 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         pending.removeAll(waiting);
         pending.addAll(waiting);
         changed |= settleQueued();
+        changed |= noteTakeBack(bubbles);
         if (changed) {
             rebuildRows();
             notifyDataSetChanged();
@@ -1252,6 +1353,8 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
             queueKnown = false;
             queued = false;
             takenEarly.clear();
+            takeBack = null;
+            noteTakeBack(new ChatModels.Item[0]);
         }
         pending = nextPending;
         List<Summary> next = summariesBySession.get(sessionId);
@@ -1626,15 +1729,58 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
             caption.setText("\u23F1 Queued");
             caption.setTextSize(11.5f);
             caption.setTextColor(ColorUtils.setAlphaComponent(accent, 220));
-            caption.setPadding(0, dp(3), dp(6), 0);
-            root.addView(caption, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            TextView edit = takeBackButton(item);
+            if (edit == null) {
+                caption.setPadding(0, dp(3), dp(6), 0);
+                root.addView(caption, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            } else {
+                LinearLayout line = new LinearLayout(context);
+                line.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
+                line.addView(caption);
+                LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                elp.setMarginStart(dp(6));
+                line.addView(edit, elp);
+                root.addView(line, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            }
         }
     }
 
     /** Salmon for a prompt the agent refused or never got, amber for one that may still arrive. */
     static final int FAILED_COLOR = 0xFFF4A49A;
     static final int UNSURE_COLOR = 0xFFE9B96E;
+
+    /** A button in the line under a prompt: an icon and a word. */
+    @NonNull
+    private TextView lineButton(@NonNull String label, int iconRes) {
+        int fg = ContextCompat.getColor(context, R.color.ui_on_surface);
+        float sp = Math.max(12.5f, fontSizeSp * 0.8f);
+        TextView button = new TextView(context);
+        button.setText(label);
+        button.setTextColor(fg);
+        button.setTextSize(sp);
+        button.setGravity(Gravity.CENTER_VERTICAL);
+        button.setMinHeight(dp(36));
+        button.setPadding(dp(10), 0, dp(6), 0);
+        android.graphics.drawable.Drawable icon = ContextCompat.getDrawable(context, iconRes);
+        if (icon != null) {
+            icon = icon.mutate();
+            icon.setTint(fg);
+            int size = Math.round(android.util.TypedValue.applyDimension(
+                android.util.TypedValue.COMPLEX_UNIT_SP, sp * 1.2f, context.getResources().getDisplayMetrics()));
+            icon.setBounds(0, 0, size, size);
+            button.setCompoundDrawablesRelative(icon, null, null, null);
+            button.setCompoundDrawablePadding(dp(5));
+        }
+        GradientDrawable mask = new GradientDrawable();
+        mask.setCornerRadius(dp(12));
+        mask.setColor(0xFF000000);
+        button.setBackground(new android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(ColorUtils.setAlphaComponent(fg, 50)), null, mask));
+        return button;
+    }
 
     /**
      * The line under a prompt that did not reach the agent: "Could not be sent" and a round "!" (or "May not have
@@ -1670,30 +1816,7 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
             // In plain sight, not only in the menu. A prompt that may still arrive has it in the menu alone: sent
             // again it could arrive twice. An icon and words, no shape around them: under a bubble that looks
             // like another one
-            int fg = ContextCompat.getColor(context, R.color.ui_on_surface);
-            float sp = Math.max(12.5f, fontSizeSp * 0.8f);
-            TextView retry = new TextView(context);
-            retry.setText(failure.waiting ? "Send now" : "Send again");
-            retry.setTextColor(fg);
-            retry.setTextSize(sp);
-            retry.setGravity(Gravity.CENTER_VERTICAL);
-            retry.setMinHeight(dp(36));
-            retry.setPadding(dp(10), 0, dp(6), 0);
-            android.graphics.drawable.Drawable icon = ContextCompat.getDrawable(context, R.drawable.ui_ic_refresh);
-            if (icon != null) {
-                icon = icon.mutate();
-                icon.setTint(fg);
-                int size = Math.round(android.util.TypedValue.applyDimension(
-                    android.util.TypedValue.COMPLEX_UNIT_SP, sp * 1.2f, context.getResources().getDisplayMetrics()));
-                icon.setBounds(0, 0, size, size);
-                retry.setCompoundDrawablesRelative(icon, null, null, null);
-                retry.setCompoundDrawablePadding(dp(5));
-            }
-            GradientDrawable retryMask = new GradientDrawable();
-            retryMask.setCornerRadius(dp(12));
-            retryMask.setColor(0xFF000000);
-            retry.setBackground(new android.graphics.drawable.RippleDrawable(
-                android.content.res.ColorStateList.valueOf(ColorUtils.setAlphaComponent(fg, 50)), null, retryMask));
+            TextView retry = lineButton(failure.waiting ? "Send now" : "Send again", R.drawable.ui_ic_refresh);
             retry.setOnClickListener(v -> {
                 if (failedPromptListener != null) failedPromptListener.onRetryPrompt(item.id, item.text);
             });
