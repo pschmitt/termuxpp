@@ -200,6 +200,13 @@ final class HostSessionList {
         return live && summaries;
     }
 
+    /** Whether a conversation of the host is on its way to another one. */
+    synchronized boolean isMoving() {
+        for (ChatModels.Session s : sessions.values()) if (s.moving != null) return true;
+        if (shelf != null) for (ChatShelf.Item item : shelf) if (item.moving != null) return true;
+        return false;
+    }
+
     @Nullable
     synchronized String host() {
         return host;

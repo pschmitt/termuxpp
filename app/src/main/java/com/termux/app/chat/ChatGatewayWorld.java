@@ -44,11 +44,24 @@ final class ChatGatewayWorld {
         final Map<String, JSONArray> usage = new LinkedHashMap<>();
         /** The hosts whose conversations have other ids now. */
         final Map<String, List<HostSessionList.Replacement>> replaced = new LinkedHashMap<>();
+        boolean moves;
     }
 
     private final Map<String, Host> hosts = new LinkedHashMap<>();
     private Set<String> skipped = new TreeSet<>();
     private String at = "";
+    /** Null for a gateway that lets no app move anything. */
+    @Nullable private List<ChatMove> moves;
+
+    /** The moves the gateway tells of, oldest first; null when it lets no app move anything. */
+    @Nullable
+    List<ChatMove> moves() {
+        return moves;
+    }
+
+    void setMoves(@Nullable List<ChatMove> moves) {
+        this.moves = moves;
+    }
 
     /** Applies a {@code news} message. */
     @NonNull
@@ -59,6 +72,11 @@ final class ChatGatewayWorld {
         for (int i = 0; all != null && i < all.length(); i++) {
             JSONObject told = all.optJSONObject(i);
             if (told != null) apply(told, changes);
+        }
+        if (news.has("moves")) {
+            List<ChatMove> told = ChatMove.parse(news.optJSONArray("moves"));
+            changes.moves = !told.equals(moves);
+            moves = told;
         }
         return changes;
     }

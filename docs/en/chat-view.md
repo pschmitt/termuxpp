@@ -102,6 +102,7 @@ the page can end it too. It is off until you connect.
   agent needs you, is done or has gone.
 - Terminals still need SSH.
 - The app has a token of its own, which is worth as much as a shell on those hosts.
+  It also lets the app [move conversations](#moving-to-another-host) between them.
   It is kept in the app's private storage, outside backups; like all files of the
   app, programs in its terminal can read it. It is sent over HTTPS only, to a host
   whose certificate matches.
@@ -247,15 +248,38 @@ for certain which conversation a window shows. Shelves need a current
 
 #### Moving to another host
 
-A conversation can move to another computer that runs `tmux-harnessd`. The web
-page of tmux-harness starts and cancels moves; the app shows how far one is, at
-the conversation it concerns:
+A conversation can move to another computer that runs `tmux-harnessd`, with its
+history and the folders that belong to it. The web gateway of tmux-harness moves
+it, so this needs the app to be
+[connected to the web page](#without-ssh-through-the-web-page), also when SSH reaches the hosts.
+**Move to another computer** is in the menu of a held row, in the
+[info sheet](#info-sheet), in the menu of a conversation on the
+[shelf](#shelf), and as a button at the top of a recorded conversation under
+[Resume a conversation](#new-conversation-or-terminal).
+
+1. Choose the computer. One that is not connected cannot be chosen. A recorded
+   conversation stays closed there unless you tick **Open it there**; one from
+   the shelf goes to the shelf there.
+2. Read what the move means: background tasks that stop, a project at another
+   commit, folders that go along and their size. The agent finishes its turn
+   first. When there is nothing to say, the move starts at once.
+
+What you typed in the agent's own terminal and have not sent does not go along;
+the sheet says so before you choose.
+
+While it moves, the app shows how far that is, whoever started it:
 
 - **Its row**, in the list and in the sidebars, says the step ("Moving to build,
   25%") over a progress line. A conversation that moves from the shelf shows also
   while the shelf is folded, and cannot be opened meanwhile.
 - **A banner over its messages** has the step, how much is copied of how much,
   the speed and about how long the rest takes.
+- **Cancel** in the banner calls it off, until the old one closes. For a
+  conversation that is not open, **Show how the move goes** in its menu has the
+  same banner.
+- **When it fails**, the row says **Not moved to build** and the banner why, with
+  the last lines of an agent that ended there. **Try again** starts it once more,
+  **OK** puts the message away on all devices. The conversation is as before.
 
 | Step | In the Chat View |
 |---|---|
@@ -267,12 +291,14 @@ What you have written in the composer stays. Once the conversation runs on the
 other host and the app shows that host, the Chat View goes on there and takes
 the text along.
 
-The app cannot start, cancel or repeat a move, and does not say why one failed:
-that part of the web gateway takes no app tokens, and the daemon only tells the
-progress. When a move fails, the banner goes and the conversation is as before;
-the web page has the reason and **Try again**. For the same reason
-[Resume a conversation](#new-conversation-or-terminal) shows no progress for a
-recorded conversation that moves. With an older daemon nothing of this shows.
+Prompts that still wait in the app follow the conversation and are sent there,
+each one once. One that may have been typed already is first looked for on the old
+host. If the app does not find the other host within a minute, the prompt stays
+as not sent, and shows in the conversation once the app has that host.
+
+Without the web gateway, or with an older one, the app shows the progress that the
+hosts tell, but cannot start, cancel or repeat a move or say why one failed.
+With an older daemon nothing of this shows.
 
 The protocol details of closing and reordering are in
 [Terminal settings](terminal-settings.md#closing-conversations).

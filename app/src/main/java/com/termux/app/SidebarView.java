@@ -594,6 +594,7 @@ final class SidebarView extends FrameLayout {
             SidebarModel.Row row = item.row;
             line.setPinned(row.chat != null && row.chat.pinned);
             line.setMoving(row.chat != null ? row.chat.moving : null);
+            line.setLost(row.chat != null ? ChatMoveTrack.lost(getContext(), row.chat) : null);
             line.bind(row.name, row.program, row.chat != null ? row.chat.agentColor() : null, row.state, row.line,
                 since(row), item.text, row.current);
         }
@@ -608,7 +609,7 @@ final class SidebarView extends FrameLayout {
             line.setOnClickListener(v -> unshelve());
             line.setOnLongClickListener(v -> {
                 ChatShelf.Item shelved = item.shelved;
-                if (shelved != null && shelved.moving == null) ChatShelf.itemMenu(v, this::unshelve, () -> listener.onRemoveShelved(shelved));
+                if (shelved != null) ChatShelf.itemMenu(v, shelved, accent, this::unshelve, () -> listener.onRemoveShelved(shelved));
                 return true;
             });
         }

@@ -40,6 +40,7 @@ public final class ConversationRow extends LinearLayout {
     private final ImageView state;
     private final ChatMoveTrack track;
     @Nullable private ChatMoving moving;
+    @Nullable private String lost;
     @Nullable private Boolean current;
 
     public ConversationRow(@NonNull Context context, @NonNull PanelLook look, int background) {
@@ -103,6 +104,7 @@ public final class ConversationRow extends LinearLayout {
     public void bind(@NonNull ChatModels.Session session, @Nullable String hostName, boolean shown) {
         setPinned(session.pinned);
         setMoving(session.moving);
+        setLost(ChatMoveTrack.lost(getContext(), session));
         bind(session.displayName(), session.agent, session.agentColor(), session.state, SidebarModel.snippetOf(session),
             session.stateSinceMs, hostName, shown);
     }
@@ -111,9 +113,11 @@ public final class ConversationRow extends LinearLayout {
     public void bind(@NonNull ChatShelf.Item item, @Nullable String hostName, boolean opening) {
         setPinned(item.pinned);
         setMoving(item.moving);
+        setLost(ChatMoveTrack.lost(getContext(), item));
         bind(item.title, item.agent, null, null,
             opening ? getContext().getString(R.string.ui_shelf_opening) : item.folder(), item.shelvedAtMs, hostName, false);
-        setEnabled(!opening && item.moving == null);
+        // It can still be held, for the menu
+        setEnabled(!opening);
         setAlpha(opening ? 0.6f : 1f);
     }
 
@@ -126,6 +130,16 @@ public final class ConversationRow extends LinearLayout {
     void setMoving(@Nullable ChatMoving next) {
         moving = next;
         track.bind(next);
+    }
+
+    /** That the conversation could not be moved; before {@code bind}. */
+    void setLost(@Nullable String line) {
+        lost = line;
+    }
+
+    /** Whether {@code session} has to be bound again because a move of it failed, or that was read. */
+    public boolean isLostNews(@NonNull ChatModels.Session session) {
+        return !Objects.equals(lost, ChatMoveTrack.lost(getContext(), session));
     }
 
     void bind(@NonNull String title, @Nullable String agent, @Nullable Integer agentColor, @Nullable String agentState,
@@ -143,10 +157,10 @@ public final class ConversationRow extends LinearLayout {
         boolean red = "waiting".equals(agentState) || "error".equals(agentState);
         TmuxAgentStateIcon badge = TmuxAgentStateIcon.forState(agentState);
         String label = badge != null ? getContext().getString(badge.label) : "";
-        String text = moving != null ? moving.line() : line != null ? line
+        String text = moving != null ? moving.line() : lost != null ? lost : line != null ? line
             : label.isEmpty() ? "" : Character.toUpperCase(label.charAt(0)) + label.substring(1);
         PanelLook.setText(sub, text);
-        sub.setTextColor(moving != null ? look.muted : red ? look.danger : look.dim);
+        sub.setTextColor(moving != null ? look.muted : red || lost != null ? look.danger : look.dim);
         boolean showState = badge != null && !"idle".equals(agentState);
         if (showState) {
             state.setImageResource(badge.drawable);

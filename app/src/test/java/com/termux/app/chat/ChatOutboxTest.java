@@ -45,6 +45,11 @@ public class ChatOutboxTest {
     private boolean live = true;
     /** Where the host is reached instead, null while it is where it was. */
     @Nullable private String elsewhere;
+    /** The conversation claude:a: the host it moves to, whether it left, and whether the app shows that host. */
+    @Nullable private String moving;
+    private boolean left;
+    private boolean shown = true;
+    @Nullable private String[] gone;
     private final List<String> used = new ArrayList<>();
     private boolean watched;
     private FakeDaemon daemon;
@@ -85,8 +90,16 @@ public class ChatOutboxTest {
                 if (elsewhere != null && !endpoint.equals(elsewhere)) return null;
                 try {
                     List<ChatModels.Session> list = new ArrayList<>();
+                    if (endpoint.equals("two")) {
+                        list.add(ChatModels.Session.fromJson(new JSONObject().put("id", "claude:a2").put("paneId", "%1")));
+                        return list;
+                    }
                     for (String id : new String[] {"claude:a", "claude:b", "claude:c"}) {
-                        list.add(ChatModels.Session.fromJson(new JSONObject().put("id", id).put("paneId", "%1")));
+                        if (left && id.equals("claude:a")) continue;
+                        JSONObject session = new JSONObject().put("id", id).put("paneId", "%1");
+                        if (moving != null && id.equals("claude:a")) session.put("moving",
+                            new JSONObject().put("to", moving).put("phase", "closing").put("arrived", "claude:a2"));
+                        list.add(ChatModels.Session.fromJson(session));
                     }
                     return list;
                 } catch (Exception e) {
@@ -105,6 +118,18 @@ public class ChatOutboxTest {
             @Override
             public String reach(@NonNull String endpoint, @NonNull String host) {
                 return elsewhere != null && host.equals("desk") ? elsewhere : endpoint;
+            }
+
+            @Nullable
+            @Override
+            public String endpointOf(@NonNull String host) {
+                return shown && host.equals("build") ? "two" : null;
+            }
+
+            @Nullable
+            @Override
+            public String[] gone(@NonNull String endpoint, @NonNull String host, @NonNull String sessionId) {
+                return sessionId.equals("claude:a") ? gone : null;
             }
 
             @Override
@@ -185,6 +210,94 @@ public class ChatOutboxTest {
         assertEquals(p.id, sent.getString("operationId"));
         assertEquals("[\"f1\"]", sent.getJSONArray("images").toString());
         FakeDaemon.until(() -> stored() == 0);
+    }
+
+    /** The conversation is on screen, so that its prompts wait for the view, which sends none while it moves. */
+    private ChatOutbox.Prompt writeWhileItMoves(String text) throws Exception {
+        moving = "build";
+        outbox.setShown(view, daemon.url(), "desk", "claude:a");
+        ChatOutbox.Prompt p = write("claude:a", text);
+        outbox.release(p);
+        settle();
+        assertTrue("it can still be called off", daemon.requests.isEmpty());
+        assertEquals(1, outbox.of(daemon.url(), "desk", "claude:a").size());
+        return p;
+    }
+
+    @Test
+    public void aWaitingPromptFollowsItsConversationToTheOtherHostOnce() throws Exception {
+        ChatOutbox.Prompt p = writeWhileItMoves("go on");
+        left = true;
+        outbox.setShown(view, null, null, null);
+        FakeDaemon.until(() -> heard.contains("sent go on"));
+        settle();
+        List<String> sent = daemon.asked("POST /v1/sessions/");
+        assertEquals(1, sent.size());
+        assertTrue(sent.get(0), sent.get(0).startsWith("POST /v1/sessions/claude%3Aa2/send"));
+        assertEquals(p.id, new JSONObject(sent.get(0).substring(sent.get(0).indexOf('{'))).getString("operationId"));
+        assertTrue(used.contains("two"));
+        FakeDaemon.until(() -> stored() == 0);
+    }
+
+    @Test
+    public void whereItGoesIsKnownAfterARestartToo() throws Exception {
+        writeWhileItMoves("later");
+        left = true;
+        restart(1);
+        FakeDaemon.until(() -> heard.contains("sent later"));
+        assertEquals(1, daemon.asked("POST /v1/sessions/claude%3Aa2/send").size());
+    }
+
+    @Test
+    public void theGatewaySaysWhereItWentWhenNobodyWatched() throws Exception {
+        left = true;
+        ChatOutbox.Prompt p = write("claude:a", "missed it");
+        outbox.release(p);
+        settle();
+        assertTrue(daemon.requests.isEmpty());
+        gone = new String[] {"build", "claude:a2"};
+        outbox.setShown(view, null, null, null);
+        FakeDaemon.until(() -> heard.contains("sent missed it"));
+        assertEquals(1, daemon.asked("POST /v1/sessions/claude%3Aa2/send").size());
+    }
+
+    @Test
+    public void aPromptThatMayHaveBeenTypedIsAskedForWhereItWent() throws Exception {
+        operation = "200 {\"state\":\"sent\",\"result\":{\"delivered\":true}}";
+        moving = "build";
+        ChatOutbox.Prompt p = write("claude:a", "typed");
+        settle();
+        outbox.dispatch(p, () -> { });
+        settle();
+        left = true;
+        outbox.release(p);
+        FakeDaemon.until(() -> heard.contains("sent typed"));
+        assertEquals(Collections.singletonList("GET /v1/operations/" + p.id), daemon.requests);
+        assertFalse(used.contains("two"));
+    }
+
+    @Test
+    public void onAHostThatIsNotShownItStaysAsNotSent() throws Exception {
+        shown = false;
+        ChatOutbox.Prompt p = writeWhileItMoves("lost?");
+        left = true;
+        outbox.setShown(view, null, null, null);
+        settle();
+        assertEquals("the host may come back", ChatOutbox.State.WAITING, p.state);
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(ChatOutbox.FOLLOW_MS + 10));
+        FakeDaemon.until(() -> heard.contains("FAILED lost?"));
+        assertTrue(p.reason, p.reason.contains("moved to build"));
+        assertTrue(daemon.requests.isEmpty());
+        assertEquals("it shows there once the app has that host", 1, outbox.of("two", "build", "claude:a2").size());
+    }
+
+    @Test
+    public void aMoveThatIsCalledOffKeepsThePromptHere() throws Exception {
+        writeWhileItMoves("stay");
+        moving = null;
+        outbox.setShown(view, null, null, null);
+        FakeDaemon.until(() -> heard.contains("sent stay"));
+        assertEquals(1, daemon.asked("POST /v1/sessions/claude%3Aa/send").size());
     }
 
     @Test

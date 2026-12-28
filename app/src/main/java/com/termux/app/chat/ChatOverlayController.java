@@ -1501,6 +1501,8 @@ public final class ChatOverlayController {
                 return;
             }
             unanswered.remove(prompt.id);
+            // Its conversation goes on on another host, and is shown already
+            if (a.bubbleId != null && adapter != null && !adapter.holds(a.bubbleId)) restorePrompts();
             showState(a);
             sendWaiting();
         }
@@ -2754,10 +2756,11 @@ public final class ChatOverlayController {
     /** The shown conversation moves to another host, or does not any more: the banner, and what can be done here. */
     private void bindMove(@NonNull ChatModels.Session session) {
         ChatMoving before = moving;
+        ChatMove move = ChatGateway.get().moveOf(session.host, session.endpointUrl, session.id);
         moving = movingOf(session);
         session.moving = moving;
         if (moveBanner != null) moveBanner.bind(moving, session.host,
-            moving != null && arrivedOf(session, moving, ChatSessionHub.get().liveSessions()) != null);
+            moving != null && arrivedOf(session, moving, ChatSessionHub.get().liveSessions()) != null, move, true);
         if (java.util.Objects.equals(before, moving)) return;
         updateComposerMode();
         // Prompts that waited for the end of a move that did not work out
@@ -2945,6 +2948,9 @@ public final class ChatOverlayController {
                 @Override public void onEffort() { openEffortSheet(); }
                 @Override public boolean canShelve() { return ChatOverlayController.canShelve(session); }
                 @Override public void onShelve() { shelveFromInfoSheet(session); }
+                @Nullable @Override public ChatShelf.Choice move() {
+                    return ChatMoveSheet.choice(activity, accentColor(), ChatMove.Subject.of(session));
+                }
             });
     }
 
@@ -3837,7 +3843,7 @@ public final class ChatOverlayController {
         if (remaining.isEmpty()) {
             activeSession = null;
             moving = null;
-            if (moveBanner != null) moveBanner.bind(null, null, false);
+            if (moveBanner != null) moveBanner.bind(null, null, false, null, true);
             updateComposerMode();
             if (panels != null) panels.bind(java.util.Collections.emptyList(), null);
             dismissBackgroundList();

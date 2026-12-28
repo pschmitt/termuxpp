@@ -235,7 +235,161 @@ public class ChatMovingTest {
         assertEquals("Message Claude…", bar.input.getHint().toString());
     }
 
+    private static ChatMove move(String phase, JSONObject more) throws Exception {
+        more.put("id", 3).put("from", "").put("to", "build").put("session", "claude:u1").put("title", "Fix it").put("phase", phase);
+        return ChatMove.fromJson(more);
+    }
+
+    private static ChatMove failed() throws Exception {
+        return move("failed", new JSONObject().put("message", "The agent there ended right after it started.")
+            .put("said", new JSONArray().put("error: cannot read the settings").put("exit 1")));
+    }
+
+    @Test
+    public void theBannerSaysWhyAMoveFailed() throws Exception {
+        ChatMoveBanner banner = banner(context(), () -> { });
+        banner.bind(moving("copying"), "devbox", false, move("copying", new JSONObject()), true);
+        assertEquals(View.VISIBLE, banner.cancel.getVisibility());
+        assertEquals(View.GONE, banner.again.getVisibility());
+        banner.bind(moving("closing"), "devbox", false, move("closing", new JSONObject()), true);
+        assertEquals("too late", View.GONE, banner.cancel.getVisibility());
+        banner.bind(moving("copying"), "devbox", false, null, true);
+        assertEquals("another gateway moves it", View.GONE, banner.cancel.getVisibility());
+        banner.bind(null, "devbox", false, failed(), true);
+        assertEquals("Not moved to build", banner.title.getText().toString());
+        assertEquals("The agent there ended right after it started.", banner.step.getText().toString());
+        assertEquals("error: cannot read the settings\nexit 1", banner.said.getText().toString());
+        assertEquals(View.VISIBLE, banner.again.getVisibility());
+        assertEquals(View.VISIBLE, banner.dismiss.getVisibility());
+        assertEquals(View.GONE, banner.cancel.getVisibility());
+        banner.bind(null, "devbox", false, null, true);
+        assertEquals("read", View.GONE, banner.root.getVisibility());
+        banner.bind(null, "devbox", false, move("copying", new JSONObject().put("copied",
+            new JSONObject().put("bytes", 150 * MB).put("total", 600 * MB))), false);
+        assertEquals(View.VISIBLE, banner.root.getVisibility());
+        assertEquals("Copying, 25%", banner.step.getText().toString());
+        assertEquals("150 MB of 600 MB. It cannot be opened here meanwhile.", banner.note.getText().toString());
+        assertEquals(View.GONE, banner.said.getVisibility());
+        banner.bind(null, "devbox", false, move("cancelled", new JSONObject()), false);
+        assertEquals(View.GONE, banner.root.getVisibility());
+    }
+
+    // ---- the sheet
+
+    private static final class Moves implements ChatMoveSheet.Moves {
+        ChatMove current;
+        ChatClient.Callback<ChatMove.Plan> planned;
+        ChatClient.Callback<ChatMove> started;
+        String accepted;
+        boolean open;
+
+        @NonNull @Override public java.util.List<ChatMove.Place> places() {
+            return Arrays.asList(new ChatMove.Place("build", "build", true), new ChatMove.Place("attic", "attic", false));
+        }
+        @Override public ChatMove current() { return current; }
+        @Override public ChatMove byId(long id) { return current; }
+        @Override public ChatMoving progress() { return null; }
+        @Override public void plan(@NonNull String to, @NonNull ChatClient.Callback<ChatMove.Plan> callback) { planned = callback; }
+        @Override public void start(@NonNull String to, @NonNull JSONArray codes, boolean there,
+                                    @NonNull ChatClient.Callback<ChatMove> callback) {
+            accepted = codes.toString();
+            open = there;
+            started = callback;
+        }
+    }
+
+    private static ChatMove.Subject subject(ChatMove.Subject.Kind kind) {
+        return new ChatMove.Subject(kind, "devbox", "unix:///x", "claude:u1", "Fix the login page");
+    }
+
+    private static ChatMove.Plan plan() throws Exception {
+        return new ChatMove.Plan(new JSONObject().put("busy", "working").put("notes", new JSONArray()
+            .put(new JSONObject().put("code", "tasks").put("text", "One background task stops.").put("items", new JSONArray().put("npm run watch")))
+            .put(new JSONObject().put("code", "commit").put("text", "The project on build is at another commit."))
+            .put(new JSONObject().put("code", "folders").put("text", "These folders go along:").put("items",
+                new JSONArray().put("~/.cache/agents/website, 420 MB").put("/tmp/agent/scratch, 1.3 MB")))));
+    }
+
+    private static View find(View in, String text) {
+        if (in instanceof android.widget.TextView && text.contentEquals(((android.widget.TextView) in).getText())) return in;
+        if (in instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) in).getChildCount(); i++) {
+            View found = find(((ViewGroup) in).getChildAt(i), text);
+            if (found != null) return found;
+        }
+        return null;
+    }
+
+    private static Context themed() {
+        android.app.Activity activity = org.robolectric.Robolectric.buildActivity(android.app.Activity.class).setup().get();
+        return new ContextThemeWrapper(activity, R.style.Theme_TermuxApp_DayNight_NoActionBar);
+    }
+
+    @Test
+    public void theSheetAsksWhereAndWhatMayStayBehind() throws Exception {
+        Moves moves = new Moves();
+        ChatMoveSheet sheet = ChatMoveSheet.show(themed(), 0xFFD97757, subject(ChatMove.Subject.Kind.OPEN), moves);
+        assertNotNull("said before anything is moved", find(sheet.body,
+            "What you typed in the agent's terminal and have not sent does not go along."));
+        assertFalse(((View) find(sheet.body, "attic").getParent()).isEnabled());
+        ((View) find(sheet.body, "build").getParent()).performClick();
+        moves.planned.onSuccess(plan());
+        assertNotNull(find(sheet.body, "The project on build is at another commit."));
+        assertNotNull(find(sheet.body, "The agent finishes its turn first."));
+        assertNull("nothing starts by itself", moves.started);
+        find(sheet.body, "Move").performClick();
+        assertEquals("[\"tasks\",\"commit\",\"folders\"]", moves.accepted);
+        moves.started.onError("The agent is not there.");
+        assertNotNull(find(sheet.body, "The agent is not there."));
+        find(sheet.body, "Back").performClick();
+        ((View) find(sheet.body, "build").getParent()).performClick();
+        moves.planned.onSuccess(plan());
+        find(sheet.body, "Move").performClick();
+        moves.started.onSuccess(move("waiting", new JSONObject()));
+        assertFalse(sheet.dialog.isShowing());
+    }
+
+    @Test
+    public void aRecordedOneIsOpenedThereOnlyWhenAskedFor() throws Exception {
+        Moves moves = new Moves();
+        ChatMoveSheet sheet = ChatMoveSheet.show(themed(), 0xFFD97757, subject(ChatMove.Subject.Kind.RECORDED), moves);
+        assertNull(find(sheet.body, "What you typed in the agent's terminal and have not sent does not go along."));
+        ((View) find(sheet.body, "Open it there").getParent()).performClick();
+        ((View) find(sheet.body, "build").getParent()).performClick();
+        moves.planned.onSuccess(new ChatMove.Plan(new JSONObject()));
+        assertEquals("nothing to agree to", "[]", moves.accepted);
+        assertTrue(moves.open);
+        moves.current = move("copying", new JSONObject());
+        moves.started.onSuccess(moves.current);
+        assertTrue("it has no row that tells", sheet.dialog.isShowing());
+        assertNotNull(find(sheet.body, "Moving from devbox to build"));
+    }
+
     // ---- pictures, to $TPP_SCREENSHOTS
+
+    private void sheetPicture(File dir, String theme) throws Exception {
+        String[] names = {"where", "plan", "failed", "recorded"};
+        for (String name : names) {
+            Moves moves = new Moves();
+            if (name.equals("failed")) moves.current = failed();
+            Context context = themed();
+            ChatMoveSheet sheet = ChatMoveSheet.show(context, ContextCompat.getColor(context, R.color.ui_service_running),
+                subject(name.equals("recorded") ? ChatMove.Subject.Kind.RECORDED : ChatMove.Subject.Kind.OPEN), moves);
+            if (name.equals("plan")) {
+                ((View) find(sheet.body, "build").getParent()).performClick();
+                moves.planned.onSuccess(plan());
+            }
+            View content = (View) sheet.body.getParent().getParent();
+            content.measure(View.MeasureSpec.makeMeasureSpec(780, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            content.layout(0, 0, content.getMeasuredWidth(), content.getMeasuredHeight());
+            Bitmap bitmap = Bitmap.createBitmap(content.getWidth(), content.getHeight(), Bitmap.Config.ARGB_8888);
+            content.draw(new Canvas(bitmap));
+            try (FileOutputStream out = new FileOutputStream(new File(dir, "move-" + name + "-" + theme + ".png"))) {
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out);
+            }
+            sheet.dialog.dismiss();
+        }
+    }
 
     @Test public void screenshotsDark() throws Exception { screenshots("dark"); }
 
@@ -247,14 +401,17 @@ public class ChatMovingTest {
         String dir = System.getenv("TPP_SCREENSHOTS");
         if (dir == null || dir.isEmpty()) return;
         new File(dir).mkdirs();
+        sheetPicture(new File(dir), theme);
         Context context = context();
         float d = context.getResources().getDisplayMetrics().density;
         LinearLayout column = new LinearLayout(context);
         column.setOrientation(LinearLayout.VERTICAL);
         column.setBackgroundColor(ContextCompat.getColor(context, R.color.ui_surface));
-        for (String phase : new String[] {"waiting", "copying", "starting", "asking", "asking-elsewhere"}) {
+        for (String phase : new String[] {"waiting", "copying", "starting", "asking", "asking-elsewhere", "failed"}) {
             ChatMoveBanner banner = banner(context, () -> { });
-            banner.bind(moving(phase.replace("-elsewhere", "")), "devbox", "asking".equals(phase));
+            String real = phase.replace("-elsewhere", "");
+            banner.bind("failed".equals(phase) ? null : moving(real), "devbox", "asking".equals(phase),
+                "failed".equals(phase) ? failed() : move(real, new JSONObject()), true);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.bottomMargin = Math.round(12 * d);

@@ -594,6 +594,11 @@ public final class ChatConversationsSheet {
             };
             swipe.setOnHeld(() -> {
                 ChatMoving moving = current[0].moving;
+                ChatShelf.Choice move = ChatMoveSheet.choice(context, accent, ChatMove.Subject.of(current[0]));
+                if (moving != null && move != null) {
+                    ChatShelf.menu(swipe, Collections.singletonList(move));
+                    return;
+                }
                 if (moving != null) {
                     // Its host refuses both until it is over
                     android.widget.Toast.makeText(context, context.getString(R.string.ui_move_locked, moving.to),
@@ -604,6 +609,7 @@ public final class ChatConversationsSheet {
                 if (listener.canShelve(current[0])) {
                     choices.add(new ChatShelf.Choice(R.drawable.ui_ic_archive, R.string.ui_shelf_shelve, shelve));
                 }
+                if (move != null) choices.add(move);
                 choices.add(new ChatShelf.Choice(R.drawable.ui_ic_close, R.string.ui_shelf_close, swipe::close));
                 ChatShelf.menu(swipe, choices);
             });
@@ -737,7 +743,7 @@ public final class ChatConversationsSheet {
                     k -> new ConversationRow(context, look, look.panel));
                 view.bind(item, hosts.size() > 1 ? item.host : null, opening.contains(item.key()));
                 Runnable unshelve = () -> {
-                    if (!opening.add(item.key())) return;
+                    if (item.moving != null || !opening.add(item.key())) return;
                     syncShelf[0].run();
                     listener.onUnshelve(item, new ResumeCallback() {
                         @Override
@@ -754,7 +760,7 @@ public final class ChatConversationsSheet {
                 };
                 view.setOnClickListener(v -> unshelve.run());
                 view.setOnLongClickListener(v -> {
-                    ChatShelf.itemMenu(v, unshelve, () -> listener.onRemoveShelved(item));
+                    ChatShelf.itemMenu(v, item, accent, unshelve, () -> listener.onRemoveShelved(item));
                     return true;
                 });
                 wanted.add(view);
@@ -849,8 +855,9 @@ public final class ChatConversationsSheet {
                 for (Map.Entry<String, ChatModels.Session> e : now.entrySet()) {
                     ChatModels.Session fresh = e.getValue();
                     ChatModels.Session old = seen.get(e.getKey());
-                    if (old != null && rowSame(old, fresh)) continue;
                     Row row = findLive(rows, e.getKey());
+                    if (row != null && row.view.isLostNews(fresh)) row.view.bind(fresh, null, row.active);
+                    if (old != null && rowSame(old, fresh)) continue;
                     if (row != null) {
                         if (!rowSame(row.current[0], fresh)) {
                             row.current[0] = fresh;

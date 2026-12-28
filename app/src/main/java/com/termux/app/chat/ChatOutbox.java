@@ -56,8 +56,14 @@ public final class ChatOutbox {
         /** Where its host is reached, which may change between SSH and the {@link ChatGateway}. */
         @NonNull private String endpoint;
         /** The name of its host, empty when it is not known. */
-        @NonNull final String host;
+        @NonNull private String host;
         @NonNull String sessionId;
+        /** Its conversation is on the way to this host, or has gone there; null while it is not. */
+        @Nullable private String nextHost;
+        /** What the conversation is called there. */
+        @Nullable private String nextSession;
+        /** Since when that host is looked for (uptime); 0 while it is not. */
+        private long lookingSinceMs;
         /** The bubble's text (agent syntax), and what goes to the daemon. */
         @NonNull final String shown;
         @NonNull final String text;
@@ -96,7 +102,8 @@ public final class ChatOutbox {
                 return new JSONObject().put("id", id).put("endpoint", endpoint).put("host", host)
                     .put("session", sessionId).put("shown", shown).put("text", text).put("clearFirst", clearFirst).put("replaces", replaces)
                     .put("writtenAt", writtenAtMs).put("dispatchedAt", dispatchedAtMs).put("state", state.name())
-                    .put("reason", reason).put("files", described);
+                    .put("reason", reason).put("files", described).put("nextHost", nextHost)
+                    .put("nextSession", nextSession);
             } catch (JSONException e) {
                 throw new IllegalStateException(e);
             }
@@ -111,6 +118,8 @@ public final class ChatOutbox {
                 p.dispatchedAtMs = o.optLong("dispatchedAt");
                 p.state = State.valueOf(o.getString("state"));
                 p.reason = o.optString("reason");
+                p.nextHost = o.isNull("nextHost") ? null : o.getString("nextHost");
+                p.nextSession = o.isNull("nextSession") ? null : o.getString("nextSession");
                 p.described = o.getJSONArray("files");
                 if (p.described.length() == 0) p.files = Collections.emptyList();
                 return p;
@@ -139,6 +148,16 @@ public final class ChatOutbox {
         /** Where {@code host} is reached now, when that is not at {@code endpoint} any more; else {@code endpoint}. */
         @NonNull String reach(@NonNull String endpoint, @NonNull String host);
 
+        /** The endpoint of a connected host by its name, or null. */
+        @Nullable default String endpointOf(@NonNull String host) {
+            return null;
+        }
+
+        /** Where a conversation that is not at its host any more was moved to: host and session; null when unknown. */
+        @Nullable default String[] gone(@NonNull String endpoint, @NonNull String host, @NonNull String sessionId) {
+            return null;
+        }
+
         /** Whether connections are to be kept up, also without the app on screen. */
         void keepWatch(boolean on);
     }
@@ -149,6 +168,8 @@ public final class ChatOutbox {
     static final long KEEP_MS = 30 * 24 * 60 * 60_000L;
     /** One the agent got but never records, such as a command. */
     static final long KEEP_UNSURE_MS = 24 * 60 * 60_000L;
+    /** How long the host a conversation was moved to may be without a connection. */
+    static final long FOLLOW_MS = 60_000L;
     static final String AWAY_TOO_LONG = "The connection was away for too long";
     static final String NOT_RECORDED = "The agent has not recorded it yet. It may still arrive.";
 
@@ -207,6 +228,21 @@ public final class ChatOutbox {
         @Override
         public String reach(@NonNull String endpoint, @NonNull String host) {
             return ChatSessionHub.get().reach(endpoint, host);
+        }
+
+        @Nullable
+        @Override
+        public String endpointOf(@NonNull String host) {
+            return ChatSessionHub.get().endpointOf(host);
+        }
+
+        @Nullable
+        @Override
+        public String[] gone(@NonNull String endpoint, @NonNull String host, @NonNull String sessionId) {
+            ChatGateway gateway = ChatGateway.get();
+            ChatMove move = gateway.gone(host, endpoint, sessionId);
+            return move == null || move.arrived == null ? null
+                : new String[] {gateway.labelOf(move.to), move.arrived};
         }
 
         @Override
@@ -461,6 +497,11 @@ public final class ChatOutbox {
                     store.update(p.id, p.toJson(), null);
                 }
             }
+            if (follow(p, now)) {
+                next = Math.min(next, p.lookingSinceMs + FOLLOW_MS + 1);
+                wanted = true;
+                continue;
+            }
             if (p.owner != null) {
                 if (p.owner == this) busyHosts.add(p.endpoint); else busySessions.add(p.sessionId);
                 wanted |= p.owner == this;
@@ -497,6 +538,53 @@ public final class ChatOutbox {
             watching = wanted;
             hosts.keepWatch(wanted);
         }
+    }
+
+    /**
+     * A conversation that was moved to another host takes its prompts along, except one that may have been typed here:
+     * the other host does not know its id, so this one is asked first. True while the other host is looked for.
+     */
+    private boolean follow(@NonNull Prompt p, long now) {
+        List<ChatModels.Session> sessions = hosts.sessions(p.endpoint);
+        if (sessions == null) return false;
+        for (ChatModels.Session s : sessions) {
+            if (!s.id.equals(p.sessionId)) continue;
+            // Until the move is done it can still be called off
+            boolean leaves = s.moving != null && s.moving.arrived != null;
+            setNext(p, leaves ? s.moving.to : null, leaves ? s.moving.arrived : null);
+            return false;
+        }
+        if (p.nextHost == null) {
+            String[] gone = hosts.gone(p.endpoint, p.host, p.sessionId);
+            if (gone != null) setNext(p, gone[0], gone[1]);
+        }
+        if (p.nextHost == null || p.nextSession == null || p.owner != null || p.state == State.DISPATCHED) return false;
+        String there = hosts.endpointOf(p.nextHost);
+        if (there == null) {
+            if (p.lookingSinceMs == 0) p.lookingSinceMs = now;
+            if (now - p.lookingSinceMs < FOLLOW_MS) return true;
+            if (p.state == State.WAITING) {
+                p.state = State.FAILED;
+                p.reason = "The conversation was moved to " + p.nextHost + ", which this app does not show";
+            }
+        }
+        p.endpoint = there != null ? there : "";
+        p.host = p.nextHost;
+        p.sessionId = p.nextSession;
+        p.nextHost = null;
+        p.nextSession = null;
+        p.lookingSinceMs = 0;
+        store.update(p.id, p.toJson(), null);
+        changed(p);
+        return false;
+    }
+
+    private void setNext(@NonNull Prompt p, @Nullable String host, @Nullable String session) {
+        if (java.util.Objects.equals(host, p.nextHost) && java.util.Objects.equals(session, p.nextSession)) return;
+        p.nextHost = host;
+        p.nextSession = session;
+        p.lookingSinceMs = 0;
+        store.update(p.id, p.toJson(), null);
     }
 
     private static boolean hasSession(@NonNull List<ChatModels.Session> sessions, @NonNull String id) {

@@ -185,12 +185,15 @@ public final class ChatShelf {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(OPEN, open).apply();
     }
 
-    /** The menu of a held row of the shelf. */
-    @NonNull
-    public static PopupWindow itemMenu(@NonNull View anchor, @NonNull Runnable unshelve, @NonNull Runnable remove) {
-        return menu(anchor, java.util.Arrays.asList(
-            new Choice(R.drawable.ui_ic_archive, R.string.ui_shelf_unshelve, unshelve),
-            new Choice(R.drawable.ui_ic_delete, R.string.ui_shelf_remove, remove)));
+    /** The menu of a held row of the shelf; one that moves can only be asked how far it is. */
+    public static void itemMenu(@NonNull View anchor, @NonNull Item item, int accent, @NonNull Runnable unshelve,
+                                @NonNull Runnable remove) {
+        List<Choice> choices = new ArrayList<>();
+        Choice move = ChatMoveSheet.choice(anchor.getContext(), accent, ChatMove.Subject.of(item));
+        if (item.moving == null) choices.add(new Choice(R.drawable.ui_ic_archive, R.string.ui_shelf_unshelve, unshelve));
+        if (move != null) choices.add(move);
+        if (item.moving == null) choices.add(new Choice(R.drawable.ui_ic_delete, R.string.ui_shelf_remove, remove));
+        if (!choices.isEmpty()) menu(anchor, choices);
     }
 
     /** A line of a {@link #menu}. */

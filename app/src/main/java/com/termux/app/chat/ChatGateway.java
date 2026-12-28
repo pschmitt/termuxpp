@@ -49,6 +49,8 @@ public final class ChatGateway {
     static final String ENDPOINT = "gateway://";
     private static final String STREAM = "/app/v1/stream?deflate=1";
     private static final int TIMEOUT_MS = 10_000;
+    /** The gateway asks two hosts, and one counts what goes along. */
+    private static final int MOVE_TIMEOUT_MS = 90_000;
     private static final long BACKOFF_START_MS = 1000;
     private static final long BACKOFF_MAX_MS = 30_000;
     private static final long BACKOFF_MAX_HIDDEN_MS = 300_000;
@@ -109,6 +111,8 @@ public final class ChatGateway {
     private Set<String> reached = Collections.emptySet();
     private Set<String> leftOut = Collections.emptySet();
     private long backoffMs = BACKOFF_START_MS;
+    /** A host that SSH reaches says that a conversation moves. */
+    private boolean moving;
     private int lastChannel;
     @Nullable private String problem;
     @Nullable private ConnectivityManager.NetworkCallback network;
@@ -262,11 +266,17 @@ public final class ChatGateway {
     @NonNull
     private static JSONObject post(@NonNull String url, @NonNull String path, @Nullable String token,
                                    @NonNull JSONObject body) throws IOException, JSONException {
+        return post(url, path, token, body, TIMEOUT_MS);
+    }
+
+    @NonNull
+    private static JSONObject post(@NonNull String url, @NonNull String path, @Nullable String token,
+                                   @NonNull JSONObject body, int timeoutMs) throws IOException, JSONException {
         HttpURLConnection conn = (HttpURLConnection) new URL(url + path).openConnection();
         try {
             conn.setInstanceFollowRedirects(false);
             conn.setConnectTimeout(TIMEOUT_MS);
-            conn.setReadTimeout(TIMEOUT_MS);
+            conn.setReadTimeout(timeoutMs);
             conn.setRequestMethod("POST");
             conn.setDoOutput(true);
             conn.setRequestProperty("Content-Type", "application/json");
@@ -385,9 +395,12 @@ public final class ChatGateway {
         line = new Line(a);
     }
 
-    /** SSH may reach every host while a conversation that began here still goes on. */
+    /**
+     * SSH may reach every host while a conversation that began here still goes on, or while one moves: only the
+     * gateway says how that ends.
+     */
     private boolean isNeeded() {
-        return !world.allSkipped() || !channels.isEmpty();
+        return !world.allSkipped() || !channels.isEmpty() || moving || isMoving();
     }
 
     private void leaveIfUnneeded() {
@@ -456,6 +469,182 @@ public final class ChatGateway {
             connectNow();
         }
         tellEndpoints();
+    }
+
+    // ---- Moves ----
+
+    private boolean isMoving() {
+        List<ChatMove> all = world.moves();
+        if (all != null) for (ChatMove m : all) if (!m.isOver()) return true;
+        return false;
+    }
+
+    /** Whether a conversation of a host that SSH reaches moves. */
+    void setMoving(boolean now) {
+        if (now == moving) return;
+        moving = now;
+        if (account == null || !started) return;
+        if (!now) leaveIfUnneeded();
+        else if (line == null) connectNow();
+    }
+
+    /** What the gateway calls a host; null when it does not have it. */
+    @Nullable
+    private String nameOf(@Nullable String host, @Nullable String endpoint) {
+        if (endpoint != null && endpoint.startsWith(ENDPOINT)) return endpoint.substring(ENDPOINT.length());
+        if (host == null || host.isEmpty()) return null;
+        for (ChatGatewayWorld.Host h : world.all()) {
+            if (ChatSessionResolver.sameHost(h.label, host) || ChatSessionResolver.sameHost(h.name, host)) return h.name;
+        }
+        return null;
+    }
+
+    /** The name of a host for the user, by the gateway's. */
+    @NonNull
+    String labelOf(@NonNull String name) {
+        ChatGatewayWorld.Host host = world.get(name);
+        return host != null && !host.label.isEmpty() ? host.label : name;
+    }
+
+    /** Whether a conversation of this host can be sent to another one from here. */
+    boolean canMove(@Nullable String host, @Nullable String endpoint) {
+        return account != null && world.moves() != null && (!down || world.allSkipped())
+            && nameOf(host, endpoint) != null && world.all().size() > 1;
+    }
+
+    /** Where a conversation of this host can go. */
+    @NonNull
+    List<ChatMove.Place> places(@Nullable String host, @Nullable String endpoint) {
+        String own = nameOf(host, endpoint);
+        List<ChatMove.Place> places = new ArrayList<>();
+        for (ChatGatewayWorld.Host h : world.all()) {
+            // Of one that SSH reaches the gateway does not say how it is
+            if (!h.name.equals(own)) places.add(new ChatMove.Place(h.name, labelOf(h.name),
+                "live".equals(h.link) || world.skipped().contains(h.name)));
+        }
+        return places;
+    }
+
+    /** The move of a conversation that goes on, else the last one if it failed and nobody has read that; or null. */
+    @Nullable
+    ChatMove moveOf(@Nullable String host, @Nullable String endpoint, @NonNull String session) {
+        List<ChatMove> all = world.moves();
+        if (all == null || all.isEmpty()) return null;
+        String name = nameOf(host, endpoint);
+        ChatMove last = null;
+        if (name != null) for (ChatMove m : all) if (m.isOf(name, session)) last = m;
+        return last == null || last.isOver() && !last.hasFailed() ? null : last;
+    }
+
+    @Nullable
+    ChatMove move(long id) {
+        List<ChatMove> all = world.moves();
+        if (all != null) for (ChatMove m : all) if (m.id == id) return m;
+        return null;
+    }
+
+    /** Where a conversation has gone; null when the gateway does not tell of that. */
+    @Nullable
+    ChatMove gone(@NonNull String host, @NonNull String endpoint, @NonNull String session) {
+        List<ChatMove> all = world.moves();
+        if (all == null || all.isEmpty()) return null;
+        String name = nameOf(host, endpoint);
+        ChatMove last = null;
+        if (name != null) for (ChatMove m : all) if (m.isOf(name, session)) last = m;
+        return last != null && ChatMove.DONE.equals(last.phase) && last.arrived != null ? last : null;
+    }
+
+    private interface Answer {
+        void onAnswer(@NonNull JSONObject answer) throws JSONException;
+    }
+
+    private void ask(@NonNull String path, @NonNull JSONObject body, @NonNull ChatClient.Callback<?> callback,
+                     @NonNull Answer then) {
+        Account a = account;
+        if (a == null) {
+            callback.onError("Not connected to the gateway");
+            return;
+        }
+        inBackground(() -> {
+            try {
+                JSONObject answer = post(a.url, "/app/v1/moves" + path, a.token, body, MOVE_TIMEOUT_MS);
+                main.post(() -> {
+                    if (account != a) return;
+                    try {
+                        then.onAnswer(answer);
+                    } catch (JSONException e) {
+                        callback.onError("Unreadable answer");
+                    }
+                });
+            } catch (IOException | JSONException e) {
+                String message = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+                main.post(() -> callback.onError(message));
+            }
+        });
+    }
+
+    @NonNull
+    private JSONObject wanted(@NonNull ChatMove.Subject subject, @NonNull String to) {
+        try {
+            return new JSONObject().put("from", nameOf(subject.host, subject.endpoint)).put("to", to)
+                .put("session", subject.id).put("closed", !subject.hasWindow());
+        } catch (JSONException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    void planMove(@NonNull ChatMove.Subject subject, @NonNull String to, @NonNull ChatClient.Callback<ChatMove.Plan> callback) {
+        ask("/plan", wanted(subject, to), callback, answer -> callback.onSuccess(new ChatMove.Plan(answer)));
+    }
+
+    /** {@code accepted}: the notes the user has seen; {@code open}: a recorded one is opened over there. */
+    void startMove(@NonNull ChatMove.Subject subject, @NonNull String to, @NonNull JSONArray accepted, boolean open,
+                   @NonNull ChatClient.Callback<ChatMove> callback) {
+        JSONObject body = wanted(subject, to);
+        try {
+            body.put("accepted", accepted).put("open", open);
+        } catch (JSONException e) {
+            throw new IllegalStateException(e);
+        }
+        ask("", body, callback, answer -> begun(answer, callback));
+    }
+
+    /** The same once more. */
+    void repeatMove(@NonNull ChatMove move, @NonNull ChatClient.Callback<ChatMove> callback) {
+        ask("/" + move.id + "/again", new JSONObject(), callback, answer -> begun(answer, callback));
+    }
+
+    private void begun(@NonNull JSONObject answer, @NonNull ChatClient.Callback<ChatMove> callback) {
+        ChatMove move = ChatMove.fromJson(answer);
+        // The stream may have been faster, and further
+        if (move(move.id) == null) {
+            List<ChatMove> all = world.moves() == null ? new ArrayList<>() : new ArrayList<>(world.moves());
+            all.removeIf(m -> m.isOf(move.from, move.session));
+            all.add(move);
+            tellMoves(all);
+        }
+        if (started && line == null) connectNow();
+        callback.onSuccess(move);
+    }
+
+    void cancelMove(@NonNull ChatMove move, @NonNull ChatClient.Callback<Void> callback) {
+        ask("/" + move.id + "/cancel", new JSONObject(), callback, answer -> callback.onSuccess(null));
+    }
+
+    /** The user has read why it failed: no client tells of it any more. */
+    void dismissMove(@NonNull ChatMove move) {
+        List<ChatMove> all = world.moves() == null ? new ArrayList<>() : new ArrayList<>(world.moves());
+        all.removeIf(m -> m.id == move.id);
+        tellMoves(all);
+        ask("/" + move.id + "/dismiss", new JSONObject(), new ChatClient.Callback<Void>() {
+            @Override public void onSuccess(Void nothing) { }
+            @Override public void onError(@NonNull String message) { }
+        }, answer -> { });
+    }
+
+    private void tellMoves(@NonNull List<ChatMove> all) {
+        world.setMoves(all);
+        if (listener != null) listener.onSessions();
     }
 
     // ---- The connection ----
@@ -639,6 +828,8 @@ public final class ChatGateway {
                 return;
             }
             boolean back = down;
+            // The first message always has them, unless apps may not move anything
+            if (!heard && !message.has("moves")) world.setMoves(null);
             if (!heard) {
                 heard = true;
                 backoffMs = BACKOFF_START_MS;
@@ -657,7 +848,8 @@ public final class ChatGateway {
             for (Map.Entry<String, List<HostSessionList.Replacement>> e : changes.replaced.entrySet()) {
                 for (HostSessionList.Replacement r : e.getValue()) l.onReplaced(ENDPOINT + e.getKey(), r);
             }
-            if (changes.sessions) l.onSessions();
+            if (changes.sessions || changes.moves) l.onSessions();
+            if (changes.moves) leaveIfUnneeded();
         }
 
         @Override

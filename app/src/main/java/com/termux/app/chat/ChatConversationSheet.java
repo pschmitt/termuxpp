@@ -132,6 +132,12 @@ final class ChatConversationSheet {
 
         /** The "Shelve" row. */
         default void onShelve() { }
+
+        /** The row about a move to another host; null when the conversation cannot be moved from here. */
+        @Nullable
+        default ChatShelf.Choice move() {
+            return null;
+        }
     }
 
     /** The views of the sheet, kept for tests. */
@@ -149,6 +155,7 @@ final class ChatConversationSheet {
         @Nullable View closeRow;
         /** The "Shelve" row; null when the host has no shelf. */
         @Nullable View shelveRow;
+        @Nullable View moveRow;
         /** The "Search in conversation" row; null when the sheet was built without one. */
         @Nullable View searchRow;
         /** The "Artifacts" section; hidden while there are none. */
@@ -382,6 +389,18 @@ final class ChatConversationSheet {
             lp.topMargin = dp(context, 16);
             body.addView(shelveRow, lp);
         }
+        View moveRow = null;
+        ChatShelf.Choice move = labels != null ? labels.move() : null;
+        if (move != null) {
+            moveRow = row(context, move.icon, context.getString(move.label),
+                move.label == R.string.ui_move ? context.getString(R.string.ui_move_detail) : "", muted, fg, muted, v -> {
+                dialog.dismiss();
+                move.action.run();
+            });
+            LinearLayout.LayoutParams lp = rowLp(context);
+            if (shelveRow == null) lp.topMargin = dp(context, 16);
+            body.addView(moveRow, lp);
+        }
         View closeRow = null;
         if (onClose != null) {
             closeRow = closeRow(context, v -> {
@@ -389,12 +408,13 @@ final class ChatConversationSheet {
                 onClose.accept(session);
             });
             LinearLayout.LayoutParams lp = rowLp(context);
-            if (shelveRow == null) lp.topMargin = dp(context, 16);
+            if (shelveRow == null && moveRow == null) lp.topMargin = dp(context, 16);
             body.addView(closeRow, lp);
         }
         Content content = new Content(sheet, modelRow, modeRow, hooks, artifactsSection, usageSection, usage);
         content.closeRow = closeRow;
         content.shelveRow = shelveRow;
+        content.moveRow = moveRow;
         content.searchRow = searchRow;
         content.nameRow = nameRow;
         content.pinRow = pinRow;

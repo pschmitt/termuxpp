@@ -70,6 +70,8 @@ final class ChatResumePane {
     private final TextView status;
     private final TextView title;
     private final TextView about;
+    /** Sends the chosen conversation to another host. */
+    final ImageView move;
     private final LinearLayout messages;
     private final NestedScrollView messageScroll;
     private final Handler later = new Handler(Looper.getMainLooper());
@@ -155,6 +157,13 @@ final class ChatResumePane {
         lines.addView(title);
         lines.addView(about);
         top.addView(lines, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        move = look.iconButton(R.drawable.ui_ic_action_switch, context.getString(R.string.ui_move), look.fg,
+            Color.TRANSPARENT);
+        move.setOnClickListener(v -> {
+            ChatShelf.Choice choice = chosen == null ? null : moveChoice(chosen);
+            if (choice != null) choice.action.run();
+        });
+        top.addView(move, new LinearLayout.LayoutParams(look.dp(48), look.dp(48)));
         preview.addView(top);
         messages = look.column();
         messages.setPadding(look.dp(6), look.dp(8), look.dp(6), look.dp(8));
@@ -389,12 +398,24 @@ final class ChatResumePane {
         return context.getString(text);
     }
 
+    @Nullable
+    private ChatShelf.Choice moveChoice(@NonNull ChatRecorded.Entry entry) {
+        // An open one is moved where it is open
+        if (client == null || entry.open || entry.remote) return null;
+        String endpoint = client.endpoint();
+        return ChatMoveSheet.choice(context, look.accent, new ChatMove.Subject(ChatMove.Subject.Kind.RECORDED,
+            ChatSessionHub.get().liveHost(endpoint), endpoint, entry.kind + ":" + entry.id, titleOf(entry)));
+    }
+
     private void openPreview(@NonNull ChatRecorded.Entry entry) {
         chosen = entry;
         opening = false;
         force = false;
         title.setText(titleOf(entry));
         about.setText(context.getString(R.string.ui_resume_about, labelOf(entry), aboutOf(entry)));
+        ChatShelf.Choice choice = moveChoice(entry);
+        PanelLook.show(move, choice != null);
+        if (choice != null) move.setContentDescription(context.getString(choice.label));
         messages.removeAllViews();
         addNote(context.getString(R.string.ui_resume_loading));
         host.onPreviewChanged();

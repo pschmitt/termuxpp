@@ -216,6 +216,9 @@ public final class ChatSessionHub {
     }
 
     private void tellListeners() {
+        boolean moving = false;
+        for (Feed feed : feeds.values()) moving |= feed.socketPath != null && feed.list.isMoving();
+        ChatGateway.get().setMoving(moving);
         for (Listener l : listeners) l.onSessionsChanged();
     }
 
@@ -308,6 +311,17 @@ public final class ChatSessionHub {
             }
         }
         return endpoint;
+    }
+
+    /** The live endpoint of {@code host}, or null. */
+    @Nullable
+    String endpointOf(@NonNull String host) {
+        for (Map.Entry<String, Feed> e : feeds.entrySet()) {
+            if (e.getValue().list.isLive() && ChatSessionResolver.sameHost(host, e.getValue().list.host())) {
+                return e.getKey();
+            }
+        }
+        return null;
     }
 
     /** The host name of a live endpoint, or null. */

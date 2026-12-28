@@ -436,7 +436,10 @@ public class ChatShelfTest {
         assertNull("the shelf is folded", find(env.decor(), "Rework the login page"));
         View row = find(env.decor(), "Tidy the backups, Moving to build, 25%");
         assertNotNull(row);
-        assertFalse(row.isEnabled());
+        row.performClick();
+        row.performLongClick();
+        assertTrue("it is not opened", env.events.isEmpty());
+        assertNull("nothing to ask without the gateway", popup());
         assertNotNull(find(env.decor(), "docs-site, Moving to build, 25%"));
         hold(find(env.decor(), "docs-site"), 0);
         assertNull("its host would refuse both", popup());

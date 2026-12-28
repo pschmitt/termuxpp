@@ -12,8 +12,8 @@ import java.util.Objects;
 
 /**
  * How far the move of a conversation to another host is, as its daemon tells it with the conversation ({@code moving}),
- * and the words for it, which are those of tmux-harness's web page. The app only shows a move: the web gateway starts
- * and cancels them, and an app's token does not reach that part of it.
+ * and the words for it, which are those of tmux-harness's web page. {@link ChatMove} is the same move as the web
+ * gateway tells of it, which starts and cancels it.
  */
 public final class ChatMoving {
     static final String WAITING = "waiting";
@@ -139,7 +139,12 @@ public final class ChatMoving {
         return String.join(", ", parts);
     }
 
-    /** What can still be done with the conversation here. */
+    /** What can still be done with the conversation here; {@code hasWindow}: it is open, not shelved or only recorded. */
+    @NonNull
+    String rule(boolean hasWindow) {
+        return !hasWindow ? "It cannot be opened here meanwhile." : rule();
+    }
+
     @NonNull
     String rule() {
         return takesAnswers() ? "It takes no new prompts. What it asks can still be answered."

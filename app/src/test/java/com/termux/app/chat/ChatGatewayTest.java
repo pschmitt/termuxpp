@@ -131,6 +131,13 @@ public class ChatGatewayTest {
                 socket.getOutputStream().write("HTTP/1.1 101 Switching Protocols\r\n\r\n".getBytes(StandardCharsets.UTF_8));
                 streams.add(new Stream(request, socket, in));
                 return;
+            } else if (request.contains("/app/v1/moves/plan")) {
+                answer = "{\"title\":\"Fix it\",\"busy\":\"working\",\"bytes\":5,\"notes\":[{\"code\":\"tasks\",\"text\":\"Stops\"}]}";
+            } else if (request.contains("/app/v1/moves ")) {
+                boolean agreed = new String(body, StandardCharsets.UTF_8).contains("\"accepted\":[\"tasks\"]");
+                status = agreed ? "200 OK" : "409 Conflict";
+                answer = agreed ? "{\"id\":7,\"from\":\"\",\"to\":\"far\",\"session\":\"claude:a\",\"phase\":\"waiting\"}"
+                    : "{\"code\":\"not_movable\",\"message\":\"Stops\"}";
             } else if (request.contains("/agents")) {
                 answer = "{\"agents\":[{\"id\":\"claude\",\"kind\":\"claude\",\"command\":\"claude\"}]}";
             }
@@ -181,6 +188,73 @@ public class ChatGatewayTest {
     private Stream stream() throws Exception {
         until(() -> !streams.isEmpty());
         return streams.take();
+    }
+
+    /** What {@code ask} was answered. */
+    private static final class Heard<T> implements ChatClient.Callback<T> {
+        T result;
+        String refused;
+
+        @Override public void onSuccess(T value) { result = value; }
+        @Override public void onError(@NonNull String message) { refused = message; }
+    }
+
+    private static final String TWO_HOSTS = "{'type':'news','at':'1','moves':[],'hosts':["
+        + "{'host':'','label':'desk','link':'live','full':true,'sessions':[{'paneId':'%1','new':true,'set':{'id':'claude:a','agent':'claude'}}]},"
+        + "{'host':'far','label':'far','link':'live','full':true,'sessions':[]}]}";
+
+    @Test
+    public void movesAConversationAndHearsHowItGoes() throws Exception {
+        ChatGateway gateway = ChatGateway.get();
+        assertEquals("paired", pair("right"));
+        ChatSessionHub.get().start(ChatSessionHub.ON_SCREEN, "", null);
+        Stream stream = stream();
+        stream.tell(TWO_HOSTS);
+        until(() -> gateway.canMove("desk", "gateway://"));
+        List<ChatMove.Place> places = gateway.places("desk", "gateway://");
+        assertEquals(1, places.size());
+        assertEquals("far", places.get(0).name);
+        assertTrue(places.get(0).connected);
+
+        ChatMove.Subject subject = new ChatMove.Subject(ChatMove.Subject.Kind.OPEN, "desk", "gateway://", "claude:a", "Fix it");
+        Heard<ChatMove.Plan> plan = new Heard<>();
+        gateway.planMove(subject, "far", plan);
+        until(() -> plan.result != null);
+        assertTrue(plan.result.busy);
+        assertEquals("[\"tasks\"]", plan.result.codes().toString());
+        Heard<ChatMove> refused = new Heard<>();
+        gateway.startMove(subject, "far", new org.json.JSONArray(), false, refused);
+        until(() -> refused.refused != null);
+        assertEquals("Stops", refused.refused);
+        Heard<ChatMove> begun = new Heard<>();
+        gateway.startMove(subject, "far", plan.result.codes(), false, begun);
+        until(() -> begun.result != null);
+        assertEquals(7, gateway.moveOf("desk", null, "claude:a").id);
+        Heard<Void> cancelled = new Heard<>();
+        gateway.cancelMove(begun.result, cancelled);
+        until(() -> requests.stream().anyMatch(r -> r.startsWith("POST /app/v1/moves/7/cancel")));
+
+        String move = "{'type':'news','at':'2','hosts':[],'moves':[{'id':7,'from':'','to':'far','session':'claude:a','phase':'%s'}]}";
+        stream.tell(String.format(move, "failed','message':'Why.','said':['bye'],'x':'"));
+        until(() -> gateway.moveOf("desk", null, "claude:a").hasFailed());
+        assertEquals("Why.", gateway.moveOf("desk", null, "claude:a").message);
+        gateway.dismissMove(gateway.move(7));
+        assertNull(gateway.moveOf("desk", null, "claude:a"));
+        until(() -> requests.stream().anyMatch(r -> r.startsWith("POST /app/v1/moves/7/dismiss")));
+        stream.tell(String.format(move, "done','arrived':'claude:b','x':'"));
+        until(() -> gateway.gone("desk", "gateway://", "claude:a") != null);
+        assertNull(gateway.moveOf("desk", null, "claude:a"));
+    }
+
+    @Test
+    public void aGatewayThatLetsNoAppMoveAnythingOffersNothing() throws Exception {
+        assertEquals("paired", pair("right"));
+        ChatSessionHub.get().start(ChatSessionHub.ON_SCREEN, "", null);
+        stream().tell(TWO_HOSTS.replace("'moves':[],", ""));
+        until(() -> ChatSessionHub.get().isLive("gateway://"));
+        assertFalse(ChatGateway.get().canMove("desk", "gateway://"));
+        assertNull(ChatMoveSheet.choice(RuntimeEnvironment.getApplication(), 0,
+            new ChatMove.Subject(ChatMove.Subject.Kind.OPEN, "desk", "gateway://", "claude:a", "Fix it")));
     }
 
     private String pair(String code) throws Exception {

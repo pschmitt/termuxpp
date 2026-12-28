@@ -31,6 +31,25 @@ public final class ChatMoveTrack extends View {
         invalidate();
     }
 
+    /** The line of a conversation whose move failed, until the user has read why; else null. */
+    @Nullable
+    public static String lost(@NonNull Context context, @NonNull ChatModels.Session s) {
+        return lost(context, s.host, s.endpointUrl, s.id);
+    }
+
+    @Nullable
+    public static String lost(@NonNull Context context, @NonNull ChatShelf.Item item) {
+        return lost(context, item.host, item.endpointUrl, item.id);
+    }
+
+    @Nullable
+    private static String lost(@NonNull Context context, @Nullable String host, @Nullable String endpoint, @NonNull String id) {
+        ChatGateway gateway = ChatGateway.get();
+        ChatMove move = gateway.moveOf(host, endpoint, id);
+        return move == null || !move.hasFailed() ? null
+            : context.getString(com.termux.R.string.ui_move_failed, gateway.labelOf(move.to));
+    }
+
     /** Red while the other host waits for an answer, else blue. */
     static int color(@NonNull Context context, @NonNull ChatMoving moving) {
         return moving.asks() ? ChatStateColors.failed(context) : ChatStateColors.running(context);
