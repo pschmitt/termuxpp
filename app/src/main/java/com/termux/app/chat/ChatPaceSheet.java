@@ -37,6 +37,9 @@ final class ChatPaceSheet {
         private final TextView paceValue;
         private final TextView paceText;
         private final LinearLayout bars;
+        final ChatResetSheet.Line resets;
+        @Nullable private ChatResetUse.Account account;
+        private Runnable onReset = () -> { };
         private final int fg;
         private final int muted;
         private final int good;
@@ -99,6 +102,19 @@ final class ChatPaceSheet {
             bars.setOrientation(LinearLayout.VERTICAL);
             bars.setPadding(0, dp(12), 0, 0);
             view.addView(bars);
+
+            resets = new ChatResetSheet.Line(context, com.google.android.material.color.MaterialColors.getColor(
+                context, dev.pschmitt.termux.shared.R.attr.termuxUiPrimary, fg));
+            LinearLayout.LayoutParams resetsLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            resetsLp.topMargin = dp(8);
+            view.addView(resets.view, resetsLp);
+        }
+
+        /** Whose usage it is, so that a saved reset can be used from here: {@code onReset} asks. */
+        void setAccount(@NonNull ChatResetUse.Account account, @NonNull Runnable onReset) {
+            this.account = account;
+            this.onReset = onReset;
         }
 
         /** A line under the title: {@code Updating…}, or why the refresh failed. */
@@ -110,6 +126,7 @@ final class ChatPaceSheet {
         /** Shows {@code usage}; null says the daemon has nothing on this agent. */
         void bind(@Nullable ChatClient.AgentUsage usage) {
             bars.removeAllViews();
+            resets.bind(usage == null ? null : usage.resets, account, onReset);
             Double pace = ChatUsagePace.paceOf(usage);
             if (pace != null) {
                 ChatUsagePace.Level level = ChatUsagePace.level(pace);

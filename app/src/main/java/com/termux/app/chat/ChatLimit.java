@@ -35,6 +35,33 @@ final class ChatLimit {
         return "stale".equals(limit.autoResume) || "disabled".equals(limit.autoResume);
     }
 
+    /** What can be done about a limit. */
+    enum Way {
+        /** The account has a saved reset. */
+        RESET,
+        /** Whether the last use of one worked is not known. */
+        OPEN,
+        /** The agent tells of saved resets only in its terminal. */
+        TERMINAL
+    }
+
+    /** Null when nothing can be done but wait, or nothing is known of saved resets. */
+    @Nullable
+    static Way way(@NonNull String agent, @Nullable ChatSavedResets resets, boolean open) {
+        if (open) return Way.OPEN;
+        if (resets != null && resets.available > 0) return Way.RESET;
+        return "claude".equals(agent) && resets == null ? Way.TERMINAL : null;
+    }
+
+    /** Like {@link #body(ChatModels.LimitHit)}; for the terminal also what to do there. */
+    @Nullable
+    static String body(@NonNull ChatModels.LimitHit limit, @Nullable Way way) {
+        String body = body(limit);
+        if (way != Way.TERMINAL) return body;
+        String there = "Claude tells of saved resets only in its terminal: type /limit-reset there.";
+        return body == null ? there : body + "\n" + there;
+    }
+
     /** The details: the agent's own words, or that it will not resume by itself; null when it said nothing more. */
     @Nullable
     static String body(@NonNull ChatModels.LimitHit limit) {

@@ -233,6 +233,7 @@ public final class ChatOverlayController {
         @Override
         public void onUsageChanged(@NonNull String endpointUrl) {
             if (visible) bindPace();
+            if (visible && currentLimit != null) updateModalBanner();
         }
     };
 
@@ -2452,11 +2453,13 @@ public final class ChatOverlayController {
                 true
             );
         } else if (currentLimit != null && !currentLimit.equals(dismissedLimit) && noticeCard != null
-            && (ChatLimit.needsUser(currentLimit) || adapter == null || !adapter.endsWithUsageLimit())) {
+            && (ChatLimit.needsUser(currentLimit) || adapter == null || !adapter.endsWithUsageLimit()
+                || limitWay() != null)) {
             ChatModels.LimitHit limit = currentLimit;
             noticeCard.setFontSize(configuredFontSizeSp);
             noticeCard.show(ChatNoticeCard.Kind.WARNING, ChatLimit.title(limit, System.currentTimeMillis(),
-                java.util.TimeZone.getDefault()), ChatLimit.body(limit), new ArrayList<>(), () -> dismissedLimit = limit);
+                java.util.TimeZone.getDefault()), ChatLimit.body(limit, limitWay()), limitActions(),
+                () -> dismissedLimit = limit);
         } else if (pendingDeliveryText == null && noticeCard != null && protocol.shows(client)) {
             final ChatClient newer = client;
             noticeCard.setFontSize(configuredFontSizeSp);
@@ -2754,6 +2757,50 @@ public final class ChatOverlayController {
         updateModalBanner();
     }
 
+    /** The account behind the conversation's agent; null without a host to ask. */
+    @Nullable
+    private ChatResetUse.Account accountOf(@NonNull ChatModels.Session session) {
+        String endpoint = usageEndpoint(session);
+        return endpoint == null ? null
+            : new ChatResetUse.Account(session.host, endpoint, session.agentVariant(), session.agentLabel());
+    }
+
+    /** What can be done about the limit that the shown conversation is at. */
+    @Nullable
+    private ChatLimit.Way limitWay() {
+        ChatModels.Session session = activeSession;
+        ChatResetUse.Account account = session == null ? null : accountOf(session);
+        if (account == null) return null;
+        ChatClient.AgentUsage usage = activeUsage();
+        return ChatLimit.way(session.agent, usage == null ? null : usage.resets,
+            ChatResetUse.get(activity).pending(account) != null);
+    }
+
+    @NonNull
+    private List<ChatNoticeCard.Action> limitActions() {
+        List<ChatNoticeCard.Action> actions = new ArrayList<>();
+        ChatLimit.Way way = limitWay();
+        ChatModels.Session session = activeSession;
+        if (way == ChatLimit.Way.TERMINAL) {
+            actions.add(new ChatNoticeCard.Action("Open terminal", false, this::hide));
+        } else if (way != null && session != null) {
+            actions.add(new ChatNoticeCard.Action(activity.getString(way == ChatLimit.Way.OPEN
+                ? R.string.ui_reset_look : R.string.ui_reset_saved), true, () -> askReset(session, true)));
+        }
+        return actions;
+    }
+
+    private void askReset(@NonNull ChatModels.Session session, boolean atLimit) {
+        ChatResetUse.Account account = accountOf(session);
+        if (account == null) return;
+        Map<String, ChatClient.AgentUsage> usage = ChatSessionHub.get().usage(account.endpoint);
+        ChatResetSheet.show(activity, accentColor(), account,
+            usage == null ? null : usage.get(account.agentId), atLimit || session.limitHit != null, () -> {
+                // The card may have something else to offer now
+                if (visible && currentLimit != null) updateModalBanner();
+            });
+    }
+
     /** The host's own list knows it best: the page of messages and the answers to requests do not all carry it. */
     @Nullable
     private static ChatMoving movingOf(@NonNull ChatModels.Session session) {
@@ -2970,6 +3017,8 @@ public final class ChatOverlayController {
                 @Override public boolean hasEfforts() { return !effortLevels(session).isEmpty(); }
                 @Override public void onEffort() { openEffortSheet(); }
                 @Override public boolean canShelve() { return ChatOverlayController.canShelve(session); }
+                @Nullable @Override public ChatResetUse.Account account() { return accountOf(session); }
+                @Override public void onReset() { askReset(session, false); }
                 @Override public void onShelve() { shelveFromInfoSheet(session); }
                 @Nullable @Override public ChatShelf.Choice move() {
                     return ChatMoveSheet.choice(activity, accentColor(), ChatMove.Subject.of(session));

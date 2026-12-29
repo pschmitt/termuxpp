@@ -1423,15 +1423,17 @@ public class ChatClient {
         @Nullable public final Double pace;
         /** {@code builtin} or {@code homeassistant}; null without a pace. */
         @Nullable public final String paceSource;
+        /** The resets the account has saved up; null when nothing is known of them. */
+        @Nullable final ChatSavedResets resets;
 
         AgentUsage(@NonNull String agentId, @Nullable Integer primaryPercent,
                    @Nullable Integer secondaryPercent, @Nullable String reset) {
-            this(agentId, primaryPercent, secondaryPercent, reset, null, null, null, null);
+            this(agentId, primaryPercent, secondaryPercent, reset, null, null, null, null, null);
         }
 
         AgentUsage(@NonNull String agentId, @Nullable Integer primaryPercent, @Nullable Integer secondaryPercent,
                    @Nullable String reset, @Nullable Double weeklyPercent, @Nullable String weeklyResetAt,
-                   @Nullable Double pace, @Nullable String paceSource) {
+                   @Nullable Double pace, @Nullable String paceSource, @Nullable ChatSavedResets resets) {
             this.agentId = agentId;
             this.primaryPercent = primaryPercent;
             this.secondaryPercent = secondaryPercent;
@@ -1440,6 +1442,7 @@ public class ChatClient {
             this.weeklyResetAt = weeklyResetAt;
             this.pace = pace;
             this.paceSource = paceSource;
+            this.resets = resets;
         }
 
         /** One entry of the {@code usage} array; null without an {@code agentId}. */
@@ -1459,7 +1462,8 @@ public class ChatClient {
                 source = null;
             }
             String weeklyReset = o.isNull("weeklyResetAt") ? null : o.optString("weeklyResetAt", null);
-            return new AgentUsage(id, p, s, reset, number(o, "weeklyPercent"), weeklyReset, pace, source);
+            return new AgentUsage(id, p, s, reset, number(o, "weeklyPercent"), weeklyReset, pace, source,
+                ChatSavedResets.fromJson(o.optJSONObject("resets")));
         }
 
         @Nullable
@@ -1481,6 +1485,30 @@ public class ChatClient {
             return map;
         }
     }
+
+    /** Uses a saved reset of an account's limits, see {@link ChatResetUse}, which is the only one to call this. */
+    void useReset(@NonNull String agentId, @NonNull ChatResetUse.Pending use,
+                  @NonNull java.util.function.Consumer<ChatResetUse.Answer> listener) {
+        pool.execute(() -> {
+            ChatResetUse.Answer answer;
+            try {
+                JSONObject body = new JSONObject().put("operationId", use.operationId).put("available", use.available);
+                if (use.kind != null) body.put("id", use.kind);
+                answer = ChatResetUse.Answer.of(postJsonForObject(
+                    "/v1/usage/" + URLEncoder.encode(agentId, "UTF-8") + "/reset", body));
+            } catch (HttpError e) {
+                answer = ChatResetUse.Answer.of(e.code, e.body);
+            } catch (JSONException e) {
+                // Cut off on the way
+                answer = ChatResetUse.Answer.lost();
+            } catch (Exception e) {
+                answer = ChatResetUse.Answer.of(e);
+            }
+            ChatResetUse.Answer told = answer;
+            main.post(() -> listener.accept(told));
+        });
+    }
+
     public void fetchUsage(@NonNull Callback<java.util.Map<String, AgentUsage>> callback) {
         fetchUsage(null, callback);
     }

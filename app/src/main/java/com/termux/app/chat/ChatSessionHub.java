@@ -362,7 +362,8 @@ public final class ChatSessionHub {
                 || !java.util.Objects.equals(x.primaryPercent, y.primaryPercent)
                 || !java.util.Objects.equals(x.secondaryPercent, y.secondaryPercent)
                 || !java.util.Objects.equals(x.weeklyResetAt, y.weeklyResetAt)
-                || !java.util.Objects.equals(x.reset, y.reset)) {
+                || !java.util.Objects.equals(x.reset, y.reset)
+                || !java.util.Objects.equals(x.resets, y.resets)) {
                 return false;
             }
         }

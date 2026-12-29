@@ -842,7 +842,7 @@ step.)
   transcript, Codex's from the app-server's queue and OpenCode's from its inbox,
   so none of them depends on the screen; agy's from its log, with a current
   daemon.
-- **Edit a queued prompt.** *Edit* under a queued prompt takes it out of the
+- **Edit a queued prompt.** The *Edit* button under a queued prompt takes it out of the
   agent's queue and puts it into the composer, below what is written there and
   without sending it. Codex and OpenCode give prompts back one by one; Claude and
   agy only all together, so with several waiting the last one has *Edit all*, and
@@ -860,7 +860,9 @@ step.)
   the limit (a red card, also titled `Usage limit reached`), that one is enough
   and the amber card stays away, unless the agent will not resume by itself. It
   goes away when the limit ends, and the close button hides it for that limit
-  only. Claude reports it from its hooks and
+  only. When the account has a [saved reset](#saved-resets), the card offers it,
+  and for Claude it leads to the terminal; it then also shows below the agent's
+  own notice. Claude reports the limit from its hooks and
   status line; Codex when a rate-limit window reaches 100 %; OpenCode and agy
   have no live channel for it (the usage bars still show the meters).
 - **Newer harness.** When the daemon on a host speaks a newer version of its
@@ -869,6 +871,24 @@ step.)
   it for that host until the app starts again. A daemon that only gained features
   does not cause it.
 - **Usage and pace.** Usage bars and the weekly pace per agent account.
+- <a id="saved-resets"></a>**Saved resets.** Codex and Antigravity accounts can
+  have resets of their usage limits saved up. The app then says how many and
+  until when (`2 saved resets, the first until 5 Jan`) below the usage in the
+  conversation's sheet and below the agents of a new conversation, and the usage
+  limit card has **Use a saved reset**. It always asks first: what is refilled
+  and what is not, as far as the agent tells, until when it can be used, how many
+  are left after it, and that it is early while no limit is reached.
+
+  One press never uses two. The app notes the use down before the request leaves
+  it. If the answer gets lost it asks for the same one again, for about 20
+  seconds. After that, or when the app was restarted meanwhile, it says that the
+  outcome is not known. **Find out** asks again for the same use, and no other
+  one can start before that is answered. If the number of saved resets has
+  changed since it was shown, none is used and the app shows the new number.
+
+  Claude tells of its saved resets only in its terminal: at a limit the card has
+  **Open terminal**, where `/limit-reset` shows them. OpenCode has none. With a
+  daemon that does not tell of resets, nothing is shown.
 
 ### Notifications
 
@@ -938,6 +958,7 @@ The daemon declares what each agent supports. "Partial" says why.
 | Queue count (`N queued`) and every queued prompt | yes, from the transcript | yes, from the app-server | yes, from the inbox | yes, from its log |
 | Edit queued prompts | all together | one by one, not those with an image that is no file | one by one, not those with files, agents or skills | all together |
 | Usage limit card | yes | yes, a window at 100 % | no live channel | yes, from its log |
+| Saved resets | in its terminal (`/limit-reset`) | yes | has none | yes, while a window of it is open |
 | Effort and context share | yes, from the status line (needs `tmux-harness statusline`) | effort, and the context share from token usage | effort (model variant); cost, no context share | effort (model id suffix); tokens in context, no share, no cost |
 | Artifacts | yes | no | no | no |
 | Image chips | yes | no | no | no |

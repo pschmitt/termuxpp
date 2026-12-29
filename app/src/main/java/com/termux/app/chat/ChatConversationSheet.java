@@ -133,6 +133,15 @@ final class ChatConversationSheet {
         /** The "Shelve" row. */
         default void onShelve() { }
 
+        /** The account whose limits these are, to use a saved reset; null when that cannot be done from here. */
+        @Nullable
+        default ChatResetUse.Account account() {
+            return null;
+        }
+
+        /** "Use one" of the saved resets. */
+        default void onReset() { }
+
         /** The row about a move to another host; null when the conversation cannot be moved from here. */
         @Nullable
         default ChatShelf.Choice move() {
@@ -371,6 +380,11 @@ final class ChatConversationSheet {
         usageSection.addView(sectionLabel(context, "Usage", muted));
         ChatPaceSheet.Content usage = ChatPaceSheet.Content.inline(context);
         usageSection.addView(usage.view);
+        ChatResetUse.Account account = labels != null ? labels.account() : null;
+        if (account != null) usage.setAccount(account, () -> {
+            dialog.dismiss();
+            labels.onReset();
+        });
         body.addView(usageSection);
 
         View hooks = null;

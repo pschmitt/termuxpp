@@ -69,7 +69,7 @@ public class ChatNewSessionViewTest {
         @Override
         public void fetchUsage(@Nullable Map<String, String> commands, @NonNull Callback<Map<String, AgentUsage>> callback) {
             Map<String, AgentUsage> usage = new LinkedHashMap<>();
-            usage.put("claude", new AgentUsage("claude", 42, 61, null, null, null, 3.0, "builtin"));
+            usage.put("claude", new AgentUsage("claude", 42, 61, null, null, null, 3.0, "builtin", null));
             usage.put("claude-work", new AgentUsage("claude-work", 8, 23, null));
             usage.put("codex", new AgentUsage("codex", null, 88, null));
             callback.onSuccess(usage);

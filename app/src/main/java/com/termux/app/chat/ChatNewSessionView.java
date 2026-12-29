@@ -107,6 +107,8 @@ final class ChatNewSessionView extends LinearLayout {
     private final View hostScroll;
     private final View agentLabel;
     private final LinearLayout agentRows;
+    /** The saved resets of the chosen agent's account. */
+    private final ChatResetSheet.Line resetLine;
     private final Map<String, AgentRow> rows = new HashMap<>();
     private final View modelLabel;
     private final LinearLayout modelRow;
@@ -214,6 +216,9 @@ final class ChatNewSessionView extends LinearLayout {
         main.addView(agentLabel);
         agentRows = look.column();
         main.addView(agentRows);
+        resetLine = new ChatResetSheet.Line(context, look.accent);
+        resetLine.view.setPadding(look.dp(14), 0, look.dp(4), 0);
+        main.addView(resetLine.view);
         modelLabel = label(R.string.ui_new_model);
         main.addView(modelLabel);
         modelRow = new LinearLayout(context);
@@ -428,6 +433,7 @@ final class ChatNewSessionView extends LinearLayout {
         PanelLook.show(resumeRow, !terminal);
         PanelLook.show(agentLabel, !terminal);
         PanelLook.show(agentRows, !terminal);
+        bindResets();
         bindModels();
         bindHosts();
         bindButton();
@@ -576,6 +582,21 @@ final class ChatNewSessionView extends LinearLayout {
             }
             r.view.setContentDescription(a.label + ", " + r.line.getText());
         }
+        bindResets();
+    }
+
+    private void bindResets() {
+        ChatClient.AgentUsage u = usage == null || agent == null ? null : usage.get(agent.id);
+        String url = host.endpointUrl;
+        if (terminal || url == null) {
+            PanelLook.show(resetLine.view, false);
+            return;
+        }
+        ChatResetUse.Account account = new ChatResetUse.Account(host.name, url, agent.id, agent.label);
+        resetLine.bind(u == null ? null : u.resets, account,
+            () -> ChatResetSheet.show(getContext(), look.accent, account, u, false, () -> {
+                if (!closed) loadUsage();
+            }));
     }
 
     /** The fuller one of the usage windows, or -1 when none is known. */
