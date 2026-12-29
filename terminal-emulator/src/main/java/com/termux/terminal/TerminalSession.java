@@ -188,8 +188,23 @@ public final class TerminalSession extends TerminalOutput {
      * tmux a redraw follows. Input to the process is not affected.
      */
     public void setOutputPaused(boolean paused) {
+        long now = System.nanoTime();
+        if (paused) {
+            if (!mOutputGate.isPaused()) mPausedAtNs = now;
+        } else if (mOutputGate.isPaused() && mEmulator != null
+            && now - mPausedAtNs >= STALE_QUESTIONS_AFTER_MS * 1_000_000L) {
+            mEmulator.ignoreQuestionsFor(STALE_QUESTIONS_MS);
+        }
         mOutputGate.setPaused(paused);
     }
+
+    /** tmux waits 5 s for the answers to the questions it asks a terminal that attaches. */
+    private static final long STALE_QUESTIONS_AFTER_MS = 5000;
+
+    /** How long after a pause the output still is what was held back. */
+    private static final long STALE_QUESTIONS_MS = 1000;
+
+    private long mPausedAtNs;
 
     public boolean isOutputPaused() {
         return mOutputGate.isPaused();

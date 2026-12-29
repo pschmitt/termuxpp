@@ -149,10 +149,4 @@ final class ChatActivityFormat {
             default: return "shell";
         }
     }
-
-    /** True when {@code current} (as the daemon names the model) is the entry {@code option} offers. */
-    static boolean isCurrent(@Nullable String current, @NonNull ChatModels.ModelOption option) {
-        return current != null && (current.equalsIgnoreCase(option.id)
-            || shortModel(current).equals(shortModel(option.id)));
-    }
 }

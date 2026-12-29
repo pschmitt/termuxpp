@@ -14,26 +14,43 @@ final class ChatEffort {
     private ChatEffort() { }
 
     /**
-     * The efforts the model takes, the least first; empty when the host names none (or is too old to). The model
-     * is found by its id, by the id an alias stands for, by the alias, or (OpenCode, whose sessions may leave it
-     * out) without the provider.
+     * The one model of the list that is in use, or null: by its id, by the id an alias stands for, by an alias
+     * that does not tell, or (OpenCode, whose sessions may leave it out) without the provider.
+     */
+    @Nullable
+    static ChatModels.ModelOption current(@NonNull List<ChatModels.ModelOption> models, @Nullable String current) {
+        if (current == null || current.trim().isEmpty()) return null;
+        String id = current.trim();
+        String now = unsized(id);
+        for (ChatModels.ModelOption m : models) if (m.id.equals(id) || id.equals(m.resolved)) return m;
+        for (ChatModels.ModelOption m : models) if (unsized(m.id).equals(now)) return m;
+        for (ChatModels.ModelOption m : models) {
+            if (m.resolved != null && unsized(m.resolved).equals(now)) return m;
+        }
+        for (ChatModels.ModelOption m : models) if (m.resolved == null && isAlias(m, now)) return m;
+        for (ChatModels.ModelOption m : models) {
+            if (m.id.substring(m.id.indexOf('/') + 1).equals(now)) return m;
+        }
+        return null;
+    }
+
+    /** Whether the option is an alias ({@code opus}) that names the family of the model {@code now}. */
+    private static boolean isAlias(@NonNull ChatModels.ModelOption option, @NonNull String now) {
+        String id = unsized(option.id);
+        return id.matches("[a-z]+") && java.util.Arrays.asList(now.split("-")).contains(id);
+    }
+
+    /**
+     * The efforts the model takes, the least first; empty when the host names none (or is too old to). For a model
+     * that is not listed, those of its family.
      */
     @NonNull
     static List<String> levels(@NonNull List<ChatModels.ModelOption> models, @Nullable String current) {
         if (current == null || current.trim().isEmpty()) return Collections.emptyList();
+        ChatModels.ModelOption found = current(models, current);
+        if (found != null) return found.efforts;
         String now = unsized(current.trim());
-        for (ChatModels.ModelOption m : models) if (unsized(m.id).equals(now)) return m.efforts;
-        for (ChatModels.ModelOption m : models) {
-            if (m.resolved != null && unsized(m.resolved).equals(now)) return m.efforts;
-        }
-        List<String> parts = java.util.Arrays.asList(now.split("-"));
-        for (ChatModels.ModelOption m : models) {
-            String id = unsized(m.id);
-            if (id.matches("[a-z]+") && parts.contains(id)) return m.efforts;
-        }
-        for (ChatModels.ModelOption m : models) {
-            if (m.id.substring(m.id.indexOf('/') + 1).equals(now)) return m.efforts;
-        }
+        for (ChatModels.ModelOption m : models) if (isAlias(m, now)) return m.efforts;
         return Collections.emptyList();
     }
 

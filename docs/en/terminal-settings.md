@@ -1300,6 +1300,10 @@ remote build does not stall on a blocked terminal. When the app is shown again, 
 (`POST /v1/clients/resume`) and reading the output resumes right after, so the redraw arrives. The hosts that
 were suspended are remembered across a restart of the app and resumed when it starts.
 
+After a pause of five seconds or more the terminal leaves questions about itself (device attributes, version,
+modes, window size) unanswered for a second. tmux asks them when a client attaches and waits five seconds; an
+answer that comes later it hands to the program in its pane, as typed text (`?64;1;2;…c>41;320;0c`).
+
 ### Dead connections
 
 ssh's keepalive notices a dead connection only after minutes (`ServerAliveInterval=120` twice), and a phone

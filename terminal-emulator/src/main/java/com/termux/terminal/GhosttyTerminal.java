@@ -68,9 +68,10 @@ final class GhosttyTerminal {
         terminalReset(handle);
     }
 
-    void feed(byte[] data, int length) {
+    void feed(byte[] data, int length, boolean answers) {
         applyColors();
-        write(terminalFeed(handle, data, length));
+        byte[] answer = terminalFeed(handle, data, length);
+        if (answers) write(answer);
         int events = terminalEvents(handle);
         if ((events & 1) != 0) output.onBell();
         if ((events & 2) != 0) {

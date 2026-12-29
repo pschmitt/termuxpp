@@ -75,8 +75,9 @@ final class ChatModelSheet {
 
         LinearLayout list = new LinearLayout(context);
         list.setOrientation(LinearLayout.VERTICAL);
+        ChatModels.ModelOption inUse = ChatEffort.current(models, current);
         for (ChatModels.ModelOption m : models) {
-            boolean active = ChatActivityFormat.isCurrent(current, m);
+            boolean active = m == inUse;
             TextView row = new TextView(context);
             row.setText(m.label.equals(m.id) ? m.label : m.label + "  ·  " + m.id);
             row.setTextColor(active ? accent : fg);

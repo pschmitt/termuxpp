@@ -1320,7 +1320,7 @@ public final class TerminalEmulator {
     public void append(byte[] buffer, int length) {
         if (ghostty != null) {
             int previousHistory = ghostty.historyRows();
-            ghostty.feed(buffer, length);
+            ghostty.feed(buffer, length, !isQuiet());
             mScrollCounter += Math.max(0, ghostty.historyRows() - previousHistory);
             ghosttyViewport = Integer.MAX_VALUE;
             updateGhosttyScreen(0);
@@ -1735,7 +1735,7 @@ public final class TerminalEmulator {
                                     value = 0; // 0=not recognized, 3=permanently set, 4=permanently reset
                                 }
                             }
-                            mSession.write(String.format(Locale.US, "\033[?%d;%d$y", mode, value));
+                            answer(String.format(Locale.US, "\033[?%d;%d$y", mode, value));
                         } else {
                             unknownSequence(b);
                         }
@@ -2628,10 +2628,32 @@ public final class TerminalEmulator {
         if (xtVersion != null && !xtVersion.isEmpty()) sXtVersion = xtVersion;
     }
 
+    /** Until when ({@link System#nanoTime()}) questions about the terminal stay without an answer; 0 for never. */
+    private long mQuietUntilNs;
+
+    /**
+     * Leave questions about the terminal (device attributes, version, modes, window size) unanswered for
+     * {@code ms}. For output that was held back: whoever asked has stopped waiting, and tmux passes an answer that
+     * comes late to the program in its pane, as typed text.
+     */
+    public void ignoreQuestionsFor(long ms) {
+        mQuietUntilNs = System.nanoTime() + ms * 1_000_000L;
+    }
+
+    /** Answer a question about the terminal, check {@link #ignoreQuestionsFor(long)}. */
+    private void answer(String text) {
+        if (!isQuiet()) mSession.write(text);
+    }
+
+    private boolean isQuiet() {
+        if (mQuietUntilNs != 0L && System.nanoTime() - mQuietUntilNs >= 0L) mQuietUntilNs = 0L;
+        return mQuietUntilNs != 0L;
+    }
+
     private void doCsiBiggerThan(int b) {
         switch (b) {
             case 'q': // "${CSI}>q" or "${CSI}>0q". XTVERSION: report the terminal's name and version.
-                if (getArg0(0) == 0) mSession.write("\033P>|" + sXtVersion + "\033\\");
+                if (getArg0(0) == 0) answer("\033P>|" + sXtVersion + "\033\\");
                 break;
             case 'c': // "${CSI}>c" or "${CSI}>c". Secondary Device Attributes (DA2).
                 // Originally this was used for the terminal to respond with "identification code, firmware version level,
@@ -2644,7 +2666,7 @@ public final class TerminalEmulator {
                 // * vim checks xterm version number >140 for "Request termcap/terminfo string" functionality >276 for SGR
                 // mouse report.
                 // The third number is a keyboard identifier not used nowadays.
-                mSession.write("\033[>41;320;0c");
+                answer("\033[>41;320;0c");
                 break;
             case 'm':
                 // https://bugs.launchpad.net/gnome-terminal/+bug/96676/comments/25
@@ -3071,7 +3093,7 @@ public final class TerminalEmulator {
                 // The important part that may still be used by some (tmux stores this value but does not currently use it)
                 // is the first response parameter identifying the terminal service class, where we send 64 for "vt420".
                 // This is followed by a list of attributes which is probably unused by applications. Send like xterm.
-                if (getArg0(0) == 0) mSession.write("\033[?64;1;2;4;6;9;15;18;21;22c");
+                if (getArg0(0) == 0) answer("\033[?64;1;2;4;6;9;15;18;21;22c");
                 break;
             case 'd': // ESC [ Pn d - Vert Position Absolute
                 setCursorRow(Math.min(Math.max(1, getArg0(1)), mRows) - 1);
@@ -3158,17 +3180,17 @@ public final class TerminalEmulator {
                         mSession.write("\033[3;0;0t");
                         break;
                     case 14: // Report xterm window in pixels. Result is CSI 4 ; height ; width t
-                        mSession.write(String.format(Locale.US, "\033[4;%d;%dt", mRows * mCellHeightPixels, mColumns * mCellWidthPixels));
+                        answer(String.format(Locale.US, "\033[4;%d;%dt", mRows * mCellHeightPixels, mColumns * mCellWidthPixels));
                         break;
                     case 16: // Report xterm character cell size in pixels. Result is CSI 6 ; height ; width t
-                        mSession.write(String.format(Locale.US, "\033[6;%d;%dt", mCellHeightPixels, mCellWidthPixels));
+                        answer(String.format(Locale.US, "\033[6;%d;%dt", mCellHeightPixels, mCellWidthPixels));
                         break;
                     case 18: // Report the size of the text area in characters. Result is CSI 8 ; height ; width t
-                        mSession.write(String.format(Locale.US, "\033[8;%d;%dt", mRows, mColumns));
+                        answer(String.format(Locale.US, "\033[8;%d;%dt", mRows, mColumns));
                         break;
                     case 19: // Report the size of the screen in characters. Result is CSI 9 ; height ; width t
                         // We report the same size as the view, since it's the view really isn't resizable from the shell.
-                        mSession.write(String.format(Locale.US, "\033[9;%d;%dt", mRows, mColumns));
+                        answer(String.format(Locale.US, "\033[9;%d;%dt", mRows, mColumns));
                         break;
                     case 20: // Report xterm windows icon label. Result is OSC L label ST. Disabled due to security concerns:
                         mSession.write("\033]LIconLabel\033\\");

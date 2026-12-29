@@ -1,6 +1,7 @@
 package com.termux.app.chat;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
@@ -142,14 +143,29 @@ public class ChatActivityTest {
             new ChatModels.Task("x", "shell", "x", null, "running", 0, 0, null), 5));
     }
 
+    private static ChatModels.ModelOption model(String id, String resolved) {
+        return new ChatModels.ModelOption(id, id, resolved, Collections.emptyList());
+    }
+
     @Test
-    public void currentModelMatchesOptionsByShortName() {
-        ChatModels.ModelOption opus = new ChatModels.ModelOption("opus", "Opus");
-        ChatModels.ModelOption full = new ChatModels.ModelOption("claude-opus-4-7", "Opus 4.7");
-        assertTrue(ChatActivityFormat.isCurrent("opus", opus));
-        assertTrue(ChatActivityFormat.isCurrent("claude-opus-4-7", full));
-        assertFalse(ChatActivityFormat.isCurrent("claude-sonnet-5-5", full));
-        assertFalse(ChatActivityFormat.isCurrent(null, opus));
+    public void exactlyOneModelIsCurrent() {
+        ChatModels.ModelOption opus = model("opus", "claude-opus-5-6");
+        ChatModels.ModelOption wide = model("opus[1m]", "claude-opus-5-6[1m]");
+        ChatModels.ModelOption older = model("claude-opus-5-5", null);
+        java.util.List<ChatModels.ModelOption> list = Arrays.asList(opus, wide, older);
+        assertSame(older, ChatEffort.current(list, "claude-opus-5-5"));
+        assertSame(opus, ChatEffort.current(list, "claude-opus-5-6"));
+        assertSame(wide, ChatEffort.current(list, "claude-opus-5-6[1m]"));
+        assertSame(older, ChatEffort.current(list, "claude-opus-5-5[1m]"));
+        assertSame(opus, ChatEffort.current(list, "opus"));
+        // An alias that says what it stands for is not taken for another version
+        assertNull(ChatEffort.current(list, "claude-opus-4-7"));
+        assertNull(ChatEffort.current(list, null));
+        // One that does not say is
+        ChatModels.ModelOption vague = model("sonnet", null);
+        assertSame(vague, ChatEffort.current(Arrays.asList(opus, vague), "claude-sonnet-5-6"));
+        ChatModels.ModelOption hosted = model("anthropic/claude-haiku-5-5", null);
+        assertSame(hosted, ChatEffort.current(Arrays.asList(opus, hosted), "claude-haiku-5-5"));
     }
 
     private static ChatModels.Task task(String id, String kind, String status, long start, long end, String detail,
