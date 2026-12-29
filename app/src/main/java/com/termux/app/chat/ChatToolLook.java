@@ -33,6 +33,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -84,6 +85,44 @@ final class ChatToolLook {
     private static String toolName(@NonNull ChatModels.Item item) {
         String name = item.name != null && !item.name.isEmpty() ? item.name : "tool";
         return name.startsWith("default_api:") ? name.substring("default_api:".length()) : name;
+    }
+
+    /**
+     * Whether a step's images are what it was about: the agent looked at them, made them or sent them. A command, a
+     * search or a question only has them where its text names a file.
+     */
+    static boolean pictured(@NonNull ChatModels.Item item) {
+        if (item.kind != ChatModels.Kind.TOOL_CALL || item.images.isEmpty()) return false;
+        Sort sort = sort(item);
+        return sort != Sort.COMMAND && sort != Sort.SEARCH && !"AskUserQuestion".equals(toolName(item));
+    }
+
+    /** Images that stand together below the steps. */
+    static final class Pictures {
+        /** What the agent wrote to files that it sent, else empty. */
+        @NonNull final String caption;
+        @NonNull final List<ChatModels.ImageRef> images = new ArrayList<>();
+
+        Pictures(@NonNull String caption) {
+            this.caption = caption;
+        }
+    }
+
+    /** The images to show without opening a step, each once; those without a caption that follow each other in one row. */
+    @NonNull
+    static List<Pictures> pictures(@NonNull List<ChatModels.Item> items) {
+        List<Pictures> out = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (ChatModels.Item item : items) {
+            if (!pictured(item)) continue;
+            Pictures row = new Pictures("SendUserFile".equals(toolName(item)) && item.input != null
+                ? cutText(CAPTION, item.input).trim() : "");
+            for (ChatModels.ImageRef image : item.images) if (seen.add(image.url)) row.images.add(image);
+            Pictures last = out.isEmpty() ? null : out.get(out.size() - 1);
+            if (row.caption.isEmpty() && last != null && last.caption.isEmpty()) last.images.addAll(row.images);
+            else if (!row.caption.isEmpty() || !row.images.isEmpty()) out.add(row);
+        }
+        return out;
     }
 
     /** What a step did, in the agent's own words where it gave some; below it the command, folder or tool. */
@@ -166,8 +205,25 @@ final class ChatToolLook {
         return "";
     }
 
-    private static final Pattern CUT_COMMAND =
-        Pattern.compile("\"(?:command|cmd|CommandLine)\":\\s*(\"(?:[^\"\\\\]|\\\\.)*)");
+    private static final Pattern CUT_COMMAND = textOf("command|cmd|CommandLine");
+    private static final Pattern CAPTION = textOf("caption");
+
+    @NonNull
+    private static Pattern textOf(@NonNull String keys) {
+        return Pattern.compile("\"(?:" + keys + ")\":\\s*(\"(?:[^\"\\\\]|\\\\.)*)");
+    }
+
+    /** A text of a tool's JSON input, also when that was cut short; empty when it is not there. */
+    @NonNull
+    private static String cutText(@NonNull Pattern key, @NonNull String input) {
+        Matcher cut = key.matcher(input);
+        if (!cut.find()) return "";
+        try {
+            return new JSONArray("[" + cut.group(1) + "\"]").getString(0);
+        } catch (JSONException e) {
+            return "";
+        }
+    }
 
     /** The command of a step, also when its input came cut short. */
     @NonNull
@@ -175,13 +231,7 @@ final class ChatToolLook {
         if (item.input == null || item.input.isEmpty()) return "";
         String whole = command("shell", item.input).text;
         if (!whole.equals(item.input)) return whole;
-        Matcher cut = CUT_COMMAND.matcher(item.input);
-        if (!cut.find()) return "";
-        try {
-            return new JSONArray("[" + cut.group(1) + "\"]").getString(0);
-        } catch (JSONException e) {
-            return "";
-        }
+        return cutText(CUT_COMMAND, item.input);
     }
 
     static boolean isCommandTool(@Nullable String name) {

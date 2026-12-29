@@ -1133,6 +1133,9 @@ final class ChatPanels {
         private final FrameLayout topGrip;
         private final FrameLayout bottomGrip;
         private final SidewaysList list;
+        private final ChatLogFit fit = new ChatLogFit();
+        /** How the rows are set now; the size is in px. */
+        @NonNull private ChatLogFit.Setting setting = new ChatLogFit.Setting(0, false);
         private final RevealHost bodyHost;
         private final FrameLayout bodyContent;
         private final int codeBg;
@@ -1234,7 +1237,12 @@ final class ChatPanels {
             topGrip = grip(Gravity.CENTER);
             bottomGrip = grip(Gravity.CENTER);
 
-            list = new SidewaysList(c);
+            list = new SidewaysList(c) {
+                @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+                    super.onSizeChanged(w, h, oldw, oldh);
+                    if (w != oldw && refit()) toEnd();
+                }
+            };
             list.setAdapter(adapter);
             list.setHasFixedSize(false);
             list.addOnScrollListener(new RecyclerView.OnScrollListener() {
@@ -1967,11 +1975,34 @@ final class ChatPanels {
             bodyHost.resetReveal();
             shownCount = 0;
             list.resetSideways();
+            fit.reset();
+            refit();
             adapter.notifyDataSetChanged();
+        }
+
+        /** Sets the rows so that the log's lines fit the list's width; returns whether that changed them. */
+        private boolean refit() {
+            int width = list.getWidth();
+            float px = getResources().getDisplayMetrics().scaledDensity;
+            ChatLogFit.Setting next = width <= 0 ? new ChatLogFit.Setting(codeSp * px, false)
+                : fit.setting(width - 2 * dp(14) - 1, codeSp * px, ChatLogFit.LEAST_SP * px);
+            if (next.same(setting)) return false;
+            setting = next;
+            list.resetSideways();
+            adapter.notifyDataSetChanged();
+            return true;
+        }
+
+        private void toEnd() {
+            if (following && shownCount > 0) list.getLayoutManager().scrollToPosition(shownCount - 1);
         }
 
         void codeFontChanged() {
             list.resetSideways();
+            fit.setFace(codeFace);
+            ChatPanelContent c = content;
+            for (int i = 0; c != null && i < c.size(); i++) fit.measure(c.line(i));
+            refit();
             // The rows are made with the font: drop them all
             list.setAdapter(adapter);
             if (following && shownCount > 0) list.scrollToPosition(shownCount - 1);
@@ -2035,7 +2066,11 @@ final class ChatPanels {
             int old = shownCount;
             int now = c.visibleCount();
             shownCount = now;
-            if (change.all || old != now) {
+            if (change.all) for (int i = 0; i < now; i++) fit.measure(c.line(i));
+            else for (int idx : change.lines) fit.measure(c.line(idx));
+            if (refit()) {
+                // All rows are bound again
+            } else if (change.all || old != now) {
                 adapter.notifyDataSetChanged();
             } else {
                 for (int idx : change.lines) if (idx < now) adapter.notifyItemChanged(idx);
@@ -2058,26 +2093,45 @@ final class ChatPanels {
             @NonNull @Override public LineHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
                 TextView t = new TextView(parent.getContext());
                 t.setTypeface(codeFace);
-                t.setTextSize(codeSp);
+                t.setPaintFlags(t.getPaintFlags() | Paint.LINEAR_TEXT_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
                 t.setTextColor(fg);
-                t.setSingleLine(true);
                 t.setEllipsize(null);
                 t.setIncludeFontPadding(false);
                 t.setPadding(dp(14), 0, dp(14), 0);
-                t.setLayoutParams(new RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                    ChatPanelBodies.rowHeight(t)));
                 t.setGravity(Gravity.CENTER_VERTICAL);
+                t.setLayoutParams(new RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
                 return new LineHolder(t);
+            }
+
+            private void set(@NonNull LineHolder h) {
+                if (h.setting == setting) return;
+                h.setting = setting;
+                TextView t = h.text;
+                t.setTextSize(TypedValue.COMPLEX_UNIT_PX, setting.size);
+                t.setSingleLine(!setting.wrap);
+                int row = ChatPanelBodies.rowHeight(t);
+                Paint.FontMetricsInt m = t.getPaint().getFontMetricsInt();
+                // The rows of a wrapped line stand as far apart as lines do; the last has no spacing below it
+                int gap = setting.wrap ? Math.max(0, row - (m.descent - m.ascent)) : 0;
+                t.setLineSpacing(gap, 1f);
+                t.setPadding(dp(14), gap / 2, dp(14), gap - gap / 2);
+                t.setMinHeight(row);
+                ViewGroup.LayoutParams lp = t.getLayoutParams();
+                lp.height = setting.wrap ? ViewGroup.LayoutParams.WRAP_CONTENT : row;
+                t.setLayoutParams(lp);
             }
 
             @Override public void onBindViewHolder(@NonNull LineHolder h, int position) {
                 ChatPanelContent c = content;
+                set(h);
                 if (c == null || position >= c.size()) {
                     h.text.setText("");
                     return;
                 }
                 h.text.setText(ChatAnsi.render(c.line(position), dark, fg));
-                list.fit(h.text);
+                if (setting.wrap) h.text.scrollTo(0, 0);
+                else list.fit(h.text);
             }
 
             @Override public int getItemCount() {
@@ -2317,6 +2371,8 @@ final class ChatPanels {
 
     private static final class LineHolder extends RecyclerView.ViewHolder {
         final TextView text;
+        /** What the row is set for. */
+        @Nullable ChatLogFit.Setting setting;
 
         LineHolder(@NonNull TextView t) {
             super(t);

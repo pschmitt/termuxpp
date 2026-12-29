@@ -1232,7 +1232,8 @@ public class ChatPanelsTest {
 
     private static String wideSnapshot(int n, int chars) throws Exception {
         JSONArray lines = new JSONArray();
-        for (int i = 0; i < n; i++) lines.put(i % 2 == 0 ? "short" : String.join("", Collections.nCopies(chars, "x")));
+        for (int i = 0; i < n; i++) lines.put(i % 2 == 0 ? "short"
+            : "\u2502" + String.join("", Collections.nCopies(chars - 1, "x")));
         return new JSONObject().put("type", "snapshot").put("lines", lines).put("running", true).toString();
     }
 
@@ -1305,8 +1306,52 @@ public class ChatPanelsTest {
     }
 
     @Test
-    public void theLogUsesThePanelFontAndSize() throws Exception {
+    public void aLogIsMadeSmallerSoThatItsLinesFit() throws Exception {
+        openLogAtItsEnd();
+        SidewaysList list = panels.linesForTest();
+        float sp = c.getResources().getDisplayMetrics().scaledDensity;
+        assertEquals(12f * sp, ((TextView) list.getChildAt(0)).getTextSize(), 0.5f);
+        int height = list.getChildAt(0).getHeight();
+        // A line a bit wider than the panel comes
+        panels.onStreamMessage("{\"type\":\"update\",\"count\":81,\"changes\":[[80,\""
+            + String.join("", Collections.nCopies(52, "x")) + "\"]]}");
+        layout();
+        TextView last = (TextView) list.getChildAt(list.getChildCount() - 1);
+        assertEquals(52, last.length());
+        assertTrue("size " + last.getTextSize(), last.getTextSize() < 12f * sp && last.getTextSize() >= 9f * sp);
+        assertEquals(1, last.getLineCount());
+        assertTrue(last.getPaint().measureText(last.getText().toString())
+            <= last.getWidth() - last.getPaddingLeft() - last.getPaddingRight());
+        assertTrue(list.getChildAt(0).getHeight() < height);
+        assertFalse(list.canScrollHorizontally(1));
+        assertFalse("still at the end of the log", list.canScrollVertically(1));
+    }
+
+    @Test
+    public void linesMuchTooWideWrapAtTheFullSize() throws Exception {
+        openLogAtItsEnd();
+        panels.onStreamMessage("{\"type\":\"update\",\"count\":81,\"changes\":[[80,\""
+            + String.join(" ", Collections.nCopies(40, "words")) + "\"]]}");
+        layout();
+        SidewaysList list = panels.linesForTest();
+        TextView last = (TextView) list.getChildAt(list.getChildCount() - 1);
+        assertEquals(12f * c.getResources().getDisplayMetrics().scaledDensity, last.getTextSize(), 0.5f);
+        assertTrue(last.getLineCount() > 2);
+        assertTrue(last.getHeight() >= last.getLayout().getHeight());
+        assertFalse(list.canScrollHorizontally(1));
+        assertFalse("still at the end of the log", list.canScrollVertically(1));
+        assertEquals(list.getHeight() - list.getPaddingBottom(), last.getBottom());
+        // Short lines are as high as before
+        assertEquals(1, ((TextView) list.getChildAt(0)).getLineCount());
+        // The next log starts at its own size, on one line each
+        panels.close();
         openWideLog();
+        assertEquals(1, ((TextView) list.getChildAt(1)).getLineCount());
+    }
+
+    @Test
+    public void theLogUsesThePanelFontAndSize() throws Exception {
+        openLogAtItsEnd();
         SidewaysList list = panels.linesForTest();
         TextView row = (TextView) list.getChildAt(0);
         assertEquals(android.graphics.Typeface.MONOSPACE, row.getTypeface());

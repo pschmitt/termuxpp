@@ -147,6 +147,84 @@ public class ChatToolLookTest {
         return holder.container;
     }
 
+    private static ChatModels.Item withImages(String id, String name, String input, String... urls) {
+        List<ChatModels.ImageRef> images = new ArrayList<>();
+        for (String url : urls) images.add(new ChatModels.ImageRef(url, url, "image/png", null));
+        return new ChatModels.Item(id, ChatModels.Kind.TOOL_CALL, null, "", name,
+            "Bash".equals(name) ? "Bash: ls shots" : name, input, "seen", "ok", images);
+    }
+
+    private static List<ChatModels.Item> pictureSteps() {
+        return new ArrayList<>(Arrays.asList(
+            withImages("p1", "Bash", "{\"command\":\"ls shots\"}", "/a", "/named"),
+            withImages("p2", "Read", "{\"file_path\":\"/tmp/a.png\"}", "/a"),
+            withImages("p3", "mcp__browser__browser_take_screenshot", "{}", "/b", "/a"),
+            withImages("p4", "AskUserQuestion", "{}", "/asked"),
+            withImages("p5", "Grep", "{}", "/found"),
+            // Cut short, as the daemon sends a long input
+            withImages("p6", "SendUserFile", "{\"files\":[\"/tmp/c.png\"],\"caption\":\"The \\\"new\\\" page, before and", "/c")));
+    }
+
+    @Test
+    public void imagesTheAgentLookedAtOrSentStandBelowTheSteps() {
+        List<ChatToolLook.Pictures> rows = ChatToolLook.pictures(pictureSteps());
+        assertEquals(2, rows.size());
+        assertEquals("", rows.get(0).caption);
+        assertEquals(2, rows.get(0).images.size());
+        assertEquals("/a", rows.get(0).images.get(0).url);
+        assertEquals("/b", rows.get(0).images.get(1).url);
+        assertEquals("The \"new\" page, before and", rows.get(1).caption);
+        assertEquals("/c", rows.get(1).images.get(0).url);
+        assertTrue(ChatToolLook.pictures(work(false)).isEmpty());
+    }
+
+    private static ChatAdapter withPictures(Context c, List<String> opened) {
+        ChatAdapter adapter = new ChatAdapter(c, (urls, i) -> opened.add(urls.get(i)), p -> { });
+        ChatClient client = new ChatClient("http://127.0.0.1:1", null);
+        int[] colors = {0xFF4E79A7, 0xFFF28E2B, 0xFF59A14F, 0xFFB07AA1, 0xFF9C755F, 0xFFE15759};
+        String[] urls = {"/a", "/b", "/c", "/named", "/asked", "/found"};
+        for (int i = 0; i < urls.length; i++) {
+            Bitmap b = Bitmap.createBitmap(360, 240, Bitmap.Config.ARGB_8888);
+            b.eraseColor(colors[i]);
+            client.seedBitmap(urls[i], 720, b);
+        }
+        adapter.setClient(client);
+        return adapter;
+    }
+
+    private static void images(View v, List<View> out) {
+        if ("Image".contentEquals(v.getContentDescription() == null ? "" : v.getContentDescription())) out.add(v);
+        if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++)
+            images(((ViewGroup) v).getChildAt(i), out);
+    }
+
+    private static List<View> images(View v) {
+        List<View> out = new ArrayList<>();
+        images(v, out);
+        return out;
+    }
+
+    @Test
+    public void picturesShowOnceWithoutOpeningAStep() {
+        Context c = themed();
+        List<String> opened = new ArrayList<>();
+        ChatAdapter adapter = withPictures(c, opened);
+        adapter.submitList(pictureSteps());
+        LinearLayout row = bind(adapter, c, 0);
+        assertEquals(3, images(row).size());
+        assertTrue(text(row), text(row).contains("The \"new\" page, before and"));
+        images(row).get(2).performClick();
+        assertEquals(Collections.singletonList("/c"), opened);
+
+        // The opened steps do not show them again; what a command only names is in its own step
+        described(row, ChatToolLook.summary(pictureSteps()).text).performClick();
+        row = bind(adapter, c, 0);
+        assertEquals(3, images(row).size());
+        described(row, ChatToolLook.step(pictureSteps().get(0)).title).performClick();
+        row = bind(adapter, c, 0);
+        assertEquals(5, images(row).size());
+    }
+
     private static View described(View v, String start) {
         CharSequence d = v.getContentDescription();
         if (d != null && d.toString().startsWith(start)) return v;
@@ -228,6 +306,10 @@ public class ChatToolLookTest {
             LinearLayout col = new LinearLayout(c);
             col.setOrientation(LinearLayout.VERTICAL);
             col.setBackgroundColor(ContextCompat.getColor(c, R.color.ui_surface));
+            ChatAdapter pictures = withPictures(c, new ArrayList<>());
+            pictures.setTypography(null, sp);
+            pictures.submitList(pictureSteps());
+            col.addView(bind(pictures, c, 0));
             for (int open = 0; open < 2; open++) {
                 ChatAdapter adapter = new ChatAdapter(c, (urls, i) -> { }, p -> { });
                 adapter.setTypography(null, sp);

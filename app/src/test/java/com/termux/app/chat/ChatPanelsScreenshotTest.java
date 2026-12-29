@@ -55,10 +55,27 @@ public class ChatPanelsScreenshotTest {
         "GRADLE_RC=0",
         "", ""};
 
-    private static String snapshot(boolean running, Integer exit) throws Exception {
+    private static final String[] TABLE = {
+        "\u001b[1mbuild of the phone app\u001b[0m",
+        "\u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u252c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u252c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510",
+        "\u2502 step           \u2502 state      \u2502 time     \u2502",
+        "\u251c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u253c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u253c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2524",
+        "\u2502 unit tests     \u2502 \u001b[32mdone\u001b[0m       \u2502 4m 54s   \u2502",
+        "\u2502 release build  \u2502 \u001b[33mrunning\u001b[0m    \u2502 1m 12s   \u2502",
+        "\u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2534\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2534\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518"};
+
+    private static final String[] WIDE = {
+        "> Task :app:testDebugUnitTest",
+        "ChatPanelsTest > linesMuchTooWideWrapAtTheFullSize \u001b[32mPASSED\u001b[0m in 0.214 s, 48 tests completed, 2 skipped",
+        "\u001b[33mw: ChatOverlayController.java:2468:17 'getColor(int)' is deprecated, use the one that takes a theme\u001b[0m",
+        "\u001b[1;32mBUILD SUCCESSFUL\u001b[0m in 4m 54s"};
+
+    private String[] log = LOG;
+
+    private String snapshot(boolean running, Integer exit) throws Exception {
         JSONObject o = new JSONObject();
         o.put("type", "snapshot");
-        o.put("lines", new JSONArray(Arrays.asList(LOG)));
+        o.put("lines", new JSONArray(Arrays.asList(log)));
         o.put("running", running);
         o.put("exitStatus", exit == null ? JSONObject.NULL : exit);
         return o.toString();
@@ -75,6 +92,11 @@ public class ChatPanelsScreenshotTest {
             pulledOut = i / 4f;
             draw(dir, "panels-out-" + i + "-" + mode, 6);
         }
+        log = TABLE;
+        draw(dir, "panels-log-table-" + mode, 7);
+        log = WIDE;
+        draw(dir, "panels-log-wide-" + mode, 7);
+        log = LOG;
         for (ChatPanels.Layout l : ChatPanels.Layout.values()) {
             layout = l;
             String name = l.name().toLowerCase(java.util.Locale.ROOT);

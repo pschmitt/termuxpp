@@ -2579,10 +2579,20 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
             }
         }
 
-        // Images of tool calls are there without opening anything
-        List<ChatModels.ImageRef> groupImages = new ArrayList<>();
-        for (ChatModels.Item child : items) groupImages.addAll(child.images);
-        addImageStrip(root, groupImages, dp(4));
+        // What the agent looked at or sent is there without opening anything
+        for (ChatToolLook.Pictures pictures : ChatToolLook.pictures(items)) {
+            if (!pictures.caption.isEmpty()) {
+                TextView caption = new TextView(context);
+                caption.setText(pictures.caption);
+                caption.setTextColor(fg);
+                caption.setTextSize(fontSizeSp);
+                if (proseTypeface != null) caption.setTypeface(proseTypeface);
+                caption.setPadding(0, dp(6), 0, 0);
+                root.addView(caption, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            }
+            addImageStrip(root, pictures.images, dp(4));
+        }
     }
 
     private void bindActivityEntry(LinearLayout parent, ChatModels.Item item, ChatToolLook.Style style, boolean alone, int position) {
@@ -2642,6 +2652,8 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
             }
         }
         addRestLine(detail, shown, style.quiet, style.failed);
+        // Images it only names; the others stand below all steps, opened or not
+        if (!ChatToolLook.pictured(item)) addImageStrip(detail, item.images, dp(8));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.topMargin = dp(2);
@@ -2746,6 +2758,11 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
                 }
                 @Override
                 public void onError(@NonNull String message) { }
+                @Override
+                public void onNotFound(@NonNull String body, @NonNull String message) {
+                    // The file is gone: no empty frame for it
+                    iv.setVisibility(View.GONE);
+                }
             });
         }
         scroll.addView(row);

@@ -135,7 +135,7 @@ the section named in the first column.
 | `sessions.chat.composer.layout` | `traditional` | How the [message field](#composer) is laid out: `traditional` (the field over the whole width, the buttons in a row below it) or `compact` (one row, the buttons beside the field). |
 | `sessions.chat.panels.layout` | `sheet` | Where an open [panel](#panels) sits: `sheet`, `tabs`, `floating`, `reading` or `top`. See [Layouts](#panel-layouts). |
 | `sessions.chat.panels.font` | `terminal` | Font of the log, diff and file [panels](#panels): `terminal` (the font the terminal uses), `mono`, `sans`, `serif` or the path of a `.ttf` or `.otf` file. |
-| `sessions.chat.panels.font-size` | `12` | Text size of those panels in sp, 6 to 28. |
+| `sessions.chat.panels.font-size` | `12` | Text size of those panels in sp, 6 to 28. A log is made smaller where its lines would not fit. |
 | `sessions.background.pause-output-after`, `sessions.background.suspend-tmux-after` | `30`, `120` | Seconds in the background before the `ssh::tmux` sessions stop reading output and before the phone's tmux clients are suspended on the hosts; 0 is off. See [Battery](#battery). |
 | `sessions.chat.colors.accent` | theme accent | Accent colour (`#RRGGBB`): send button, active conversation, conversation list, the sidebar in the Chat View, default user bubble. |
 | `sessions.chat.colors.user-bubble` | the accent | Background of your messages. |
@@ -398,8 +398,14 @@ thinking, a terminal for commands, a pencil for edits, a magnifier for searches
 and a wrench for other tools. A step that failed says so in red, with the first
 line of its error under it (`⎿  Couldn't write file`). Tap a row for the whole of
 it: the command with its other arguments, the output, the diff or the thought,
-all selectable. A single step is its own line, and images of steps show without
-opening anything. The line counts of edits need a tmux-harness that sends them.
+all selectable. A single step is its own line. The line counts of edits need a
+tmux-harness that sends them.
+
+Images that the agent looked at, made (a browser's screenshot) or sent to you
+stand below that line without opening anything, each once, those it sent under
+their caption. Images that a command, a search or a question only names are in
+the opened step instead, so that a listing of files does not fill the
+conversation. An image whose file is gone is left out.
 
 An API or provider error of the agent (a 500 from a gateway, a rate or usage
 limit, a failed login) stands in the conversation where it happened, as a red
@@ -710,6 +716,10 @@ step.)
   of 4`. The "3/4" text and the drawer's bar follow the chat font size; the
   text of a log, diff or file has its own font and size (`sessions.chat.panels.font`,
   `sessions.chat.panels.font-size`).
+* **Width of a log.** A log's lines are as wide as its pane, which is mostly wider than a phone. The text is made
+  smaller until the widest line so far fits, down to 9 sp. Lines that would not fit even then wrap at the full
+  size, unless the log has something drawn with lines (a table, a tree): then it stays at 9 sp, keeps its rows and
+  scrolls sideways, all rows together. Turning the phone fits it again.
 * <a id="panel-layouts"></a>**Layouts.** `sessions.chat.panels.layout` says where the open panel sits. A change
   applies at once, also to an open panel.
 
@@ -739,7 +749,7 @@ step.)
   restores it; dragging or closing it ends that, too. Screen readers have `Hide the panel` and `Next panel`
   actions. A log is shown in the terminal font (or the one you set) with its colours (16, 256 and truecolor
   foregrounds and bold; nothing else); it follows the newest line until you scroll up.
-  Long lines do not wrap: drag a log, diff or file sideways to read on, all lines move
+  The long lines of a diff, a file or a log with a table do not wrap: drag them sideways to read on, all lines move
   together. A drag keeps to the direction it starts in, and new output does not move the
   view back to the left. Only one panel is open at a time: another tab swaps
   the body.
