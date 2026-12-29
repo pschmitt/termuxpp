@@ -130,7 +130,7 @@ installed Home Manager CLI. [Guest command reference](../../pkgs/nixpp/source/RE
 ## Session sidebar
 
 Both apps use an edge drawer for switching sessions. TermuxPP's lists the
-terminals together with their tmux windows and the agents in them, as one list
+agents by state and the terminals with their tmux windows, as one list
 or with the terminals on a rail; each edge has its own setting, for the
 terminal and for the Chat View ([Sidebars](terminal-settings.md#sidebars)). The
 `classic` value keeps the former session shelf, which the following

@@ -172,6 +172,65 @@ public class SidebarModelTest {
         assertFalse(new ChatModels.QuickOption("No", "respond", "deny").isOneTimeAllow());
     }
 
+    private static SidebarModel.Row row(String name, String state, long since, boolean pinned, Long rank) {
+        ChatModels.Session s = agent("devbox", "@" + name, "claude", name, state, null, null);
+        s.stateSinceMs = since;
+        s.pinned = pinned;
+        s.rank = rank;
+        return new SidebarModel.Row("c:" + name, null, null, s, name, "claude", state, null, true, false);
+    }
+
+    private static String states(SidebarModel.Row... rows) {
+        StringBuilder out = new StringBuilder();
+        for (SidebarModel.InState in : SidebarModel.byState(Arrays.asList(rows))) {
+            out.append(in.state).append(':');
+            for (SidebarModel.Row row : in.rows) out.append(' ').append(row.name);
+            out.append('\n');
+        }
+        return out.toString();
+    }
+
+    @Test
+    public void agentsAreInTheOrderOfTheirStates() {
+        assertEquals("waiting: b\nerror: e\nworking: a\ndone: c\nidle: d f g\n", states(row("a", "working", 5, false, null),
+            row("b", "waiting", 4, false, null), row("c", "done", 3, false, null), row("d", "idle", 9, false, null),
+            row("e", "error", 1, false, null), row("f", null, 8, false, null), row("g", "napping", 7, false, null)));
+        assertEquals("", states());
+    }
+
+    @Test
+    public void whatJoinsThoseThatWorkGoesToTheirEnd() {
+        assertEquals("working: old new\ndone: new2 old2\n", states(row("new", "working", 9, false, null),
+            row("old", "working", 1, false, null), row("old2", "done", 1, false, null), row("new2", "done", 9, false, null)));
+    }
+
+    @Test
+    public void pinsAndTheUsersOrderGoBeforeTheTime() {
+        assertEquals("working: pin second first none\n", states(row("none", "working", 1, false, null),
+            row("first", "working", 2, false, 20L), row("second", "working", 3, false, 10L), row("pin", "working", 9, true, null)));
+        assertEquals("One without a place is new there", "done: none second first\n", states(row("first", "done", 9, false, 20L),
+            row("second", "done", 3, false, 10L), row("none", "done", 1, false, null)));
+    }
+
+    @Test
+    public void aWindowInTwoTerminalsIsOneAgent() throws Exception {
+        List<SidebarModel.Terminal> twice = new ArrayList<>(terminals().subList(0, 1));
+        twice.add(0, new SidebarModel.Terminal("t9", 2, "again", null, false, "devbox",
+            windows(new String[] {"@1", "chat-panels", "claude", "working"}), null));
+        SidebarModel m = SidebarModel.build(twice, agents(), Collections.emptySet(), false, null, "Session %1$d");
+        List<SidebarModel.Row> rows = m.agents(m.groups);
+        assertEquals(3, rows.size());
+        assertEquals("The current terminal is the one to go to", "t1", rows.get(0).terminal);
+    }
+
+    @Test
+    public void theUsersOrderComesFromTheDaemon() throws Exception {
+        JSONObject o = new JSONObject().put("id", "claude:1").put("agent", "claude").put("rank", 7);
+        assertEquals(Long.valueOf(7), ChatModels.Session.fromJson(o).rank);
+        o.remove("rank");
+        assertNull(ChatModels.Session.fromJson(o).rank);
+    }
+
     @Test
     public void badgesThatLookTheSameGetTheLastLetter() throws Exception {
         List<SidebarModel.Terminal> t = Arrays.asList(

@@ -177,24 +177,79 @@ public class SidebarViewTest {
     public void newMeansAConversationInChatAndASessionInTheTerminal() throws Exception {
         find(view(false, false, true), "New conversation").performClick();
         find(view(false, false, false), context().getString(R.string.action_new_session)).performClick();
-        find(view(false, false, true), "Terminal").performClick();
+        ArrayList<View> found = new ArrayList<>();
+        view(false, false, true).findViewsWithText(found, "Terminal", View.FIND_VIEWS_WITH_TEXT);
+        // The heading of the windows comes first
+        assertEquals(2, found.size());
+        found.get(1).performClick();
         assertEquals(java.util.Arrays.asList("conversation", "session", "chat false"), events);
     }
 
     @Test
-    public void chatsAreNewestFirstAndWindowsFolded() throws Exception {
+    public void chatsAreGroupedByStateAndWindowsFolded() throws Exception {
         SidebarView view = view(false, false, true);
-        View photos = find(view, "photo-import, nas, ");
-        View panels = find(view, "chat-panels, devbox, ");
-        View backup = find(view, "backup-check, pi, ");
-        assertTrue(photos.getTop() < panels.getTop() && panels.getTop() < backup.getTop());
+        String[] order = {"Needs you, 1", "api-server", "Working, 2", "chat-panels, devbox, ", "photo-import, nas, ",
+            "Done, 1", "docs-site, devbox, ", "Idle, 1", "backup-check, pi, ", "On this device, 1", "~/projects", "Terminals, 3"};
+        int last = -1;
+        for (String text : order) {
+            View at = find(view, text);
+            assertNotNull(text, at);
+            while (at.getParent() instanceof View && !(at.getParent().getParent() instanceof android.widget.ScrollView)) at = (View) at.getParent();
+            assertTrue(text, at.getTop() >= last);
+            last = at.getTop();
+        }
+        assertNull("no empty groups", find(view, "Failed"));
         assertNotNull(find(view, "9 h"));
         assertNotNull("The card names its host", find(view, "devbox"));
         assertNull(find(view, "dotfiles"));
-        find(view, "4 terminal windows").performClick();
+        find(view, "Terminals, 3").performClick();
         assertNotNull(find(view, "dotfiles"));
-        find(view, "4 terminal windows").performClick();
+        find(view, "Terminals, 3").performClick();
         assertNull(find(view, "dotfiles"));
+    }
+
+    @Test
+    public void aStateFoldsWithItsCards() throws Exception {
+        SidebarView view = view(false, false, true);
+        find(view, "Needs you, 1").performClick();
+        assertNull(find(view, "Approve"));
+        find(view, "Working, 2").performClick();
+        assertNull(find(view, "chat-panels, "));
+        assertNotNull(find(view, "docs-site, "));
+        SidebarView next = view(false, false, true);
+        assertNull("remembered", find(next, "Approve"));
+        find(next, "Needs you, 1").performClick();
+        find(next, "Working, 2").performClick();
+        assertNotNull(find(next, "Approve"));
+    }
+
+    @Test
+    public void aRowGoesToItsNewStateAndTheOthersStay() throws Exception {
+        SidebarView view = view(false, false, true);
+        View panels = find(view, "chat-panels, ");
+        View docs = find(view, "docs-site, ");
+        View heading = find(view, "Working, 2");
+        List<ChatModels.Session> agents = new ArrayList<>(SidebarModelTest.agents());
+        agents.set(4, SidebarModelTest.agent("nas", "@7", "agy", "photo-import", "done", "Sorted 214 photos", null));
+        view.bind(model(true, agents));
+        lay(view, false);
+        assertSame(panels, find(view, "chat-panels, "));
+        assertSame(docs, find(view, "docs-site, "));
+        assertSame(heading, find(view, "Working, 1"));
+        assertTrue(find(view, "photo-import, ").getTop() > find(view, "Done, 2").getTop());
+    }
+
+    @Test
+    public void theTerminalSidebarGroupsAgentsTooAndKeepsTheTerminals() throws Exception {
+        SidebarView view = view(false, false, false);
+        for (String text : new String[] {"Needs you, 1", "Working, 1", "Done, 1", "Idle, 1", "devbox, 2", "pi, 1", "Other terminals, 1"})
+            assertNotNull(text, find(view, text));
+        assertNotNull("an agent names its terminal", find(view, "backup-check, pi, "));
+        assertTrue(find(view, "chat-panels, devbox, ").isSelected());
+        assertNotNull(find(view, "dotfiles, "));
+        find(view, "backup-check, pi, ").performClick();
+        find(view, "devbox, 2").performLongClick();
+        assertEquals(java.util.Arrays.asList("row backup-check", "actions t1"), events);
     }
 
     @Test
@@ -232,7 +287,7 @@ public class SidebarViewTest {
         lay(view, false);
         View header = find(view, "Shelf, 2 conversations");
         assertTrue(header.getTop() > find(view, "backup-check, pi, ").getTop());
-        assertTrue(header.getTop() < find(view, "4 terminal windows").getTop());
+        assertTrue(header.getTop() < find(view, "Terminals, 3").getTop());
         assertNull(find(view, "Rework the login page"));
         header.performClick();
         assertNotNull(find(view, "Rework the login page, devbox, ~/projects/shop"));
@@ -297,17 +352,16 @@ public class SidebarViewTest {
         View heading = find(view, "Other terminals");
         assertNotNull(heading);
         heading.performClick();
-        assertNotNull(find(view, "Other terminals · "));
+        assertTrue(labels(view) < rows);
         SidebarView again = view(false, false, false);
-        View folded = find(again, "Other terminals · ");
-        assertNotNull("remembered", folded);
-        folded.performClick();
+        assertEquals("remembered", labels(view), labels(again));
+        find(again, "Other terminals").performClick();
         assertEquals(rows, labels(again));
         SidebarView chat = view(false, false, true);
-        find(chat, "4 terminal windows").performClick();
+        find(chat, "Terminals, 3").performClick();
         SidebarView next = view(false, false, true);
         assertEquals("the windows without an agent too", labels(chat), labels(next));
-        find(next, "4 terminal windows").performClick();
+        find(next, "Terminals, 3").performClick();
     }
 
     private static int labels(View root) {
@@ -330,7 +384,7 @@ public class SidebarViewTest {
         for (boolean rail : new boolean[] {false, true}) for (boolean chat : new boolean[] {false, true})
             draw(view(rail, false, chat, chat ? 0xFF6E48AA : null), false, dir, (rail ? "rail" : "list") + (chat ? "-chat-" : "-terminal-") + theme);
         SidebarView open = view(false, false, true);
-        find(open, "4 terminal windows").performClick();
+        find(open, "Terminals, 3").performClick();
         lay(open, false);
         draw(open, false, dir, "open-chat-" + theme);
         SidebarView shelved = view(false, false, true);
@@ -354,7 +408,7 @@ public class SidebarViewTest {
         find(windows, "Other terminals").performClick();
         lay(windows, false);
         draw(windows, false, dir, "folded-terminal-" + theme);
-        find(windows, "Other terminals · ").performClick();
+        find(windows, "Other terminals").performClick();
         draw(view(true, true, true), true, dir, "rail-right-chat-" + theme);
     }
 

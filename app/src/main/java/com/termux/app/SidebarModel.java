@@ -334,6 +334,77 @@ final class SidebarModel {
         return "h:" + DaemonAgentNotifications.hostKey(item.host);
     }
 
+    /** The states of an agent as the list groups them, what needs the user first (as in tmux-harness's web UI). */
+    static final String[] STATES = {"waiting", "error", "working", "done", "idle"};
+
+    /** The agents in one state. */
+    static final class InState {
+        @NonNull final String state;
+        @NonNull final List<Row> rows = new ArrayList<>();
+
+        InState(@NonNull String state) {
+            this.state = state;
+        }
+    }
+
+    /**
+     * The rows by state, without the empty ones. Pinned ones first, then in the user's own order. A row that joins
+     * those that wait or work goes to their end, so that none above it moves; the others have the newest first.
+     */
+    @NonNull
+    static List<InState> byState(@NonNull List<Row> rows) {
+        List<InState> out = new ArrayList<>();
+        for (String state : STATES) {
+            InState in = new InState(state);
+            for (Row row : rows) if (state.equals(stateOf(row))) in.rows.add(row);
+            if (in.rows.isEmpty()) continue;
+            boolean newestLast = "waiting".equals(state) || "working".equals(state);
+            in.rows.sort((a, b) -> {
+                int c = Boolean.compare(b.chat != null && b.chat.pinned, a.chat != null && a.chat.pinned);
+                if (c == 0) c = byRank(rank(a), rank(b), newestLast);
+                if (c == 0) c = newestLast ? Long.compare(since(a), since(b)) : Long.compare(since(b), since(a));
+                return c != 0 ? c : a.id.compareTo(b.id);
+            });
+            out.add(in);
+        }
+        return out;
+    }
+
+    /** What the list does not know is idle. */
+    private static String stateOf(Row row) {
+        for (String state : STATES) if (state.equals(row.state)) return state;
+        return "idle";
+    }
+
+    /** One without a place in the user's order comes last where the newest does, else first. */
+    private static int byRank(@Nullable Long a, @Nullable Long b, boolean newestLast) {
+        if (a != null && b != null) return Long.compare(a, b);
+        if (a == null && b == null) return 0;
+        return (a == null) == newestLast ? 1 : -1;
+    }
+
+    @Nullable
+    private static Long rank(Row row) {
+        return row.chat == null ? null : row.chat.rank;
+    }
+
+    static long since(@NonNull Row row) {
+        return row.chat == null ? 0 : row.chat.stateSinceMs;
+    }
+
+    /** The agents of {@code from}, each once: two terminals can show the same window, and then the current one counts. */
+    @NonNull
+    List<Row> agents(@NonNull List<Group> from) {
+        java.util.Map<String, Row> rows = new java.util.LinkedHashMap<>();
+        for (int pass = 0; pass < 2; pass++) for (Group g : from) {
+            if (g.current != (pass == 0)) continue;
+            String host = DaemonAgentNotifications.hostKey(g.host);
+            for (Row row : g.rows) if (row.agent)
+                rows.putIfAbsent(chat ? row.id : (host.isEmpty() ? g.id : host) + "\n" + row.windowId, row);
+        }
+        return new ArrayList<>(rows.values());
+    }
+
     /** The agents that wait for the user, over all terminals. */
     @NonNull
     List<Row> waiting() {

@@ -806,6 +806,8 @@ public final class ChatModels {
         @Nullable public ApprovalDialog dialog;
         /** The user pinned the conversation: it is at the top of the list. */
         public boolean pinned;
+        /** Its place in the user's own order of the list, which the web UI sets by dragging; null without one. */
+        @Nullable public Long rank;
         /** {@link #title} is a name the user gave it, not the agent's own. */
         public boolean renamed;
         /** How far its move to another host is; null while it does not move, and from older daemons. */
@@ -896,6 +898,7 @@ public final class ChatModels {
             copy.stateSinceMs = stateSinceMs;
             copy.dialog = dialog;
             copy.pinned = pinned;
+            copy.rank = rank;
             copy.renamed = renamed;
             copy.moving = moving;
         }
@@ -975,6 +978,7 @@ public final class ChatModels {
             session.stateSinceMs = sinceMs(obj);
             session.dialog = ApprovalDialog.fromJson(obj.optJSONObject("dialog"));
             session.pinned = obj.optBoolean("pinned", false);
+            session.rank = obj.has("rank") && !obj.isNull("rank") ? obj.optLong("rank") : null;
             session.renamed = obj.optBoolean("renamed", false);
             return session;
         }

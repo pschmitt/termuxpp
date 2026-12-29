@@ -259,7 +259,7 @@ final class HostSessionList {
             && java.util.Objects.equals(a.permissionMode, b.permissionMode)
             && java.util.Objects.equals(a.hooks, b.hooks) && java.util.Objects.equals(a.moving, b.moving)
             && a.tasks.equals(b.tasks) && a.artifacts.equals(b.artifacts) && a.panels.equals(b.panels) && a.stateSinceMs == b.stateSinceMs
-            && sameDialog(a.dialog, b.dialog);
+            && a.pinned == b.pinned && java.util.Objects.equals(a.rank, b.rank) && sameDialog(a.dialog, b.dialog);
     }
 
     private static boolean sameDialog(ChatModels.ApprovalDialog a, ChatModels.ApprovalDialog b) {

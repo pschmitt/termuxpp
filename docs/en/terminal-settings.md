@@ -440,10 +440,8 @@ sidebar:
 
 These are the defaults. The values are:
 
-- `list`: every terminal and its tmux windows (or Zellij tabs) in one list,
-  grouped by terminal. Agents that wait for you are on top, with what they ask.
-  A plain approval can be allowed right there; **Open** and **Answer** go to the
-  agent.
+- `list`: everything in one list: the agents by state, then the terminals with
+  their other tmux windows (or Zellij tabs). See [Groups](#groups-of-the-list).
 - `rail`: the terminals on a rail at the edge, the windows of the chosen one
   beside it. A red dot marks a terminal with an agent that waits.
 - `classic`: the sidebar that the other `sidebar` settings describe, see
@@ -454,17 +452,38 @@ These are the defaults. The values are:
 In `list` and `rail`, agents show what they are doing under the name when the
 host runs tmux-harness. The switch at the bottom goes between the Chat View and
 the terminal. In the Chat View the rows are conversations, including those on
-hosts without a terminal here. `list` shows those of all hosts in one list, the
-most recently changed first, each with its host (when there are several), what
-it said last and how long it has been in its state. A host counts once however
+hosts without a terminal here. A host counts once however
 many terminals are attached to it: while its tmux-harness is connected, only the
 conversations that reports are listed, so a terminal that lost its connection
-adds no old ones. Windows without an agent are folded into one line at the end;
-choosing one of those goes to the terminal. In the terminal, a tap on
-a heading folds what is below it. The app remembers what is folded. Hold a row, a terminal's name or its button
+adds no old ones. Hold a row, a terminal's name or its button
 on the rail for the terminal's actions (rename, move, end). **+** starts a
 session (hold it to name the session) or, in the Chat View, a conversation;
 **+** beside the title of the rail opens a tmux window.
+
+### Groups of the list
+
+The agents stand below their state, in the same order as in tmux-harness's web
+UI: **Needs you**, **Failed**, **Working**, **Done**, **Idle**. Each heading has
+the state's icon and colour and says how many there are; a state that nobody is
+in has none. A row shows its host or terminal (when there are several), what the agent said last and
+how long it has been in its state.
+
+- Below **Needs you** are cards with what the agents ask. A plain approval can be
+  allowed right there; **Open** and **Answer** go to the agent.
+- Pinned conversations come first in their group, then those that were dragged into an order in
+  the web UI. The rest of **Needs you** and **Working** has the longest there
+  first, so a row that joins moves none above it; the other groups have the newest first.
+- While a finger is on the list nothing in it moves. What changed meanwhile shows
+  when the finger is lifted.
+- Tap a heading to fold its group, and again to unfold it. The app remembers it.
+
+After the agents come, in the Chat View, the [shelf](chat-view.md#shelf), **On this
+device** (terminals of the app without tmux) and **Terminals** (tmux windows
+without an agent, folded at first); choosing one of those goes to the terminal.
+In the terminal, each terminal has a heading of its own for its windows without
+an agent, and those without tmux are below **Other terminals**. The rail groups the
+conversations of the chosen host the same way in the Chat View; in the terminal it has the windows in
+the order of tmux.
 
 An open keyboard is put away before a sidebar slides in, and comes back when the
 sidebar closes.

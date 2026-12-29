@@ -42,6 +42,7 @@ public final class ConversationRow extends LinearLayout {
     @Nullable private ChatMoving moving;
     @Nullable private String lost;
     @Nullable private Boolean current;
+    private boolean grouped;
 
     public ConversationRow(@NonNull Context context, @NonNull PanelLook look, int background) {
         super(context);
@@ -121,6 +122,11 @@ public final class ConversationRow extends LinearLayout {
         setAlpha(opening ? 0.6f : 1f);
     }
 
+    /** Below the heading of its state, which then does not need an icon in every row; before {@code bind}. */
+    void setGrouped(boolean below) {
+        grouped = below;
+    }
+
     /** Whether the conversation has a pin; before {@code bind}, which describes the row. */
     void setPinned(boolean pinned) {
         PanelLook.show(pin, pinned);
@@ -162,7 +168,7 @@ public final class ConversationRow extends LinearLayout {
             : label.isEmpty() ? "" : Character.toUpperCase(label.charAt(0)) + label.substring(1);
         PanelLook.setText(sub, text);
         sub.setTextColor(moving != null ? look.muted : red || lost != null ? look.danger : look.dim);
-        boolean showState = badge != null && !"idle".equals(agentState);
+        boolean showState = !grouped && badge != null && !"idle".equals(agentState);
         if (showState) {
             state.setImageResource(badge.drawable);
             state.setImageTintList(ColorStateList.valueOf(red ? look.danger
