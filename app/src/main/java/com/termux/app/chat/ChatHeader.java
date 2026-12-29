@@ -27,6 +27,7 @@ import androidx.core.content.ContextCompat;
 import androidx.core.graphics.ColorUtils;
 
 import com.termux.R;
+import com.termux.app.HostLooks;
 import com.termux.app.terminal.TmuxAgentStateIcon;
 import com.termux.app.terminal.TmuxProgramIcon;
 
@@ -80,6 +81,8 @@ final class ChatHeader {
     private final ImageButton terminalBtn;
 
     @Nullable private String host;
+    /** The {@link HostLooks#version} on the line. */
+    private int looks;
     @Nullable private String place;
     @Nullable private String model;
     @Nullable private String effort;
@@ -371,7 +374,8 @@ final class ChatHeader {
         String nextHost = session.host != null && !session.host.isEmpty() ? session.host : null;
         String nextPlace = ChatBackground.windowPlace(session.tmuxSessionName, session.tmuxSession,
             session.windowIndex);
-        if (!Objects.equals(nextHost, host) || !Objects.equals(nextPlace, place)) {
+        if (!Objects.equals(nextHost, host) || !Objects.equals(nextPlace, place) || looks != HostLooks.version()) {
+            looks = HostLooks.version();
             host = nextHost;
             place = nextPlace;
             meta.setPlace(host, place);

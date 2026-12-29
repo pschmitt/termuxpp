@@ -32,6 +32,7 @@ import androidx.core.widget.NestedScrollView;
 
 import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.termux.R;
+import com.termux.app.HostLooks;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -295,6 +296,7 @@ final class ChatConversationSheet {
         hostLine.setSingleLine();
         hostLine.setEllipsize(TextUtils.TruncateAt.END);
         hostLine.setPadding(0, dp(context, 2), 0, dp(context, 12));
+        if (session.host != null && !session.host.isEmpty()) HostLooks.before(hostLine, session.host, muted, 15);
         body.addView(hostLine);
 
         View searchRow = null;

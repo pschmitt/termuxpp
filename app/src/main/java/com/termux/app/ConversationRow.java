@@ -76,7 +76,7 @@ public final class ConversationRow extends LinearLayout {
         top.addView(age, end);
         LinearLayout bottom = new LinearLayout(context);
         bottom.setGravity(Gravity.CENTER_VERTICAL);
-        host.setMaxWidth(look.dp(96));
+        host.setMaxWidth(look.dp(115));
         LayoutParams before = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
         before.setMarginEnd(look.dp(6));
         bottom.addView(host, before);
@@ -154,6 +154,7 @@ public final class ConversationRow extends LinearLayout {
         PanelLook.show(age, !when.isEmpty());
         PanelLook.setText(host, hostName);
         PanelLook.show(host, hostName != null);
+        HostLooks.before(host, hostName, look.muted, 14);
         boolean red = "waiting".equals(agentState) || "error".equals(agentState);
         TmuxAgentStateIcon badge = TmuxAgentStateIcon.forState(agentState);
         String label = badge != null ? getContext().getString(badge.label) : "";

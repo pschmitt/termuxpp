@@ -1644,6 +1644,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
     }
 
     public void applyExtraKeysFont(Typeface terminalTypeface) {
+        HostLooks.setFont(terminalTypeface);
         if (mExtraKeysView != null && "terminal".equals(mProperties.getExtraKeysFont()))
             mExtraKeysView.setKeyTypeface(TerminalAppearance.withWeight(terminalTypeface,
                 mProperties.getExtraKeysFontWeight()));

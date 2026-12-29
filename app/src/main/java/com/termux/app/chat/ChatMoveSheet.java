@@ -20,6 +20,7 @@ import androidx.core.widget.NestedScrollView;
 
 import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.termux.R;
+import com.termux.app.HostLooks;
 import com.termux.app.PanelLook;
 
 import org.json.JSONArray;
@@ -181,6 +182,9 @@ final class ChatMoveSheet {
         for (ChatMove.Place place : moves.places()) {
             LinearLayout row = row(R.drawable.ui_ic_computer, place.label,
                 place.connected ? null : context.getString(R.string.ui_move_not_connected));
+            ImageView image = (ImageView) row.getChildAt(0);
+            image.setImageTintList(null);
+            image.setImageDrawable(HostLooks.icon(context, place.label, look.muted));
             row.setEnabled(place.connected);
             row.setAlpha(place.connected ? 1f : 0.5f);
             if (place.connected) row.setOnClickListener(v -> plan(place));

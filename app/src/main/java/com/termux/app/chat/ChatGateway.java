@@ -7,9 +7,12 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+
+import com.termux.app.HostLooks;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -49,6 +52,8 @@ public final class ChatGateway {
     static final String ENDPOINT = "gateway://";
     private static final String STREAM = "/app/v1/stream?deflate=1";
     private static final int TIMEOUT_MS = 10_000;
+    /** How long the icons of the hosts are not asked for again. */
+    private static final long LOOKS_MS = 3_600_000;
     /** The gateway asks two hosts, and one counts what goes along. */
     private static final int MOVE_TIMEOUT_MS = 90_000;
     private static final long BACKOFF_START_MS = 1000;
@@ -114,6 +119,9 @@ public final class ChatGateway {
     /** A host that SSH reaches says that a conversation moves. */
     private boolean moving;
     private int lastChannel;
+    /** Since when the icons of the hosts are known; 0: they have to be asked for. */
+    private long looksAt;
+    private boolean askingLooks;
     @Nullable private String problem;
     @Nullable private ConnectivityManager.NetworkCallback network;
 
@@ -205,6 +213,7 @@ public final class ChatGateway {
                     forget();
                     account = fresh;
                     problem = null;
+                    looksAt = 0;
                     if (started) {
                         watchNetwork();
                         connectNow();
@@ -272,17 +281,26 @@ public final class ChatGateway {
     @NonNull
     private static JSONObject post(@NonNull String url, @NonNull String path, @Nullable String token,
                                    @NonNull JSONObject body, int timeoutMs) throws IOException, JSONException {
+        return send("POST", url, path, token, body, timeoutMs);
+    }
+
+    @NonNull
+    private static JSONObject send(@NonNull String method, @NonNull String url, @NonNull String path,
+                                   @Nullable String token, @Nullable JSONObject body, int timeoutMs)
+        throws IOException, JSONException {
         HttpURLConnection conn = (HttpURLConnection) new URL(url + path).openConnection();
         try {
             conn.setInstanceFollowRedirects(false);
             conn.setConnectTimeout(TIMEOUT_MS);
             conn.setReadTimeout(timeoutMs);
-            conn.setRequestMethod("POST");
-            conn.setDoOutput(true);
-            conn.setRequestProperty("Content-Type", "application/json");
+            conn.setRequestMethod(method);
             if (token != null) conn.setRequestProperty("Authorization", "Bearer " + token);
-            try (OutputStream out = conn.getOutputStream()) {
-                out.write(body.toString().getBytes(StandardCharsets.UTF_8));
+            if (body != null) {
+                conn.setDoOutput(true);
+                conn.setRequestProperty("Content-Type", "application/json");
+                try (OutputStream out = conn.getOutputStream()) {
+                    out.write(body.toString().getBytes(StandardCharsets.UTF_8));
+                }
             }
             int status = conn.getResponseCode();
             try (InputStream in = status < 400 ? conn.getInputStream() : conn.getErrorStream()) {
@@ -391,8 +409,33 @@ public final class ChatGateway {
 
     private void connect() {
         Account a = account;
-        if (!started || a == null || line != null || !isNeeded()) return;
-        line = new Line(a);
+        if (!started || a == null || line != null) return;
+        // Also when SSH reaches every host: only the gateway knows them
+        askLooks(a);
+        if (isNeeded()) line = new Line(a);
+    }
+
+    /** Asks for the icons and colours of the hosts. */
+    private void askLooks(@NonNull Account a) {
+        if (askingLooks || looksAt != 0 && SystemClock.elapsedRealtime() - looksAt < LOOKS_MS) return;
+        askingLooks = true;
+        inBackground(() -> {
+            JSONObject answer = null;
+            try {
+                answer = send("GET", a.url, "/app/v1", a.token, null, TIMEOUT_MS);
+            } catch (IOException | JSONException ignored) {
+                // With the next connection
+            }
+            JSONObject about = answer;
+            main.post(() -> {
+                askingLooks = false;
+                if (about == null || account != a) return;
+                looksAt = Math.max(1, SystemClock.elapsedRealtime());
+                JSONObject looks = about.optJSONObject("looks");
+                // An older gateway has none
+                if (looks != null && HostLooks.tell(looks) && listener != null) listener.onSessions();
+            });
+        });
     }
 
     /**

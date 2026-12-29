@@ -28,6 +28,7 @@ import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.snackbar.Snackbar;
 import com.termux.R;
 import com.termux.app.ConversationRow;
+import com.termux.app.HostLooks;
 import com.termux.app.PanelLook;
 
 import java.util.ArrayList;
@@ -679,6 +680,7 @@ public final class ChatConversationsSheet {
                 row.entry.filtered = hide;
                 row.swipe.setVisibility(hide ? View.GONE : View.VISIBLE);
             }
+            sig.append(HostLooks.version());
             if (sig.toString().equals(headerSig[0])) return;
             headerSig[0] = sig.toString();
             for (TextView h : headers) list.removeView(h);
@@ -694,6 +696,8 @@ public final class ChatConversationsSheet {
                 hostHeader.setBackground(look.pressable(Color.TRANSPARENT, dp(context, 16)));
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) hostHeader.setAccessibilityHeading(true);
                 setFolded(hostHeader, look, partOpen);
+                ChatModels.Session first = firsts.get(i).current[0];
+                if (severalHosts && !first.pinned) HostLooks.before(hostHeader, first.host, look.dim, 16);
                 hostHeader.setOnClickListener(v -> {
                     if (reorder.isBusy()) return;
                     ChatFolds.setOpen(context, "list:" + label, !partOpen);

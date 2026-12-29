@@ -26,6 +26,7 @@ import androidx.core.content.ContextCompat;
 import androidx.core.widget.NestedScrollView;
 
 import com.termux.R;
+import com.termux.app.HostLooks;
 import com.termux.app.PanelLook;
 import com.termux.app.terminal.TmuxProgramIcon;
 
@@ -123,6 +124,9 @@ final class ChatNewSessionView extends LinearLayout {
     private final LinearLayout chooser;
     private final EditText filter;
     private final TextView browsingPath;
+    /** To the folder above; it stays while the list scrolls. */
+    private final LinearLayout folderUp;
+    private final NestedScrollView folderScroll;
     private final LinearLayout folders;
     private final Runnable listFolders = this::listFolders;
 
@@ -317,10 +321,11 @@ final class ChatNewSessionView extends LinearLayout {
         browsingPath.setEllipsize(android.text.TextUtils.TruncateAt.START);
         browsingPath.setPadding(look.dp(14), look.dp(12), look.dp(14), look.dp(4));
         chooser.addView(browsingPath);
+        folderUp = look.column();
+        chooser.addView(folderUp);
         folders = look.column();
-        // The sheet keeps its height while a folder loads
-        folders.setMinimumHeight(look.dp(312));
-        NestedScrollView folderScroll = new NestedScrollView(context);
+        showFolderUp(null);
+        folderScroll = new NestedScrollView(context);
         folderScroll.addView(folders);
         chooser.addView(folderScroll, new LayoutParams(LayoutParams.MATCH_PARENT, 0, 1));
         addView(chooser, new LayoutParams(LayoutParams.MATCH_PARENT, 0, 1));
@@ -452,9 +457,9 @@ final class ChatNewSessionView extends LinearLayout {
         if (!only || terminal) for (ChatNewSessionSheet.HostOption h : hosts) {
             boolean busy = connecting.contains(key(h));
             int dot = h.connected ? good : busy ? warn : look.dim;
-            chip(hostRow, h.name, !onPhone() && h.name.equalsIgnoreCase(host.name), dot, () -> selectHost(h));
+            chip(hostRow, h.name, !onPhone() && h.name.equalsIgnoreCase(host.name), dot, h.name, () -> selectHost(h));
         }
-        if (terminal) chip(hostRow, string(R.string.ui_new_this_phone), onPhone() || hosts.isEmpty(), null, () -> {
+        if (terminal) chip(hostRow, string(R.string.ui_new_this_phone), onPhone() || hosts.isEmpty(), null, null, () -> {
             thisPhone = true;
             startPending = false;
             bindHosts();
@@ -484,7 +489,7 @@ final class ChatNewSessionView extends LinearLayout {
         folderPath.setText(shortHome(folder));
         folderRow.setContentDescription(string(R.string.ui_new_folder) + ", " + shortHome(folder));
         recentRow.removeAllViews();
-        for (String dir : recent) chip(recentRow, shortName(dir), dir.equals(folder), null, () -> {
+        for (String dir : recent) chip(recentRow, shortName(dir), dir.equals(folder), null, null, () -> {
             folder = dir;
             bindFolder();
         });
@@ -500,9 +505,9 @@ final class ChatNewSessionView extends LinearLayout {
         PanelLook.show(modelScroll, shown);
         modelRow.removeAllViews();
         if (!shown) return;
-        chip(modelRow, string(R.string.ui_new_default_model), model == null, null, () -> selectModel(null));
+        chip(modelRow, string(R.string.ui_new_default_model), model == null, null, null, () -> selectModel(null));
         for (ChatModels.ModelOption m : models)
-            chip(modelRow, m.label.isEmpty() ? m.id : m.label, m.id.equals(model), null, () -> selectModel(m.id));
+            chip(modelRow, m.label.isEmpty() ? m.id : m.label, m.id.equals(model), null, null, () -> selectModel(m.id));
     }
 
     private void selectModel(@Nullable String id) {
@@ -872,10 +877,10 @@ final class ChatNewSessionView extends LinearLayout {
                 PanelLook.setText(browsingPath, shortHome(browsing));
                 bindButton();
                 folders.removeAllViews();
-                if (listing.parent != null)
-                    folderEntry(string(R.string.ui_new_folder_up), R.drawable.ui_ic_arrow_up, look.muted, false, listing.parent);
+                folderScroll.scrollTo(0, 0);
+                showFolderUp(listing.parent);
                 for (ChatClient.DirEntry entry : listing.entries)
-                    folderEntry(entry.name, entry.isGitRepo ? R.drawable.ui_ic_program_git : R.drawable.ui_ic_program_files,
+                    folderEntry(folders, entry.name, entry.isGitRepo ? R.drawable.ui_ic_program_git : R.drawable.ui_ic_program_files,
                         entry.isGitRepo ? 0xFFF15A24 : look.muted, true, entry.path);
                 if (listing.entries.isEmpty()) addNote(string(R.string.ui_new_no_folders));
             }
@@ -888,7 +893,17 @@ final class ChatNewSessionView extends LinearLayout {
         });
     }
 
-    private void folderEntry(@NonNull String name, @DrawableRes int icon, int color, boolean into, @NonNull String path) {
+    /** {@code parent}: null when there is no folder above. */
+    private void showFolderUp(@Nullable String parent) {
+        folderUp.removeAllViews();
+        if (parent != null)
+            folderEntry(folderUp, string(R.string.ui_new_folder_up), R.drawable.ui_ic_arrow_up, look.muted, false, parent);
+        PanelLook.show(folderUp, parent != null);
+        // The sheet keeps its height while a folder loads, and without a folder above
+        folders.setMinimumHeight(look.dp(parent != null ? 264 : 312));
+    }
+
+    private void folderEntry(@NonNull LinearLayout parent, @NonNull String name, @DrawableRes int icon, int color, boolean into, @NonNull String path) {
         ImageView image = look.icon(20);
         image.setImageResource(icon);
         image.setImageTintList(ColorStateList.valueOf(color));
@@ -903,11 +918,12 @@ final class ChatNewSessionView extends LinearLayout {
         LinearLayout row = row(image, text, arrow);
         row.setBackground(look.pressable(Color.TRANSPARENT, look.dp(16)));
         row.setOnClickListener(v -> browse(path));
-        folders.addView(row, new LayoutParams(LayoutParams.MATCH_PARENT, look.dp(48)));
+        parent.addView(row, new LayoutParams(LayoutParams.MATCH_PARENT, look.dp(48)));
     }
 
     private void note(@NonNull String text) {
         folders.removeAllViews();
+        showFolderUp(null);
         addNote(text);
     }
 
@@ -970,7 +986,7 @@ final class ChatNewSessionView extends LinearLayout {
     }
 
     private void chip(@NonNull LinearLayout parent, @NonNull String label, boolean on, @Nullable Integer dot,
-                      @NonNull Runnable tapped) {
+                      @Nullable String computer, @NonNull Runnable tapped) {
         TextView view = look.text(14, on ? look.accent : look.muted, on);
         view.setText(label);
         view.setGravity(Gravity.CENTER_VERTICAL);
@@ -982,9 +998,11 @@ final class ChatNewSessionView extends LinearLayout {
             shape.setShape(GradientDrawable.OVAL);
             shape.setColor(dot);
             shape.setBounds(0, 0, look.dp(8), look.dp(8));
-            view.setCompoundDrawablesRelative(shape, null, null, null);
+            // The icon of a computer stands before its name
+            view.setCompoundDrawablesRelative(computer == null ? shape : null, null, computer == null ? null : shape, null);
             view.setCompoundDrawablePadding(look.dp(8));
         }
+        HostLooks.before(view, computer, look.muted, 17);
         view.setOnClickListener(v -> tapped.run());
         LayoutParams params = new LayoutParams(LayoutParams.WRAP_CONTENT, look.dp(40));
         params.setMarginEnd(look.dp(8));

@@ -94,6 +94,8 @@ final class SidebarView extends FrameLayout {
         final boolean line;
         /** The name of the part under a {@link Kind#LABEL}. */
         @Nullable String part;
+        /** The computer that a {@link Kind#LABEL} names. */
+        @Nullable String host;
         /** The conversation of a {@link Kind#SHELVED} row. */
         @Nullable ChatShelf.Item shelved;
 
@@ -439,6 +441,7 @@ final class SidebarView extends FrameLayout {
             }
             if (rows.isEmpty()) continue;
             boolean open = part(items, "label:" + g.id, g.name, rows.size(), g.terminal);
+            items.get(items.size() - 1).host = g.host;
             if (open) for (SidebarModel.Row row : rows) items.add(row(row, 52, true));
         }
         if (!single.isEmpty()) {
@@ -539,7 +542,9 @@ final class SidebarView extends FrameLayout {
         @Override
         void bind() {
             setText((TextView) view, item.text);
-            if (item.kind == Kind.LABEL) arrow((TextView) view, item.line);
+            if (item.kind != Kind.LABEL) return;
+            arrow((TextView) view, item.line);
+            HostLooks.before((TextView) view, item.host, dim, 16);
         }
     }
 
@@ -577,7 +582,7 @@ final class SidebarView extends FrameLayout {
         arrow = arrow.mutate();
         arrow.setBounds(0, 0, dp(20), dp(20));
         arrow.setTint(muted);
-        heading.setCompoundDrawablesRelative(null, null, arrow, null);
+        heading.setCompoundDrawablesRelative(heading.getCompoundDrawablesRelative()[0], null, arrow, null);
     }
 
     private final class ChatHolder extends Holder {
@@ -769,6 +774,7 @@ final class SidebarView extends FrameLayout {
             show(move, moving != null);
             setText(host, item.text);
             show(host, item.text != null);
+            HostLooks.before(host, item.text, host.getCurrentTextColor(), 14);
             top.sub.setTextColor(ColorUtils.blendARGB(danger, fg, 0.35f));
             ChatModels.QuickOption option = item.row.allow();
             boolean sent = answered.contains(item.row.question());

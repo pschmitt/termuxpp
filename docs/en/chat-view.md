@@ -103,6 +103,7 @@ the page can end it too. It is off until you connect.
 - Two hosts can serve the page under one address, so that one takes over when the
   other is down. The app follows by itself: the open conversation goes on, prompts
   for a host that is away wait, and it stays paired.
+- The gateway tells the [icons of the computers](#icons-of-the-computers).
 - Terminals still need SSH.
 - The app has a token of its own, which is worth as much as a shell on those hosts.
   It also lets the app [move conversations](#moving-to-another-host) between them.
@@ -173,7 +174,7 @@ phone. From left to right:
   Next to it the conversation's name, with the word `Compacting` after it while
   the agent compacts. Nothing moves while the header is not on screen
   or when Android's animations are off.
-- Under the name the computer and the window number (`host-a  7`), with the tmux
+- Under the name the computer, with [its icon](#icons-of-the-computers), and the window number (`host-a  7`), with the tmux
   session's name only when it is not `main` (`work:7`), then the usage pace. With
   the compact [composer](#composer) the model and the reasoning effort are here
   too, as far as they fit whole (the pace goes last); the traditional one has
@@ -183,6 +184,22 @@ phone. From left to right:
 - The button for [panels and background tasks](#panels-and-background-tasks),
   only when there are any.
 - The button to the terminal, the other view of the same window.
+
+### Icons of the computers
+
+Before a computer's name stands its icon in its colour, as in the web UI: in the
+header, the rows and headings of the list and the sidebar, the details of a
+conversation, the new conversation sheet and when a conversation moves. Only the
+icon is coloured, lighter or darker where the theme needs that.
+
+The icons come from the page the app is
+[connected to](#without-ssh-through-the-web-page), where `--host-looks` sets them
+(see tmux-harness's
+[web.md](https://github.com/pschmitt/tmux-harness/blob/main/docs/web.md#other-hosts)).
+They hold for hosts that SSH reaches, too. The app asks for them when it connects,
+at most once an hour, and keeps them for when there is no connection. A computer
+without one, or an app without the page, shows a server in the colour of the text.
+A character of a Nerd Font needs a terminal font that has it.
 
 ### Conversation list
 
@@ -330,7 +347,8 @@ The sheet looks like the sidebars. The switch at its top chooses what to start:
 
 Below the folder are the folders of the open conversations. **Change** opens
 the folder list of the host over the sheet; the back button or gesture leaves
-it without a change. A host that is not connected is connected as soon as it is
+it without a change. **Up one folder** stays above the list while it scrolls. A host
+that is not connected is connected as soon as it is
 chosen, and the button waits for it.
 
 **Resume a conversation**, on the Conversation side, opens the recorded

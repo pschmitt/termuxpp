@@ -106,6 +106,8 @@ final class SidebarModel {
         /** Whether the terminal has windows; one without is a single row. */
         final boolean windows;
         @Nullable final Integer color;
+        /** The computer the name stands for, or null. */
+        @Nullable String host;
         boolean current;
         @NonNull final List<Row> rows = new ArrayList<>();
 
@@ -159,6 +161,7 @@ final class SidebarModel {
             String name = own != null ? own : t.title != null ? t.title : String.format(unnamed, t.number);
             Group group = new Group("t:" + t.handle, name, own != null ? badge(own) : String.valueOf(t.number), t.handle,
                 windows, t.color, t.current);
+            group.host = windows ? t.host : null;
             if (!windows) {
                 group.rows.add(new Row(group.id, t.handle, null, null, name, null, null,
                     t.name != null ? t.title : null, false, t.current));

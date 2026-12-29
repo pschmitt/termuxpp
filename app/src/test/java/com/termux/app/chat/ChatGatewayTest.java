@@ -138,6 +138,8 @@ public class ChatGatewayTest {
                 status = agreed ? "200 OK" : "409 Conflict";
                 answer = agreed ? "{\"id\":7,\"from\":\"\",\"to\":\"far\",\"session\":\"claude:a\",\"phase\":\"waiting\"}"
                     : "{\"code\":\"not_movable\",\"message\":\"Stops\"}";
+            } else if (request.startsWith("GET /app/v1 ")) {
+                answer = "{\"version\":1,\"hosts\":[\"far\"],\"looks\":{\"desk\":{\"color\":\"#ff00af\",\"icon\":\"laptop\"}}}";
             } else if (request.contains("/agents")) {
                 answer = "{\"agents\":[{\"id\":\"claude\",\"kind\":\"claude\",\"command\":\"claude\"}]}";
             }
@@ -246,6 +248,23 @@ public class ChatGatewayTest {
         stream.tell(String.format(move, "done','arrived':'claude:b','x':'"));
         until(() -> gateway.gone("desk", "gateway://", "claude:a") != null);
         assertNull(gateway.moveOf("desk", null, "claude:a"));
+    }
+
+    @Test
+    public void learnsTheIconsOfTheHostsOnce() throws Exception {
+        com.termux.app.HostLooks.tell(new JSONObject());
+        int before = com.termux.app.HostLooks.version();
+        assertEquals("paired", pair("right"));
+        ChatSessionHub.get().start(ChatSessionHub.ON_SCREEN, "", null);
+        Stream stream = stream();
+        until(() -> com.termux.app.HostLooks.version() != before);
+        // The next connection does not ask again
+        stream.socket.close();
+        until(() -> {
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200));
+            return !streams.isEmpty();
+        });
+        assertEquals(1, requests.stream().filter(r -> r.equals("GET /app/v1")).count());
     }
 
     @Test

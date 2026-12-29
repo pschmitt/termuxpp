@@ -14,6 +14,7 @@ import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
 
 import com.termux.R;
+import com.termux.app.HostLooks;
 
 /**
  * The header's quiet second line: the computer and the window, as in tmux-harness's web UI, then what only the app
@@ -28,12 +29,14 @@ final class ChatHeaderMeta extends ViewGroup {
     private final TextView pace;
     private final TextView message;
     private final int gap;
+    private final int muted;
     private final boolean[] placed = new boolean[6];
 
     ChatHeaderMeta(@NonNull Context context, int muted) {
         super(context);
         gap = dp(10);
-        host = part(context, muted, R.drawable.ui_ic_computer);
+        this.muted = muted;
+        host = part(context, muted, 0);
         window = part(context, muted, R.drawable.ui_ic_terminal);
         window.setTypeface(Typeface.MONOSPACE);
         model = part(context, muted, 0);
@@ -73,6 +76,7 @@ final class ChatHeaderMeta extends ViewGroup {
     /** {@code window}: {@code 7} or {@code work:7}. */
     void setPlace(@Nullable String computer, @Nullable String place) {
         set(host, computer);
+        HostLooks.before(host, computer, muted, 14);
         set(window, place);
         window.setContentDescription(place == null ? null : "Window " + place);
         refresh();

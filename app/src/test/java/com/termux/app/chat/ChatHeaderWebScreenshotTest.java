@@ -55,7 +55,14 @@ public class ChatHeaderWebScreenshotTest {
             : Collections.singletonList(progress);
     }
 
+    @org.junit.After
+    public void forgetLooks() {
+        com.termux.app.HostLooks.tell(new org.json.JSONObject());
+    }
+
     private void headers(String night, String suffix, int widthDp) throws Exception {
+        com.termux.app.HostLooks.tell(new org.json.JSONObject("{\"devbox\":{\"color\":\"#ff00af\",\"icon\":\"laptop\"},"
+            + "\"pi\":{\"color\":\"#5c5cff\",\"icon\":\"board\"},\"nas\":{\"color\":\"#00cdcd\",\"icon\":\"nas\"}}"));
         RuntimeEnvironment.setQualifiers("w" + widthDp + "dp-h891dp-" + night + "-xxhdpi");
         Context c = new ContextThemeWrapper(RuntimeEnvironment.getApplication(),
             R.style.Theme_TermuxApp_DayNight_NoActionBar);

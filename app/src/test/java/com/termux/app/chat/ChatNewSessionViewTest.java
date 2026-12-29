@@ -415,6 +415,87 @@ public class ChatNewSessionViewTest {
         assertNotNull(find(view, "Folder, ~/projects/api"));
     }
 
+    /** Folders with more in them than the sheet can show; {@code /} has none above. */
+    private static final class ManyFolders extends Daemon {
+        @Override
+        public void listDirs(@Nullable String path, @Nullable String query, @NonNull Callback<DirListing> callback) {
+            boolean root = "/".equals(path);
+            List<DirEntry> entries = new ArrayList<>();
+            for (int i = 1; i <= 40; i++) {
+                String name = "project-" + i;
+                if (query == null || name.contains(query)) entries.add(new DirEntry(name, "/home/me/" + name, i % 3 == 0));
+            }
+            callback.onSuccess(new DirListing(root ? "/" : "/home/me", root ? "/" : "~", root ? null : "/", entries));
+        }
+    }
+
+    private static androidx.core.widget.NestedScrollView listOf(View folder) {
+        View v = folder;
+        while (!(v instanceof androidx.core.widget.NestedScrollView)) v = (View) v.getParent();
+        return (androidx.core.widget.NestedScrollView) v;
+    }
+
+    private static int topIn(View view, View root) {
+        int[] at = new int[2];
+        for (View v = view; v != root; v = (View) v.getParent()) at[1] += v.getTop() - ((View) v.getParent()).getScrollY();
+        return at[1];
+    }
+
+    private static void layHigh(View view, int dp) {
+        float d = view.getResources().getDisplayMetrics().density;
+        view.measure(View.MeasureSpec.makeMeasureSpec(Math.round(390 * d), View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(Math.round(dp * d), View.MeasureSpec.EXACTLY));
+        view.layout(0, 0, view.getMeasuredWidth(), view.getMeasuredHeight());
+    }
+
+    private void scrolledFolders(String suffix) throws Exception {
+        ChatNewSessionView view = view(new ManyFolders());
+        tap(view, "Folder, ");
+        androidx.core.widget.NestedScrollView list = listOf(find(view, "project-1"));
+        // The whole sheet, half of it, and what a keyboard leaves
+        for (int height : new int[] {820, 480, 330}) {
+            layHigh(view, height);
+            list.scrollTo(0, 0);
+            View up = find(view, "Up one folder");
+            int before = topIn(up, view);
+            list.scrollTo(0, 700);
+            assertEquals(700, list.getScrollY());
+            assertEquals("at " + height, before, topIn(up, view));
+            assertEquals("right above the list", before + up.getHeight(), topIn(list, view));
+            assertTrue("some of the list is left at " + height, list.getHeight() > 0);
+        }
+        assertTrue("a drag of the list still moves the sheet", list.isNestedScrollingEnabled());
+        lay(view);
+        list.scrollTo(0, 700);
+        save(view, "chat-new-folder-scrolled" + suffix);
+
+        // A filter keeps it. What waits a moment only runs in a window
+        android.app.Activity window = org.robolectric.Robolectric.buildActivity(android.app.Activity.class).setup().get();
+        window.setContentView(view);
+        search(view, "project-1");
+        lay(view);
+        assertNull(find(view, "project-2"));
+        assertNotNull(find(view, "Up one folder"));
+
+        // The folder above begins at its top, and has none above
+        list.scrollTo(0, 200);
+        tap(view, "Up one folder");
+        assertEquals(0, list.getScrollY());
+        assertNotNull(find(view, "Use /"));
+        assertNull(find(view, "Up one folder"));
+    }
+
+    @Test
+    public void theWayUpStaysWhileTheFoldersScroll() throws Exception {
+        scrolledFolders("");
+    }
+
+    @Test
+    @Config(qualifiers = "w390dp-h844dp-notnight-xhdpi")
+    public void theWayUpStaysInLight() throws Exception {
+        scrolledFolders("-light");
+    }
+
     @Test
     public void folderNames() {
         assertEquals("~", ChatNewSessionView.shortName("/home/me"));
@@ -435,7 +516,14 @@ public class ChatNewSessionViewTest {
         }
     }
 
+    @org.junit.After
+    public void forgetLooks() {
+        com.termux.app.HostLooks.tell(new org.json.JSONObject());
+    }
+
     private void pictures(String suffix) throws Exception {
+        com.termux.app.HostLooks.tell(new org.json.JSONObject("{\"devbox\":{\"color\":\"#ff00af\",\"icon\":\"laptop\"},"
+            + "\"pi\":{\"color\":\"#5c5cff\",\"icon\":\"board\"},\"nas\":{\"color\":\"#00cdcd\",\"icon\":\"nas\"}}"));
         ChatNewSessionView view = view();
         save(view, "chat-new" + suffix);
         tap(view, "Claude Auto, ");

@@ -48,6 +48,7 @@ public class TermuxApplication extends Application {
         // Set log config for the app
         setLogConfig(context);
 
+        HostLooks.init(context);
         com.termux.app.chat.ChatGateway.get().init(context);
 
         // Name this terminal to XTVERSION queries, from tmux among others.
