@@ -1725,13 +1725,16 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         } else if (isWaiting(item)) {
             // Sent, but the agent holds it until its turn ends
+            int muted = ContextCompat.getColor(context, R.color.ui_on_surface_variant);
+            float sp = Math.max(12.5f, fontSizeSp * 0.8f);
             TextView caption = new TextView(context);
-            caption.setText("\u23F1 Queued");
-            caption.setTextSize(11.5f);
-            caption.setTextColor(ColorUtils.setAlphaComponent(accent, 220));
+            caption.setText("Queued");
+            caption.setTextSize(sp);
+            caption.setTextColor(muted);
+            lineIcon(caption, R.drawable.ui_ic_schedule, muted, sp);
             TextView edit = takeBackButton(item);
             if (edit == null) {
-                caption.setPadding(0, dp(3), dp(6), 0);
+                caption.setPadding(0, dp(4), dp(6), 0);
                 root.addView(caption, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             } else {
@@ -1740,7 +1743,7 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
                 line.addView(caption);
                 LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                elp.setMarginStart(dp(6));
+                elp.setMarginStart(dp(12));
                 line.addView(edit, elp);
                 root.addView(line, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -1752,34 +1755,48 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
     static final int FAILED_COLOR = 0xFFF4A49A;
     static final int UNSURE_COLOR = 0xFFE9B96E;
 
-    /** A button in the line under a prompt: an icon and a word. */
+    /** A button in the line under a prompt: a small outlined pill, so that it is no more words beside the status. */
     @NonNull
     private TextView lineButton(@NonNull String label, int iconRes) {
         int fg = ContextCompat.getColor(context, R.color.ui_on_surface);
+        int surface = ContextCompat.getColor(context, R.color.ui_surface);
+        int accent = customAccentColor != null ? customAccentColor
+            : MaterialColors.getColor(context, dev.pschmitt.termux.shared.R.attr.termuxUiPrimary, fg);
         float sp = Math.max(12.5f, fontSizeSp * 0.8f);
         TextView button = new TextView(context);
         button.setText(label);
         button.setTextColor(fg);
         button.setTextSize(sp);
+        button.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
         button.setGravity(Gravity.CENTER_VERTICAL);
-        button.setMinHeight(dp(36));
-        button.setPadding(dp(10), 0, dp(6), 0);
-        android.graphics.drawable.Drawable icon = ContextCompat.getDrawable(context, iconRes);
-        if (icon != null) {
-            icon = icon.mutate();
-            icon.setTint(fg);
-            int size = Math.round(android.util.TypedValue.applyDimension(
-                android.util.TypedValue.COMPLEX_UNIT_SP, sp * 1.2f, context.getResources().getDisplayMetrics()));
-            icon.setBounds(0, 0, size, size);
-            button.setCompoundDrawablesRelative(icon, null, null, null);
-            button.setCompoundDrawablePadding(dp(5));
-        }
+        button.setMinHeight(dp(42));
+        lineIcon(button, iconRes, accent, sp);
+        GradientDrawable pill = new GradientDrawable();
+        pill.setCornerRadius(dp(20));
+        pill.setColor(ColorUtils.blendARGB(surface, fg, 0.08f));
+        pill.setStroke(dp(1), ColorUtils.blendARGB(surface, fg, 0.28f));
         GradientDrawable mask = new GradientDrawable();
-        mask.setCornerRadius(dp(12));
+        mask.setCornerRadius(dp(20));
         mask.setColor(0xFF000000);
-        button.setBackground(new android.graphics.drawable.RippleDrawable(
-            android.content.res.ColorStateList.valueOf(ColorUtils.setAlphaComponent(fg, 50)), null, mask));
+        // It can be hit a little above and below what is drawn. The padding comes after: an inset brings its own
+        button.setBackground(new android.graphics.drawable.InsetDrawable(new android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(ColorUtils.setAlphaComponent(fg, 50)), pill, mask),
+            0, dp(5), 0, dp(5)));
+        button.setPadding(dp(11), dp(5), dp(13), dp(5));
         return button;
+    }
+
+    /** An icon before the words of a line under a prompt, as high as they are. */
+    private void lineIcon(@NonNull TextView view, int iconRes, int color, float sp) {
+        android.graphics.drawable.Drawable icon = ContextCompat.getDrawable(context, iconRes);
+        if (icon == null) return;
+        icon = icon.mutate();
+        icon.setTint(color);
+        int size = Math.round(android.util.TypedValue.applyDimension(
+            android.util.TypedValue.COMPLEX_UNIT_SP, sp * 1.2f, context.getResources().getDisplayMetrics()));
+        icon.setBounds(0, 0, size, size);
+        view.setCompoundDrawablesRelative(icon, null, null, null);
+        view.setCompoundDrawablePadding(dp(5));
     }
 
     /**
@@ -1814,8 +1831,7 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         line.addView(label);
         if (!failure.unsure) {
             // In plain sight, not only in the menu. A prompt that may still arrive has it in the menu alone: sent
-            // again it could arrive twice. An icon and words, no shape around them: under a bubble that looks
-            // like another one
+            // again it could arrive twice
             TextView retry = lineButton(failure.waiting ? "Send now" : "Send again", R.drawable.ui_ic_refresh);
             retry.setOnClickListener(v -> {
                 if (failedPromptListener != null) failedPromptListener.onRetryPrompt(item.id, item.text);

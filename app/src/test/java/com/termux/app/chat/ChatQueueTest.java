@@ -73,7 +73,7 @@ public class ChatQueueTest {
             adapter.onBindViewHolder(holder, i);
             List<String> all = new ArrayList<>();
             texts(holder.itemView, all);
-            boolean waits = all.remove("\u23F1 Queued");
+            boolean waits = all.remove("Queued");
             out.add((waits ? "*" : "") + (all.isEmpty() ? "" : all.get(0)));
         }
         return out;

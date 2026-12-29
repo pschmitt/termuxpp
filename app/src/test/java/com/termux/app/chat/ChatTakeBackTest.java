@@ -250,6 +250,22 @@ public class ChatTakeBackTest {
         }
     }
 
+    /** The state is quiet words, what can be done a button that is easy to hit. */
+    @Test
+    public void statusAndActionsLookDifferent() throws Exception {
+        frame(EACH, "Then the docs");
+        TextView edit = buttons().get(0);
+        float density = context.getResources().getDisplayMetrics().density;
+        edit.measure(0, 0);
+        assertTrue(edit.getMeasuredHeight() >= 40 * density);
+        assertNotNull(edit.getBackground());
+        assertTrue(edit.getPaddingLeft() >= 10 * density);
+        TextView status = (TextView) ((ViewGroup) edit.getParent()).getChildAt(0);
+        assertEquals("Queued", status.getText().toString());
+        assertEquals(null, status.getBackground());
+        assertEquals(ContextCompat.getColor(context, R.color.ui_on_surface_variant), status.getCurrentTextColor());
+    }
+
     @Test
     public void rendersScreenshotsLight() throws Exception {
         render("light");
