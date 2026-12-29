@@ -78,6 +78,7 @@ public class HostLooksTest {
         assertEquals("one that cannot be read", Color.WHITE, inkOf(HostLooks.icon(c, "odd", Color.WHITE)));
         assertEquals("nothing known", Color.WHITE, inkOf(HostLooks.icon(c, "other", Color.WHITE)));
         assertEquals(R.drawable.ui_ic_host_laptop, HostLooks.drawable("laptop"));
+        assertEquals(R.drawable.ui_ic_host_nas, HostLooks.drawable("mini"));
         assertEquals(R.drawable.ui_ic_computer, HostLooks.drawable("spaceship"));
     }
 

@@ -180,6 +180,8 @@ public final class HostLooks {
             case "monitor": return R.drawable.ui_ic_host_monitor;
             case "home": return R.drawable.ui_ic_host_home;
             case "cloud": return R.drawable.ui_ic_host_cloud;
+            // Both a flat box with two lights
+            case "mini":
             case "nas": return R.drawable.ui_ic_host_nas;
             case "board": return R.drawable.ui_ic_host_board;
             case "router": return R.drawable.ui_ic_host_router;
