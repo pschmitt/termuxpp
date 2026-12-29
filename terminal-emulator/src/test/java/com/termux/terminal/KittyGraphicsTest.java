@@ -44,6 +44,31 @@ public class KittyGraphicsTest extends TerminalTestCase {
 
 
 
+    /** The start of a `PNG` that says it has the dimensions, which is all that is read of it here. */
+    private static String pngOf(int width, int height) {
+        byte[] png = Arrays.copyOf(Base64.getDecoder().decode(PNG_BASE64), PNG_LENGTH);
+        java.nio.ByteBuffer.wrap(png).putInt(16, width).putInt(20, height);
+        return Base64.getEncoder().encodeToString(png);
+    }
+
+    public void testImageTooLargeToBeDrawnIsRefused() {
+        withTerminalSized(10, 5);
+        int side = (int) Math.sqrt(TerminalBitmap.MAX_BITMAP_SIZE / 4.0);
+        assertTrue(TerminalBitmap.canDraw(side, side));
+        assertFalse(TerminalBitmap.canDraw(side + 1, side + 1));
+        assertFalse(TerminalBitmap.canDraw(Integer.MAX_VALUE, Integer.MAX_VALUE));
+
+        assertEnteringStringGivesResponse("\033_Ga=t,f=100,i=7;" + pngOf(side, side) + "\033\\",
+            "\033_Gi=7;OK\033\\");
+        // Its data is tiny, whatever it unpacks to
+        assertEnteringStringGivesResponse("\033_Ga=t,f=100,i=8;" + pngOf(20000, 10000) + "\033\\",
+            "\033_Gi=8;ENOSPC:image of 20000x10000 pixels is too large to be drawn\033\\");
+        assertEnteringStringGivesResponse("\033_Ga=p,U=1,i=8,c=2,r=2\033\\",
+            "\033_Gi=8;ENOENT:no image transmitted for image id\033\\");
+    }
+
+
+
     /* Capability queries (`a=q`). */
 
     public void testCapabilityQueryRespondsOk() {

@@ -1036,6 +1036,9 @@ than one layout. Images with a negative z-index are drawn under the text, and
 over the cell background colors unless the z-index is below -1,073,741,824.
 A relative placement whose parent is a virtual placement is positioned by the
 placeholders each time the screen is drawn, so it follows them when they move.
+An image that Android cannot draw because it is too large (more than 100 MB
+unpacked, 150 MB from Android 15 on, unless the device says otherwise) is not
+shown; a program that sent it as a Kitty image is told so (`ENOSPC`).
 
 On the ZF10, fzf 0.75.0 in the Nix guest can segfault in the Go runtime
 under either terminal engine. Running `GOMAXPROCS=1 fzf` avoids the crash

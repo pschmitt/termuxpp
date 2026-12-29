@@ -127,6 +127,8 @@ public final class TerminalRenderer {
         if (ops == null) return;
         if (ops.size() > 1) Collections.sort(ops, BITMAP_Z_ORDER);
         for (BitmapDrawOp op : ops) {
+            // The canvas of a view throws for a larger one
+            if (op.mBitmap.getByteCount() > TerminalBitmap.MAX_BITMAP_SIZE) continue;
             canvas.drawBitmap(op.mBitmap, op.mSrcRect, op.mDestRect, null);
         }
     }

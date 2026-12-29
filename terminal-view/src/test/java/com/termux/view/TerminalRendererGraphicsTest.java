@@ -6,6 +6,7 @@ import android.graphics.Paint;
 import android.graphics.Typeface;
 
 import com.termux.terminal.KittyPlaceholder;
+import com.termux.terminal.TerminalBitmap;
 import com.termux.terminal.TerminalEmulator;
 import com.termux.terminal.TerminalOutput;
 
@@ -16,11 +17,14 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
 
+import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 
 /** What {@link TerminalRenderer} draws of kitty graphics, on Robolectric's native graphics. */
 @RunWith(RobolectricTestRunner.class)
@@ -75,6 +79,45 @@ public class TerminalRendererGraphicsTest {
         int y = mRenderer.getFontLineSpacing() + mFontAscent + row * mRenderer.getFontLineSpacing() +
             mRenderer.getFontLineSpacing() / 2;
         return bitmap.getPixel(x, y);
+    }
+
+    /** A black image in one color, small however large its dimensions are. */
+    private static byte[] jpegOf(int width, int height) {
+        Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.RGB_565);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        bitmap.compress(Bitmap.CompressFormat.JPEG, 50, out);
+        bitmap.recycle();
+        return out.toByteArray();
+    }
+
+    @Test
+    public void imageTooLargeForTheCanvasIsNotDrawn() {
+        // Not a PNG, so its size is only known once it is decoded
+        int side = (int) Math.sqrt(TerminalBitmap.MAX_BITMAP_SIZE / 4.0) + 100;
+        String image = Base64.getEncoder().encodeToString(jpegOf(side, side));
+        for (int i = 0; i < image.length(); i += 4096) {
+            int end = Math.min(image.length(), i + 4096);
+            enter("\033_G" + (i == 0 ? "a=t,f=100,i=160,q=2," : "") + "m=" + (end < image.length() ? 1 : 0) + ";" +
+                image.substring(i, end) + "\033\\");
+        }
+        assertTrue(mTerminal.getKittyImageDataLength(160) > 0);
+        enter("\033_Ga=p,i=160,p=1,U=1,c=2,r=1,q=2\033\\");
+        String placeholder = new String(Character.toChars(KittyPlaceholder.CODE_POINT));
+        enter("\033[2;4H\033[38;5;160;58;5;1m" + placeholder + placeholder + "\033[0m");
+        render();
+        assertNull(mTerminal.getKittyImageBitmap(160));
+    }
+
+    @Test
+    public void imageScaledTooLargeForTheCanvasIsNotPlaced() {
+        String red = Base64.getEncoder().encodeToString(new byte[] {(byte) 255, 0, 0, (byte) 255});
+        // 20 columns by 4095 rows of large cells
+        mTerminal = new TerminalEmulator(new NullOutput(), 20, 6, 50, 100, 12, null);
+        enter("\033_Ga=T,f=32,s=1,v=1,i=1,c=20,r=4095,q=2;" + red + "\033\\");
+        assertEquals(' ', mTerminal.getScreen().getSelectedText(0, 0, 0, 0).concat(" ").charAt(0));
+        // The same image at a size that fits is
+        enter("\033_Ga=p,i=1,c=2,r=1,q=2\033\\");
+        assertEquals('+', mTerminal.getScreen().getSelectedText(0, 0, 0, 0).charAt(0));
     }
 
     @Test

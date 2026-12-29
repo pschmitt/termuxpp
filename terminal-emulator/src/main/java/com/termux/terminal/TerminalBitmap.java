@@ -105,6 +105,15 @@ public class TerminalBitmap {
      * - https://developer.android.com/topic/performance/memory
      */
     public static final int MAX_BITMAP_SIZE = initMaxBitmapSize();
+
+    /**
+     * Whether an `ARGB_8888` bitmap of the dimensions stays within {@link #MAX_BITMAP_SIZE}. Drawing
+     * a larger one throws, which ends the app.
+     */
+    public static boolean canDraw(int width, int height) {
+        return (long) width * height <= MAX_BITMAP_SIZE / 4;
+    }
+
     private static int initMaxBitmapSize() {
         // Synced with `RecordingCanvas.MAX_BITMAP_SIZE`.
         // - https://cs.android.com/android/platform/superproject/+/android-16.0.0_r1:frameworks/base/graphics/java/android/graphics/RecordingCanvas.java;l=42-50
@@ -734,6 +743,13 @@ public class TerminalBitmap {
         int height = (bitmapHeight + cellHeight - 1) / cellHeight;
         int s = 0;
 
+        // Every image of the cells comes through here, whatever its protocol and scaling. Checked
+        // before any cell is written.
+        if (!canDraw(Math.min(bitmapWidth, width * cellWidth), bitmapHeight)) {
+            throw new IllegalArgumentException("The bitmap of " + bitmapWidth + "x" + bitmapHeight +
+                " pixels is larger than the max bitmap size " + MAX_BITMAP_SIZE);
+        }
+
         // The bitmaps of the cells that are overwritten by this bitmap may no longer be referenced by
         // any cell afterwards, in which case they must be released, otherwise a client that displays
         // a new image at the same position for every frame would keep all of them in memory.
@@ -897,8 +913,8 @@ public class TerminalBitmap {
         
         Bitmap newBitmap;
         try {
-            int newBitmapSize = bitmapWidth * bitmapHeight * 4;
-            if (newBitmapSize < 0 || newBitmapSize > MAX_BITMAP_SIZE) {
+            long newBitmapSize = (long) bitmapWidth * bitmapHeight * 4;
+            if (newBitmapSize > MAX_BITMAP_SIZE) {
                 Logger.logError(client, logTag, "The new " + label + " bitmap after resize with" +
                     " width " + bitmapWidth + " and height " + bitmapHeight +
                     " has size " + newBitmapSize + " greater than max bitmap size " + MAX_BITMAP_SIZE);

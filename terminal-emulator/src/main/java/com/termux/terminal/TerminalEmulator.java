@@ -493,6 +493,8 @@ public final class TerminalEmulator {
         long mLoopsRemaining = 0;
         long mLastFrameTimeMs = 0;
 
+        private boolean mDecodeFailed = false;
+
         KittyStoredImage(int format, byte[] image, int pixelWidth, int pixelHeight, long imageNumber) {
             mFormat = format;
             mImage = image;
@@ -502,8 +504,10 @@ public final class TerminalEmulator {
         }
 
         synchronized Bitmap getOrDecodeBaseBitmap() {
-            if (mDecodedBitmap != null) return mDecodedBitmap;
+            if (mDecodedBitmap != null || mDecodeFailed) return mDecodedBitmap;
             mDecodedBitmap = decodeKittyBitmap(mFormat, mImage, mPixelWidth, mPixelHeight);
+            // The renderer asks for every frame
+            mDecodeFailed = mDecodedBitmap == null;
             return mDecodedBitmap;
         }
 
@@ -654,6 +658,7 @@ public final class TerminalEmulator {
                     if (th <= 0) th = bh;
                 }
                 if (tw != bw || th != bh) {
+                    if (!TerminalBitmap.canDraw(tw, th)) return null;
                     result = Bitmap.createScaledBitmap(result, tw, th, true);
                 }
             }
@@ -798,11 +803,16 @@ public final class TerminalEmulator {
     private static Bitmap decodeKittyBitmap(int format, byte[] image, int pixelWidth, int pixelHeight) {
         if (image == null || image.length == 0) return null;
         if (format == KittyImage.FORMAT__PNG) {
+            // What it is may be another format than PNG, whose size only the decoder tells.
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            BitmapFactory.decodeByteArray(image, 0, image.length, bounds);
+            if (!TerminalBitmap.canDraw(bounds.outWidth, bounds.outHeight)) return null;
             return BitmapFactory.decodeByteArray(image, 0, image.length);
         }
-        if (pixelWidth <= 0 || pixelHeight <= 0) return null;
+        if (pixelWidth <= 0 || pixelHeight <= 0 || !TerminalBitmap.canDraw(pixelWidth, pixelHeight)) return null;
         int bpp = KittyImage.getBytesPerPixel(format);
-        if (bpp <= 0 || image.length < pixelWidth * pixelHeight * bpp) return null;
+        if (bpp <= 0 || image.length < (long) pixelWidth * pixelHeight * bpp) return null;
         int[] colors = new int[pixelWidth * pixelHeight];
         if (bpp == 4) {
             for (int i = 0; i < colors.length; i++) {
@@ -3702,6 +3712,12 @@ public final class TerminalEmulator {
                 pixelWidth = pngDims[0];
                 pixelHeight = pngDims[1];
             }
+        }
+        // A virtual placement draws the image itself, not a copy scaled to its cells.
+        if (pixelWidth > 0 && pixelHeight > 0 && !TerminalBitmap.canDraw(pixelWidth, pixelHeight)) {
+            kittyImage.setStateFailed(KittyImage.ERROR__ENOSPC, "image of " + pixelWidth + "x" + pixelHeight +
+                " pixels is too large to be drawn");
+            return;
         }
         KittyStoredImage storedImage = new KittyStoredImage(kittyImage.getFormat(),
             decoded, pixelWidth, pixelHeight, imageNumber);
