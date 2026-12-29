@@ -230,4 +230,78 @@ public class ChatQueueTest {
         queue("for a");
         assertEquals(Arrays.asList("go", "*for a"), shown());
     }
+
+    private static final String UPLOADS = "/home/me/.cache/tmux-harness/uploads/0123456789abcdef01234567_";
+
+    /** All texts of the row at {@code i}. */
+    private List<String> row(int i) {
+        ChatAdapter.Holder holder = adapter.onCreateViewHolder(new FrameLayout(context), adapter.getItemViewType(i));
+        adapter.onBindViewHolder(holder, i);
+        List<String> all = new ArrayList<>();
+        texts(holder.itemView, all);
+        return all;
+    }
+
+    @Test
+    public void aFileIsShownByItsNameAndItsPromptOnce() {
+        adapter.addOptimisticUser("Look at this", Collections.emptyList(), Collections.singletonList("screen.mp4"));
+        assertEquals(Arrays.asList("screen.mp4", "Look at this"), row(2));
+        queue(UPLOADS + "screen.mp4\nLook at this");
+        assertEquals(3, shown().size());
+        assertEquals(Arrays.asList("screen.mp4", "Look at this"), row(2).subList(0, 2));
+        adapter.upsert(user("u2", UPLOADS + "screen.mp4\nLook at this"));
+        queue();
+        assertEquals(3, shown().size());
+        assertEquals("u2", adapter.rowId(2));
+        assertEquals(Arrays.asList("screen.mp4", "Look at this"), row(2));
+    }
+
+    @Test
+    public void aFileAloneIsShownOnce() {
+        adapter.addOptimisticUser("", Collections.emptyList(), Collections.singletonList("notes.pdf"));
+        queue(UPLOADS + "notes.pdf");
+        assertEquals(3, shown().size());
+        adapter.upsert(user("u2", UPLOADS + "notes.pdf"));
+        queue();
+        assertEquals(Arrays.asList("go", "On it", "notes.pdf"), shown());
+    }
+
+    @Test
+    public void onlyUploadsBeforeTheTextAreFiles() {
+        ChatUploadPaths two = ChatUploadPaths.of("[Image #1] '" + UPLOADS + "a.png' " + UPLOADS + "b.txt  Read  both");
+        assertEquals(Arrays.asList("a.png", "b.txt"), two.names);
+        assertEquals("[Image #1] Read  both", two.text);
+        String quoted = "What is " + UPLOADS + "a.png for?";
+        assertEquals(quoted, ChatUploadPaths.of(quoted).text);
+        assertEquals("a.png", ChatUploadPaths.words(UPLOADS + "a.png"));
+    }
+
+    @Test
+    @org.robolectric.annotation.Config(qualifiers = "w411dp-h800dp-notnight-420dpi")
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    public void screenshotFiles() throws Exception {
+        String dir = System.getenv("TPP_SCREENSHOTS");
+        if (dir == null || dir.isEmpty()) return;
+        new java.io.File(dir).mkdirs();
+        adapter.upsert(user("u2", UPLOADS + "screen-recording.mp4\nWhy does the list jump here?"));
+        adapter.addOptimisticUser("", Collections.emptyList(), Collections.singletonList("notes.pdf"));
+        adapter.addOptimisticUser("And these two", Collections.emptyList(),
+            Arrays.asList("report.csv", "a-file-with-a-very-long-name-that-does-not-fit-the-bubble-of-a-phone.tar.gz"));
+        queue(UPLOADS + "notes.pdf", UPLOADS + "report.csv And these two");
+        androidx.recyclerview.widget.RecyclerView rv = new androidx.recyclerview.widget.RecyclerView(context);
+        rv.setBackgroundColor(androidx.core.content.ContextCompat.getColor(context, R.color.ui_surface));
+        rv.setLayoutManager(new androidx.recyclerview.widget.LinearLayoutManager(context));
+        rv.setAdapter(adapter);
+        float d = context.getResources().getDisplayMetrics().density;
+        int w = Math.round(411 * d);
+        int h = Math.round(520 * d);
+        rv.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
+        rv.layout(0, 0, w, h);
+        Bitmap bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        rv.draw(new android.graphics.Canvas(bitmap));
+        try (java.io.FileOutputStream out = new java.io.FileOutputStream(new java.io.File(dir, "prompt-files.png"))) {
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, out);
+        }
+    }
 }

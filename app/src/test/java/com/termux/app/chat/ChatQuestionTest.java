@@ -492,4 +492,23 @@ public class ChatQuestionTest {
         assertTrue(normalSize > 0);
         assertEquals(1.5f, bigSize / normalSize, 0.01f);
     }
+
+    @Test
+    public void claudeAsksBeforeItSwitchesTheModelAtWork() throws Exception {
+        ChatModels.ApprovalDialog d = ChatModels.ApprovalDialog.fromJson(new org.json.JSONObject(
+            "{\"kind\":\"model-change\",\"question\":\"Switch model?\",\"detail\":[\"Your next response will be slower and use "
+                + "more tokens\",\"This conversation is cached for the current model.\"],\"options\":[{\"key\":\"1\",\"label\":"
+                + "\"Yes, switch to Opus 5.6\",\"selected\":true},{\"key\":\"2\",\"label\":\"No, go back\",\"selected\":false}]}"));
+        assertFalse("a prompt is no answer to it", ChatOverlayController.composerAnswersQuestion(d, null));
+        for (String[] answer : new String[][] {{"Yes, switch to Opus 5.6", "option:1"}, {"No, go back", "option:2"}}) {
+            Log log = new Log();
+            ChatQuestionCard card = card(ChatQuestionModel.from(d), log);
+            assertTrue(hasText(card, "Switch model?\nYour next response will be slower and use more tokens "
+                + "This conversation is cached for the current model."));
+            rowOf(card, answer[0]).performClick();
+            button(card, "Answer").performClick();
+            assertEquals(1, log.calls.size());
+            assertTrue(log.calls.get(0), log.calls.get(0).startsWith(answer[1] + "|"));
+        }
+    }
 }

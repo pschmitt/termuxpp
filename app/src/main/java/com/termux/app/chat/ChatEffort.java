@@ -52,14 +52,13 @@ final class ChatEffort {
     }
 
     /**
-     * Why the agent takes no other effort now, or null. Claude and agy are switched by keys: agy takes them while
-     * it works, Claude only between turns.
+     * Why the agent takes no other effort now, or null. Claude and agy are switched by keys, also while they work,
+     * but not while they ask something.
      */
     @Nullable
     static String busy(@Nullable String agent, @Nullable String state) {
         boolean claude = "claude".equals(agent);
         if (!claude && !"agy".equals(agent)) return null;
-        if (claude && "working".equals(state)) return "Claude is working. It switches once it is done.";
         if ("waiting".equals(state) || claude && "error".equals(state)) return "Answer the agent first.";
         return null;
     }

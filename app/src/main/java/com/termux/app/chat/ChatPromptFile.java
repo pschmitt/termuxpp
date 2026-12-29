@@ -23,6 +23,17 @@ final class ChatPromptFile {
         this.thumb = thumb;
     }
 
+    /** The names of those a bubble has no picture of. */
+    @NonNull
+    static java.util.List<String> withoutPicture(@NonNull java.util.List<ChatPromptFile> files) {
+        java.util.List<String> names = new java.util.ArrayList<>();
+        for (ChatPromptFile f : files) {
+            if (f.isImage() && f.thumb != null) continue;
+            names.add(f.filename != null && !f.filename.isEmpty() ? f.filename : f.isImage() ? "Image" : "File");
+        }
+        return names;
+    }
+
     boolean isImage() {
         return mimeType.startsWith("image/");
     }

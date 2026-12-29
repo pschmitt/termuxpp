@@ -204,7 +204,8 @@ final class ChatQuestionModel {
             otherKey = null;
         }
         ChatQuestionModel model = new ChatQuestionModel(false,
-            d.title == null || d.title.isEmpty() ? "Question" : d.title, d.question,
+            d.title == null || d.title.isEmpty() ? d.modelChange ? "Model" : "Question" : d.title,
+            d.modelChange && !d.detail.isEmpty() ? d.question + "\n" + String.join(" ", d.detail) : d.question,
             Collections.emptyList(), options, d.multiSelect, -1, -1, -1, Collections.emptyList(), signature,
             otherKey, Collections.emptyList());
         int recommendedAt = -1;
@@ -352,7 +353,7 @@ final class ChatQuestionModel {
 
     /** An approval offers to allow: its first option says yes or allow, and it is not a list of choices. */
     static boolean isApproval(@NonNull ChatModels.ApprovalDialog d) {
-        if (d.multiSelect || d.options.isEmpty() || !d.questions.isEmpty()) return false;
+        if (d.multiSelect || d.modelChange || d.options.isEmpty() || !d.questions.isEmpty()) return false;
         return isAllow(d.options.get(0).label) || isAlways(d.options.get(0).label);
     }
 

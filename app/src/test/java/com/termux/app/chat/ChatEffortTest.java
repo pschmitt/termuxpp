@@ -70,7 +70,7 @@ public class ChatEffortTest {
 
     @Test
     public void onlyWhatIsSwitchedByKeysHasToWait() {
-        assertNotNull(ChatEffort.busy("claude", "working"));
+        assertNull(ChatEffort.busy("claude", "working"));
         assertNotNull(ChatEffort.busy("claude", "waiting"));
         assertNotNull(ChatEffort.busy("claude", "error"));
         assertNull(ChatEffort.busy("claude", "idle"));
@@ -121,12 +121,12 @@ public class ChatEffortTest {
     }
 
     @Test
-    public void claudeAtWorkIsWaitedFor() {
-        ChatEffortSheet s = sheet("claude", "low", "working");
+    public void claudeThatAsksIsWaitedForAndClaudeAtWorkIsNot() {
+        ChatEffortSheet s = sheet("claude", "low", "waiting");
         s.slider.setProgress(1);
         assertFalse(s.button.isEnabled());
         assertEquals(View.VISIBLE, s.problem.getVisibility());
-        s.update("low", "done");
+        s.update("low", "working");
         assertTrue(s.button.isEnabled());
         assertEquals(View.GONE, s.problem.getVisibility());
         // Switched in the terminal meanwhile

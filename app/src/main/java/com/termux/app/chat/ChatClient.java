@@ -345,6 +345,8 @@ public class ChatClient {
         @NonNull public final String command;
         /** The models the host's config offers for the agent; empty when none or from an older daemon. */
         @NonNull public final List<ChatModels.ModelOption> models;
+        /** The model it starts with when none is chosen (an id of {@link #models}); null when the host does not know. */
+        @Nullable public final String defaultModel;
 
         public HostAgent(@NonNull String id, @NonNull String kind, @NonNull String label, @Nullable String icon,
                          @Nullable Integer color, @NonNull String command) {
@@ -354,7 +356,14 @@ public class ChatClient {
         public HostAgent(@NonNull String id, @NonNull String kind, @NonNull String label, @Nullable String icon,
                          @Nullable Integer color, @NonNull String command,
                          @NonNull List<ChatModels.ModelOption> models) {
+            this(id, kind, label, icon, color, command, models, null);
+        }
+
+        public HostAgent(@NonNull String id, @NonNull String kind, @NonNull String label, @Nullable String icon,
+                         @Nullable Integer color, @NonNull String command,
+                         @NonNull List<ChatModels.ModelOption> models, @Nullable String defaultModel) {
             this.models = models;
+            this.defaultModel = defaultModel;
             this.id = id;
             this.kind = kind;
             this.label = label;
@@ -380,7 +389,8 @@ public class ChatClient {
                 String icon = o.optString("icon", "").trim();
                 list.add(new HostAgent(id, kind, label.isEmpty() ? id : label, icon.isEmpty() ? null : icon,
                     ChatModels.AgentLook.parseColor(o.optString("color", "").trim()), command,
-                    ChatModels.ModelOption.listFromJson(o.optJSONArray("models"))));
+                    ChatModels.ModelOption.listFromJson(o.optJSONArray("models")),
+                    o.isNull("defaultModel") ? null : o.optString("defaultModel", "")));
             }
             return list;
         }

@@ -337,7 +337,8 @@ The sheet looks like the sidebars. The switch at its top chooses what to start:
   shows the usage of the 5 hour and the weekly window, and the
   [pace](#header) when the host knows it; the meter follows the fuller window.
   An agent without a quota lists its models there instead. **Default** starts
-  the agent without choosing a model. The models come from the agent's own CLI
+  the agent without choosing a model; behind it stands which one that is, as in
+  `Default (Opus 5.6)`, when the host says so. The models come from the agent's own CLI
   or from the host's configuration.
 - **Terminal**: a shell in the folder. When a terminal of the app shows tmux on
   that host, it gets a new tmux window; otherwise a new session connects with
@@ -518,9 +519,10 @@ all hosts.
 - **Quote a part:** select text in a message and choose **Quote** in the
   selection toolbar. The quote goes into the composer after what is there, with
   `> ` in front of every line, and you type below it. A quote longer than 1200
-  characters is cut and ends with `…`.
-- **Long press** anywhere on one of your prompts, or beside the text of an
-  answer, for a menu: **Copy**, **Quote in reply** and **Share**. For your
+  characters is cut and ends with `…`. A long press on the text of an answer or of
+  one of your prompts selects; **Message menu** in the same toolbar opens the menu
+  below.
+- **Long press** beside the text of a prompt or an answer for a menu: **Copy**, **Quote in reply** and **Share**. For your
   prompts it also has **Select text** (opens the text on its own, where you
   can select a part),
   [**Edit in a new chat**](#edit-an-earlier-prompt) and
@@ -804,9 +806,10 @@ step.)
 - <a id="reasoning-effort"></a>**Reasoning effort.** A tap on the effort in the
   composer, or on its row in the info sheet, opens a slider with the levels the
   host lists for the model, and a button that switches to the one it stands at.
-  Claude takes it only between turns (and keeps it as the default for new
-  sessions), so while it works the sheet says so and waits; agy takes it at any
-  time, but a running turn goes on with the old one. When the host refuses, the
+  Claude and agy take it at any time, also while they work; Claude keeps it as
+  the default for new sessions, with agy a running turn goes on with the old one.
+  Claude may ask first, which appears as a question card. While one of them waits
+  for an answer, the sheet says so and waits. When the host refuses, the
   sheet stays open with the reason. Without levels (a model that has none, or an
   older daemon) the effort is only shown.
 - **Permission modes.** Claude's five modes (default, accept edits, plan, auto,
@@ -870,6 +873,9 @@ step.)
   transcript, Codex's from the app-server's queue and OpenCode's from its inbox,
   so none of them depends on the screen; agy's from its log, with a current
   daemon.
+- **Files in a prompt.** A file you attach is shown in the prompt by its name, an
+  image as a picture. The agent gets the path of the uploaded file, which the
+  conversation leaves out.
 - **Edit a queued prompt.** The *Edit* button under a queued prompt takes it out of the
   agent's queue and puts it into the composer, below what is written there and
   without sending it. Codex and OpenCode give prompts back one by one; Claude and
@@ -978,7 +984,7 @@ The daemon declares what each agent supports. "Partial" says why.
 | Approvals | yes, through the hook | yes, through the app-server | yes, through the server | partial: read from the screen, answered with keys |
 | Questions | yes | partial: read as a dialog | partial: as permission requests | partial: read from the screen |
 | Model switch | yes, when idle | partial: needs the app-server, applies from the next prompt | partial: needs the server | yes, applies from the next prompt |
-| Effort switch | yes, when idle | needs the app-server | needs the server (the model's variant) | yes |
+| Effort switch | yes, also at work | needs the app-server | needs the server (the model's variant) | yes |
 | Permission modes | yes, switchable | shown, read-only | `plan` agent shown, read-only | no |
 | Usage and pace | yes | yes, from the app-server | yes, with an OpenCode Go allowance | where the host config has numbers |
 | Activity (tasks) | yes | background terminals | background shells | no |

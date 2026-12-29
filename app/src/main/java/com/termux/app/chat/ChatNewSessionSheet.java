@@ -34,6 +34,8 @@ final class ChatNewSessionSheet {
         @Nullable final String usageCommand;
         /** The models the host's config offers for this agent; empty when none. */
         @NonNull final List<ChatModels.ModelOption> models;
+        /** The model it starts with when none is chosen; null when the host does not know. */
+        @Nullable final String defaultModel;
 
         AgentOption(@NonNull String id, @NonNull String label, @NonNull String kind,
                     @NonNull String command, @NonNull String icon, @Nullable Integer color,
@@ -44,7 +46,15 @@ final class ChatNewSessionSheet {
         AgentOption(@NonNull String id, @NonNull String label, @NonNull String kind,
                     @NonNull String command, @NonNull String icon, @Nullable Integer color,
                     @Nullable String usageCommand, @NonNull List<ChatModels.ModelOption> models) {
+            this(id, label, kind, command, icon, color, usageCommand, models, null);
+        }
+
+        AgentOption(@NonNull String id, @NonNull String label, @NonNull String kind,
+                    @NonNull String command, @NonNull String icon, @Nullable Integer color,
+                    @Nullable String usageCommand, @NonNull List<ChatModels.ModelOption> models,
+                    @Nullable String defaultModel) {
             this.models = models;
+            this.defaultModel = defaultModel;
             this.id = id;
             this.label = label;
             this.kind = kind;
@@ -52,6 +62,30 @@ final class ChatNewSessionSheet {
             this.icon = icon;
             this.color = color;
             this.usageCommand = usageCommand;
+        }
+
+        /** The name of {@link #defaultModel} as in tmux-harness's web UI ({@code defaultOption}), or null. */
+        @Nullable
+        String defaultModelName() {
+            if (defaultModel == null || defaultModel.isEmpty()) return null;
+            ChatModels.ModelOption listed = null;
+            for (ChatModels.ModelOption m : models) if (listed == null && m.id.equals(defaultModel)) listed = m;
+            for (ChatModels.ModelOption m : models) if (listed == null && defaultModel.equals(m.resolved)) listed = m;
+            String name;
+            java.util.regex.Matcher effort = java.util.regex.Pattern.compile("-(low|medium|high|xhigh)$").matcher(defaultModel);
+            if (listed == null || listed.label.equals(listed.id)) {
+                name = ChatHeader.modelLabel(defaultModel);
+            } else if (listed.label.matches(".*\\(\\w+\\)") && effort.find()) {
+                // agy lists each once per effort, and leaves the version out of some names
+                name = ChatHeader.modelLabel(defaultModel, effort.group(1)) + " ("
+                    + ChatHeader.effortLabel(effort.group(1)).toLowerCase(java.util.Locale.ROOT) + ")";
+            } else {
+                // "Opus" alone does not say which
+                name = listed.resolved != null && !listed.label.matches(".*\\d.*")
+                    ? ChatHeader.modelLabel(listed.resolved) : listed.label;
+            }
+            // Not a bracket within brackets
+            return name.replaceFirst(" \\(([^)]+)\\)$", ", $1");
         }
     }
 
@@ -183,7 +217,7 @@ final class ChatNewSessionSheet {
             for (ChatClient.HostAgent h : hostAgents) {
                 // Program icons are drawables by agent kind; the daemon's glyph is for text.
                 map.put(h.id, new AgentOption(h.id, h.label, h.kind, h.command, h.kind,
-                    h.color != null ? h.color : defaultVariantColor(h.id), null, h.models));
+                    h.color != null ? h.color : defaultVariantColor(h.id), null, h.models, h.defaultModel));
             }
         } else {
             map.put("claude", new AgentOption("claude", "Claude", "claude", "claude", "claude", 0xFFF5A582, null));
@@ -225,7 +259,9 @@ final class ChatNewSessionSheet {
                     if (usageCommand.isEmpty()) usageCommand = o.optString("usageCommand", "").trim();
                     if (usageCommand.isEmpty()) usageCommand = existing != null ? existing.usageCommand : null;
                     map.put(id, new AgentOption(id, label, kind, command, icon, color, usageCommand,
-                        existing != null && existing.kind.equals(kind) ? existing.models : Collections.emptyList()));
+                        existing != null && existing.kind.equals(kind) ? existing.models : Collections.emptyList(),
+                        // Another command may name a model itself
+                        existing != null && existing.command.equals(command) ? existing.defaultModel : null));
                 }
             } catch (Exception ignored) { }
         }

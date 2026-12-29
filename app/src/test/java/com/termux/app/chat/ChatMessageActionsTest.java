@@ -269,12 +269,27 @@ public class ChatMessageActionsTest {
     }
 
     @Test
-    public void aLongPressOnAPromptsTextOpensItsMenu() {
+    public void aLongPressOnAPromptsTextSelectsAndTheMenuIsBesideIt() {
         android.app.Activity activity = org.robolectric.Robolectric.buildActivity(android.app.Activity.class).setup().get();
-        View row = bind(adapter(item("u", ChatModels.Kind.USER, "Do it again")), 0);
+        ChatAdapter messages = adapter(item("u", ChatModels.Kind.USER, "Do it again"));
+        List<String> quoted = new ArrayList<>();
+        messages.setMessageListener(new ChatAdapter.MessageListener() {
+            @Override public void onQuote(@androidx.annotation.NonNull String quote) { quoted.add(quote); }
+            @Override public void onShare(@androidx.annotation.NonNull String shared) { }
+            @Override public void onEdit(@androidx.annotation.NonNull String itemId, @androidx.annotation.NonNull String prompt) { }
+        });
+        View row = bind(messages, 0);
         activity.setContentView(row);
-        assertTrue("The menu took it, not the selection", textWith(row, "Do it again").performLongClick());
-        assertFalse(textWith(row, "Do it again").hasSelection());
+        TextView text = (TextView) textWith(row, "Do it again");
+        assertTrue(text.isTextSelectable());
+        assertNull("left to the system's selection", org.robolectric.Shadows.shadowOf(text).getOnLongClickListener());
+        View bubble = (View) text.getParent();
+        org.junit.Assert.assertNotNull(org.robolectric.Shadows.shadowOf(bubble).getOnLongClickListener());
+
+        android.view.Menu menu = new android.widget.PopupMenu(activity, text).getMenu();
+        text.getCustomSelectionActionModeCallback().onCreateActionMode(null, menu);
+        assertEquals("Quote", String.valueOf(menu.findItem(com.termux.R.id.chat_quote_selection).getTitle()));
+        assertEquals("Message menu", String.valueOf(menu.findItem(com.termux.R.id.chat_message_menu).getTitle()));
     }
 
     // ---- screenshots, made-up conversation, to $TPP_SCREENSHOTS

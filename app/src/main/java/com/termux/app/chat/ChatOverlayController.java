@@ -1556,7 +1556,7 @@ public final class ChatOverlayController {
             }
             List<Bitmap> images = new ArrayList<>();
             for (ChatPromptFile f : p.files) if (f.isImage() && f.thumb != null) images.add(f.thumb);
-            a.bubbleId = adapter.restoreOptimistic(p.shown, images, p.writtenAtMs);
+            a.bubbleId = adapter.restoreOptimistic(p.shown, images, ChatPromptFile.withoutPicture(p.files), p.writtenAtMs);
             if (a.bubbleId == null) continue;
             sharpenOwnImages(a.bubbleId, p.files);
             showState(a);
@@ -3432,10 +3432,14 @@ public final class ChatOverlayController {
         return modalLabel != null && !modalLabel.isEmpty() && dialog == null;
     }
 
-    /** The composer answers a question card that is open and not yet answered; an approval is answered on its card. */
+    /**
+     * The composer answers a question card that is open and not yet answered; an approval, and whether to switch the
+     * model, is answered on its card.
+     */
     static boolean composerAnswersQuestion(@Nullable ChatModels.ApprovalDialog dialog,
                                            @Nullable String answeredSignature) {
-        return dialog != null && answeredSignature == null && !ChatQuestionModel.isApproval(dialog);
+        return dialog != null && answeredSignature == null && !dialog.modelChange
+            && !ChatQuestionModel.isApproval(dialog);
     }
 
     private void showReconnect(boolean show) {
@@ -4100,7 +4104,8 @@ public final class ChatOverlayController {
         }
         if (refusedByMove()) return;
         if (currentDialog != null && answeredSignature == null) {
-            Toast.makeText(activity, "Allow or deny the request first", Toast.LENGTH_SHORT).show();
+            Toast.makeText(activity, currentDialog.modelChange ? "Answer the question first" : "Allow or deny the request first",
+                Toast.LENGTH_SHORT).show();
             return;
         }
         if (currentModalLabel != null && !currentModalLabel.isEmpty()) {
@@ -4134,9 +4139,9 @@ public final class ChatOverlayController {
             ownImages.add(a.thumb);
         }
         String bubbleId = null;
-        if (adapter != null && (!text.isEmpty() || !ownImages.isEmpty())) {
+        if (adapter != null && (!text.isEmpty() || !toUpload.isEmpty())) {
             if (!text.isEmpty()) unconfirmedPrompts.computeIfAbsent(sid, k -> new ArrayList<>()).add(text.trim());
-            String ownId = adapter.addOptimisticUser(text, ownImages);
+            String ownId = adapter.addOptimisticUser(text, ownImages, ChatPromptFile.withoutPicture(toUpload));
             bubbleId = ownId;
             if (ownId != null) sharpenOwnImages(ownId, toUpload);
             disarmRail();
@@ -4359,7 +4364,7 @@ public final class ChatOverlayController {
             || old.prompt.state == ChatOutbox.State.DISPATCHED || old.prompt.state == ChatOutbox.State.WAITING);
         forgetAttempt(old);
         SendAttempt a = newAttempt(noAnswer ? old.prompt.id : null, sid, shown, plan, files);
-        a.bubbleId = adapter.addOptimisticUser(shown, own);
+        a.bubbleId = adapter.addOptimisticUser(shown, own, ChatPromptFile.withoutPicture(files));
         if (reading != null) reading.toEnd();
         lastSend = a;
         schedulePendingDelivery(shown);

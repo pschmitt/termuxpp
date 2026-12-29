@@ -53,7 +53,8 @@ public class ChatNewSessionViewTest {
             List<ChatModels.ModelOption> options = new ArrayList<>();
             for (String m : models) options.add(new ChatModels.ModelOption(m.toLowerCase(java.util.Locale.ROOT), m));
             return new ChatClient.HostAgent(id, kind, label, null,
-                color == null ? null : android.graphics.Color.parseColor(color), id, options);
+                color == null ? null : android.graphics.Color.parseColor(color), id, options,
+                id.equals("claude") ? "opus 5.6" : null);
         }
 
         @Override
@@ -551,5 +552,29 @@ public class ChatNewSessionViewTest {
     @Config(qualifiers = "w390dp-h844dp-notnight-xhdpi")
     public void screenshotsInLight() throws Exception {
         pictures("-light");
+    }
+
+    private static String defaultName(String model, ChatModels.ModelOption... models) {
+        return new ChatNewSessionSheet.AgentOption("a", "A", "claude", "a", "a", null, null, Arrays.asList(models), model)
+            .defaultModelName();
+    }
+
+    @Test
+    public void defaultSaysWhichModelItIs() throws Exception {
+        ChatModels.ModelOption opus = new ChatModels.ModelOption("opus", "Opus", "claude-opus-5-6[1m]", java.util.Collections.emptyList());
+        assertEquals("Opus 5.6, 1M", defaultName("opus", opus));
+        assertEquals("Opus 5.6, 1M", defaultName("claude-opus-5-6[1m]", opus));
+        assertEquals("GPT-6-Luna", defaultName("gpt-6-luna", new ChatModels.ModelOption("gpt-6-luna", "GPT-6-Luna")));
+        assertEquals("Gemini 4 Hydrogen, medium", defaultName("gemini-4-hydrogen-medium",
+            new ChatModels.ModelOption("gemini-4-hydrogen-medium", "Gemini Hydrogen (Medium)")));
+        assertEquals("GPT-6.1 Terra", defaultName("subscriptions/gpt-6.1-terra",
+            new ChatModels.ModelOption("subscriptions/gpt-6.1-terra", "subscriptions/gpt-6.1-terra")));
+        assertNull(defaultName(null, opus));
+
+        List<ChatClient.HostAgent> agents = ChatClient.HostAgent.listFromJson(new org.json.JSONObject(
+            "{\"agents\":[{\"id\":\"claude\",\"kind\":\"claude\",\"command\":\"claude\",\"defaultModel\":\"opus\",\"models\":[{\"id\":\"opus\","
+                + "\"label\":\"Opus 5.6\"}]},{\"id\":\"codex\",\"kind\":\"codex\",\"command\":\"codex\"}]}"));
+        assertEquals("opus", agents.get(0).defaultModel);
+        assertNull(agents.get(1).defaultModel);
     }
 }

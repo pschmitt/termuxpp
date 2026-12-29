@@ -275,7 +275,7 @@ public class ChatUnsentPromptTest {
         long written = ChatWorkingIndicator.parseTimestamp("2026-12-01T12:00:00Z");
         List<String> recorded = new ArrayList<>();
         adapter.setRecordedListener(recorded::add);
-        String id = adapter.restoreOptimistic("continue", Collections.emptyList(), written);
+        String id = adapter.restoreOptimistic("continue", Collections.emptyList(), Collections.emptyList(), written);
         adapter.submitList(Collections.singletonList(user("1", "continue", "2026-12-01T11:00:00Z")));
         assertTrue(adapter.holds(id));
         assertTrue(recorded.isEmpty());

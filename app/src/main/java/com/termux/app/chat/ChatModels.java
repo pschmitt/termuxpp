@@ -116,6 +116,8 @@ public final class ChatModels {
         @NonNull public final List<DialogQuestion> questions;
         /** What the agent itself warns about: Claude could not read the command safely, for one. */
         @Nullable public String warning;
+        /** Claude asks before it switches the model or the effort in a conversation it has cached: no tool to allow. */
+        boolean modelChange;
 
         public ApprovalDialog(@Nullable String title, @NonNull String question, @NonNull List<String> detail,
                       @NonNull List<ApprovalOption> options) {
@@ -197,6 +199,7 @@ public final class ChatModels {
             }
             ApprovalDialog dialog = new ApprovalDialog(optNonEmpty(obj, "id"), optNonEmpty(obj, "title"), question,
                 detail, options, obj.optBoolean("multiSelect", false), questions);
+            dialog.modelChange = "model-change".equals(obj.optString("kind", ""));
             dialog.warning = optNonEmpty(obj, "warning");
             return dialog;
         }

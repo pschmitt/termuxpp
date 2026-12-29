@@ -194,6 +194,8 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
     private final Map<String, List<String>> adoptedUrls = new java.util.HashMap<>();
     /** The phone's copies of the images of optimistic prompts, by item id. */
     private final Map<String, List<Bitmap>> localImages = new java.util.HashMap<>();
+    /** The names of the files without a picture that an optimistic prompt goes with, by its id. */
+    private final Map<String, List<String>> localFiles = new java.util.HashMap<>();
     /** Prompts sent from here that did not reach the agent, by their bubble's id. */
     private final Map<String, SendFailure> failures = new java.util.HashMap<>();
     /** The id prefix of a queued prompt that has no bubble of its own here: sent elsewhere, or by an earlier app. */
@@ -688,25 +690,34 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
      */
     @Nullable
     String addOptimisticUser(@NonNull String text, @NonNull List<Bitmap> images) {
-        return addOptimistic(text, images, 0);
+        return addOptimistic(text, images, java.util.Collections.emptyList(), 0);
+    }
+
+    /** {@code files}: the names of those without a picture. */
+    @Nullable
+    String addOptimisticUser(@NonNull String text, @NonNull List<Bitmap> images, @NonNull List<String> files) {
+        return addOptimistic(text, images, files, 0);
     }
 
     /** A prompt written at {@code writtenAtMs}, before this conversation was loaded: older items are not it. */
     @Nullable
-    String restoreOptimistic(@NonNull String text, @NonNull List<Bitmap> images, long writtenAtMs) {
-        return addOptimistic(text, images, writtenAtMs);
+    String restoreOptimistic(@NonNull String text, @NonNull List<Bitmap> images, @NonNull List<String> files,
+                             long writtenAtMs) {
+        return addOptimistic(text, images, files, writtenAtMs);
     }
 
     @Nullable
-    private String addOptimistic(@NonNull String text, @NonNull List<Bitmap> images, long writtenAtMs) {
+    private String addOptimistic(@NonNull String text, @NonNull List<Bitmap> images, @NonNull List<String> files,
+                                 long writtenAtMs) {
         String trimmed = text.trim();
-        if (trimmed.isEmpty() && images.isEmpty()) return null;
+        if (trimmed.isEmpty() && images.isEmpty() && files.isEmpty()) return null;
         String id = "optimistic-" + System.nanoTime();
         List<ChatModels.ImageRef> refs = new ArrayList<>();
         for (int i = 0; i < images.size(); i++) {
             refs.add(new ChatModels.ImageRef(id + ":" + i, LOCAL_IMAGE + id + ":" + i, "image/*", null));
         }
         if (!images.isEmpty()) localImages.put(id, new ArrayList<>(images));
+        if (!files.isEmpty()) localFiles.put(id, new ArrayList<>(files));
         ChatModels.Item item = new ChatModels.Item(
             id,
             ChatModels.Kind.USER,
@@ -745,6 +756,7 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
 
     private void forget(@NonNull String id) {
         failures.remove(id);
+        localFiles.remove(id);
         inQueue.remove(id);
         sentAfter.remove(id);
         writtenAt.remove(id);
@@ -1677,12 +1689,20 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         bubble.setBackground(bg);
 
         // A prompt of images only ("[Image #1]" and nothing else): the pictures, large, and no chip line
+        ChatUploadPaths sent = ChatUploadPaths.of(item.text);
+        List<String> files = localFiles.get(item.id);
+        if (files == null) {
+            files = new ArrayList<>(sent.names);
+            // Those that are shown below
+            if (!item.images.isEmpty()) files.removeIf(ChatUploadPaths::isImage);
+        }
         boolean imagesOnly = !item.images.isEmpty()
-            && item.text.replaceAll("\\[Image #\\d+\\]", "").trim().isEmpty();
+            && sent.text.replaceAll("\\[Image #\\d+\\]", "").trim().isEmpty();
         // A queued one of images only, sent elsewhere: the pictures come with the agent's record
         String text = item.text.isEmpty() && item.images.isEmpty() && item.id.startsWith(FROM_QUEUE)
-            ? "An image" : item.text;
-        if (!text.isEmpty() && !imagesOnly) {
+            ? "An image" : sent.text;
+        for (String file : files) bubble.addView(fileChip(file, onAccent));
+        if (!text.trim().isEmpty() && !imagesOnly) {
             TextView tv = new TextView(context);
             tv.setTextColor(onAccent);
             tv.setTextSize(fontSizeSp);
@@ -1700,13 +1720,13 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
             if (!inline.isEmpty()) chips.onTap(tv, this::openImage);
             quoteSelection(tv);
             markSearch(tv, item);
-            bubble.addView(tv);
-            // Anywhere on the prompt, its text too: nobody finds the menu at the bubble's edge. "Select text" in it
-            // opens the text on its own, where a long press selects.
-            View.OnLongClickListener menu = v -> showMessageMenu(bubble, item, () -> showSelectable(text));
-            tv.setOnLongClickListener(menu);
-            bubble.setOnLongClickListener(menu);
+            if (!files.isEmpty()) tv.setPadding(0, dp(8), 0, 0);
+            // As wide as it needs: the default would cut it to the width of the files
+            bubble.addView(tv, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         }
+        // Beside the text, and "Message menu" in the toolbar of what is selected in it
+        withMenu(bubble, item, text.trim().isEmpty() || imagesOnly ? null : () -> showSelectable(text));
         // Images shown inline as chips are not shown again below the bubble
         if (imagesOnly) {
             addImageStrip(bubble, item.images, 0, true);
@@ -2081,7 +2101,7 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         root.setGravity(Gravity.START);
         if (!item.text.isEmpty()) {
             // From any spot that is not text; the message is its Markdown source, tables included
-            root.setOnLongClickListener(v -> showMessageMenu(root, item));
+            withMenu(root, item, null);
             for (ChatMarkdownTables.Block block : ChatMarkdownTables.split(item.text)) {
                 if (block.isTable()) {
                     root.addView(buildTable(block, fg, item), new LinearLayout.LayoutParams(
@@ -2156,24 +2176,71 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
         button.postDelayed(() -> button.setImageResource(R.drawable.ui_ic_copy), 1500);
     }
 
+    /** A file that went with a prompt and has no picture. */
+    private View fileChip(@NonNull String name, int color) {
+        TextView chip = new TextView(context);
+        chip.setText(name);
+        chip.setTextColor(color);
+        chip.setTextSize(Math.max(12f, fontSizeSp - 1.5f));
+        chip.setSingleLine(true);
+        chip.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+        chip.setGravity(Gravity.CENTER_VERTICAL);
+        chip.setPadding(dp(8), dp(5), dp(10), dp(5));
+        android.graphics.drawable.Drawable icon = androidx.appcompat.content.res.AppCompatResources
+            .getDrawable(context, R.drawable.ui_ic_article);
+        if (icon != null) {
+            icon = icon.mutate();
+            icon.setTint(color);
+            icon.setBounds(0, 0, dp(16), dp(16));
+            chip.setCompoundDrawablesRelative(icon, null, null, null);
+            chip.setCompoundDrawablePadding(dp(6));
+        }
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(9));
+        bg.setColor(ColorUtils.setAlphaComponent(color, 28));
+        chip.setBackground(bg);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(2);
+        lp.bottomMargin = dp(2);
+        chip.setLayoutParams(lp);
+        chip.setContentDescription("File " + name);
+        return chip;
+    }
+
+    /** The menu of the message that {@code view} holds: a long press on it, or "Message menu" for a selection within. */
+    private void withMenu(@NonNull View view, @NonNull ChatModels.Item item, @Nullable Runnable onSelect) {
+        view.setOnLongClickListener(v -> showMessageMenu(view, item, onSelect));
+        view.setTag(R.id.chat_message_menu, (Runnable) () -> showMessageMenu(view, item, null));
+    }
+
+    @Nullable
+    private static Runnable menuAround(@NonNull View view) {
+        for (android.view.ViewParent p = view.getParent(); p instanceof View; p = p.getParent()) {
+            Object menu = ((View) p).getTag(R.id.chat_message_menu);
+            if (menu instanceof Runnable) return (Runnable) menu;
+        }
+        return null;
+    }
+
     private boolean showMessageMenu(@NonNull View anchor, @NonNull ChatModels.Item item) {
         return showMessageMenu(anchor, item, null);
     }
 
     private boolean showMessageMenu(@NonNull View anchor, @NonNull ChatModels.Item item, @Nullable Runnable onSelect) {
-        String text = item.text;
+        String text = item.kind == ChatModels.Kind.USER ? ChatUploadPaths.words(item.text) : item.text;
         boolean editable = messageListener != null && item.kind == ChatModels.Kind.USER
             && !item.id.startsWith("optimistic-");
         ChatMessageMenu.show(context, anchor, () -> copyToClipboard("message", text), onSelect,
             messageListener == null ? null : () -> messageListener.onQuote(text),
             messageListener == null ? null : () -> messageListener.onShare(text),
-            editable ? () -> messageListener.onEdit(item.id, text) : null,
+            editable ? () -> messageListener.onEdit(item.id, item.text) : null,
             messageListener != null && item.kind == ChatModels.Kind.USER && !text.trim().isEmpty()
                 ? () -> messageListener.onSavePrompt(text) : null);
         return true;
     }
 
-    /** Adds "Quote" to the toolbar of a selection in {@code tv}. */
+    /** Adds "Quote", and "Message menu", to the toolbar of a selection in {@code tv}. */
     private void quoteSelection(@NonNull TextView tv) {
         quoteSelection(tv, null);
     }
@@ -2200,6 +2267,11 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
                     menu.add(android.view.Menu.NONE, R.id.chat_quote_selection, 1, "Quote")
                         .setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS);
                 }
+                if (menuAround(tv) != null) {
+                    // After the system's own
+                    menu.add(android.view.Menu.NONE, R.id.chat_message_menu, 200, "Message menu")
+                        .setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_NEVER);
+                }
                 return true;
             }
 
@@ -2210,6 +2282,12 @@ final class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
 
             @Override
             public boolean onActionItemClicked(android.view.ActionMode mode, android.view.MenuItem menuItem) {
+                if (menuItem.getItemId() == R.id.chat_message_menu) {
+                    Runnable menu = menuAround(tv);
+                    mode.finish();
+                    if (menu != null) menu.run();
+                    return true;
+                }
                 if (menuItem.getItemId() != R.id.chat_quote_selection) return false;
                 int a = Math.min(tv.getSelectionStart(), tv.getSelectionEnd());
                 int b = Math.max(tv.getSelectionStart(), tv.getSelectionEnd());

@@ -505,7 +505,8 @@ final class ChatNewSessionView extends LinearLayout {
         PanelLook.show(modelScroll, shown);
         modelRow.removeAllViews();
         if (!shown) return;
-        chip(modelRow, string(R.string.ui_new_default_model), model == null, null, null, () -> selectModel(null));
+        String standard = agent.defaultModelName();
+        chip(modelRow, string(R.string.ui_new_default_model) + (standard == null ? "" : " (" + standard + ")"), model == null, null, null, () -> selectModel(null));
         for (ChatModels.ModelOption m : models)
             chip(modelRow, m.label.isEmpty() ? m.id : m.label, m.id.equals(model), null, null, () -> selectModel(m.id));
     }
