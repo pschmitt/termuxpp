@@ -2444,13 +2444,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
                 mProperties.getChatUserBubbleColor(), mProperties.getChatUserTextColor());
         }
         if (pageChat != null) {
-            pageChat.applyWishes(mProperties.getChatFont(), mProperties.getChatFontSize(),
-                mProperties.getChatComposerLayout(), mProperties.getChatAccentColor(),
-                mProperties.getChatUserBubbleColor(), mProperties.getChatUserTextColor(),
-                mProperties.isChatUploadsStripLocation(),
-                // The page knows these two only
-                mProperties.getChatSwipeAction(false) == TermuxPropertyConstants.DEFAULT_CHAT_SWIPE_LEFT_ACTION
-                    || mProperties.getChatSwipeAction(true) == TermuxPropertyConstants.DEFAULT_CHAT_SWIPE_RIGHT_ACTION);
+            pageChat.applyWishes(mProperties);
         }
     }
 

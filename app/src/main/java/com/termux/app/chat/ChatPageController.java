@@ -23,16 +23,15 @@ import com.termux.R;
 import com.termux.app.TermuxActivity;
 import com.termux.app.activities.SettingsActivity;
 
+import dev.pschmitt.termux.shared.logger.Logger;
 import dev.pschmitt.termux.shared.termux.settings.properties.TermuxPropertyConstants;
+import dev.pschmitt.termux.shared.termux.settings.properties.TermuxSharedProperties;
 import dev.pschmitt.tmuxharness.shell.Around;
 import dev.pschmitt.tmuxharness.shell.HarnessShell;
 import dev.pschmitt.tmuxharness.shell.Message;
 import dev.pschmitt.tmuxharness.shell.Server;
 import dev.pschmitt.tmuxharness.shell.Shared;
 import dev.pschmitt.tmuxharness.shell.SignIn;
-
-import org.json.JSONException;
-import org.json.JSONObject;
 
 import java.util.Collections;
 import java.util.List;
@@ -49,6 +48,7 @@ import java.util.List;
  */
 @RequiresApi(Build.VERSION_CODES.Q)
 public final class ChatPageController implements ChatSurface {
+    private static final String LOG_TAG = "ChatPageController";
     private static final String PREFERENCES = "chat_page";
     /** Prompts wait in the page, which has to be there to send them. */
     private static final String WAITING = "waiting";
@@ -99,6 +99,9 @@ public final class ChatPageController implements ChatSurface {
     private boolean visible;
     private boolean destroyed;
     @NonNull private String wishes = "{}";
+    /** The font settings: the page asks for the files of these, on another thread. */
+    @Nullable private volatile String chatFont;
+    @Nullable private volatile String panelFont;
     @Nullable private String lastUrl;
     /** The page's colours, once it has said them. */
     @Nullable private Message.Look look;
@@ -197,6 +200,22 @@ public final class ChatPageController implements ChatSurface {
         }
 
         @Override
+        public Font font(@NonNull Message.Use of) {
+            ChatPageFont font = ChatPageFont.of(activity, of == Message.Use.Panels ? panelFont : chatFont);
+            try {
+                return font == null ? null : new Font(font.name, font.read(activity));
+            } catch (java.io.IOException e) {
+                Logger.logStackTraceWithMessage(LOG_TAG, "Could not read the font " + font.name, e);
+                return null;
+            }
+        }
+
+        @Override
+        public void swiped(boolean right) {
+            if (visible) activity.performChatSwipe(right);
+        }
+
+        @Override
         public String getOther() {
             return activity.getString(R.string.ui_chat_page_native);
         }
@@ -259,43 +278,10 @@ public final class ChatPageController implements ChatSurface {
         }
     }
 
-    /** What the settings say of the page's look and ways, for {@code lib/wishes.svelte.ts}. */
-    @NonNull
-    static String wishes(@Nullable String font, float fontSizeSp, @NonNull String composer, @Nullable Integer accent,
-                         @Nullable Integer bubble, @Nullable Integer bubbleText, boolean stripLocation, boolean swipe) {
-        try {
-            JSONObject all = new JSONObject();
-            all.put("theme", "termuxpp");
-            all.put("textSize", Math.round(fontSizeSp / TermuxPropertyConstants.DEFAULT_CHAT_FONT_SIZE * 100));
-            all.put("promptBox", composer);
-            all.put("font", fontKind(font));
-            all.put("accent", color(accent));
-            all.put("bubble", color(bubble != null ? bubble : accent));
-            all.put("bubbleText", color(bubbleText));
-            all.put("cleanPhotos", stripLocation);
-            all.put("swipeSides", swipe);
-            return all.toString();
-        } catch (JSONException e) {
-            return "{}";
-        }
-    }
-
-    /** The page has no file of the phone: a font of one's own is the page's usual one there. */
-    @NonNull
-    private static String fontKind(@Nullable String font) {
-        String kind = font == null ? "" : font.trim().toLowerCase(java.util.Locale.ROOT);
-        if (kind.equals("serif")) return "serif";
-        return kind.equals("mono") || kind.equals("monospace") || kind.equals("terminal") ? "mono" : "sans";
-    }
-
-    @NonNull
-    private static Object color(@Nullable Integer color) {
-        return color == null ? JSONObject.NULL : String.format(java.util.Locale.ROOT, "#%06x", color & 0xffffff);
-    }
-
-    public void applyWishes(@Nullable String font, float fontSizeSp, @NonNull String composer, @Nullable Integer accent,
-                            @Nullable Integer bubble, @Nullable Integer bubbleText, boolean stripLocation, boolean swipe) {
-        wishes = wishes(font, fontSizeSp, composer, accent, bubble, bubbleText, stripLocation, swipe);
+    public void applyWishes(@NonNull TermuxSharedProperties settings) {
+        chatFont = settings.getChatFont();
+        panelFont = settings.getChatPanelFont();
+        wishes = ChatPageWishes.of(activity, settings);
         if (shell != null) shell.tellApp();
     }
 

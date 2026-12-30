@@ -198,16 +198,18 @@ for is on a short list, and of a terminal only that it comes to the front.
 
 | Setting | With the page |
 | --- | --- |
-| `sessions.chat.font-size`, `sessions.chat.composer.layout`, `sessions.chat.colors.*`, `sessions.chat.uploads.strip-location` | count for the page as well. What you change in the page's own settings counts until you change it here again |
-| `sessions.chat.font` | `sans`, `serif`, `mono`; `terminal` is `mono`, and a font file is not used yet |
+| `sessions.chat.font-size`, `sessions.chat.composer.layout`, `sessions.chat.colors.*`, `sessions.chat.uploads.strip-location`, `sessions.chat.long-answers-from-start`, `sessions.chat.last-prompt-button`, `sessions.chat.scroll-to-bottom-button` | count for the page as well |
+| `sessions.chat.font`, `sessions.chat.panels.font` | the same. The page asks the app for the file of a font that is one (`.ttf` or `.otf`, up to 24 MB), also for that of the terminal |
+| `sessions.chat.panels.font-size` | the same; at 12 the page has a size of its own, which goes with its text |
+| `sessions.chat.panels.layout` | `sheet`, `tabs` and `top`. `floating` is `tabs` and `reading` is `sheet` there: they have the same place with other controls. On a wide screen a panel is always beside the conversation |
+| `gestures.chat.swipe.*.action` | all actions. The page does the next and previous conversation, the app the others |
+| `sessions.chat.agents` | the agents of new conversations: which are offered, in this order, with these names, colours and icons. The page shows usage limits itself and has no use for `usage-command` |
 | `sessions.chat.back-button`, `sidebar.chat.*`, `sessions.startup-view`, `sessions.bookmarks`, `sessions.chat.connect-command`, `sessions.chat.hosts`, `sessions.background.*`, `sessions.agent-notifications`, `sessions.agent-live-notifications` | as before |
-| `gestures.chat.swipe.*.action` | a swipe goes to the next or previous conversation, unless both do something else: then it does nothing. Other actions not yet |
-| `sessions.chat.panels.*` | not yet: the page has its own sheet for panels |
-| `sessions.chat.conversations-style`, `sessions.chat.merge-sessions` | not yet: the page has its own list |
-| `sessions.chat.long-answers-from-start`, `sessions.chat.last-prompt-button`, `sessions.chat.scroll-to-bottom-button` | not yet |
-| `sessions.chat.agents` | not yet: the page offers the agents of the host |
+| `sessions.chat.conversations-style`, `sessions.chat.merge-sessions` | only for the native Chat View. The page has its own list, and terminals are in the sidebar |
 
-Large photos are not shrunk before they are sent, other than in the native Chat View.
+What you change in the page's own settings counts until you change it here again. The page needs a tmux-harness of the
+same age for all of this; an older one ignores what it does not know. It also makes large photos smaller before it sends
+them (its *Settings* > *Prompt box*).
 
 The WebView and what is around it are a library of tmux-harness, which its own Android app is built of too
 ([docs](https://github.com/pschmitt/tmux-harness/blob/main/docs/android.md#in-other-apps)); its version and commit are pinned in
