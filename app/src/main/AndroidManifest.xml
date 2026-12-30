@@ -57,7 +57,7 @@
 
     <!-- Shizuku's libraries declare minSdk 23 and 24; the app supports 21. Their code is never reached below 24:
          the provider is disabled there (bool/shizuku_provider_enabled) and the updater reports Shizuku as unavailable. -->
-    <uses-sdk tools:overrideLibrary="rikka.shizuku.provider,rikka.shizuku.api,rikka.shizuku.shared,rikka.shizuku.aidl" />
+    <uses-sdk tools:overrideLibrary="rikka.shizuku.provider,rikka.shizuku.api,rikka.shizuku.shared,rikka.shizuku.aidl,dev.pschmitt.tmuxharness.shell" />
 
     <!-- Android 11+ package visibility: the Shizuku manager for the updater, the companions and the speech recognizer. -->
     <queries>
@@ -110,6 +110,17 @@
                 <action android:name="android.intent.action.MAIN" />
 
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+
+            <!-- The browser hands over the sign-in for the Chat View's page (sessions.chat.engine). Its code is worth
+                 nothing without what this app began the sign-in with. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data android:scheme="dev.pschmitt.termux" />
             </intent-filter>
 
             <meta-data

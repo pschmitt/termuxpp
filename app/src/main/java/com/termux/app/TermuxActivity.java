@@ -55,6 +55,8 @@ import com.termux.app.chat.ChatClient;
 import com.termux.app.chat.ChatHostProbe;
 import com.termux.app.chat.ChatModels;
 import com.termux.app.chat.ChatOverlayController;
+import com.termux.app.chat.ChatPageController;
+import com.termux.app.chat.ChatSurface;
 import com.termux.app.chat.ChatSessionHub;
 import com.termux.app.chat.ChatShelf;
 import com.termux.app.terminal.TmuxAgentStateIcon;
@@ -219,7 +221,15 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
     private static final int REQUEST_CHAT_CAMERA_CAPTURE = 4110;
     private static final int REQUEST_CHAT_CAMERA_PERMISSION = 4116;
     @Nullable private android.net.Uri pendingChatCameraUri;
-    @Nullable private ChatOverlayController chatOverlay;
+    /** The Chat View in use: {@link #nativeChat} or {@link #pageChat}. */
+    @Nullable private ChatSurface chatOverlay;
+    @Nullable private ChatOverlayController nativeChat;
+    @Nullable private ChatPageController pageChat;
+    /** Chosen where the page could not be shown, until the app is opened anew. */
+    private boolean nativeChatForNow;
+    /** The setting asks for the page, and it was said why it is not shown. */
+    private boolean toldNoChatPage;
+    private boolean unfinishedChatPagePosted;
 
     /**
      * If onResume() was called after onCreate().
@@ -386,6 +396,11 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
             addTermuxActivityRootViewGlobalLayoutListener();
 
         registerTermuxActivityBroadcastReceiver();
+        // Once the start is over
+        if (ChatPageController.isUnfinished(this) && !unfinishedChatPagePosted) {
+            unfinishedChatPagePosted = true;
+            getWindow().getDecorView().postDelayed(this::finishChatPage, 3000);
+        }
     }
 
     @Override
@@ -403,6 +418,8 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
             reloadActivityStyling(true);
             return;
         }
+
+        if (pageChat != null) pageChat.onResume();
 
         // Returning from a permission prompt or settings page: let the guest see the result.
         if (mTermuxService != null) mTermuxService.refreshPermissionState();
@@ -423,6 +440,12 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
             mTermuxTerminalViewClient.reportIssueFromTranscript();
 
         mIsOnResumeAfterOnCreate = false;
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        if (pageChat != null) pageChat.onPause();
     }
 
     @Override
@@ -455,7 +478,8 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         ChatSessionHub.get().removeListener(sidebarHubListener);
         getWindow().getDecorView().removeCallbacks(refreshSidebars);
         if (tmuxSwitcher != null) tmuxSwitcher.dismiss();
-        if (chatOverlay != null) chatOverlay.destroy();
+        if (nativeChat != null) nativeChat.destroy();
+        if (pageChat != null) pageChat.destroy();
         if (mContextSheetDialog != null) mContextSheetDialog.dismiss();
         leftSidebar.dismissDialogs();
         rightSidebar.dismissDialogs();
@@ -565,6 +589,11 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        // A browser hands over the sign-in of the Chat View's page
+        if (Intent.ACTION_VIEW.equals(intent.getAction())) {
+            if (pageChat != null) pageChat.signedIn(intent.getData());
+            return;
+        }
         mTookNewIntent = true;
         // Not bound yet: onServiceConnected takes it
         if (mTermuxService == null) setIntent(intent);
@@ -578,7 +607,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         if (share == null && !newChat) return false;
         if (mIsActivityRecreated && !mTookNewIntent
             || (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return true;
-        ChatOverlayController overlay = prepareChatOverlay();
+        ChatSurface overlay = prepareChatOverlay();
         if (overlay == null) return true;
         String url = mProperties != null ? mProperties.getChatUrl() : TermuxPropertyConstants.DEFAULT_CHAT_URL;
         String token = mProperties != null ? mProperties.getChatToken() : null;
@@ -990,15 +1019,11 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
 
     public void openChatViewForSession(@Nullable String chatSessionId, @Nullable String windowId) {
         if (mIsInvalidState || isFinishing() || isDestroyed()) return;
-        if (chatOverlay == null) {
-            android.widget.FrameLayout frame = findViewById(R.id.terminal_content_frame);
-            if (frame == null) return;
-            chatOverlay = new ChatOverlayController(this, frame);
-        }
+        ChatSurface overlay = prepareChatOverlay();
+        if (overlay == null) return;
         String url = mProperties != null ? mProperties.getChatUrl() : TermuxPropertyConstants.DEFAULT_CHAT_URL;
         String token = mProperties != null ? mProperties.getChatToken() : null;
-        applyChatAppearance();
-        chatOverlay.showForSession(url, token, chatSessionId, windowId);
+        overlay.showForSession(url, token, chatSessionId, windowId);
     }
 
     @Override
@@ -1579,26 +1604,26 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
             requestStoragePermission(true);
         }
         if ((requestCode == REQUEST_CHAT_IMAGE_PICK || requestCode == REQUEST_CHAT_FILE_PICK)
-            && resultCode == RESULT_OK && data != null && chatOverlay != null) {
+            && resultCode == RESULT_OK && data != null && nativeChat != null) {
             android.content.ClipData clip = data.getClipData();
             if (clip != null && clip.getItemCount() > 0) {
                 for (int i = 0; i < clip.getItemCount(); i++) {
                     android.net.Uri uri = clip.getItemAt(i).getUri();
-                    if (uri != null) chatOverlay.onFilePicked(uri);
+                    if (uri != null) nativeChat.onFilePicked(uri);
                 }
             } else if (data.getData() != null) {
-                chatOverlay.onFilePicked(data.getData());
+                nativeChat.onFilePicked(data.getData());
             }
         }
-        if (requestCode == REQUEST_CHAT_CAMERA_CAPTURE && resultCode == RESULT_OK && chatOverlay != null) {
+        if (requestCode == REQUEST_CHAT_CAMERA_CAPTURE && resultCode == RESULT_OK && nativeChat != null) {
             android.net.Uri captured = pendingChatCameraUri;
             pendingChatCameraUri = null;
-            if (captured != null) chatOverlay.onFilePicked(captured);
+            if (captured != null) nativeChat.onFilePicked(captured);
         }
-        if (requestCode == REQUEST_CHAT_VOICE_INPUT && resultCode == RESULT_OK && data != null && chatOverlay != null) {
+        if (requestCode == REQUEST_CHAT_VOICE_INPUT && resultCode == RESULT_OK && data != null && nativeChat != null) {
             java.util.ArrayList<String> results = data.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS);
             if (results != null && !results.isEmpty() && results.get(0) != null) {
-                chatOverlay.onVoiceText(results.get(0));
+                nativeChat.onVoiceText(results.get(0));
             }
         }
     }
@@ -1736,7 +1761,8 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         if (palette != null) palette.dismiss();
         dismissSessionSwitcher();
         if (tmuxSwitcher != null) tmuxSwitcher.dismiss();
-        if (chatOverlay != null) chatOverlay.destroy();
+        if (chatOverlay == pageChat) hideChatView();
+        else if (chatOverlay != null) chatOverlay.destroy();
         if (mContextSheetDialog != null) mContextSheetDialog.dismiss();
     }
 
@@ -2284,7 +2310,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
     }
 
     public void toggleChatView() {
-        ChatOverlayController overlay = prepareChatOverlay();
+        ChatSurface overlay = prepareChatOverlay();
         if (overlay == null) return;
         String url = mProperties != null ? mProperties.getChatUrl() : TermuxPropertyConstants.DEFAULT_CHAT_URL;
         String token = mProperties != null ? mProperties.getChatToken() : null;
@@ -2293,7 +2319,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
 
     /** Switch the Chat View to the next or previous agent conversation, opening it if it is closed. */
     public void switchChatConversation(boolean forward) {
-        ChatOverlayController overlay = prepareChatOverlay();
+        ChatSurface overlay = prepareChatOverlay();
         if (overlay == null) return;
         String url = mProperties != null ? mProperties.getChatUrl() : TermuxPropertyConstants.DEFAULT_CHAT_URL;
         String token = mProperties != null ? mProperties.getChatToken() : null;
@@ -2340,26 +2366,110 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
 
     /** Gives the Chat View the fonts and colors of the settings. */
     private void applyChatAppearance() {
-        if (chatOverlay == null || mProperties == null) return;
-        chatOverlay.applyTypography(mProperties.getChatFont(), mProperties.getChatFontSize());
-        chatOverlay.applyComposerLayout(mProperties.getChatComposerLayout());
-        chatOverlay.applyPanelLayout(mProperties.getChatPanelLayout());
-        chatOverlay.applyPanelTypography(mProperties.getChatPanelFont(), mProperties.getChatPanelFontSize());
-        chatOverlay.applyColors(mProperties.getChatAccentColor(),
-            mProperties.getChatUserBubbleColor(), mProperties.getChatUserTextColor());
+        if (mProperties == null) return;
+        if (nativeChat != null) {
+            nativeChat.applyTypography(mProperties.getChatFont(), mProperties.getChatFontSize());
+            nativeChat.applyComposerLayout(mProperties.getChatComposerLayout());
+            nativeChat.applyPanelLayout(mProperties.getChatPanelLayout());
+            nativeChat.applyPanelTypography(mProperties.getChatPanelFont(), mProperties.getChatPanelFontSize());
+            nativeChat.applyColors(mProperties.getChatAccentColor(),
+                mProperties.getChatUserBubbleColor(), mProperties.getChatUserTextColor());
+        }
+        if (pageChat != null) {
+            pageChat.applyWishes(mProperties.getChatFont(), mProperties.getChatFontSize(),
+                mProperties.getChatComposerLayout(), mProperties.getChatAccentColor(),
+                mProperties.getChatUserBubbleColor(), mProperties.getChatUserTextColor(),
+                mProperties.isChatUploadsStripLocation(),
+                // The page knows these two only
+                mProperties.getChatSwipeAction(false) == TermuxPropertyConstants.DEFAULT_CHAT_SWIPE_LEFT_ACTION
+                    || mProperties.getChatSwipeAction(true) == TermuxPropertyConstants.DEFAULT_CHAT_SWIPE_RIGHT_ACTION);
+        }
+    }
+
+    /** Whether {@code sessions.chat.engine} asks for the page, and it can be shown. */
+    private boolean usesChatPage() {
+        if (mProperties == null || nativeChatForNow || !mProperties.isChatEngineWeb()) return false;
+        int problem = ChatPageController.problem();
+        if (problem == 0) return true;
+        if (!toldNoChatPage) Toast.makeText(this, problem, Toast.LENGTH_LONG).show();
+        toldNoChatPage = true;
+        return false;
     }
 
     /** The Chat View with the typography and colors of the settings, or null if it cannot be shown now. */
     @Nullable
-    private ChatOverlayController prepareChatOverlay() {
+    private ChatSurface prepareChatOverlay() {
         if (mIsInvalidState || isFinishing() || isDestroyed()) return null;
-        if (chatOverlay == null) {
-            android.widget.FrameLayout frame = findViewById(R.id.terminal_content_frame);
-            if (frame == null) return null;
-            chatOverlay = new ChatOverlayController(this, frame);
+        android.widget.FrameLayout frame = findViewById(R.id.terminal_content_frame);
+        if (frame == null) return null;
+        if (nativeChat == null) nativeChat = new ChatOverlayController(this, frame);
+        ChatSurface wanted = nativeChat;
+        if (usesChatPage()) {
+            if (pageChat == null) pageChat = new ChatPageController(this, frame, nativeChat);
+            wanted = pageChat;
         }
+        ChatSurface before = chatOverlay;
+        chatOverlay = wanted;
         applyChatAppearance();
+        if (before != null && before != wanted) {
+            // The native one gives a draft to the agent's own input line as it closes, where the page finds it
+            if (before == pageChat) {
+                pageChat.finish();
+            } else {
+                pageChat.takeOver(nativeChat.shownSession());
+                before.hideWithoutFocusing();
+            }
+        }
         return chatOverlay;
+    }
+
+    /** Prompts wait in the page since the app ran last: they go out without anybody opening the Chat View. */
+    private void finishChatPage() {
+        if (mIsInvalidState || isFinishing() || isDestroyed() || pageChat != null
+            || !ChatPageController.isUnfinished(this) || ChatPageController.problem() != 0) return;
+        android.widget.FrameLayout frame = findViewById(R.id.terminal_content_frame);
+        if (frame == null) return;
+        if (nativeChat == null) nativeChat = new ChatOverlayController(this, frame);
+        pageChat = new ChatPageController(this, frame, nativeChat);
+        pageChat.finish();
+    }
+
+    /** From the page, when it cannot be shown: the native Chat View until the app is opened anew. */
+    public void showNativeChat() {
+        nativeChatForNow = true;
+        if (chatOverlay != null) chatOverlay.hideWithoutFocusing();
+        openChatViewForSession(null, getActiveTmuxWindowId());
+    }
+
+    public boolean areAgentNotificationsOn() {
+        return mProperties != null && !TermuxPropertyConstants.AGENT_NOTIFICATIONS_OFF.equals(mProperties.getAgentNotificationsMode());
+    }
+
+    /**
+     * Shows the terminal that is attached to the tmux of {@code host} where the window is, with that window; false
+     * when there is none here.
+     */
+    public boolean showTmuxWindow(@Nullable String host, @NonNull String windowId) {
+        if (mTermuxService == null || host == null || windowId.isEmpty()) return false;
+        TerminalSession found = null;
+        for (int i = 0; i < mTermuxService.getTermuxSessionsSize(); i++) {
+            TermuxSession termuxSession = mTermuxService.getTermuxSession(i);
+            TerminalSession session = termuxSession == null ? null : termuxSession.getTerminalSession();
+            String[] context = mTermuxService.getTmuxPaneContext(session);
+            if (context == null || !SidebarModel.sameHost(context[0], host)) continue;
+            JSONArray windows = mTermuxService.getTmuxWindows(session);
+            for (int w = 0; w < windows.length(); w++) {
+                JSONObject window = windows.optJSONObject(w);
+                if (window == null || !windowId.equals(window.optString("id"))) continue;
+                // The one in front wins over others with the same window
+                if (found == null || session == getCurrentSession()) found = session;
+            }
+        }
+        if (found == null) return false;
+        hideChatView();
+        if (found != getCurrentSession()) mTermuxTerminalSessionActivityClient.setCurrentSession(found);
+        mTermuxService.selectTmuxWindow(found, windowId);
+        return true;
     }
 
     public boolean isChatViewVisible() {
@@ -3343,7 +3453,8 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         if (mTermuxTerminalSessionActivityClient != null)
             mTermuxTerminalSessionActivityClient.onReloadActivityStyling();
         // After the terminal has its font: the panels use it too
-        applyChatAppearance();
+        toldNoChatPage = false;
+        if (chatOverlay != null) prepareChatOverlay();
 
         if (mTermuxTerminalViewClient != null)
             mTermuxTerminalViewClient.onReloadActivityStyling();

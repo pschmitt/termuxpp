@@ -337,6 +337,10 @@ public abstract class TermuxSharedProperties {
                     if (value != null && action.equalsIgnoreCase(value.trim())) return action;
                 }
                 return TermuxPropertyConstants.DEFAULT_CHAT_BACK_BUTTON;
+            case TermuxPropertyConstants.KEY_CHAT_ENGINE:
+                return value != null && TermuxPropertyConstants.CHAT_ENGINE_WEB.equalsIgnoreCase(value.trim())
+                    ? TermuxPropertyConstants.CHAT_ENGINE_WEB
+                    : TermuxPropertyConstants.DEFAULT_CHAT_ENGINE;
             case TermuxPropertyConstants.KEY_CHAT_COMPOSER_LAYOUT:
                 return value != null && TermuxPropertyConstants.CHAT_COMPOSER_LAYOUT_COMPACT.equalsIgnoreCase(value.trim())
                     ? TermuxPropertyConstants.CHAT_COMPOSER_LAYOUT_COMPACT
@@ -1206,6 +1210,12 @@ public abstract class TermuxSharedProperties {
     /** Base prose font size in sp for Chat View (clamped to 11..28, default 16). */
     public float getChatFontSize() {
         return fontSize(TermuxPropertyConstants.KEY_CHAT_FONT_SIZE, 11f, TermuxPropertyConstants.DEFAULT_CHAT_FONT_SIZE);
+    }
+
+    /** Whether the page of the paired tmux-harness-web is the Chat View. */
+    public boolean isChatEngineWeb() {
+        return TermuxPropertyConstants.CHAT_ENGINE_WEB.equals(
+            getInternalPropertyValue(TermuxPropertyConstants.KEY_CHAT_ENGINE, true));
     }
 
     /** How the Chat View's message field is laid out: traditional or compact. */

@@ -558,6 +558,12 @@ public final class TermuxPropertyConstants {
     public static final String KEY_CHAT_FONT_SIZE = "chat-font-size";
     public static final int DEFAULT_CHAT_FONT_SIZE = 16;
 
+    /** What draws the Chat View: native, or web (the page of the paired tmux-harness-web, in a WebView). */
+    public static final String KEY_CHAT_ENGINE = "chat-engine";
+    public static final String CHAT_ENGINE_NATIVE = "native";
+    public static final String CHAT_ENGINE_WEB = "web";
+    public static final String DEFAULT_CHAT_ENGINE = CHAT_ENGINE_NATIVE;
+
     /** How the Chat View's message field is laid out: traditional (the buttons below the field) or compact (beside it). */
     public static final String KEY_CHAT_COMPOSER_LAYOUT = "chat-composer-layout";
     public static final String CHAT_COMPOSER_LAYOUT_TRADITIONAL = "traditional";
@@ -1053,6 +1059,7 @@ public final class TermuxPropertyConstants {
         KEY_CHAT_TOKEN,
         KEY_CHAT_FONT,
         KEY_CHAT_FONT_SIZE,
+        KEY_CHAT_ENGINE,
         KEY_CHAT_COMPOSER_LAYOUT,
         KEY_CHAT_PANEL_LAYOUT,
         KEY_CHAT_PANEL_FONT,

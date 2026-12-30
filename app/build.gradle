@@ -65,6 +65,8 @@ android {
         implementation "dev.rikka.shizuku:provider:13.1.5"
         implementation "org.lsposed.hiddenapibypass:hiddenapibypass:6.1"
         implementation "io.sentry:sentry-android-core:8.66.0"
+        // The Chat View as a page (sessions.chat.engine: web), see ChatPageController and settings.gradle
+        implementation "dev.pschmitt.tmuxharness:shell:$harnessShellVersion"
 
         implementation project(":terminal-view")
         implementation project(":termux-shared")

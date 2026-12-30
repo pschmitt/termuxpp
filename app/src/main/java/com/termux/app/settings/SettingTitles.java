@@ -72,6 +72,7 @@ public final class SettingTitles {
         title("sessions.chat.colors.user-bubble", "Chat View user bubble color");
         title("sessions.chat.colors.user-text", "Chat View user text color");
         title("sessions.chat.agents", "Chat View agents");
+        title("sessions.chat.engine", "Chat View engine");
         title("sessions.chat.font", "Chat View font");
         title("sessions.chat.font-size", "Chat View font size");
         title("sessions.chat.composer.layout", "Chat View message field layout");

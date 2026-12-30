@@ -131,6 +131,7 @@ the section named in the first column.
 | `sessions.startup-view` | `terminal` | `terminal` or `chat`: what the app shows when it starts. |
 | `sessions.bookmarks` | empty | Bookmarked sessions. An entry with a `host` connects that host for the Chat View; `autostart: true` opens it when the app starts. |
 | `sessions.chat.connect-command` | `ssh {host}` | What a new session runs to connect a host that is not connected. |
+| `sessions.chat.engine` | `native` | `native`: the Chat View that this guide describes. `web`: the page of tmux-harness in its place, see [The web page as the Chat View](#the-web-page-as-the-chat-view). |
 | `sessions.chat.font` | `sans` | Font of the prose: `sans`, `serif`, `mono`, `terminal` (the terminal font) or the path of a `.ttf` or `.otf` file. |
 | `sessions.chat.font-size` | `16` | Prose size in sp, 11 to 28. Code, tables and the composer follow it. |
 | `sessions.chat.composer.layout` | `traditional` | How the [message field](#composer) is laid out: `traditional` (the field over the whole width, the buttons in a row below it) or `compact` (one row, the buttons beside the field). |
@@ -157,6 +158,56 @@ the section named in the first column.
 | `sessions.agent-live-notifications` | `true` | Android 16 Live Update chip and interactive notification card for active agents. |
 
 `sessions.agent-live-notifications` only has an effect on Android 16 and newer.
+
+### The web page as the Chat View
+
+With `sessions.chat.engine: web` the Chat View is the
+[page of tmux-harness](https://github.com/pschmitt/tmux-harness/blob/main/docs/web.md) that a browser shows too. The rest of
+this guide is about the native one, which stays the default and gets repairs only from now on: what is new comes to
+the page.
+
+It needs Android 10, a current WebView, and [the connection to the page](#without-ssh-through-the-web-page) over HTTPS,
+whose server has to allow apps to sign in
+([`--app-sign-in`](https://github.com/pschmitt/tmux-harness/blob/main/docs/android.md#setting-up-the-server)). If one of these is
+missing, the app says so once and shows the native Chat View. The first time, *Sign in* opens the browser: the page has
+a session of its own, for seven days, beside the token of the connection.
+
+What makes it more than a browser:
+
+- The **terminal button** brings up the phone's own terminal, if one is attached to the tmux window of the conversation.
+  Otherwise it is the page's.
+- **Notifications**, the conversations in the sidebar, shortcuts, *Agent chat* in the share menu and `tpp action` work as
+  with the native one, and open the conversation in the page.
+- **Quote** is in Android's menu for selected text, **attaching** opens a sheet with the latest photos and the camera, and
+  dictation is Android's.
+- **Back** closes what is open in the page, then does what `sessions.chat.back-button` says. The left edge is the
+  sidebar's; with `sidebar.chat.left: off` a pull from its middle opens the page's own list.
+
+**Switching** loses nothing: a draft of the native Chat View goes to the agent's own input line, where the page finds it, and
+one of the page is there again when you come back. Prompts that wait for their host go out from where they were
+written; for those of the page the app keeps it in the background until they are sent. If the page does not come up, *Native Chat View*
+below the message shows the native one until the app is opened anew.
+
+Only the page of the connected server is shown, over HTTPS. It cannot read files or run anything: what it can ask the app
+for is on a short list, and of a terminal only that it comes to the front.
+
+| Setting | With the page |
+| --- | --- |
+| `sessions.chat.font-size`, `sessions.chat.composer.layout`, `sessions.chat.colors.*`, `sessions.chat.uploads.strip-location` | count for the page as well. What you change in the page's own settings counts until you change it here again |
+| `sessions.chat.font` | `sans`, `serif`, `mono`; `terminal` is `mono`, and a font file is not used yet |
+| `sessions.chat.back-button`, `sidebar.chat.*`, `sessions.startup-view`, `sessions.bookmarks`, `sessions.chat.connect-command`, `sessions.chat.hosts`, `sessions.background.*`, `sessions.agent-notifications`, `sessions.agent-live-notifications` | as before |
+| `gestures.chat.swipe.*.action` | a swipe goes to the next or previous conversation, unless both do something else: then it does nothing. Other actions not yet |
+| `sessions.chat.panels.*` | not yet: the page has its own sheet for panels |
+| `sessions.chat.conversations-style`, `sessions.chat.merge-sessions` | not yet: the page has its own list |
+| `sessions.chat.long-answers-from-start`, `sessions.chat.last-prompt-button`, `sessions.chat.scroll-to-bottom-button` | not yet |
+| `sessions.chat.agents` | not yet: the page offers the agents of the host |
+
+Large photos are not shrunk before they are sent, other than in the native Chat View.
+
+The WebView and what is around it are a library of tmux-harness, which its own Android app is built of too
+([docs](https://github.com/pschmitt/tmux-harness/blob/main/docs/android.md#in-other-apps)); its version and commit are pinned in
+`gradle.properties`. [`ChatPageController`](../../app/src/main/java/com/termux/app/chat/ChatPageController.java) makes it a
+part of the app.
 
 ## A tour
 

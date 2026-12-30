@@ -40,6 +40,15 @@ chat protocol, and put host-side chat work there. Facts about an agent come from
 structured channels (hooks, transcripts, app-server or server events); reading
 its pane is the last resort (tmux-harness `AGENTS.md`).
 
+### Two Chat Views, and only one that grows
+
+`sessions.chat.engine: web` shows the page of tmux-harness in place of the native Chat View, which will go
+in the end. So the native one (`ChatOverlayController` and what only it uses) gets repairs only: a new feature goes into
+the page (`crates/tmux-harness-web/web` in tmux-harness), or into its library for Android (`android/shell`
+there) if it needs the phone. What both use stays maintained here: hosts and gateway, notifications, sidebars,
+shortcuts, the outbox. The page never gets a way to a shell or a file
+([`ChatPageController`](app/src/main/java/com/termux/app/chat/ChatPageController.java)).
+
 ### Chat View documentation
 
 [`docs/en/chat-view.md`](docs/en/chat-view.md) is the Chat View's guide: setup

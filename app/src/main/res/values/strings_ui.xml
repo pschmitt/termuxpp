@@ -286,6 +286,13 @@
     <string name="ui_menu_cwd_copied">Working directory copied</string>
     <string name="ui_menu_session_position">%1$d of %2$d</string>
     <string name="ui_menu_session_detail_separator">" · "</string>
+    <!-- The Chat View as a page (sessions.chat.engine: web) -->
+    <string name="ui_chat_page_old_android">The Chat View\'s page needs Android 10. This is the native Chat View.</string>
+    <string name="ui_chat_page_not_connected">The Chat View\'s page comes from tmux-harness-web, and TermuxPP is not connected to one. This is the native Chat View.</string>
+    <string name="ui_chat_page_no_https">The Chat View\'s page needs HTTPS. This is the native Chat View.</string>
+    <string name="ui_chat_page_old_webview">The Chat View\'s page needs a newer Android System WebView. This is the native Chat View.</string>
+    <string name="ui_chat_page_native">Native Chat View</string>
+    <string name="ui_chat_page_bell">Notifications are switched in TermuxPP\'s settings: sessions.agent-notifications.</string>
     <!-- Settings -->
     <string name="ui_report_issue_summary">Report a problem with a transcript of the current terminal session. You review the report before anything is shared.</string>
 </resources>

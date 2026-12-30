@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What the module `shell` of tmux-harness shows before there is a page, in the colours of the page's TermuxPP theme -->
+<resources>
+    <color name="shell_ground">#141118</color>
+    <color name="shell_text">#e8e0ee</color>
+    <color name="shell_quiet">#cbc3d3</color>
+    <color name="shell_act">#d8b4fe</color>
+    <color name="shell_on_act">#1d1a22</color>
+</resources>

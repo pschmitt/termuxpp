@@ -533,7 +533,7 @@ public final class ChatGateway {
 
     /** What the gateway calls a host; null when it does not have it. */
     @Nullable
-    private String nameOf(@Nullable String host, @Nullable String endpoint) {
+    String nameOf(@Nullable String host, @Nullable String endpoint) {
         if (endpoint != null && endpoint.startsWith(ENDPOINT)) return endpoint.substring(ENDPOINT.length());
         if (host == null || host.isEmpty()) return null;
         for (ChatGatewayWorld.Host h : world.all()) {

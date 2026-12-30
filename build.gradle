@@ -20,6 +20,11 @@ allprojects {
         maven { url mavenCentralMirror }
         mavenCentral()
         maven { url "https://jitpack.io" }
+        // -PharnessShellRepo=DIR takes one that is not published, from `:shell:publish` there
+        maven {
+            url project.findProperty("harnessShellRepo") ?: "https://raw.githubusercontent.com/pschmitt/tmux-harness/$harnessShellCommit/"
+            content { includeGroup "dev.pschmitt.tmuxharness" }
+        }
     }
     // Robolectric fetches its Android runtimes from Maven Central at test time, outside Gradle's
     // repositories: from the mirror too.

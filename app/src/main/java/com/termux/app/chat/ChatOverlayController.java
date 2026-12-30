@@ -66,7 +66,7 @@ import java.util.Map;
  * Connects to {@code tpp-chatd} (local guest or mesh host), streams live transcript updates over SSE,
  * supports inline/attached images, and relays prompts and approvals to the active tmux pane.
  */
-public final class ChatOverlayController {
+public final class ChatOverlayController implements ChatSurface {
     /** How long an answered card stays hidden when the daemon still shows the same dialog before it is offered again. */
     private static final long ANSWER_GRACE_MS = 3000L;
 
@@ -247,6 +247,7 @@ public final class ChatOverlayController {
     @Nullable private String streamReloadedFor;
 
     /** A host connected, or lost its connection: look again at the conversations. */
+    @Override
     public void onHostsChanged() {
         refreshConversations();
     }
@@ -374,17 +375,20 @@ public final class ChatOverlayController {
         return null;
     }
 
+    @Override
     public boolean isVisible() {
         return visible;
     }
 
     /** Whether the view is shown with the conversation of a pane of a host. */
+    @Override
     public boolean shows(@Nullable String host, @NonNull String paneId) {
         ChatModels.Session current = activeSession;
         return visible && current != null && !paneId.isEmpty() && paneId.equals(current.paneId)
             && java.util.Objects.equals(host, current.host);
     }
 
+    @Override
     public void toggle(@NonNull String url, @Nullable String token, @Nullable String activeWindowId) {
         if (visible) {
             hide();
@@ -418,6 +422,7 @@ public final class ChatOverlayController {
      * (by host, without the shown host first, so that the order stays the same while cycling) and wrapping around.
      * A closed Chat View opens on the conversation next to the one it would have opened on.
      */
+    @Override
     public void switchConversation(@NonNull String url, @Nullable String token, @Nullable String activeWindowId,
                                    boolean forward) {
         boolean wasVisible = visible;
@@ -506,6 +511,7 @@ public final class ChatOverlayController {
             .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
     }
 
+    @Override
     public void showForSession(@NonNull String url, @Nullable String token,
                                @Nullable String sessionId, @Nullable String activeWindowId) {
         ensureViews();
@@ -570,6 +576,7 @@ public final class ChatOverlayController {
      * The Back button or gesture: closes an open panel's sheet or completion list, else does what the setting says
      * (TermuxPropertyConstants.KEY_CHAT_BACK_BUTTON).
      */
+    @Override
     public void back(@NonNull String action) {
         if (panels != null && panels.hideSheet()) return;
         if (dismissCompletion() || closeSearch()) return;
@@ -587,6 +594,7 @@ public final class ChatOverlayController {
         activity.moveTaskToBack(true);
     }
 
+    @Override
     public void hideWithoutFocusing() {
         hide(false);
     }
@@ -716,6 +724,7 @@ public final class ChatOverlayController {
     }
 
     /** A host's Chat View socket appeared (an ssh session connected): show its agents if nothing is shown yet. */
+    @Override
     public void onHostConnected() {
         if (!visible) return;
         if (activeSession == null) attachToWindow(null);
@@ -723,6 +732,7 @@ public final class ChatOverlayController {
     }
 
     /** The current terminal session's tmux plugin reported its host and pane: pick again after a fallback. */
+    @Override
     public void onCurrentPaneContextKnown() {
         if (visible && fallbackPick && !fallbackHadContext) repickAfterFallback();
     }
@@ -760,6 +770,7 @@ public final class ChatOverlayController {
      * The user picked tmux window {@code windowId} (sidebar, switcher, palette): show its conversation, on the
      * host of the terminal session; a window without one leaves the shown conversation.
      */
+    @Override
     public void onWindowSelected(@NonNull String windowId) {
         if (!visible || client == null || configuredUrl == null) return;
         String[] context = activity.getCurrentTmuxPaneContext();
@@ -783,22 +794,26 @@ public final class ChatOverlayController {
 
     /** The conversation the view is on, also while it is hidden. */
     @Nullable
+    @Override
     public ChatModels.Session shownSession() {
         return activeSession;
     }
 
     /** Show a conversation picked in a sidebar. */
+    @Override
     public void openConversation(@NonNull ChatModels.Session session) {
         if (!visible) return;
         loadSession(session);
     }
 
     /** The sheet that starts a conversation. */
+    @Override
     public void newConversation() {
         dropShare();
         if (visible) openNewSessionSheet(knownConversations);
     }
 
+    @Override
     public void onWindowChanged(@Nullable String activeWindowId) {
         if (!visible || client == null) return;
         attachToWindow(activeWindowId);
@@ -1065,6 +1080,7 @@ public final class ChatOverlayController {
     private boolean shareFoundHidden;
 
     /** Another app shared something: into the conversation of the picked shortcut, else into the one you choose. */
+    @Override
     public void receiveShare(@NonNull ChatShare share, @NonNull String url, @Nullable String token) {
         dropShare();
         ContentResolver cr = activity.getContentResolver();
@@ -1150,6 +1166,7 @@ public final class ChatOverlayController {
     }
 
     /** The app icon's "New conversation": the sheet that starts one, once the hosts are known. */
+    @Override
     public void showNewConversation(@NonNull String url, @Nullable String token) {
         if (!visible) show(url, token, null);
         ChatClient.discoverAllSessions(url, token, false, new ChatClient.Callback<ChatClient.DiscoveryResult>() {
@@ -1186,6 +1203,7 @@ public final class ChatOverlayController {
         return (last != null && !last.isEmpty()) ? last : "attachment";
     }
 
+    @Override
     public void destroy() {
         dropShare();
         ChatSessionHub.get().removeListener(hubListener);
@@ -3489,6 +3507,7 @@ public final class ChatOverlayController {
         openConversationsSheet(null);
     }
 
+    @Override
     public void openConversationsSheet(@Nullable String styleOverride) {
         openConversationsSheet(styleOverride, false);
     }
@@ -3764,6 +3783,7 @@ public final class ChatOverlayController {
     private final java.util.Set<String> unshelving = new java.util.HashSet<>();
 
     /** Opens a conversation of the shelf and shows it; {@code opened} or {@code failed} runs then. */
+    @Override
     public void unshelve(@NonNull ChatShelf.Item item, @NonNull Runnable opened, @NonNull Runnable failed) {
         unshelve(item, new ChatConversationsSheet.ResumeCallback() {
             @Override
@@ -3778,7 +3798,7 @@ public final class ChatOverlayController {
         });
     }
 
-    private void unshelve(@NonNull ChatShelf.Item item, @NonNull ChatConversationsSheet.ResumeCallback callback) {
+    void unshelve(@NonNull ChatShelf.Item item, @NonNull ChatConversationsSheet.ResumeCallback callback) {
         // Two lists can show the same shelf: it is opened once
         if (!unshelving.add(item.key())) return;
         getClientFor(item.endpointUrl).resumeShelved(item.id, new ChatClient.Callback<ChatModels.Session>() {
@@ -3803,6 +3823,7 @@ public final class ChatOverlayController {
     }
 
     /** Asks, and takes a conversation off the shelf without opening it. The lists follow their host. */
+    @Override
     public void removeFromShelf(@NonNull ChatShelf.Item item) {
         dev.pschmitt.termux.shared.interact.DialogUtils.builder(activity)
             .setTitle(R.string.ui_shelf_remove_title)

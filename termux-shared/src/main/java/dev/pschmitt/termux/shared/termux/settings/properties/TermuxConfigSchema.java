@@ -129,6 +129,7 @@ public final class TermuxConfigSchema {
         add("sessions.agent-live-notifications", "agent-live-notifications");
         add("sessions.chat.url", "chat-url");
         add("sessions.chat.token", "chat-token");
+        add("sessions.chat.engine", "chat-engine");
         add("sessions.chat.font", "chat-font");
         add("sessions.chat.font-size", "chat-font-size");
         add("sessions.chat.composer.layout", "chat-composer-layout");
