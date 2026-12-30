@@ -415,7 +415,7 @@ public final class ChatPageController implements ChatSurface {
             return;
         }
         ChatModels.Session found = find(sessions(), what.id, what.window, what.host, what.pane);
-        if (found != null && open(found)) wanted = null;
+        if (found != null && open(found, what.id != null)) wanted = null;
     }
 
     /** By its id, else by its pane, else by its window. Panes and windows are only told apart with their host. */
@@ -435,16 +435,17 @@ public final class ChatPageController implements ChatSurface {
     }
 
     /** False while the gateway has not told of its host. */
-    private boolean open(@NonNull ChatModels.Session session) {
+    /** @param asked for this one, so that nothing of the page stays over it; otherwise one that is shown is left as it is. */
+    private boolean open(@NonNull ChatModels.Session session, boolean asked) {
         String id = idOf(session);
         if (id == null || shell == null) return false;
-        if (!id.equals(HarnessShell.talkIn(lastUrl))) shell.open(id);
+        if (asked || !id.equals(HarnessShell.talkIn(lastUrl))) shell.open(id);
         return true;
     }
 
     @Override
     public void openConversation(@NonNull ChatModels.Session session) {
-        if (visible && !open(session)) want(new Wanted(session.id, null, null, null));
+        if (visible && !open(session, true)) want(new Wanted(session.id, null, null, null));
     }
 
     @Override
