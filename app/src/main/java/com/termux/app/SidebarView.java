@@ -24,6 +24,7 @@ import androidx.annotation.Nullable;
 import androidx.annotation.StringRes;
 import androidx.core.content.ContextCompat;
 import androidx.core.graphics.ColorUtils;
+import androidx.core.graphics.Insets;
 
 import com.termux.R;
 import com.termux.app.chat.ChatFolds;
@@ -163,6 +164,8 @@ final class SidebarView extends FrameLayout {
     @Nullable private String chosen;
     /** Conversations of the shelf that are being opened. */
     private final Set<String> opening = new HashSet<>();
+    /** The list's panel; the rail's has room around it. */
+    private final LinearLayout shelf;
     /** Questions already answered from here, until the agent moves on. */
     private final Set<String> answered = new HashSet<>();
 
@@ -193,12 +196,18 @@ final class SidebarView extends FrameLayout {
         scroll = new ScrollView(context);
         scroll.setVerticalScrollBarEnabled(false);
         scroll.addView(list, new ScrollView.LayoutParams(-1, -2));
-        LinearLayout shelf = rail ? railPanel() : listPanel();
+        shelf = rail ? railPanel() : listPanel();
         shelf.setClipToOutline(true);
         shelf.setClickable(true);
         shelf.setSoundEffectsEnabled(false);
         addView(shelf, new LayoutParams(-1, -1));
-        if (rail) setPadding(right ? 0 : dp(10), dp(10), right ? dp(10) : 0, dp(10));
+        setBars(Insets.NONE);
+    }
+
+    /** What the system's bars cover at the top and the bottom: the panel may be there, but nothing in it. */
+    void setBars(@NonNull Insets bars) {
+        if (rail) setPadding(right ? 0 : dp(10), dp(10) + bars.top, right ? dp(10) : 0, dp(10) + bars.bottom);
+        else shelf.setPadding(dp(10), dp(14) + bars.top, dp(10), dp(14) + bars.bottom);
     }
 
     /** The width of the drawer for a design, on a screen of {@code screenDp}: some of the page stays visible. */
@@ -235,7 +244,6 @@ final class SidebarView extends FrameLayout {
     private LinearLayout listPanel() {
         LinearLayout shelf = column();
         shelf.setBackground(shape(panel, side(!atRight())));
-        shelf.setPadding(dp(10), dp(14), dp(10), dp(14));
         shelf.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         LinearLayout bar = new LinearLayout(getContext());
         bar.setGravity(Gravity.CENTER_VERTICAL);

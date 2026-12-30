@@ -671,11 +671,15 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
     }
 
     public void updateBackgroundColor() {
-        if (!mActivity.isVisible()) return;
+        if (mActivity.isVisible()) mActivity.paintWindow();
+    }
+
+    /** The background of the current terminal, or null while there is none. */
+    @Nullable
+    public Integer getBackgroundColor() {
         TerminalSession session = mActivity.getCurrentSession();
-        if (session != null && session.getEmulator() != null) {
-            mActivity.getWindow().getDecorView().setBackgroundColor(session.getEmulator().mColors.mCurrentColors[TextStyle.COLOR_INDEX_BACKGROUND]);
-        }
+        return session == null || session.getEmulator() == null ? null
+            : session.getEmulator().mColors.mCurrentColors[TextStyle.COLOR_INDEX_BACKGROUND];
     }
 
 }

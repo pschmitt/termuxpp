@@ -13,6 +13,7 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 
 import androidx.annotation.Nullable;
+import androidx.core.graphics.Insets;
 import androidx.core.view.WindowInsetsCompat;
 
 import com.termux.app.TermuxActivity;
@@ -132,7 +133,8 @@ public class TermuxActivityRootView extends LinearLayout implements ViewTreeObse
 
         // Skip in multi/floating window mode as the soft keyboard is detached from
         // the app window and wrong calculations may cause flicker.
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N &&
+        // Also where the end of this view is under the navigation bar on purpose.
+        if (mActivity.reachesUnderBars() || android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N &&
             mActivity.isInMultiWindowMode()) {
             if (params.bottomMargin != 0) {
                 if (root_view_logging_enabled)
@@ -287,10 +289,27 @@ public class TermuxActivityRootView extends LinearLayout implements ViewTreeObse
         }
     }
 
+    /** Keeps everything clear of the system's bars and the keyboard, but for a chat that does the former itself. */
     public static class WindowInsetsListener implements View.OnApplyWindowInsetsListener {
         @Override
         public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
             mStatusBarHeight =  WindowInsetsCompat.toWindowInsetsCompat(insets).getInsets(WindowInsetsCompat.Type.statusBars()).top;
+            TermuxActivity activity = ((TermuxActivityRootView) v).mActivity;
+            if (activity != null && activity.reachesUnderBars()) {
+                WindowInsetsCompat all = WindowInsetsCompat.toWindowInsetsCompat(insets, v);
+                int keyboard = all.getInsets(WindowInsetsCompat.Type.ime()).bottom;
+                Insets bars = all.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+                // The keyboard is over the bar at the bottom
+                if (keyboard > 0) bars = Insets.of(bars.left, bars.top, bars.right, 0);
+                v.setPadding(0, 0, 0, keyboard);
+                activity.setBars(bars);
+                return new WindowInsetsCompat.Builder(all)
+                    .setInsets(WindowInsetsCompat.Type.ime(), Insets.NONE)
+                    .setInsets(WindowInsetsCompat.Type.systemBars(), bars)
+                    .setInsets(WindowInsetsCompat.Type.displayCutout(), Insets.NONE)
+                    .build().toWindowInsets();
+            }
+            if (activity != null) activity.setBars(Insets.NONE);
             // Let view window handle insets however it wants
             return v.onApplyWindowInsets(insets);
         }

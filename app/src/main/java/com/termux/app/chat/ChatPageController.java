@@ -2,6 +2,7 @@ package com.termux.app.chat;
 
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageInfo;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
@@ -9,10 +10,13 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.view.View;
 import android.view.ViewGroup;
+import android.webkit.WebView;
 import android.widget.FrameLayout;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.core.content.ContextCompat;
+import androidx.core.graphics.Insets;
 import androidx.annotation.RequiresApi;
 
 import com.termux.R;
@@ -22,6 +26,7 @@ import com.termux.app.activities.SettingsActivity;
 import dev.pschmitt.termux.shared.termux.settings.properties.TermuxPropertyConstants;
 import dev.pschmitt.tmuxharness.shell.Around;
 import dev.pschmitt.tmuxharness.shell.HarnessShell;
+import dev.pschmitt.tmuxharness.shell.Message;
 import dev.pschmitt.tmuxharness.shell.Server;
 import dev.pschmitt.tmuxharness.shell.Shared;
 import dev.pschmitt.tmuxharness.shell.SignIn;
@@ -95,6 +100,10 @@ public final class ChatPageController implements ChatSurface {
     private boolean destroyed;
     @NonNull private String wishes = "{}";
     @Nullable private String lastUrl;
+    /** The page's colours, once it has said them. */
+    @Nullable private Message.Look look;
+    @NonNull private Insets bars = Insets.NONE;
+    @Nullable private Boolean under;
 
     private final ChatSessionHub.Listener hubListener = new ChatSessionHub.Listener() {
         @Override
@@ -116,8 +125,8 @@ public final class ChatPageController implements ChatSurface {
         this.nativeChat = nativeChat;
         frame = new FrameLayout(activity);
         frame.setVisibility(View.GONE);
-        // The activity has made room for the bars and the keyboard already
-        frame.setOnApplyWindowInsetsListener((v, insets) -> android.view.WindowInsets.CONSUMED);
+        // The activity makes room for the keyboard, and for the bars unless the page does
+        frame.setOnApplyWindowInsetsListener((v, insets) -> reachesUnderBars() ? insets : android.view.WindowInsets.CONSUMED);
         hostFrame.addView(frame, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT));
         ChatSessionHub.get().addListener(hubListener);
@@ -142,6 +151,7 @@ public final class ChatPageController implements ChatSurface {
         }
         server = now;
         shell = new HarnessShell(activity, frame, now, new Here());
+        setBars(bars);
         shell.start(null, lastUrl);
         return shell;
     }
@@ -206,6 +216,12 @@ public final class ChatPageController implements ChatSurface {
             if (shown != null) ChatShortcuts.opened(activity, shown);
             // Its notification is not needed any more
             if (visible) activity.refreshDaemonNotifications();
+        }
+
+        @Override
+        public void look(@NonNull Message.Look now) {
+            look = now;
+            if (visible) activity.paintWindow();
         }
 
         @Override
@@ -340,6 +356,36 @@ public final class ChatPageController implements ChatSurface {
     }
 
     // ---- What to show ----
+
+    /** From this version on the WebView tells the page how large the bars are ({@code safe-area-inset-*}). */
+    @Override
+    public boolean reachesUnderBars() {
+        if (under == null) {
+            PackageInfo web = Build.VERSION.SDK_INT < Build.VERSION_CODES.O ? null : WebView.getCurrentWebViewPackage();
+            under = web != null && majorOf(web.versionName) >= 144;
+        }
+        return under;
+    }
+
+    static int majorOf(@Nullable String version) {
+        try {
+            return version == null ? 0 : Integer.parseInt(version.split("\\.", 2)[0]);
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
+    /** For what is there in place of the page; that one learns it from the WebView. */
+    @Override
+    public void setBars(@NonNull Insets bars) {
+        this.bars = bars;
+        if (shell != null) shell.pad(bars.left, bars.top, bars.right, bars.bottom);
+    }
+
+    @Override
+    public int background() {
+        return look != null ? look.getColor() : ContextCompat.getColor(activity, R.color.ui_surface);
+    }
 
     @Override
     public boolean isVisible() {

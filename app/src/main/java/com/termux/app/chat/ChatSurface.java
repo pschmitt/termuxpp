@@ -1,11 +1,25 @@
 package com.termux.app.chat;
 
+import androidx.annotation.ColorInt;
 import androidx.annotation.NonNull;
+import androidx.core.graphics.Insets;
 import androidx.annotation.Nullable;
 
 /** The Chat View as the rest of the app sees it, whichever {@code sessions.chat.engine} draws it. */
 public interface ChatSurface {
     boolean isVisible();
+
+    /** Its background, for what is around it: the system's bars. */
+    @ColorInt
+    int background();
+
+    /** Whether it goes on under the system's bars; {@link #setBars} says how large they are. */
+    default boolean reachesUnderBars() {
+        return false;
+    }
+
+    default void setBars(@NonNull Insets bars) {
+    }
 
     /** Whether it is on screen with the conversation of a pane of a host. */
     boolean shows(@Nullable String host, @NonNull String paneId);

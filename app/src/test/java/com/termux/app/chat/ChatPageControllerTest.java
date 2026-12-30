@@ -44,6 +44,13 @@ public class ChatPageControllerTest {
     }
 
     @Test
+    public void readsTheVersionOfTheWebView() {
+        assertEquals(144, ChatPageController.majorOf("144.0.7559.31"));
+        assertEquals(0, ChatPageController.majorOf("dev"));
+        assertEquals(0, ChatPageController.majorOf(null));
+    }
+
+    @Test
     public void goesRoundTheConversations() {
         assertEquals(0, ChatPageController.next(2, 3, true));
         assertEquals(2, ChatPageController.next(0, 3, false));

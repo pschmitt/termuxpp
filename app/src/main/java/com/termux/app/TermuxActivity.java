@@ -105,8 +105,11 @@ import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
 import androidx.core.graphics.ColorUtils;
+import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.drawerlayout.widget.DrawerLayout;
 import androidx.viewpager.widget.ViewPager;
 
@@ -249,6 +252,8 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
     private boolean mIsInvalidState;
 
     private int mNavBarHeight;
+    /** What the system's bars cover, see {@link #setBars}. */
+    @NonNull private Insets mBars = Insets.NONE;
 
     /** Whether the soft keyboard is visible, from the window insets (extra-keys-auto-hide). */
     private boolean mSoftKeyboardVisible;
@@ -294,6 +299,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         appAccent = AppAccent.get(this);
         AppAccent.apply(this, appAccent);
         setContentView(R.layout.activity_termux);
+        reachUnderBars();
         configureSessionShelf();
 
         // Load termux shared preferences
@@ -1061,11 +1067,73 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         AppCompatActivityUtils.setNightMode(this, NightMode.getAppNightMode().getName(), true);
     }
 
+    /** The terminal's margins. The Chat View reaches the edges: under it the terminal has them itself, and keeps its size. */
     private void setMargins() {
         RelativeLayout relativeLayout = findViewById(R.id.activity_termux_root_relative_layout);
-        int marginHorizontal = mProperties.getTerminalMarginHorizontal();
-        int marginVertical = mProperties.getTerminalMarginVertical();
-        ViewUtils.setLayoutMarginsInDp(relativeLayout, marginHorizontal, marginVertical, marginHorizontal, marginVertical);
+        View terminal = findViewById(R.id.terminal_view);
+        int horizontal = (int) ViewUtils.dpToPx(this, mProperties.getTerminalMarginHorizontal());
+        int vertical = (int) ViewUtils.dpToPx(this, mProperties.getTerminalMarginVertical());
+        if (isChatShown()) {
+            ViewUtils.setLayoutMarginsInPixels(relativeLayout, 0, 0, 0, 0);
+            ViewUtils.setLayoutMarginsInPixels(terminal, horizontal + mBars.left, vertical + mBars.top,
+                horizontal + mBars.right, vertical + mBars.bottom);
+        } else {
+            ViewUtils.setLayoutMarginsInPixels(relativeLayout, horizontal, vertical, horizontal, vertical);
+            ViewUtils.setLayoutMarginsInPixels(terminal, 0, 0, 0, 0);
+        }
+    }
+
+    private boolean isChatShown() {
+        return chatOverlay != null && chatOverlay.isVisible();
+    }
+
+    /** Whether what is shown goes on under the system's bars, and keeps what matters clear of them itself. */
+    public boolean reachesUnderBars() {
+        return isChatShown() && chatOverlay.reachesUnderBars();
+    }
+
+    /** What the system's bars cover of the window's content; nothing while its root view keeps clear of them. */
+    public void setBars(@NonNull Insets bars) {
+        if (bars.equals(mBars)) return;
+        mBars = bars;
+        setMargins();
+        if (chatOverlay != null) chatOverlay.setBars(bars);
+        if (leftSidebar != null) leftSidebar.setBars(bars);
+        if (rightSidebar != null) rightSidebar.setBars(bars);
+    }
+
+    /**
+     * The window reaches under the system's bars, which show its background: the theme's translucent bars do that as
+     * well, but always have white icons, and a shade of their own on some versions.
+     */
+    @SuppressWarnings("deprecation")
+    private void reachUnderBars() {
+        Window window = getWindow();
+        window.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS
+            | WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION);
+        window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+        window.setStatusBarColor(android.graphics.Color.TRANSPARENT);
+        window.setNavigationBarColor(android.graphics.Color.TRANSPARENT);
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+            window.setStatusBarContrastEnforced(false);
+            window.setNavigationBarContrastEnforced(false);
+        }
+        View decor = window.getDecorView();
+        decor.setSystemUiVisibility(decor.getSystemUiVisibility() | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+    }
+
+    /** The window's background, which is that of the system's bars too: the Chat View's while it is shown, else the terminal's. */
+    public void paintWindow() {
+        Integer color = isChatShown() ? Integer.valueOf(chatOverlay.background())
+            : mTermuxTerminalSessionActivityClient == null ? null : mTermuxTerminalSessionActivityClient.getBackgroundColor();
+        if (color == null) return;
+        View decor = getWindow().getDecorView();
+        decor.setBackgroundColor(color);
+        boolean light = ColorUtils.calculateLuminance(color) > 0.5;
+        WindowInsetsControllerCompat bars = WindowCompat.getInsetsController(getWindow(), decor);
+        bars.setAppearanceLightStatusBars(light);
+        bars.setAppearanceLightNavigationBars(light);
     }
 
 
@@ -2618,6 +2686,9 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         if (mTermuxService != null) mTermuxService.onChatViewVisibilityChanged(visible);
         refreshDaemonNotifications();
         applyTerminalToolbarVisibility();
+        setMargins();
+        paintWindow();
+        if (mTermuxActivityRootView != null) mTermuxActivityRootView.requestApplyInsets();
         if (mTerminalView != null) {
             mTerminalView.setSizeUpdatesSuspended(visible);
             mTerminalView.setCovered(visible);
@@ -2707,6 +2778,8 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         boolean stale = true;
         /** A choice in the sidebar closes it: what it shows stays as it is while it slides away. */
         boolean leaving;
+        /** What the system's bars cover of it. */
+        @NonNull Insets bars = Insets.NONE;
 
         Sidebar(View panel, boolean right) {
             this.panel = panel;
@@ -2740,6 +2813,15 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
                     toggleChatView();
                 });
             }
+        }
+
+        /** The sidebar reaches the edges of the screen as well then, but its content does not. */
+        void setBars(@NonNull Insets bars) {
+            if (bars.equals(this.bars)) return;
+            this.bars = bars;
+            panel.setPadding(bars.left, 0, bars.right, 0);
+            classic.setPadding(0, bars.top, 0, bars.bottom);
+            if (modern != null) modern.setBars(bars);
         }
 
         void bindSessions() {
@@ -2803,6 +2885,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
             }
             if ((rail || list) && modern == null) {
                 modern = new SidebarView(TermuxActivity.this, rail, right, accent, sidebarListener);
+                modern.setBars(this.bars);
                 ((ViewGroup) panel).addView(modern, new android.widget.FrameLayout.LayoutParams(-1, -1));
                 stale = true;
             }

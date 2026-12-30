@@ -6,7 +6,6 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.InsetDrawable;
 import android.util.TypedValue;
 import android.graphics.drawable.RippleDrawable;
 import android.os.Build;
@@ -251,15 +250,6 @@ final class ChatHeader {
         // The way to the terminal, the other view of the same window: what leaving the Chat View does
         terminalBtn = iconButton(R.drawable.ui_ic_terminal, "Show terminal");
         terminalBtn.setImageTintList(ColorStateList.valueOf(accent));
-        GradientDrawable well = new GradientDrawable();
-        well.setCornerRadius(dp(12));
-        well.setColor(ColorUtils.blendARGB(surface, dark ? Color.BLACK : fg, dark ? 0.3f : 0.04f));
-        well.setStroke(Math.max(1, dp(1)), ColorUtils.blendARGB(surface, fg, 0.14f));
-        GradientDrawable mask = new GradientDrawable();
-        mask.setCornerRadius(dp(12));
-        mask.setColor(Color.BLACK);
-        terminalBtn.setBackground(new InsetDrawable(new RippleDrawable(
-            ColorStateList.valueOf(ColorUtils.setAlphaComponent(muted, 60)), well, mask), dp(5)));
         terminalBtn.setPadding(dp(13), dp(13), dp(13), dp(13));
         terminalBtn.setOnClickListener(v -> listener.onTerminal());
         LinearLayout.LayoutParams terminalLp = new LinearLayout.LayoutParams(dp(48), dp(48));

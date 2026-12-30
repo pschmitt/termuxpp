@@ -376,6 +376,11 @@ public final class ChatOverlayController implements ChatSurface {
     }
 
     @Override
+    public int background() {
+        return ContextCompat.getColor(activity, R.color.ui_surface);
+    }
+
+    @Override
     public boolean isVisible() {
         return visible;
     }

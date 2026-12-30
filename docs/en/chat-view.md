@@ -118,6 +118,11 @@ the connection.
 
 ### In the app
 
+The Chat View reaches the edges of the screen: the status and navigation bars have its background, and the
+terminal's margins do not count for it. Both are the terminal's again when you go back to it.
+[The web page](#the-web-page-as-the-chat-view) and the sidebars over it go on under the bars, with a WebView from
+version 144 on.
+
 Open the Chat View with the `toggle-chat-view` action, with the **Chat** and
 **Terminal** switch at the bottom of the sidebar (the classic sidebar has a
 **Chat** button instead, `sidebar.left.show-chat-button`), or start the app in it with
@@ -170,7 +175,7 @@ It needs Android 10, a current WebView, and [the connection to the page](#withou
 whose server has to allow apps to sign in
 ([`--app-sign-in`](https://github.com/pschmitt/tmux-harness/blob/main/docs/android.md#setting-up-the-server)). If one of these is
 missing, the app says so once and shows the native Chat View. The first time, *Sign in* opens the browser: the page has
-a session of its own, for seven days, beside the token of the connection.
+a session of its own, for 30 days unless the server says otherwise, beside the token of the connection.
 
 What makes it more than a browser:
 

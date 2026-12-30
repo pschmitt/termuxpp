@@ -104,8 +104,8 @@ its path and by its key in the former `termux.properties` format.
 | Path | Type | Default | Description |
 | --- | --- | --- | --- |
 | `engine` | enum: `termux`, `libghostty` | `termux` | Terminal engine for new sessions. `libghostty` is only available on ARM64. |
-| `margin.horizontal` | int 0–100 (dp) | `3` | Space to the left and right of the text. |
-| `margin.vertical` | int 0–100 (dp) | `0` | Space above and below the text. |
+| `margin.horizontal` | int 0–100 (dp) | `3` | Space to the left and right of the text. The Chat View has none. |
+| `margin.vertical` | int 0–100 (dp) | `0` | Space above and below the text. The Chat View has none. |
 | `cursor.style` | enum: `block`, `underline`, `bar` | `block` | Cursor shape. |
 | `cursor.blink-rate` | int 0 or 100–2000 (ms) | `0` | Duration of each blink phase. `0` turns blinking off. |
 | `transcript-rows` | int 100–50000 | `2000` | Scrollback lines kept per session. |
