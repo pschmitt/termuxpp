@@ -66,25 +66,25 @@ public final class SettingTitles {
         title("sessions.chat.url", "Chat View daemon URL");
         title("sessions.chat.token", "Chat View bearer token");
         title("sessions.chat.merge-sessions", "Show TermuxPP sessions in Conversations");
-        title("sessions.chat.uploads.strip-location", "Remove location from uploaded photos");
-        title("sessions.chat.long-answers-from-start", "Show long answers from their start");
+        title("sessions.chat.uploads.strip-location", "Remove photo metadata");
+        title("sessions.chat.long-answers-from-start", "Start at the top of long answers");
         title("sessions.chat.colors.accent", "Chat View accent color");
         title("sessions.chat.colors.user-bubble", "Chat View user bubble color");
         title("sessions.chat.colors.user-text", "Chat View user text color");
-        title("sessions.chat.agents", "Chat View agents");
+        title("sessions.chat.agents", "Enabled agents");
         title("sessions.chat.engine", "Chat View engine");
         title("sessions.chat.font", "Chat View font");
-        title("sessions.chat.font-size", "Chat View font size");
-        title("sessions.chat.composer.layout", "Chat View message field layout");
-        title("sessions.chat.panels.layout", "Chat View panel layout");
-        title("sessions.chat.panels.font", "Chat View panel font");
-        title("sessions.chat.panels.font-size", "Chat View panel font size");
+        title("sessions.chat.font-size", "Chat View text size");
+        title("sessions.chat.composer.layout", "Prompt box layout");
+        title("sessions.chat.panels.layout", "Panel position");
+        title("sessions.chat.panels.font", "Panel font");
+        title("sessions.chat.panels.font-size", "Panel text size");
         title("sessions.background.pause-output-after", "Pause tmux over ssh in the background (seconds)");
         title("sessions.background.suspend-tmux-after", "Suspend tmux clients in the background (seconds)");
         title("sessions.chat.hosts", "Chat View hosts");
-        title("sessions.chat.conversations-style", "Chat View conversations picker");
-        title("sessions.chat.last-prompt-button", "Chat View last prompt button");
-        title("sessions.chat.scroll-to-bottom-button", "Chat View scroll-to-bottom arrow");
+        title("sessions.chat.conversations-style", "Conversation list style");
+        title("sessions.chat.last-prompt-button", "Previous prompt button");
+        title("sessions.chat.scroll-to-bottom-button", "Jump to latest button");
         title("sessions.chat.back-button", "Chat View back button");
         title("gestures.feedback.pills", "Pill names and icons");
         title("gestures.extra-keys.long-swipe.distance", "Long swipe distance");
@@ -162,8 +162,8 @@ public final class SettingTitles {
             for (String direction : new String[] {"up", "down", "left", "right"})
                 binding("gestures.swipe." + fingers + "-finger." + direction, name + direction);
         }
-        binding("gestures.chat.swipe.left", "Chat view swipe left");
-        binding("gestures.chat.swipe.right", "Chat view swipe right");
+        binding("gestures.chat.swipe.left", "Chat View: swipe left");
+        binding("gestures.chat.swipe.right", "Chat View: swipe right");
         binding("gestures.extra-keys.swipe.right", "Extra keys swipe right");
         binding("gestures.extra-keys.swipe.left", "Extra keys swipe left");
         binding("gestures.extra-keys.long-swipe.right", "Extra keys long swipe right");

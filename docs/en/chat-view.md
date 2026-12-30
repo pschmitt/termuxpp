@@ -188,9 +188,13 @@ What makes it more than a browser:
 - **Back** closes what is open in the page, then does what `sessions.chat.back-button` says. The left edge is the
   sidebar's; with `sidebar.chat.left: off` a pull from its middle opens the page's own list.
 
+**While the page loads** you see the logo of tmux-harness, and after 3 seconds what it waits for. Coming back to a page that is
+still there shows it at once. When the setting is on, the app starts the WebView 3 seconds after its own start (not on phones
+with little memory), so that the first time is shorter; the page itself is only loaded when you open the Chat View.
+
 **Switching** loses nothing: a draft of the native Chat View goes to the agent's own input line, where the page finds it, and
 one of the page is there again when you come back. Prompts that wait for their host go out from where they were
-written; for those of the page the app keeps it in the background until they are sent. If the page does not come up, *Native Chat View*
+written; for those of the page the app keeps it in the background until they are sent. If the page does not come up, *Use native Chat View*
 below the message shows the native one until the app is opened anew.
 
 Only the page of the connected server is shown, over HTTPS. It cannot read files or run anything: what it can ask the app

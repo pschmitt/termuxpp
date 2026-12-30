@@ -2573,13 +2573,13 @@
    "xml": "sha256-AfT+0loI0QBWvubVXkzM+3YUqz1cE+brnhA1JUlNRqc="
   }
  },
- "https://raw.githubusercontent.com/pschmitt/tmux-harness/d6c133e0db16f44bce83590f5aaea7184640b8f5/dev/pschmitt": {
-  "tmuxharness#shell/1.482": {
-   "module": "sha256-ICrH8dbjoy0UB6zPSeWuqIZUZBFx+jNOlnbvOYujcok=",
-   "pom": "sha256-caSFVKxjxE46y5WNR3NHlnvEt1BGO8T/TdRbVuoLPHo="
+ "https://raw.githubusercontent.com/pschmitt/tmux-harness/310cd1ba68985b26db59c83e09c1e0f905bf8cd3/dev/pschmitt": {
+  "tmuxharness#shell/1.489": {
+   "module": "sha256-BfSrR/JqE2K5tlLc/wok9ff4V24FztqZ9CWzm2dgLsY=",
+   "pom": "sha256-Qd7WiNSnrUTPExZ2WJYbj1qkjuYRQ8oDLN2qRoWerE8="
   },
-  "tmuxharness/shell/1.482/shell-1.482": {
-   "aar": "sha256-kNWby+Ha/joPi2Uku7Isrv4yBhJ+2KueAESGc5/2Q/8="
+  "tmuxharness/shell/1.489/shell-1.489": {
+   "aar": "sha256-dRa/BUgBcrPrGwmK3cRTctdS072HTAgsyMNGoP6qJxc="
   }
  }
 }

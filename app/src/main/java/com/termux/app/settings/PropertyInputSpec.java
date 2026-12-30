@@ -320,34 +320,27 @@ public final class PropertyInputSpec {
                     + TermuxPropertyConstants.IVALUE_BACKGROUND_AFTER_MAX + ". Default: "
                     + TermuxPropertyConstants.DEFAULT_IVALUE_BACKGROUND_SUSPEND_TMUX_AFTER + ", 0 turns it off.";
             case TermuxPropertyConstants.KEY_CHAT_FONT_SIZE:
-                return "Base prose font size in sp for Chat View (11 to 28). Default: 16.";
+                return "Text size of the Chat View, 11 to 28 sp. Default: 16.";
             case TermuxPropertyConstants.KEY_CHAT_ENGINE:
-                return "What draws the Chat View: native (default), or web: the page of the tmux-harness-web that"
-                    + " TermuxPP is connected to, over HTTPS. It needs Android 10, and signs in through the browser once."
-                    + " While it cannot be shown the native Chat View is.";
+                return "native (default): built-in Chat View. web: tmux-harness web UI."
+                    + " Requires an HTTPS connection and a one-time sign-in.";
             case TermuxPropertyConstants.KEY_CHAT_COMPOSER_LAYOUT:
-                return "How Chat View's message field is laid out: traditional (default, the field over the whole"
-                    + " width and below it a row with attach, model, effort, permission mode, voice and send), or"
-                    + " compact (one row, the buttons beside the field).";
+                return "traditional (default): buttons below the text. compact: buttons beside the text.";
             case TermuxPropertyConstants.KEY_CHAT_PANEL_LAYOUT:
-                return "Where an open panel sits in Chat View: sheet (default, a bottom sheet over the chat),"
-                    + " tabs (above the message field, one row of tabs on top),"
-                    + " floating (only a small pill over it), reading (tabs at the bottom, the message field folds"
-                    + " away), or top (under the header, the chat stays below).";
+                return "Position of open panels. sheet (default): bottom sheet. tabs: above the prompt box."
+                    + " floating: above the prompt box, with a small tab. reading: tabs at the bottom. top: below the header.";
             case TermuxPropertyConstants.KEY_CHAT_PANEL_FONT:
-                return "Font of the log, diff and file panels in Chat View: terminal (default, the font of the"
-                    + " terminal), mono, sans, serif, or a path to any custom .ttf/.otf font file.";
+                return "Font of log, diff and file panels: terminal (default), mono, sans, serif,"
+                    + " or the path of a .ttf/.otf file.";
             case TermuxPropertyConstants.KEY_CHAT_PANEL_FONT_SIZE:
-                return "Font size in sp of the log, diff and file panels in Chat View (6 to 28). Default: 12.";
+                return "Text size of log, diff and file panels, 6 to 28 sp. Default: 12.";
             case TermuxPropertyConstants.KEY_CHAT_MERGE_SESSIONS:
                 return bool(key, "Show TermuxPP terminal sessions directly inside the Chat View Conversations"
                     + " sheet instead of a separate Sessions button.");
             case TermuxPropertyConstants.KEY_CHAT_UPLOADS_STRIP_LOCATION:
-                return bool(key, "Remove the location and other EXIF data from photos sent from Chat View. Large"
-                    + " photos are always shrunk before upload; with this off they keep their EXIF data.");
+                return bool(key, "Remove location and other EXIF data from photos before upload.");
             case TermuxPropertyConstants.KEY_CHAT_LONG_ANSWERS_FROM_START:
-                return bool(key, "Show an answer that does not fit on the screen from its first line and stay there"
-                    + " while you read. With this off the Chat View always follows the end of the conversation.");
+                return bool(key, "Show long answers from the first line. Off: always scroll to the end.");
             case TermuxPropertyConstants.KEY_CHAT_ACCENT_COLOR:
                 return "Accent color for Chat View (send button, active conversation highlight, and default user"
                     + " bubble). Use a hex color like #6E48AA, or leave empty for the theme accent.";
@@ -469,11 +462,9 @@ public final class PropertyInputSpec {
                     + " lists: conversations (default) opens the conversation list and leaves the app when pressed"
                     + " again, terminal closes the chat, leave leaves the app. The chat stays open when you leave.";
             case TermuxPropertyConstants.KEY_CHAT_SCROLL_TO_BOTTOM_BUTTON:
-                return "Where the Chat View shows the \"Latest\" pill that scrolls back to the newest message while you"
-                    + " are scrolled up, along the bottom edge: center (default), left, right, or off.";
+                return "Position of the Jump to latest button: center (default), left, right or off.";
             case TermuxPropertyConstants.KEY_CHAT_LAST_PROMPT_BUTTON:
-                return "Where the Chat View shows the \"Your prompt\" pill that walks back through your prompts while you are"
-                    + " scrolled up: top (default), bottom, or off.";
+                return "Position of the Previous prompt button: top (default), bottom or off.";
             case TermuxPropertyConstants.KEY_STARTUP_VIEW:
                 return "What TermuxPP shows when it starts: terminal (default) or chat, the Chat View.";
             case TermuxPropertyConstants.KEY_SESSION_BOOKMARKS:

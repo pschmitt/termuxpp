@@ -232,7 +232,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
     private boolean nativeChatForNow;
     /** The setting asks for the page, and it was said why it is not shown. */
     private boolean toldNoChatPage;
-    private boolean unfinishedChatPagePosted;
+    private boolean chatPageWarmUpPosted;
 
     /**
      * If onResume() was called after onCreate().
@@ -403,9 +403,9 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
 
         registerTermuxActivityBroadcastReceiver();
         // Once the start is over
-        if (ChatPageController.isUnfinished(this) && !unfinishedChatPagePosted) {
-            unfinishedChatPagePosted = true;
-            getWindow().getDecorView().postDelayed(this::finishChatPage, 3000);
+        if (!chatPageWarmUpPosted) {
+            chatPageWarmUpPosted = true;
+            getWindow().getDecorView().postDelayed(this::warmUpChatPage, 3000);
         }
     }
 
@@ -2483,6 +2483,13 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
             }
         }
         return chatOverlay;
+    }
+
+    /** Nothing is loaded for the page yet, but it will be there sooner when it is wanted. */
+    private void warmUpChatPage() {
+        finishChatPage();
+        if (mIsInvalidState || isFinishing() || isDestroyed() || pageChat != null) return;
+        if (mProperties != null && mProperties.isChatEngineWeb()) ChatPageController.warmUp(this);
     }
 
     /** Prompts wait in the page since the app ran last: they go out without anybody opening the Chat View. */

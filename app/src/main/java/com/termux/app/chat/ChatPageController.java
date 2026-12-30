@@ -1,5 +1,6 @@
 package com.termux.app.chat;
 
+import android.app.ActivityManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
@@ -66,6 +67,18 @@ public final class ChatPageController implements ChatSurface {
         if (account == null) return R.string.ui_chat_page_not_connected;
         if (Server.Companion.parse(account.url) == null) return R.string.ui_chat_page_no_https;
         return HarnessShell.works() ? 0 : R.string.ui_chat_page_old_webview;
+    }
+
+    private static boolean warm;
+
+    /**
+     * Starts the WebView while nothing else goes on, which is a good part of the wait for the first page. The page
+     * itself is not loaded ahead: it would hold its memory and its connection for somebody who only wants a terminal.
+     */
+    public static void warmUp(@NonNull Context context) {
+        if (warm || context.getSystemService(ActivityManager.class).isLowRamDevice() || problem() != 0) return;
+        warm = true;
+        HarnessShell.prepare(context);
     }
 
     /** What is to be opened as soon as its host is known. */
