@@ -264,7 +264,12 @@ active and rollback generations and any generation used by a running session.
 It defers cleanup while activation is unfinished or a session is still running
 with a launcher that predates generation leases. When a generation is pruned,
 GC also drops its unused Home Manager profile links so they release the old
-closure.
+closure. It removes the old versions of the user's Nix profile too (two per
+switch, each with the packages of its system; `nix profile rollback` then has
+nothing to go back to, `nixpp rollback` is not affected), and the root of the
+Home Manager generation from before the first switch once no rollback leads to it.
+A job left in the background over SSH (`nohup ... &`) holds no generation lease
+and defers the cleanup as well.
 
 `nixpp diff` compares the previous generation with the active one. The
 terminal output uses `dix` to show version changes, added and removed packages

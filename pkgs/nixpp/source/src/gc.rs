@@ -15,6 +15,7 @@ use std::time::SystemTime;
 
 const HISTORY: &str = "system-pruned";
 const LEASE: &str = ".session-lock";
+const BASELINE: &str = "root/nix/var/nix/gcroots/termuxpp-system-baseline";
 const RETIRED: &str = ".retired-";
 
 #[derive(Debug, Serialize)]
@@ -300,6 +301,8 @@ pub fn run(runtime: &Path, keep: usize, dry_run: bool) -> Result<Report> {
     }
     run_with(runtime, keep, dry_run, has_unleased_sessions, || {
         prune_home_profiles(runtime)?;
+        prune_user_profile()?;
+        release_baseline(runtime)?;
         let status = Command::new("nix")
             .args(["store", "gc"])
             .stdin(Stdio::null())
@@ -353,6 +356,103 @@ fn obsolete_home_links(profile: &Path, retired: &HashSet<PathBuf>) -> Result<Vec
     Ok(result)
 }
 
+fn profiles_directory() -> Result<PathBuf> {
+    std::env::var_os("XDG_STATE_HOME")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/state")))
+        .map(|state| state.join("nix/profiles"))
+        .ok_or_else(|| Error::invalid("home profile GC requires HOME or XDG_STATE_HOME"))
+}
+
+/// Home Manager removes and adds its packages in the user's profile at each
+/// activation, which leaves two versions of it behind that keep the packages
+/// of every former system. No rollback uses them: it activates the system's own
+/// Home Manager generation, which installs its packages again.
+fn prune_user_profile() -> Result<()> {
+    let profile = profiles_directory()?.join("profile");
+    if !has_old_versions(&profile)? {
+        return Ok(());
+    }
+    let status = Command::new("nix")
+        .args(["profile", "wipe-history", "--profile"])
+        .arg(profile)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()?;
+    if !status.success() {
+        return Err(Error::invalid(format!(
+            "user profile pruning failed: {status}"
+        )));
+    }
+    Ok(())
+}
+
+/// Whether PROFILE is a standard Nix profile with versions besides the one in use.
+fn has_old_versions(profile: &Path) -> Result<bool> {
+    let selected = match fs::read_link(profile) {
+        Ok(path) => path,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(error.into()),
+    };
+    let (Some(directory), Some(name)) = (
+        profile.parent(),
+        profile.file_name().and_then(|name| name.to_str()),
+    ) else {
+        return Ok(false);
+    };
+    let version = |filename: &str| {
+        filename
+            .strip_prefix(name)
+            .and_then(|rest| rest.strip_prefix('-'))
+            .and_then(|rest| rest.strip_suffix("-link"))
+            .is_some_and(|number| {
+                !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit())
+            })
+    };
+    let Some(selected) = selected.file_name().and_then(|name| name.to_str()) else {
+        return Ok(false);
+    };
+    if !version(selected) {
+        return Ok(false);
+    }
+    for entry in fs::read_dir(directory)? {
+        let filename = entry?.file_name();
+        if filename
+            .to_str()
+            .is_some_and(|filename| filename != selected && version(filename))
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// The Home Manager generation from before the first switch is only needed as
+/// long as a rollback can lead to it.
+fn release_baseline(runtime: &Path) -> Result<()> {
+    let root = runtime.join(BASELINE);
+    let target = match fs::read_link(&root) {
+        Ok(target) => target,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error.into()),
+    };
+    let Some(state) = controller::read_state(runtime)? else {
+        return Ok(());
+    };
+    let needed = state.current.is_none()
+        || state.previous.is_none()
+        || [&state.home_manager, &state.previous_home_manager]
+            .into_iter()
+            .flatten()
+            .any(|home| Path::new(home) == target);
+    if !needed {
+        fs::remove_file(root)?;
+    }
+    Ok(())
+}
+
 fn prune_home_profiles(runtime: &Path) -> Result<()> {
     let history = runtime.join(HISTORY);
     if !history.exists() {
@@ -382,12 +482,7 @@ fn prune_home_profiles(runtime: &Path) -> Result<()> {
     if retired.is_empty() {
         return Ok(());
     }
-    let state_home = std::env::var_os("XDG_STATE_HOME")
-        .filter(|value| !value.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/state")))
-        .ok_or_else(|| Error::invalid("home profile GC requires HOME or XDG_STATE_HOME"))?;
-    let profile = state_home.join("nix/profiles/home-manager");
+    let profile = profiles_directory()?.join("home-manager");
     let obsolete = obsolete_home_links(&profile, &retired)?;
     if !obsolete.is_empty() {
         let status = Command::new("nix-env")
@@ -436,8 +531,9 @@ fn run_with(
             return Err(Error::invalid("system state and active selector disagree"));
         }
         if unleased_sessions(&runtime, &generations)? {
-            report.deferred =
-                Some("a session is using the old launcher; reopen the app and SSH sessions");
+            report.deferred = Some(
+                "a session is using the old launcher, or a job started over SSH still runs in the background; reopen the app and SSH sessions",
+            );
         }
     } else {
         report.deferred = Some("there is no active managed generation");
@@ -639,5 +735,54 @@ mod tests {
             obsolete_home_links(&profile, &HashSet::from([PathBuf::from(retired)])).unwrap(),
             ["1"]
         );
+    }
+
+    #[test]
+    fn a_user_profile_has_old_versions_only_besides_the_one_in_use() {
+        let directory = tempfile::tempdir().unwrap();
+        let profile = directory.path().join("profile");
+        assert!(!has_old_versions(&profile).unwrap());
+        symlink(
+            "/nix/store/b-profile",
+            directory.path().join("profile-7-link"),
+        )
+        .unwrap();
+        symlink("profile-7-link", &profile).unwrap();
+        symlink("/nix/store/c", directory.path().join("home-manager-3-link")).unwrap();
+        symlink("/nix/store/c", directory.path().join("profile-x-link")).unwrap();
+        assert!(!has_old_versions(&profile).unwrap());
+        symlink(
+            "/nix/store/a-profile",
+            directory.path().join("profile-6-link"),
+        )
+        .unwrap();
+        assert!(has_old_versions(&profile).unwrap());
+    }
+
+    #[test]
+    fn the_baseline_is_released_once_no_rollback_leads_to_it() {
+        let fixture = Fixture::new();
+        let active = add_candidate(&fixture, 'b', 30);
+        let previous = add_candidate(&fixture, 'c', 20);
+        let root = fixture.runtime.join(BASELINE);
+        fs::create_dir_all(root.parent().unwrap()).unwrap();
+        release_baseline(&fixture.runtime).unwrap();
+        symlink(&fixture.baseline, &root).unwrap();
+        // The previous Home Manager generation still is the baseline.
+        select(&fixture, &active, &previous);
+        release_baseline(&fixture.runtime).unwrap();
+        assert!(fs::symlink_metadata(&root).is_ok());
+        let other = format!("/nix/store/{}-home-manager-generation", "d".repeat(32));
+        fs::write(
+            fixture.runtime.join("system-state.json"),
+            json!({
+                "current": active, "previous": previous,
+                "homeManager": fixture.home, "previousHomeManager": other,
+            })
+            .to_string(),
+        )
+        .unwrap();
+        release_baseline(&fixture.runtime).unwrap();
+        assert!(fs::symlink_metadata(&root).is_err());
     }
 }

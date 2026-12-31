@@ -67,7 +67,8 @@ The matching native controller serializes mutations with a lock:
 
 First migration requires a verified old Home Manager generation, passed to the
 native `nixpp --runtime DIR controller switch CANDIDATE --previous-home-manager STORE_PATH`.
-A direct GC root retains that baseline. Later guest `nixpp switch` operations
+A direct GC root retains that baseline until `nixpp gc` runs after a second
+switch. Later guest `nixpp switch` operations
 use recorded state.
 
 For a new guest with no Nix package profile, initialize a standard modern
