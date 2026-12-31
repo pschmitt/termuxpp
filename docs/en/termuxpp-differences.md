@@ -596,7 +596,8 @@ keyboard and its text-field side effects (above) stay out of it:
   like a clipboard paste (bracketed paste when the program asked for it).
   Nothing is submitted.
 - The first use asks for the microphone permission (`RECORD_AUDIO`, already
-  declared for the API's `speech-to-text`). Android 11 and later only let the app
+  declared for the API's `speech-to-text`, and also used by
+  [voice typing in the Chat View's page](chat-view.md#voice-typing-in-the-page)). Android 11 and later only let the app
   see the recognizer through a `<queries>` entry for
   `android.speech.RecognitionService` in the manifest.
 - The terminal screen must be in the foreground: leaving it cancels the

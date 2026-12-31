@@ -183,8 +183,8 @@ What makes it more than a browser:
   Otherwise it is the page's.
 - **Notifications**, the conversations in the sidebar, shortcuts, *Agent chat* in the share menu and `tpp action` work as
   with the native one, and open the conversation in the page.
-- **Quote** is in Android's menu for selected text, **attaching** opens a sheet with the latest photos and the camera, and
-  dictation is Android's.
+- **Quote** is in Android's menu for selected text, and **attaching** opens a sheet with the latest photos and the camera.
+- **Voice typing** listens through pauses, on the phone itself where Android can. See [below](#voice-typing-in-the-page).
 - **Back** closes what is open in the page, then does what `sessions.chat.back-button` says. The left edge is the
   sidebar's; with `sidebar.chat.left: off` a pull from its middle opens the page's own list.
 
@@ -219,6 +219,22 @@ The WebView and what is around it are a library of tmux-harness, which its own A
 ([docs](https://github.com/pschmitt/tmux-harness/blob/main/docs/android.md#in-other-apps)); its version and commit are pinned in
 `gradle.properties`. [`ChatPageController`](../../app/src/main/java/com/termux/app/chat/ChatPageController.java) makes it a
 part of the app.
+
+#### Voice typing in the page
+
+A tap on the microphone in the prompt starts it, holding it is push to talk. A bar shows that it listens, with *Cancel*, *Done* and
+*Send*. How it works, and what Google's recognizers can do, is in
+[tmux-harness's guide](https://github.com/pschmitt/tmux-harness/blob/main/docs/android.md#voice-typing); its settings are in
+those of the page (*Voice typing*).
+
+- Android asks for the microphone the first time you use it, not before.
+- **On-device recognition** is on where the phone has it. While it is on, nothing goes to an online recognizer unless you press for that.
+  Google's Gemini Nano, which tmux-harness's own app has as well, is not in TermuxPP.
+- It ends after 20 seconds of silence, and when the page is not shown any more: another app, or the phone's terminal. What was
+  said stays in the prompt.
+- With a server whose page is older, the microphone uses Android's default recognizer, as before.
+
+It has nothing to do with [`tpp voice`](termuxpp-differences.md#voice-input-without-the-keyboard), which writes into a terminal.
 
 ## A tour
 
