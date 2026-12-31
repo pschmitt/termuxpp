@@ -96,15 +96,22 @@ fn inode(metadata: &fs::Metadata) -> (u64, u64) {
     (metadata.dev(), metadata.ino())
 }
 
-fn process_parent(proc_entry: &Path) -> Option<u32> {
+/// A field of /proc/PID/stat after the process name: 0 is the state, 1 the parent.
+fn process_field(proc_entry: &Path, index: usize) -> Option<String> {
     let record = fs::read_to_string(proc_entry.join("stat")).ok()?;
-    record
-        .rsplit_once(") ")?
-        .1
-        .split_whitespace()
-        .nth(1)?
-        .parse()
-        .ok()
+    let field = record.rsplit_once(") ")?.1.split_whitespace().nth(index)?;
+    Some(field.to_owned())
+}
+
+fn process_parent(proc_entry: &Path) -> Option<u32> {
+    process_field(proc_entry, 1)?.parse().ok()
+}
+
+/// Ended, but not yet collected by its parent: it has no executable and no
+/// open files any more, and so uses no generation. The controller leaves such
+/// a process behind for a moment after each check it runs.
+fn has_ended(proc_entry: &Path) -> bool {
+    process_field(proc_entry, 0).is_some_and(|state| matches!(state.as_str(), "Z" | "X"))
 }
 
 enum Executable {
@@ -132,6 +139,7 @@ fn executable(process: &Path, launcher: (u64, u64)) -> Executable {
         }
         Err(_) => {
             if fs::read_to_string(process.join("comm")).is_ok_and(|name| name.trim() == "launcher")
+                && !has_ended(process)
             {
                 Executable::Unknown
             } else {
@@ -784,5 +792,27 @@ mod tests {
         .unwrap();
         release_baseline(&fixture.runtime).unwrap();
         assert!(fs::symlink_metadata(&root).is_err());
+    }
+
+    #[test]
+    fn only_a_live_launcher_without_a_readable_executable_is_unknown() {
+        let process = tempfile::tempdir().unwrap();
+        fs::write(process.path().join("comm"), "launcher\n").unwrap();
+        let state = |state: &str| {
+            fs::write(
+                process.path().join("stat"),
+                format!("7 (a) b) {state} 1 7 7"),
+            )
+            .unwrap();
+            executable(process.path(), (0, 0))
+        };
+        assert!(matches!(state("S"), Executable::Unknown));
+        assert!(matches!(state("Z"), Executable::Other));
+        assert_eq!(process_parent(process.path()), Some(1));
+        fs::remove_file(process.path().join("stat")).unwrap();
+        assert!(matches!(
+            executable(process.path(), (0, 0)),
+            Executable::Unknown
+        ));
     }
 }
